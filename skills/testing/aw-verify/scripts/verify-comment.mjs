@@ -299,7 +299,8 @@ export function checksReport(planMd, runs, { head = null, updated = "{{UPDATED}}
   const { acs } = planCriteria(planMd);
   if (!acs.length) throw Object.assign(new Error("no AC in the brief"), { code: 3 });
   // `pending` (run-checks.mjs --statuses for a check not yet run) is no run: the criterion stays ⬜.
-  const norm = Object.fromEntries(Object.entries(runs || {}).map(([id, r]) => [id, typeof r === "string" ? { after: r, __bare: true } : r || {}]).filter(([, r]) => r.after !== "pending"));
+  // An `EC-n` id is a sealed edge-case check (rules/edge-cases.md): the sentinel gates it, and an edge row is never a criterion row.
+  const norm = Object.fromEntries(Object.entries(runs || {}).filter(([id]) => !/^EC-\d+$/.test(id)).map(([id, r]) => [id, typeof r === "string" ? { after: r, __bare: true } : r || {}]).filter(([, r]) => r.after !== "pending"));
   for (const [id, r] of Object.entries(norm)) {
     if (!acs.some((c) => c.id === id)) throw new Error(`refused: the brief has no criterion ${id}`);
     if (!["pass", "fail", "unsatisfiable"].includes(r.after)) throw new Error(`refused: ${id} needs "after": pass | fail | unsatisfiable | pending, got ${JSON.stringify(r.after)}`);
@@ -1096,6 +1097,8 @@ function selfTest() {
     let threw = "";
     try { checksReport(plan, { "AC-9": "pass" }); } catch (e) { threw = e.message; }
     assert(/no criterion AC-9/.test(threw), "checks-only: a run for an unknown AC is refused");
+    const edge = checksReport(plan, { "AC-1": "pass", "AC-2": "pass", "EC-2": "fail" });
+    assert(edge.verdict.startsWith("✅") && !/EC.2/.test(edge.intent), "checks-only: a sealed EC-n check from run-checks --statuses is skipped, never a criterion row or a refusal");
     threw = "";
     try { checksReport(plan, { "AC-1": { after: "green" } }); } catch (e) { threw = e.message; }
     assert(/needs "after"/.test(threw), "checks-only: an unknown after value is refused");
