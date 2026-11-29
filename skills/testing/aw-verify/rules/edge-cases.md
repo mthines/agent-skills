@@ -64,7 +64,7 @@ For every input, state, and dependency the change touches, pick the rows that ap
 | ui | State | Reload mid-flow, back/forward, deep link to a deleted or foreign entity, two tabs editing one entity, stale cache after an edit |
 | ui | Concurrency | Double submit, rapid toggle, navigating away during a request; for anything a page does on its first render, N parallel requests on a fresh session minted out of band (a browser login already renders the landing page, often twice) |
 | any | Failure | Backend 500, 403, timeout, offline (block the route), malformed response; one row per guardrail in the brief, breaking the dependency it names |
-| any | Permissions | Read-only member, feature flag off, another tenant's entity ID |
+| any | Permissions | Read-only member, another tenant's entity ID (feature flag off is a Compatibility row) |
 | ui | Viewport & input | 375 px width, keyboard-only path, 200 % zoom |
 | api | Concurrency | Two writers update one entity at once (two requests in parallel, each from the same starting version) → one wins, the other gets a 409 or a merge, and neither change is lost silently; two creates racing on one unique key → one row |
 | api | Idempotency | The same write twice (with the idempotency key when the API takes one), a retried request after a client timeout |
@@ -78,7 +78,7 @@ For every input, state, and dependency the change touches, pick the rows that ap
 | worker | Poison message | A message that can never succeed → bounded retries, then dead-lettered or skipped with an error log; the queue keeps moving |
 | worker | Ordering | Two messages for one entity out of order → the final state is the newer one |
 | worker | Timeout | The job is killed mid-run → the next run resumes or restarts cleanly; no lock or lease left held |
-| any | Compatibility | A migration applied, rolled back, and applied again, each step exiting 0 with the old read path still answering; with the flag off, every acceptance spec's `(base: …)` clause holds (this extends the Permissions flag-off row — one row, not two; an old client's request shape stays in Contract & shape) |
+| any | Compatibility | A migration applied, rolled back, and applied again, each step exiting 0 with the old read path still answering; with the flag off, every acceptance spec's `(base: …)` clause holds — this class owns the flag-off row; an old client's request shape stays in Contract & shape |
 | telemetry | Error path | Each failure row above records its error: span status ERROR with the error attribute, a 4xx/5xx `http.response.status_code`, an error log tied to the trace |
 | telemetry | Orphan span | A rejected or aborted request leaves no unended span and no child span without its parent |
 | telemetry | Privacy | The probe's window holds no token, credential, email address, or customer-entered text in span attributes, log bodies, or web events; identifiers are the internal IDs the repo's rules name |
