@@ -66,7 +66,7 @@ Everything goes under `.agent/{branch}/verify/`.
 That is the file `--run` writes (with `"by": "run"` on each entry). `after` is required: `pass`, `fail`, or `unsatisfiable`.
 `before` is `fail`, `pass`, or `n/a`.
 With `--run` the input maps each AC to its command; without it, a bare string is `after` alone, which is the shape `run-checks.mjs --statuses` prints, so a Full run's sealed checks can be rendered as they are; its `pending` is no run (⬜).
-A run for an `AC` ID the brief lacks, or an unknown `after`, is refused; an `EC-n` id (a sealed edge-case check, [`edge-cases.md`](./edge-cases.md)) is skipped, because the run-checks sentinel already gates it and an edge row is never a criterion row.
+A run for an `AC` ID the brief lacks, or an unknown `after`, is refused; an `EC-n` id (a sealed edge-case check, [`edge-cases.md`](./edge-cases.md)) is never a criterion row, but its `fail` makes the verdict `❌` and its `unsatisfiable` caps it at `⚠️`, each named in the attention line.
 
 ## Rules
 
