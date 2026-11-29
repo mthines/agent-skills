@@ -84,5 +84,6 @@ A series that repeats on a cycle shorter than the window (a daily peak) widens t
 
 - `CONFIRMED`: move to `confirmed`, then `closed`; write one lesson only when the result generalises ([`bus.md`](./bus.md#what-goes-in-lessons-instead)).
 - `NEUTRAL`, `regressed`: `attempt: 1` → draft one revised hypothesis from what the data says (a different mechanism, not the same change again) and `bus.mjs --revise`; `attempt: 2` → escalate ([`bus.md`](./bus.md#retry-and-escalate)).
-- `REGRESSED`: also check the PR's `deployment-verify` report. If its rollout is still running, it owns the rollback: record the verdict and do nothing else. improve never flips a flag and never opens a revert PR.
+- `REGRESSED`: also check the PR's `deployment-verify` report.
+  If its rollout is still running, it owns the rollback: record the verdict and do nothing else. improve never flips a flag and never opens a revert PR.
 - `INSUFFICIENT_DATA` past `max_wait_days`: `deployed → escalated`, reason `no traffic to judge`.

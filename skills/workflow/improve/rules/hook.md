@@ -8,7 +8,8 @@ A failed call is one `Degraded: improve …` line; it never holds or fails a sta
 
 ## Ship
 
-1. The record must be `approved`. Anything else is refused with the state named.
+1. The record must be `approved`.
+   Anything else is refused with the state named.
 2. Dispatch atelier at the top level of the session, never a sub-agent:
 
    ```text
@@ -37,7 +38,8 @@ Run by atelier's Deliver step after `VERIFY: proceed`, by `/improve verify`, or 
 2. For each `shipping` record: `gh pr view <pr> --json state,mergeCommit,mergedAt`.
    - Closed without `mergedAt` → `--to escalated --reason "PR closed unmerged"`.
    - Not merged yet → skip it.
-   - Merged → find `deployed_at`: the `deploy_live_at` in the PR's `deployment-verify` report state, else `release.yml`'s deploy detection for `merge_sha`, else the `--deployed-at` argument. None found → leave it `shipping`, print `deploy not detected for <sha>`.
+   - Merged → find `deployed_at`: the `deploy_live_at` in the PR's `deployment-verify` report state, else `release.yml`'s deploy detection for `merge_sha`, else the `--deployed-at` argument.
+     None found → leave it `shipping`, print `deploy not detected for <sha>`.
    - Found → `--to deployed --patch '{"merge_sha":…,"deployed_at":…}'`.
 3. For each `deployed` record, apply [`judge.md`](./judge.md): wait for the after-window, measure, run `judge.mjs`, apply the transition.
    `bus.mjs --apply` exiting 1 on a record you just read means another run moved it first (the compare-and-swap re-checks the transition against what it stored): re-read the record, report its stored state, and skip it; never retry the same transition.

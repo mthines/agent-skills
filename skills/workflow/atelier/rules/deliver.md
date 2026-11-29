@@ -76,7 +76,8 @@ Opt-in: runs only when `.agents/aw/improve.yml` exists **and** has `atelier_hook
 Every merge is a chance to settle an earlier change, so it runs on every merged PR, not only one that carries an `improve:v1` marker.
 
 1. Run it after `VERIFY: proceed` or `VERIFY: skipped`, and never after `VERIFY: hold` or `failed`: a deploy still being judged is not a clean point to measure against.
-2. Call `Skill("improve", "verify --sha <merge sha> --unattended")` (`improve/rules/hook.md`, § Verify). It judges every deployed hypothesis whose after-window has closed and prints one `Improve:` line.
+2. Call `Skill("improve", "verify --sha <merge sha> --unattended")` (`improve/rules/hook.md`, § Verify).
+   It judges every deployed hypothesis whose after-window has closed and prints one `Improve:` line.
 3. Put that line in the terminal contract's `Degraded:` slot only when it starts `Degraded:`; otherwise show it under `Needs you:` when a hypothesis escalated, and nowhere when none was judged.
 
 ```text

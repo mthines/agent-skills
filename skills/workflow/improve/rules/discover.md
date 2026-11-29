@@ -32,16 +32,19 @@ A field you cannot read stops the run with `STOPPED — improve.yml: <field>`; n
 1. Read the services, routes, and stats from the config.
 2. For each `(service, route, stat)`, run one query over `[now − window_hours, now]` through the telemetry backend, reading it as `deployment-verify/rules/telemetry.md` does (the window SQL) and `telemetry-verify/rules/dash0-mcp.md` selects the Dash0 tools.
    One query per `(service, route)` over the whole window is enough to rank candidates: it returns `value` and `n`.
-   The per-bucket `samples` the verdict needs are collected later, at `validate` ([`judge.md`](./judge.md#noise-from-sub-windows)), only for the hypothesis that survives. Store the query text in `metric.query`.
+   The per-bucket `samples` the verdict needs are collected later, at `validate` ([`judge.md`](./judge.md#noise-from-sub-windows)), only for the hypothesis that survives.
+   Store the query text in `metric.query`.
 3. Keep a candidate only when it clears **all** of these:
-   - It is a request route: its span name starts with an HTTP method (`GET `, `POST `, `PUT `, `PATCH `, `DELETE `) or it matches the configured `routes`; and it does not match `exclude_routes`. A workflow, job, or consumer span (for example `RunWorkflow:…`, or an average of minutes) is not a latency candidate.
+   - It is a request route: its span name starts with an HTTP method (`GET `, `POST `, `PUT `, `PATCH `, `DELETE `) or it matches the configured `routes`; and it does not match `exclude_routes`.
+     A workflow, job, or consumer span (for example `RunWorkflow:…`, or an average of minutes) is not a latency candidate.
    - `n ≥ min_n` and the stat is far enough from the service's other routes to be a signal (average latency more than 2× the median route, an error rate above the service's own, throughput falling week over week).
    - It is not already on the bus under `<service>:<route>:<stat>:<direction>` in any state but `closed` or `rejected`.
    - The bus has room: `max_open` minus the open records.
 4. When more candidates qualify than there is room, rank them by impact and keep the top: for `avg_ms`, total time `n × avg_ms`; for `error_rate`, the error count; for `throughput`, the lost requests.
 5. For each kept candidate, write its hypothesis, then score it ([`scoring.md`](./scoring.md)) and `bus.mjs --put` the record as `proposed`:
    - With a mechanism and a code path you can name now: one sentence naming both, and `confidence` up to 3.
-   - Without one: an investigation, `hypothesis: "mechanism unknown: <stat> is <x> vs peers"`, with `confidence` 1. `validate` must turn it into a mechanism and a code path, or reject it ([below](#validate)); it never reaches `approved` as an investigation.
+   - Without one: an investigation, `hypothesis: "mechanism unknown: <stat> is <x> vs peers"`, with `confidence` 1.
+     `validate` must turn it into a mechanism and a code path, or reject it ([below](#validate)); it never reaches `approved` as an investigation.
 6. Print the queue ordered by `composite`.
 7. When **no** candidate cleared and the route rule was the filter that removed the most spans, print the five busiest non-matching span names with `n`, `avg_ms`, and errors, then `Needs you: set routes / exclude_routes (suggested values)`.
    Name a span you suspect is foreign (a span from another repo's instrumentation, or a different `service.name`) as an `exclude_routes` suggestion; never write the config yourself.
@@ -60,15 +63,23 @@ Never propose a change to a `critical` or `data` path without marking `risk` 0 o
 ## Validate
 
 1. Re-run `metric.query` over a window that does not overlap the baseline window and ends before now; use the previous `window_hours` before the baseline's `from`.
-2. The signal must reproduce: the second value within the baseline's noise band, and the same direction of difference from the service's other routes. Otherwise `bus.mjs --apply --to rejected --reason "did not reproduce: <values>"`.
-   Judge the two unchanged windows against each other with `judge.mjs` (an A/A check, per-bucket `samples` for both). Anything but `NEUTRAL` means the metric drifts on its own, so it cannot show a change: `--to rejected --reason "unstable: A/A <verdict> <effect> %"`.
-3. Look at the shape before the mechanism. Stable bucket averages prove nothing about a fixed cost (110 000 samples average out whatever the spread). Instead:
+2. The signal must reproduce: the second value within the baseline's noise band, and the same direction of difference from the service's other routes.
+   Otherwise `bus.mjs --apply --to rejected --reason "did not reproduce: <values>"`.
+   Judge the two unchanged windows against each other with `judge.mjs` (an A/A check, per-bucket `samples` for both).
+   Anything but `NEUTRAL` means the metric drifts on its own, so it cannot show a change: `--to rejected --reason "unstable: A/A <verdict> <effect> %"`.
+3. Look at the shape before the mechanism.
+   Stable bucket averages prove nothing about a fixed cost (110 000 samples average out whatever the spread).
+   Instead:
    - Count requests by speed band with `countIf` (under 5 ms, under 50 ms, under 300 ms, under 1 s, over 2 s): a fast mode that holds only a few percent of requests means the fast path is not engaged.
    - Group by one dimension (`url.path`, region, tenant): a split where one value is fast and the rest slow usually names the mechanism.
    - Pull one slow trace and list its spans: a single root span with no children means the time is unobserved, which is a `measurable` gap to record, not a mechanism.
-   - A cause named inside one span (a database statement, an external call) needs a measurement that isolates it from the other work in that span, such as `EXPLAIN (ANALYZE, TRIGGER)` or the cause run alone. A span's total time cannot separate a trigger from a commit wait. Without that measurement, set `confidence` to at most 3 and name the missing measurement in the record's hypothesis.
-4. Locate the code path the hypothesis names; for an investigation, find one (the handler, then what it calls) and rewrite the hypothesis around it. If none is found, or the mechanism contradicts the code, `rejected` with that reason.
-5. Run `Skill("confidence", "analysis …")` and `Skill("critical", "analysis …")` on the hypothesis. A `critical` finding that names a failure mode in the taxonomy and is not answered → `rejected`.
+   - A cause named inside one span (a database statement, an external call) needs a measurement that isolates it from the other work in that span, such as `EXPLAIN (ANALYZE, TRIGGER)` or the cause run alone.
+     A span's total time cannot separate a trigger from a commit wait.
+     Without that measurement, set `confidence` to at most 3 and name the missing measurement in the record's hypothesis.
+4. Locate the code path the hypothesis names; for an investigation, find one (the handler, then what it calls) and rewrite the hypothesis around it.
+   If none is found, or the mechanism contradicts the code, `rejected` with that reason.
+5. Run `Skill("confidence", "analysis …")` and `Skill("critical", "analysis …")` on the hypothesis.
+   A `critical` finding that names a failure mode in the taxonomy and is not answered → `rejected`.
    A `confidence` score below 70 % leaves the record `proposed`: print the measurements that would raise it under `Needs you:`; never move it to `validated`.
 6. Re-score `evidence` and `confidence`, set the record's baseline to the **second window's** values when they differ from the first by more than the noise band (take the more conservative), then `--to validated`.
 

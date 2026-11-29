@@ -38,7 +38,8 @@ echo '{"scores":{...},"risk_class":"api","autonomy":{...},"streak":3}' | node ${
 
 `AUTO` needs all of these; the first failure is the reason printed:
 
-1. `improve.yml` has an `autonomy:` block. **Unset means every hypothesis is HUMAN.**
+1. `improve.yml` has an `autonomy:` block.
+   **Unset means every hypothesis is HUMAN.**
 2. The risk class is not `critical` or `data`.
 3. Every score is at or above its `autonomy.floors.<score>`.
 4. `composite ≥ autonomy.min_composite`.
