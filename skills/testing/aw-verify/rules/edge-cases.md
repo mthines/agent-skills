@@ -46,7 +46,7 @@ Every row has the shape `EC-n [kind:target] <Class> — <probe> → <expected gr
 - EC-3 (applies to: AC-2) [api:POST /api/exports] Idempotency — send the same request twice with one Idempotency-Key → one export row, the second call returns the first call's id
 ```
 
-A `[telemetry:]` row also names the failure row whose window shows its signal: `EC-6 (pairs with: EC-2) [telemetry:export.create] Error path — … → span status ERROR, http.response.status_code 403`.
+A `[telemetry:]` row also names the row whose window shows its signal: `EC-6 (pairs with: EC-2) [telemetry:export.create] Error path — … → span status ERROR, http.response.status_code 403`. A Privacy row reads every probe's window, success paths included, so it pairs with `all`.
 
 In `intent.md` the rows sit in the matrix table (`| ID | Class | Probe | Applies to | Expected graceful outcome |`), with the tag at the start of the Probe cell.
 IDs are never renumbered: the brief, `checks.yaml`, `edge-specs.md`, `probes.jsonl`, and the report join on them.
@@ -78,12 +78,12 @@ For every input, state, and dependency the change touches, pick the rows that ap
 | worker | Poison message | A message that can never succeed → bounded retries, then dead-lettered or skipped with an error log; the queue keeps moving |
 | worker | Ordering | Two messages for one entity out of order → the final state is the newer one |
 | worker | Timeout | The job is killed mid-run → the next run resumes or restarts cleanly; no lock or lease left held |
-| any | Compatibility | Old code reading data the new code wrote (the mixed-version window of a rolling deploy), an old client sending the old request shape, the flag off behaving exactly like the base branch, a migration applied and then rolled back |
+| any | Compatibility | A migration applied, rolled back, and applied again, each step exiting 0 with the old read path still answering; with the flag off, every acceptance spec's `(base: …)` clause holds (this extends the Permissions flag-off row — one row, not two; an old client's request shape stays in Contract & shape) |
 | telemetry | Error path | Each failure row above records its error: span status ERROR with the error attribute, a 4xx/5xx `http.response.status_code`, an error log tied to the trace |
 | telemetry | Orphan span | A rejected or aborted request leaves no unended span and no child span without its parent |
 | telemetry | Privacy | The probe's window holds no token, credential, email address, or customer-entered text in span attributes, log bodies, or web events; identifiers are the internal IDs the repo's rules name |
 
-A `[telemetry:]` row is never probed on its own: its `(pairs with: EC-n)` names the failure row it rides on, and `telemetry-verify` reads it from that row's window.
+A `[telemetry:]` row is never probed on its own: its `(pairs with: EC-n)` names the row it rides on (`all` for Privacy), and `telemetry-verify` reads it from that window.
 
 ## Graceful
 
@@ -95,7 +95,7 @@ A row's expected outcome is graceful when:
 | api | A 4xx (not a 5xx) for bad input, a body naming the field or reason, and no side effect from a rejected request |
 | worker | Exactly one effect per logical message, bounded retries, a failure that is logged and does not block the queue |
 | telemetry | The failure is visible in the trace as an error, every span the request opened is ended, and nothing the Privacy row names is recorded |
-| any (Compatibility rows) | The old reader, the old client, and the flag-off path behave as on the base branch; a rolled-back migration leaves data the old code reads |
+| any (Compatibility rows) | The migration round trip exits 0 at every step and the old read path still answers; the flag-off path shows each spec's `(base: …)` behaviour |
 
 ## Choosing rows
 
@@ -144,11 +144,12 @@ Auth comes from `.agents/aw/notes.md` or the repo's README, never from a token p
 
 ## Not covered by the matrix yet
 
-Two kinds of check are deliberately not classes yet; route them as the table says, and add the class when its trigger fires.
+Three kinds of check are deliberately not classes yet; route them as the table says, and add the class when its trigger fires.
 
 | Kind | Today | Add a class when |
 | --- | --- | --- |
 | Performance budget (query count per request, p95, bundle size, render count) | An `api:` or `telemetry:` acceptance criterion, per `intent.md`'s Coverage table; never an `EC-n` row, because a row only passes or fails | a criterion needs a measured base-vs-branch number |
+| The mixed-version window of a rolling deploy (old code reading data the new code wrote) | Nothing: probes run only against the branch's stack | a deploy incident is traced to old pods reading new data |
 | A guardrail's "Keep unchanged" interface | The guardrail's `Failure` row breaks its dependency; nothing runs the interface on base and branch | a regression is traced to an interface a guardrail named but nothing probed |
 
 ## Edge rows stay local
