@@ -206,9 +206,9 @@ Then select:
 
 ## Step 5: Write each selected idea as an intent spec
 
-An out-of-bounds spec is an ordinary intent spec — the same fields, no new syntax — with three conventions:
+An out-of-bounds spec is an ordinary intent spec — the same fields, no new syntax — with four conventions:
 
-1. Its title starts with `Out of bounds:`.
+1. Its title starts with `Out of bounds:` and ends with its edge-case ID in parentheses: `## Spec 4: Out of bounds: dismiss a pending question, then keep chatting (EC-5)`.
 2. Its plain steps reach the pending state; then the move is a `[must-follow]` step; then the keep-going step is a second `[must-follow]` step.
 3. Every `**Expected:**` item is a recovery outcome from this table, made concrete for the change — never a design choice the author cannot know.
 
@@ -220,6 +220,16 @@ An out-of-bounds spec is an ordinary intent spec — the same fields, no new syn
 | One action, one effect | The answer appears once in the thread, not twice. |
 | Views agree | After the reload, the card shows the same state it showed before the reload. |
 
+4. Its edge-case ID joins the one `EC-n` matrix that the brief and `aw-verify` share (`aw-verify`'s `rules/edge-cases.md`), so `aw-verify` reuses the spec instead of writing its own for the same move:
+
+| Exists in the branch | Number from | Also write |
+| --- | --- | --- |
+| `.agent/{branch}/verify/intent.md` | its highest `EC-n`, plus 1 | one matrix row per spec: `\| EC-n \| Out of bounds: <move> \| [ui:<Start route>] <trigger> \| <the AC it stresses, or —> \| <first **Expected:** item> \|` |
+| `.agent/{branch}/plan.md` with `## Edge Cases`, and no `intent.md` | its highest `EC-n`, plus 1 | nothing: `aw-verify` copies the spec into its matrix by its title |
+| Neither | `EC-1` | nothing |
+
+Never renumber an existing `EC-n`, and never reuse one for a different move.
+
 ```markdown
 ❌ WRONG — asserts a design choice, and stops at the interruption
 ## Spec 3: Out of bounds: dismiss the question
@@ -230,7 +240,7 @@ An out-of-bounds spec is an ordinary intent spec — the same fields, no new syn
 - A toast says "Question dismissed".
 
 ✅ RIGHT
-## Spec 3: Out of bounds: dismiss a pending question, then keep chatting
+## Spec 3: Out of bounds: dismiss a pending question, then keep chatting (EC-1)
 **Changed:** the question card in an Agent0 thread
 **Start:** /agent0
 **Preconditions:**
@@ -249,7 +259,7 @@ They are graded like every intent spec; a failing one is `red`, because the chan
 
 ## Step 6: Report
 
-`author` adds one line to its report: `brainstorm: <mode> — <N> ideas, <M> specs (<title> · <tier>; <title> · <tier>), <K> below high not written`, or the `skipped` line from [When it runs](#when-it-runs).
+`author` adds one line to its report: `brainstorm: <mode> — <N> ideas, <M> specs (<EC-n> <title> · <tier>; <EC-n> <title> · <tier>), <K> below high not written`, or the `skipped` line from [When it runs](#when-it-runs).
 
 ## Hard rules
 
@@ -257,6 +267,7 @@ They are graded like every intent spec; a failing one is `red`, because the chan
 - **`fan-out` dispatches exactly 6 sub-agents** — five generators in one message, then one judge — and none of them dispatches.
 - **Decide the mode from capabilities**, never from a tool name and never by attempting a dispatch.
 - **Generators get no tools and no file paths**; the framing, the pending states, the baseline moves, and the diff excerpt are inlined.
+- **Every out-of-bounds spec carries an `EC-n`** from the shared matrix (Step 5, convention 4), never a private numbering.
 - **Severity caps the out-of-bounds specs, not a count** — the `ignore`, `dismiss`, and `reload` floor for a pending user decision, then every `critical` or `high` candidate, one per move — each ending in a keep-going step, each `**Expected:**` item a recovery outcome.
 - **Never ask the user a question** — `create-pr`, `review-loop`, and automations call `author` with nobody to answer.
 - **Never reach a pending state through a non-deterministic step**; seed it under `**Preconditions:**`.

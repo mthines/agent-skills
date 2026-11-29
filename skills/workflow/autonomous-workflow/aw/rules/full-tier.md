@@ -30,6 +30,7 @@ The brief says what done looks like and what must not change — never how to bu
 3. **Read `corrections.md` (autonomous-workflow `rules/`)** in full — C1 shapes the brief; the rest shape the work.
 4. **Read only what the brief needs:** the ticket, the repo's `CLAUDE.md`, and enough code to name the test commands and the likely starting files — at most 10 tool calls, no sub-agents, no design.
 5. **Write the brief and checks:** `Skill("aw-create-plan")`. Requirements come from `brief.md` when step 2 wrote one (its restatement, `Out of scope (non-goals)` as Guardrails, `Success criteria` as acceptance criteria, `Constraints`), else from the user and the ticket; Guardrails come from the user, the ticket, and the repo's docs — never from a design you guessed.
+   When the request, ticket, or File Changes give an edge case a concrete trigger (a write endpoint, a queue consumer, a case the ticket names), `aw-create-plan` writes it as an `EC-n` row in `## Edge Cases` and seals a command-decidable one as an `EC-n` check (its `rules/extended-sections.md` § Edge Cases).
    When the task adds or changes a span, metric, log, or web event, add one acceptance criterion prefixed `telemetry:` that names the signal and the attributes that prove the behaviour — `AC-4 telemetry: checkout.submit span with order.id; ERROR status on decline`. `aw-create-plan` seals it as a `kind: judge` check, which Step 4 grades.
 6. **Validate deterministically:**
 
@@ -38,7 +39,7 @@ The brief says what done looks like and what must not change — never how to bu
    grep -cE '^## (Task|Requirements|Guardrails|Acceptance Criteria|Turn Cap|File Changes)' "$D/plan.md"   # 6
    grep -cE '^- \[ \] AC-[0-9]+' "$D/plan.md"; grep -c '^- id: AC-' "$D/checks.yaml"                    # equal
    test -f "$D/checks.lock" && echo sealed
-   wc -l < "$D/plan.md"                                                                                   # ≤ 60
+   wc -l < "$D/plan.md"                                                                                   # ≤ 60, plus ≤ 6 EC rows
    ```
 
    Every `[user-stated]` requirement is covered by an AC, no `run:` holds an unfilled placeholder, and no Guardrail forbids something a requirement or AC needs.
@@ -51,10 +52,10 @@ The brief says what done looks like and what must not change — never how to bu
    `<M>` is the number of checks. A user constraint that forbids the PR replaces the PR clause with `a line starting "PR: none —" is printed`. Follow it with: `Paste this line to let the session drive itself to done hands-off; the run continues normally if you do not.`
 
 ```text
-✗ Wrong — a 160-line plan with edge cases, an approach, and "Keep markSessionExpired unchanged":
+✗ Wrong — a 160-line plan with guessed edge cases, an approach, and "Keep markSessionExpired unchanged":
   a guessed design turned into a hard limit, and the worker followed it into a defect
 ✓ Right — Task, stated Requirements, sourced Guardrails, outcome ACs with sealed checks, Turn Cap,
-  starting files; then start working
+  starting files, and only the EC rows the request or files trigger; then start working
 ```
 
 ## Step 2 — Work here until the checks pass

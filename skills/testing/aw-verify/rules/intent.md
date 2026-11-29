@@ -10,13 +10,14 @@ tags:
 
 # Intent
 
-Phase 1 produces three files, all tested against by later phases:
+Phase 1 produces four files, all tested against by later phases:
 
 | File | Holds |
 | --- | --- |
 | `.agent/{branch}/verify/intent.md` | Acceptance criteria with surfaces, the edge-case matrix, open questions |
 | `.agent/{branch}/specs.md` | One intent spec per `ui:` acceptance criterion — shared with `/aw` and `ui-verify` |
-| `.agent/{branch}/verify/edge-specs.md` | One intent spec per applicable `ui:` edge case — local only |
+| `.agent/{branch}/verify/edge-specs.md` | One intent spec per applicable `[ui:]` edge row — local only |
+| `.agent/{branch}/verify/edge-specs.api.md` | One request spec per applicable `[api:]` or `[worker:]` edge row ([`edge-cases.md`](./edge-cases.md#api-and-worker-specs)) — local only |
 
 A vague criterion here becomes a vague verdict later.
 
@@ -134,25 +135,17 @@ End each spec's `**Changed:**` line with `(base: …)` and give its `**Expected:
 
 ## Step 5 — Build the edge-case matrix
 
-For every input, state, or dependency the feature touches, pick the rows that apply.
-Mark the rest `n/a` with a one-line reason; never drop them silently.
+The classes, the row format, and what graceful means per surface are in [`edge-cases.md`](./edge-cases.md); read it now.
 
-| Class | Probes |
-| --- | --- |
-| Empty | No data, empty list, empty string, whitespace only, zero results for the time range |
-| Size | One item, exactly the page limit, limit + 1, 10× typical, a 5 000-character string |
-| Content | Unicode / emoji / RTL, `<script>` and HTML, SQL and query-language metacharacters, leading/trailing spaces, duplicate names |
-| Numbers & time | 0, negative, max int, decimal where int expected, a future time range, a range spanning a DST change |
-| State | Reload mid-flow, back/forward, deep link to a deleted or foreign entity, two tabs editing one entity, stale cache after an edit |
-| Concurrency | Double submit, rapid toggle, navigating away during a request; for anything a page does on its first render, N parallel requests on a fresh session minted out of band (a browser login already renders the landing page, often twice) |
-| Failure | Backend 500, 403, timeout, offline (block the route), malformed response; one row per guardrail in the brief, breaking the dependency it names |
-| Permissions | Read-only member, feature flag off, another tenant's entity ID |
-| Viewport & input | 375 px width, keyboard-only path, 200 % zoom |
+1. **Start from what exists.** Copy every `EC-n` row from the brief's `## Edge Cases` (source 1) verbatim, with its ID and tag, and every `Out of bounds:` spec `ui-verify author` already published with an `EC-n` title. Never renumber or reword them.
+2. **Add only the gaps.** For every input, state, and dependency the change touches, on every surface in the Coverage table (`ui:`, `api:`, `worker:`, `telemetry:`), take each class from `edge-cases.md` that is reachable and not yet a row; number new rows after the highest existing `EC-n`.
+3. **Mark the rest `n/a`** with a one-line reason under `## Not applicable`; never drop a class silently.
+4. **Write the specs**: each `[ui:]` row into `edge-specs.md` as an intent spec (same header, titles `## Spec N: EC-n — …`, each `**Expected:**` item the row's graceful outcome, the interruption step `[must-follow]`); each `[api:]` and `[worker:]` row into `edge-specs.api.md` in the request/expect/no-side-effect form of [`edge-cases.md` § API and worker specs](./edge-cases.md#api-and-worker-specs). A `[telemetry:]` row gets no spec of its own: it rides on the row it pairs with.
 
-**Graceful** means: no uncaught console error, no blank screen or error boundary, a message a user can act on, no data loss, recovery without a reload, and a 4xx (not a 5xx) for bad input.
-
-Write each applicable `ui:` row as an intent spec in `edge-specs.md` (same header, titles `## Spec N: EC-n — …`).
-Each `**Expected:**` item is the row's graceful outcome, stated as something observable; the interruption step is `[must-follow]`.
+```text
+✗ brief has EC-1..EC-3 → Step 5 builds a fresh matrix EC-1..EC-9 with different probes   # the brief's IDs now name other rows
+✓ brief has EC-1..EC-3 → copied verbatim; gaps added as EC-4..EC-7; EC-2's api row specced in edge-specs.api.md
+```
 
 ## Step 6 — Publish the criteria on the PR
 
@@ -247,8 +240,9 @@ Intent source: /aw brief | PR + ticket | diff only
 
 ## Edge-case matrix
 | ID | Class | Probe | Applies to | Expected graceful outcome |
-| EC-1 | Empty | No channels configured | AC-1 | Empty state with a create action |
-| EC-9 | Failure | PUT /api/notification-settings → 500 | AC-2 | Inline error, toggles keep their values |
+| EC-1 | Empty | [ui:/settings/notifications] No channels configured | AC-1 | Empty state with a create action |
+| EC-2 | Rejected write | [api:PUT /api/notification-settings] Unknown channel id | AC-2 | 400 naming `channelId`; no settings row changed |
+| EC-9 | Failure | [ui:/settings/notifications] PUT /api/notification-settings → 500 | AC-2 | Inline error, toggles keep their values |
 
 ## Not applicable
 - Permissions: the diff touches no authorization code.
@@ -262,6 +256,8 @@ Intent source: /aw brief | PR + ticket | diff only
 - Re-deriving criteria when `/aw` wrote a brief. **Fix:** Step 1 source 1; copy the `AC-{n}` items.
 - Deriving criteria from the diff alone when a ticket exists. **Fix:** the diff shows what changed, not what was wanted.
 - An edge case with no expected outcome. **Fix:** every row states the graceful result, so Phase 3 has an oracle.
+- Rebuilding the matrix when the brief already has `EC-n` rows. **Fix:** Step 5.1; copy them, then add gaps.
+- A backend change with only `[ui:]` rows. **Fix:** Step 5.2 covers every surface in the Coverage table; an endpoint or job gets its `[api:]` or `[worker:]` rows.
 - Verifying the base branch because a worktree was already open. **Fix:** Step 2's grep is mandatory.
 - An AC every run would pass: absence only, an attribute, a state reached but never checked. **Fix:** Step 3b test 3; write the positive outcome and the `(base: …)` clause.
 - A claim about performance, security, or an event, covered only by a UI screenshot. **Fix:** the Coverage table; add an `api:` or `telemetry:` criterion.

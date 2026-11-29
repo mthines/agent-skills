@@ -16,6 +16,7 @@ The Core brief (Task, Requirements, Guardrails, Acceptance Criteria, Turn Cap, F
 - [Rule](#rule)
 - [Trigger table](#trigger-table)
 - [Section templates](#section-templates)
+- [Edge Cases](#edge-cases)
 - [Validation](#validation)
 
 ## Rule
@@ -43,7 +44,7 @@ N/A
 | `## Background & Context` | The why is not obvious from `## Task`, or the domain is unfamiliar to a cold reader |
 | `## Technical Approach` | The task spans 3+ components or packages, or the approach is not obvious from File Changes |
 | `## Patterns to Follow` | The change must match a convention the executor would not infer from the files it edits |
-| `## Edge Cases` | Error or edge cases exist that the Acceptance Criteria do not pin down |
+| `## Edge Cases` | The request, ticket, `brief.md`, or a Guardrail names an edge case, or a File Changes path is an endpoint, handler, or job an `aw-verify` `rules/edge-cases.md` class applies to — and the Acceptance Criteria do not already pin it down |
 | `## API / Interfaces` | A public interface, type signature, or config shape is defined or changed |
 | `## Existing Code Survey` | File Changes has ≥ 1 `create` row (any tier — rule #10) |
 | `## Tests` | Test design needs specific fixtures or a non-default strategy beyond the Acceptance Criteria |
@@ -87,8 +88,7 @@ flowchart LR
 
 ## Edge Cases
 
-| Edge Case | Handling |
-| --------- | -------- |
+- EC-{n} (applies to: AC-{m}) [{kind}:{target}] {Class} — {probe} → {expected graceful outcome}
 
 ## Tests
 
@@ -111,6 +111,41 @@ flowchart LR
 
 A `BUILD NEW` verdict is valid only when the "Searched for" cell lists the searches that came back empty.
 
+## Edge Cases
+
+The classes, the row format, and what graceful means per surface live in `aw-verify`'s `rules/edge-cases.md` (`${AW_VERIFY_DIR:-$HOME/.claude/skills/aw-verify}/rules/edge-cases.md`); read it before writing a row.
+`aw-verify` copies these rows verbatim into its matrix and probes each one, so a row written here is built and tested in the first pass instead of found in Phase 3.
+
+1. **Trigger:** write a row only when its trigger is concrete — the request, ticket, `brief.md`, or a Guardrail names the case, or a File Changes path is the endpoint, handler, or job the class applies to (a write endpoint → Idempotency or Rejected write; a queue consumer → Duplicate delivery or Poison message). A class with no trigger is left to `aw-verify`; never list it as `n/a` here.
+2. **Cap:** at most 6 rows. Rank by the failure the user would hit first; the rest are Phase 3's.
+3. **n/a with a reason:** a class the request explicitly raises but the change cannot reach is one line, `- n/a {Class} — {reason}`, so `aw-verify` does not re-add it.
+4. **Surface tag:** every row carries `[ui:<route>]`, `[api:<METHOD path>]`, `[worker:<component>]`, or `[telemetry:<span>]`, and `(applies to: AC-{m})` names the criterion it stresses.
+5. **Checkable rows become checks:** a row a command can decide (an API status and a row count, a job run twice and a count) also gets an `EC-{n}` entry in `checks.yaml`, `kind: command`, with `requirement:` the R its AC covers. A row only a browser or a live backend can decide stays a row; `aw-verify` probes it.
+6. **Never an AC:** an edge row stays `EC-{n}`; promoting it to `AC-{n}` publishes it on the PR, where only what the change must do belongs.
+
+```markdown
+<!-- ✗ Wrong — free-form, no surface, no oracle, and a guess the request never raised -->
+| Edge Case | Handling |
+| Network flakiness | Retry |
+
+<!-- ✓ Right — a concrete trigger (the ticket says "exports are retried by the queue"), a tag, an outcome -->
+- EC-1 (applies to: AC-2) [worker:export-runner] Duplicate delivery — the same export.requested message twice → one file in the bucket, one exports row
+- EC-2 (applies to: AC-1) [api:POST /api/exports] Rejected write — a bucket not on the allowlist → 403 naming the bucket; no exports row
+- n/a Pagination — the endpoint returns one export, never a list
+```
+
+```yaml
+# checks.yaml — EC-2 is decidable by a command, so it is sealed with the ACs
+- id: EC-2
+  requirement: R1
+  ears: "When an export targets a bucket not on the allowlist, POST /api/exports shall return 403 and write no exports row"
+  kind: command
+  setup: none
+  run: "go test ./internal/export -run TestExportRejectedBucketWritesNothing -count=1"
+  expect: "exit 0"
+  status: pending
+```
+
 ## Validation
 
 Check only the sections that are present:
@@ -120,6 +155,7 @@ Check only the sections that are present:
 | Decisions | Every row has a non-empty Rationale cell (`confidence(plan)` rule #6) |
 | Implementation Order | Steps are numbered and each names a file |
 | Existing Code Survey | Present whenever a `create` row exists; every row lists concrete searches |
+| Edge Cases | At most 6 `EC-{n}` rows, each with `(applies to: AC-{m})`, a `[kind:target]` tag, a probe, and an expected outcome; every `EC-{n}` id in `checks.yaml` names a row here |
 | Technical Approach | Specific enough to implement cold; no pinned function bodies |
 | Risks | Every row has likelihood, impact, and mitigation |
 | Progress Log | Every entry starts with `[YYYY-MM-DDTHH:MM:SSZ]` (rule #7) |

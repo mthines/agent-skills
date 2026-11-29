@@ -1,0 +1,26 @@
+# FIXTURE: edge-brief.md checks with an orphan EC-9 that names no ## Edge Cases row.
+# Expected: rule#11 ID-sync fails.
+- id: AC-1
+  requirement: R1
+  ears: "When a workspace exports to an allowlisted bucket, the system shall return 201 with the export id"
+  kind: command
+  setup: none
+  run: "go test ./internal/export -run TestExportAllowed -count=1"
+  expect: "exit 0"
+  status: pending
+- id: AC-2
+  requirement: R1
+  ears: "When an export is requested, the runner shall write one file to the bucket"
+  kind: command
+  setup: none
+  run: "go test ./internal/export -run TestRunnerWritesOneFile -count=1"
+  expect: "exit 0"
+  status: pending
+- id: EC-9
+  requirement: R1
+  ears: "When an export targets a bucket not on the allowlist, POST /api/exports shall return 403 and write no exports row"
+  kind: command
+  setup: none
+  run: "go test ./internal/export -run TestExportRejectedBucketWritesNothing -count=1"
+  expect: "exit 0"
+  status: pending

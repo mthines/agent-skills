@@ -113,14 +113,15 @@ Never put a CSS selector, `nth-child`, or XPath in any field, and never a creden
 ### Out-of-bounds specs
 
 An out-of-bounds spec covers a user who leaves the happy path while the changed component is waiting on something.
-It uses the same fields as any intent spec — no new syntax — with three conventions, owned by [`out-of-bounds.md § Step 5`](./out-of-bounds.md#step-5-write-each-selected-idea-as-an-intent-spec):
+It uses the same fields as any intent spec — no new syntax — with four conventions, owned by [`out-of-bounds.md § Step 5`](./out-of-bounds.md#step-5-write-each-selected-idea-as-an-intent-spec):
 
-1. The title starts with `Out of bounds:`.
+1. The title starts with `Out of bounds:` and ends with its edge-case ID, `(EC-n)`.
 2. Plain steps reach the pending state; the interruption is a `[must-follow]` step; the keep-going step after it is a second `[must-follow]` step.
 3. Every `**Expected:**` item is a recovery outcome — the user can continue, the pending item has one clear state, nothing is lost silently, one action has one effect, or views agree — never a design choice.
+4. The `EC-n` comes from the shared edge-case matrix (`aw-verify`'s `rules/edge-cases.md`), numbered after the highest one in the branch's `intent.md` or brief.
 
 ```markdown
-## Spec 3: Out of bounds: reload while a question is pending, then answer it
+## Spec 3: Out of bounds: reload while a question is pending, then answer it (EC-2)
 **Changed:** the question card in an Agent0 thread (base: the card is lost on reload)
 **Start:** /agent0
 **Preconditions:**

@@ -1370,7 +1370,9 @@ const renderReport = (payload) => {
   const checksInSync = (plan, checks) => {
     const planIds = sh(`awk '/^## Acceptance Criteria/{f=1;next} /^###? /{f=0} f' "${plan}" | grep -oE 'AC-[0-9]+' | sort -u`).split("\n").filter(Boolean);
     const checkIds = sh(`grep -oE '^- id: AC-[0-9]+' "${checks}" | grep -oE 'AC-[0-9]+' | sort -u`).split("\n").filter(Boolean);
-    return planIds.length > 0 && JSON.stringify(planIds) === JSON.stringify(checkIds);
+    const edgeIds = new Set(sh(`awk '/^## Edge Cases/{f=1;next} /^###? /{f=0} f' "${plan}" | grep -oE '^- EC-[0-9]+' | grep -oE 'EC-[0-9]+' || true`).split("\n").filter(Boolean));
+    const edgeCheckIds = sh(`grep -oE '^- id: EC-[0-9]+' "${checks}" | grep -oE 'EC-[0-9]+' || true`).split("\n").filter(Boolean);
+    return planIds.length > 0 && JSON.stringify(planIds) === JSON.stringify(checkIds) && edgeCheckIds.every((id) => edgeIds.has(id));
   };
   const fx = join(REPO_ROOT, "scripts/eval/fixtures/plans");
   const valid = join(fx, "valid-core.md");
@@ -1387,6 +1389,8 @@ const renderReport = (payload) => {
   s.check("rule#10: modification-only plan passes vacuously", existingCodeSurveyPasses(join(fx, "empty-ac.md")));
   s.check("rule#11: in-sync checks.yaml passes", checksInSync(valid, join(fx, "checks-valid.yaml")));
   s.check("rule#11: drifted checks.yaml fails", !checksInSync(valid, join(fx, "checks-drifted.yaml")));
+  s.check("rule#11: an EC-n check that names a plan ## Edge Cases row passes", checksInSync(join(fx, "edge-brief.md"), join(fx, "checks-ec-valid.yaml")));
+  s.check("rule#11: an orphan EC-n check fails", !checksInSync(join(fx, "edge-brief.md"), join(fx, "checks-ec-orphan.yaml")));
 
   // G130: the executor's bail greps, extracted and run — a grep that rejects a valid plan stops every Full run.
   const EXE = read("skills/workflow/autonomous-workflow/templates/aw-executor.agent.md");
