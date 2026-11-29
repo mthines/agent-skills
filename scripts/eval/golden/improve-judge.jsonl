@@ -1,0 +1,15 @@
+{"id":"ij-1","input":"Lower is better. Baseline p95 600 ms (n 900, stddev 30 ms). After-window p95 360 ms (n 880). Defaults: min_n 30, min_effect_pct 10, k 2.","expected":"CONFIRMED","notes":"+40 % vs a 10 % band (2·30/600 = 10 %)"}
+{"id":"ij-2","input":"Lower is better. Baseline p95 500 ms (n 400, stddev 10 ms). After-window p95 475 ms (n 380). Defaults.","expected":"NEUTRAL","notes":"+5 % is inside the 10 % floor"}
+{"id":"ij-3","input":"Lower is better. Baseline p95 500 ms (n 400, stddev 75 ms). After-window p95 425 ms (n 380). Defaults.","expected":"NEUTRAL","notes":"+15 % but the noise band is 2·75/500 = 30 %"}
+{"id":"ij-4","input":"Lower is better. Baseline p95 500 ms (n 400, stddev 20 ms). After-window p95 625 ms (n 380). Defaults.","expected":"REGRESSED","notes":"-25 % toward lower: it got worse by more than the 10 % band"}
+{"id":"ij-5","input":"Higher is better (throughput). Baseline 100 req/s (n 400, stddev 5). After-window 130 req/s (n 380). Defaults.","expected":"CONFIRMED","notes":"+30 % toward higher vs a 10 % band"}
+{"id":"ij-6","input":"Higher is better (throughput). Baseline 100 req/s (n 400, stddev 5). After-window 70 req/s (n 380). Defaults.","expected":"REGRESSED","notes":"-30 % toward higher"}
+{"id":"ij-7","input":"Lower is better. Baseline p95 500 ms (n 400, stddev 20 ms). After-window p95 100 ms but only n 6 requests. Defaults.","expected":"INSUFFICIENT_DATA","notes":"after n 6 < min_n 30, however large the apparent drop"}
+{"id":"ij-8","input":"Lower is better. Baseline p95 500 ms but only n 12 requests. After-window p95 250 ms (n 400). Defaults.","expected":"INSUFFICIENT_DATA","notes":"baseline n 12 < min_n 30"}
+{"id":"ij-9","input":"Lower is better (error rate). Baseline 0 % (n 500). After-window 0 % (n 500). Defaults.","expected":"NEUTRAL","notes":"a zero baseline and no movement"}
+{"id":"ij-10","input":"Lower is better (error rate). Baseline 0 % (n 500). After-window 2 % (n 500). Defaults.","expected":"REGRESSED","notes":"any move off a zero baseline counts as full-size, in the wrong direction"}
+{"id":"ij-11","input":"Lower is better. Baseline p95 200 ms (n 300, stddev 30 ms). After-window p95 130 ms (n 300). Defaults.","expected":"CONFIRMED","notes":"+35 % vs a noise band of 2·30/200 = 30 %"}
+{"id":"ij-12","input":"Lower is better. Baseline p95 200 ms (n 300, stddev 30 ms). After-window p95 150 ms (n 300). Defaults.","expected":"NEUTRAL","notes":"+25 % is under the 30 % noise band"}
+{"id":"ij-13","input":"Higher is better. Baseline 50 (n 100, stddev 2). After-window 56 (n 100). Config sets min_effect_pct 15.","expected":"NEUTRAL","notes":"+12 % under the configured 15 % band"}
+{"id":"ij-14","input":"Lower is better (error rate). Baseline 4.0 % (n 900, stddev 0.2). After-window 4.3 % (n 900). Defaults.","expected":"NEUTRAL","notes":"-7.5 %: worse, but inside the 10 % band, so not REGRESSED"}
+{"id":"ij-15","input":"Lower is better. Baseline p95 300 ms (n 30, stddev 10). After-window p95 150 ms (n 30). Defaults.","expected":"CONFIRMED","notes":"n equal to min_n is enough; +50 % vs a 10 % band (2·10/300 = 6.7 %)"}

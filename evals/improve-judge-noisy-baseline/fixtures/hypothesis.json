@@ -1,0 +1,9 @@
+{
+  "id": "api-orders-p95-1",
+  "hypothesis": "cache the tenant lookup in GET /orders; about 40 % of its p95 is that query",
+  "metric": { "service": "api-gateway", "route": "GET /orders", "stat": "p95_ms", "direction": "down" },
+  "baseline": { "value": 500, "n": 400, "stddev": 75, "from": "2026-11-20T00:00:00Z", "to": "2026-11-21T00:00:00Z" },
+  "target": { "min_effect_pct": 10 },
+  "state": "deployed",
+  "deployed_at": "2026-11-22T10:00:00Z"
+}

@@ -94,6 +94,16 @@ export const SUITES = [
     choices: ["trigger", "skip"],
   },
   {
+    name: "improve-judge",
+    golden: "golden/improve-judge.jsonl",
+    // `## The verdict rule` owns the band arithmetic and the four verdicts. Excluded on purpose: `## After the verdict`,
+    // which says what the loop does next (retry, escalate) and would invite action reasoning into a measurement question.
+    rubric: { file: "skills/workflow/improve/rules/judge.md", section: "## The verdict rule" },
+    instruction: "You are `improve verify` judging one deployed hypothesis against its stored baseline. Using ONLY the rule below, pick the single verdict for the measurements. Reply with the verdict word alone.",
+    inputKey: "input", inputLabel: "Direction, baseline, after-window, and config",
+    choices: ["CONFIRMED", "NEUTRAL", "REGRESSED", "INSUFFICIENT_DATA"],
+  },
+  {
     name: "critical-depth",
     golden: "golden/critical-depth.jsonl",
     rubric: { file: "skills/quality/critical/rules/deep-mode.md", section: "## When to use deep" },
