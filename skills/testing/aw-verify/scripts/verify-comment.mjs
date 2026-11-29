@@ -301,7 +301,9 @@ export function checksReport(planMd, runs, { head = null, updated = "{{UPDATED}}
   // `pending` (run-checks.mjs --statuses for a check not yet run) is no run: the criterion stays ⬜.
   // An `EC-n` id is a sealed edge-case check (rules/edge-cases.md): never a criterion row, but its fail or skip still sets the verdict.
   const isEdge = (id) => /^EC-\d+$/.test(id);
-  const all = Object.fromEntries(Object.entries(runs || {}).map(([id, r]) => [id, typeof r === "string" ? { after: r, __bare: true } : r || {}]).filter(([, r]) => r.after !== "pending"));
+  const parsed = Object.entries(runs || {}).map(([id, r]) => [id, typeof r === "string" ? { after: r, __bare: true } : r || {}]);
+  const edgePending = parsed.filter(([id, r]) => isEdge(id) && r.after === "pending").map(([id]) => id);
+  const all = Object.fromEntries(parsed.filter(([, r]) => r.after !== "pending"));
   const norm = Object.fromEntries(Object.entries(all).filter(([id]) => !isEdge(id)));
   for (const [id, r] of Object.entries(all)) {
     if (!isEdge(id) && !acs.some((c) => c.id === id)) throw new Error(`refused: the brief has no criterion ${id}`);
@@ -324,9 +326,9 @@ export function checksReport(planMd, runs, { head = null, updated = "{{UPDATED}}
   const edgeSkipped = edgeIds("unsatisfiable");
   const proven = acs.length - failed.length - missing.length - skipped.length;
   const [verdict, headline] = failed.length ? ["❌ Not verified", `${failed.length} of ${acs.length} criteria failed their recorded run`]
-    : edgeFailed.length ? ["❌ Not verified", `${edgeFailed.length} edge-case ${edgeFailed.length === 1 ? "check" : "checks"} failed their recorded run`]
+    : edgeFailed.length ? ["❌ Not verified", `${edgeFailed.length} edge-case ${edgeFailed.length === 1 ? "check failed its" : "checks failed their"} recorded run`]
     : missing.length ? ["⛔ Blocked", `${missing.length} of ${acs.length} criteria have no recorded run`]
-    : skipped.length || blind.length || edgeSkipped.length ? ["⚠️ Verified with open items", `${proven} of ${acs.length} criteria proven by recorded test runs`]
+    : skipped.length || blind.length || edgeSkipped.length || edgePending.length ? ["⚠️ Verified with open items", `${proven} of ${acs.length} criteria proven by recorded test runs`]
     : ["✅ Verified", `${acs.length} of ${acs.length} criteria proven by recorded test runs`];
   const attention = [
     failed.length && `Failed: ${failed.join(", ")}.`,
@@ -334,6 +336,7 @@ export function checksReport(planMd, runs, { head = null, updated = "{{UPDATED}}
     skipped.length && `Not run on this machine: ${skipped.join(", ")}.`,
     edgeFailed.length && `Edge-case checks failed: ${edgeFailed.join(", ")}.`,
     edgeSkipped.length && `Edge-case checks not run: ${edgeSkipped.join(", ")}.`,
+    edgePending.length && `Edge-case checks with no recorded run: ${edgePending.join(", ")}.`,
     blind.length && `Passes on the base too, so the run does not show the change: ${blind.join(", ")}.`,
     byHand.length && `Recorded by hand, not run by the script: ${byHand.join(", ")}.`,
   ].filter(Boolean).join(" ") || "Nothing needs a human.";
@@ -349,7 +352,7 @@ export function checksReport(planMd, runs, { head = null, updated = "{{UPDATED}}
     "",
     `Checks-only run: each criterion is a command run on this branch, and on the base first where it can run there. ${attention}`,
     "",
-    `<sub>${head ? `\`${head.slice(0, 7)}\` · ` : ""}checks-only · ${failed.length} ${failed.length === 1 ? "finding" : "findings"} · updated ${updated}</sub>`,
+    `<sub>${head ? `\`${head.slice(0, 7)}\` · ` : ""}checks-only · ${failed.length + edgeFailed.length} ${failed.length + edgeFailed.length === 1 ? "finding" : "findings"} · updated ${updated}</sub>`,
     "",
     "<details><summary>Details</summary>",
     "",
@@ -1111,6 +1114,9 @@ function selfTest() {
     assert(edgeFail.verdict === "❌ Not verified" && /Edge-case checks failed: EC-2/.test(edgeFail.report), "checks-only: a failed EC-n check makes the verdict ❌");
     const edgeSkip = checksReport(plan, { "AC-1": "pass", "AC-2": "pass", "EC-2": "unsatisfiable" });
     assert(edgeSkip.verdict === "⚠️ Verified with open items" && /Edge-case checks not run: EC-2/.test(edgeSkip.report), "checks-only: an unsatisfiable EC-n check caps the verdict at ⚠️");
+    const edgePend = checksReport(plan, { "AC-1": "pass", "AC-2": "pass", "EC-2": "pending" });
+    assert(edgePend.verdict === "⚠️ Verified with open items" && /no recorded run: EC-2/.test(edgePend.report), "checks-only: a pending EC-n check caps the verdict at ⚠️");
+    assert(/· 1 finding ·/.test(edgeFail.report), "checks-only: a failed EC-n check counts in the footer's findings");
     threw = "";
     try { checksReport(plan, { "AC-1": "pass", "EC-2": "bogus" }); } catch (e) { threw = e.message; }
     assert(/EC-2 needs "after"/.test(threw), "checks-only: an EC-n check with an unknown after value is refused");
