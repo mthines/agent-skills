@@ -39,7 +39,7 @@ The brief says what done looks like and what must not change — never how to bu
    grep -cE '^## (Task|Requirements|Guardrails|Acceptance Criteria|Turn Cap|File Changes)' "$D/plan.md"   # 6
    grep -cE '^- \[ \] AC-[0-9]+' "$D/plan.md"; grep -c '^- id: AC-' "$D/checks.yaml"                    # equal
    test -f "$D/checks.lock" && echo sealed
-   wc -l < "$D/plan.md"                                                                                   # ≤ 60, plus ≤ 6 EC rows
+   wc -l < "$D/plan.md"                                                                                   # ≤ 60, plus the ## Edge Cases section
    ```
 
    Every `[user-stated]` requirement is covered by an AC, no `run:` holds an unfilled placeholder, and no Guardrail forbids something a requirement or AC needs.

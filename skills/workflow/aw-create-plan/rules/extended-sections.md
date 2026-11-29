@@ -24,7 +24,8 @@ The Core brief (Task, Requirements, Guardrails, Acceptance Criteria, Turn Cap, F
 1. Write an Extended section only when the tier is Full **and** its trigger below holds; the executor plans as it works, so a section that only restates what it would discover is noise.
 2. Omit an Extended section whose trigger does not hold — never write an empty heading, `N/A`, or `None`.
 3. Exception: `## Existing Code Survey` is required in every tier whenever File Changes has a `create` row (`confidence(plan)` rule #10).
-4. Place Extended sections after `## File Changes`, in the order of the trigger table.
+4. Exception: `## Edge Cases` is written in Lite and Full whenever its trigger holds, outside the brief's 60-line count ([§ Edge Cases](#edge-cases)).
+5. Place Extended sections after `## File Changes`, in the order of the trigger table.
 
 ```markdown
 <!-- ✗ Wrong — stubbed Extended section -->
@@ -119,8 +120,8 @@ The classes, the row format, and what graceful means per surface live in `aw-ver
 1. **Trigger:** write a row only when its trigger is concrete — the request, ticket, `brief.md`, or a Guardrail names the case, or a File Changes path is the endpoint, handler, or job the class applies to (a write endpoint → Idempotency or Rejected write; a queue consumer → Duplicate delivery or Poison message). A class with no trigger is left to `aw-verify`; never list it as `n/a` here.
 2. **Cap:** at most 6 rows. Rank by the failure the user would hit first; the rest are Phase 3's.
 3. **n/a with a reason:** a class the request explicitly raises but the change cannot reach is one line, `- n/a {Class} — {reason}`, so `aw-verify` does not re-add it.
-4. **Surface tag:** every row carries `[ui:<route>]`, `[api:<METHOD path>]`, `[worker:<component>]`, or `[telemetry:<span>]`, and `(applies to: AC-{m})` names the criterion it stresses.
-5. **Checkable rows become checks:** a row a command can decide (an API status and a row count, a job run twice and a count) also gets an `EC-{n}` entry in `checks.yaml`, `kind: command`, with `requirement:` the R its AC covers. A row only a browser or a live backend can decide stays a row; `aw-verify` probes it.
+4. **Surface tag:** every row carries `[ui:<route>]`, `[api:<METHOD path>]`, `[worker:<component>]`, or `[telemetry:<span>]`, and `(applies to: AC-{m})` names the criterion it stresses; a `[telemetry:]` row also names its failure row, `(pairs with: EC-{k})`.
+5. **Checkable rows become checks (Full only; a Lite brief has no `checks.yaml`):** a row a command can decide (an API status and a row count, a job run twice and a count) also gets an `EC-{n}` entry in `checks.yaml`, `kind: command`, with `requirement:` the R its AC covers. A row only a browser or a live backend can decide stays a row; `aw-verify` probes it.
 6. **Never an AC:** an edge row stays `EC-{n}`; promoting it to `AC-{n}` publishes it on the PR, where only what the change must do belongs.
 
 ```markdown
