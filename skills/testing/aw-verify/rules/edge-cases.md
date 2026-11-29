@@ -30,6 +30,7 @@ Three skills write rows into it and one runs them:
 - [Graceful](#graceful)
 - [Choosing rows](#choosing-rows)
 - [API and worker specs](#api-and-worker-specs)
+- [Not covered by the matrix yet](#not-covered-by-the-matrix-yet)
 - [Edge rows stay local](#edge-rows-stay-local)
 
 ## Row format
@@ -65,6 +66,7 @@ For every input, state, and dependency the change touches, pick the rows that ap
 | any | Failure | Backend 500, 403, timeout, offline (block the route), malformed response; one row per guardrail in the brief, breaking the dependency it names |
 | any | Permissions | Read-only member, feature flag off, another tenant's entity ID |
 | ui | Viewport & input | 375 px width, keyboard-only path, 200 % zoom |
+| api | Concurrency | Two writers update one entity at once (two requests in parallel, each from the same starting version) → one wins, the other gets a 409 or a merge, and neither change is lost silently; two creates racing on one unique key → one row |
 | api | Idempotency | The same write twice (with the idempotency key when the API takes one), a retried request after a client timeout |
 | api | Contract & shape | Unknown field, missing required field, wrong type, an old client's request shape, the response shape existing consumers read |
 | api | Pagination | Exactly the limit, limit + 1, the last page, a cursor from before a delete, an invalid or foreign cursor |
@@ -76,8 +78,10 @@ For every input, state, and dependency the change touches, pick the rows that ap
 | worker | Poison message | A message that can never succeed → bounded retries, then dead-lettered or skipped with an error log; the queue keeps moving |
 | worker | Ordering | Two messages for one entity out of order → the final state is the newer one |
 | worker | Timeout | The job is killed mid-run → the next run resumes or restarts cleanly; no lock or lease left held |
+| any | Compatibility | Old code reading data the new code wrote (the mixed-version window of a rolling deploy), an old client sending the old request shape, the flag off behaving exactly like the base branch, a migration applied and then rolled back |
 | telemetry | Error path | Each failure row above records its error: span status ERROR with the error attribute, a 4xx/5xx `http.response.status_code`, an error log tied to the trace |
 | telemetry | Orphan span | A rejected or aborted request leaves no unended span and no child span without its parent |
+| telemetry | Privacy | The probe's window holds no token, credential, email address, or customer-entered text in span attributes, log bodies, or web events; identifiers are the internal IDs the repo's rules name |
 
 A `[telemetry:]` row is never probed on its own: its `(pairs with: EC-n)` names the failure row it rides on, and `telemetry-verify` reads it from that row's window.
 
@@ -90,13 +94,14 @@ A row's expected outcome is graceful when:
 | ui | No uncaught console error, no blank screen or error boundary, a message a user can act on, no data loss, recovery without a reload |
 | api | A 4xx (not a 5xx) for bad input, a body naming the field or reason, and no side effect from a rejected request |
 | worker | Exactly one effect per logical message, bounded retries, a failure that is logged and does not block the queue |
-| telemetry | The failure is visible in the trace as an error, and every span the request opened is ended |
+| telemetry | The failure is visible in the trace as an error, every span the request opened is ended, and nothing the Privacy row names is recorded |
+| any (Compatibility rows) | The old reader, the old client, and the flag-off path behave as on the base branch; a rolled-back migration leaves data the old code reads |
 
 ## Choosing rows
 
 | Writer | Takes a row when | Cap |
 | --- | --- | --- |
-| `aw-create-plan` | The request, the ticket, `brief.md`, or a guardrail names the case, or a File Changes path is an endpoint, handler, or job the class applies to (a write endpoint → Idempotency, Rejected write; a queue consumer → Duplicate delivery, Poison message) | at most 6 rows; the rest are Phase 3's |
+| `aw-create-plan` | The request, the ticket, `brief.md`, or a guardrail names the case, or a File Changes path is an endpoint, handler, or job the class applies to (a write endpoint → Idempotency, Concurrency, Rejected write; a queue consumer → Duplicate delivery, Poison message; a migration, a schema or wire-shape change, or a feature flag → Compatibility; a new span, log, or event attribute → Privacy) | at most 6 rows; the rest are Phase 3's |
 | `aw-verify` Intent | Every class the touched inputs, states, and dependencies make reachable | none; every class is a row or `n/a` |
 | `ui-verify author` | The out-of-bounds judge selected it | its own severity cap |
 
@@ -136,6 +141,15 @@ They sit beside `edge-specs.md`, never in it: `ui-verify run` reads that file an
 
 `aw-verify` runs these in Phase 3 Step 4 and records each in `probes.jsonl` like a browser spec.
 Auth comes from `.agents/aw/notes.md` or the repo's README, never from a token pasted into a file under `.agent/`; anything a probe inserts is rolled back or deleted in its last step.
+
+## Not covered by the matrix yet
+
+Two kinds of check are deliberately not classes yet; route them as the table says, and add the class when its trigger fires.
+
+| Kind | Today | Add a class when |
+| --- | --- | --- |
+| Performance budget (query count per request, p95, bundle size, render count) | An `api:` or `telemetry:` acceptance criterion, per `intent.md`'s Coverage table; never an `EC-n` row, because a row only passes or fails | a criterion needs a measured base-vs-branch number |
+| A guardrail's "Keep unchanged" interface | The guardrail's `Failure` row breaks its dependency; nothing runs the interface on base and branch | a regression is traced to an interface a guardrail named but nothing probed |
 
 ## Edge rows stay local
 
