@@ -23,7 +23,7 @@ Phase 3 checks every acceptance criterion and every applicable edge case against
 | The PR body already has a current block, or the policy forbids writing | Leave the PR body alone; note `spec not published (<reason>)` in the report |
 | The diff has no UI files | No spec block; the criteria still go up as the `intent` region ([`intent.md § Step 6`](./intent.md#step-6--publish-the-criteria-on-the-pr)) |
 
-`edge-specs.md` is never published; edge probes are local evidence.
+`edge-specs.md` and `edge-specs.api.md` are never published; edge probes are local evidence.
 
 ## Step 2 — Run the browser witness
 
@@ -70,18 +70,24 @@ Agent(subagent_type="general-purpose",
 
 ## Step 4 — API and worker probes
 
-For `api:` criteria and edge cases, call the endpoint directly and record status and time:
+`api:` and `worker:` acceptance criteria, and every `[api:]` and `[worker:]` edge row, are probed here; the `[ui:]` edge rows in `edge-specs.md` already ran in Step 2.
+Run each block of `.agent/{branch}/verify/edge-specs.api.md` ([`edge-cases.md` § API and worker specs](./edge-cases.md#api-and-worker-specs)) as one window: its `**Request:**` calls in order, then its `**Expect:**` items, then its `**No side effect:**` reads.
 
 ```bash
 start=$(date -u +%FT%TZ)
+# EC-12 [api:POST /api/views] Bad input — **Request:** a 5 000-character name
 curl -sS -o /tmp/verify-ec12.json -w '%{http_code} %{time_total}\n' -X POST "$API_URL/api/views" \
   -H 'content-type: application/json' -d '{"name":"'"$(printf 'x%.0s' {1..5000})"'"}'
+# **Expect:** a 4xx with a field error; a 5xx is a `crash` finding
+# **No side effect:** the views listing has the same count as before the call
 end=$(date -u +%FT%TZ)
-# Expect a 4xx with a field error; a 5xx is a `crash` finding.
 ```
 
-Auth comes from `.agents/aw/notes.md` or the repo's README; never paste a token into a file under `.agent/`.
-For `worker:` criteria, trigger the job and check its outcome in the data it writes — read-only queries, or roll back what you insert.
+- Append one `probes.jsonl` line per block, joined by its `EC-n` like a browser spec, with `result` `pass` only when every `**Expect:**` and `**No side effect:**` item held.
+- A failed `**No side effect:**` item is its own observation: a rejected request that still wrote is `ungraceful`, a duplicate effect from a repeated delivery is `functional`.
+- Auth comes from `.agents/aw/notes.md` or the repo's README; never paste a token into a file under `.agent/`.
+- For a `worker:` block, enqueue the message or trigger the job, then check its outcome in the data it writes — read-only queries, or roll back what you insert.
+- A block needs a backend that only the deployed environment has (a queue, a seeded tenant) and it is missing → `skipped (unreachable: <what>)`, never `pass`.
 
 ## Step 5 — Record findings
 
@@ -90,7 +96,8 @@ Append to `findings.jsonl` per [`findings.md`](./findings.md):
 | Observation | Kind |
 | --- | --- |
 | A failed `**Expected:**` item on an acceptance spec | `functional` |
-| A failed `**Expected:**` item on an edge spec | `ungraceful`, or `crash` for a crash or 5xx |
+| A failed `**Expected:**` or `**Expect:**` item on an edge spec | `ungraceful`, or `crash` for a crash or 5xx |
+| A failed `**No side effect:**` item | `ungraceful` for a rejected request that still wrote, `functional` for a duplicate effect |
 | An uncaught console error or failed request during a passing spec | `crash` or `telemetry-error` |
 | A `ui-verify` adversarial finding | Map to a kind; keep its screenshot as evidence |
 | A `TELEMETRY` finding | Already written by `telemetry-verify` as `T-<n>`; do not duplicate it |
@@ -98,6 +105,7 @@ Append to `findings.jsonl` per [`findings.md`](./findings.md):
 
 ## Common mistakes
 
-- Putting edge specs in the PR body. **Fix:** `specs.md` holds acceptance specs only.
+- Putting `edge-specs.md` or `edge-specs.api.md` specs in the PR body. **Fix:** `specs.md` holds acceptance specs only; the PR body's only edge specs are `ui-verify author`'s `Out of bounds:` ones, which it publishes itself.
+- Probing an `[api:]` row with an ad-hoc call and no spec. **Fix:** write the block into `edge-specs.api.md` first, so the request, the expectation, and the side-effect read are recorded and re-runnable.
 - Rewriting an `/aw` spec to make it pass. **Fix:** a spec changes only when the ticket proves it wrong — that is `spec-drift`, reported.
 - Calling an edge case passed because nothing crashed. **Fix:** check every `**Expected:**` item, including the message and preserved state.

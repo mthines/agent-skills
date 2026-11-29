@@ -17,6 +17,8 @@ tags:
 | The PR's `intent` region (`AC-n` and `G-n` lines, visible and collapsed) | `aw-verify` Intent, on every run with a PR | `ui-verify`, `telemetry-verify`, `deployment-verify`, a later session |
 | `.agent/{branch}/specs.md` (`Format: intent`, one spec per `ui:` AC) | `/aw`, else Intent | `aw-tester`, `ui-verify author` (PR body), `ui-verify run` |
 | `.agent/{branch}/verify/edge-specs.md` (`Format: intent`) | Intent | Probes only — never the PR body |
+| `.agent/{branch}/verify/edge-specs.api.md` (request specs, [`edge-cases.md`](./edge-cases.md#api-and-worker-specs)) | Intent | Step 4 probes only — never the PR body |
+| The `EC-n` matrix ([`edge-cases.md`](./edge-cases.md)) | The brief (`aw-create-plan`), then Intent, then `ui-verify author` | Every witness; the report's trace table |
 
 `ui-verify`'s `rules/spec-format.md` is the format authority.
 When `/aw` wrote `plan.md` and `specs.md`, reuse them; never describe the same behavior twice.
@@ -40,7 +42,7 @@ A repo skill may be slash-only so `Skill()` refuses it; then follow its `SKILL.m
 
 - Reporting a pass from a stack started in another worktree.
 - Writing a repo's ports, commands, datasets, or component names into `rules/` instead of `.agents/aw/`.
-- Rewriting an `/aw` `specs.md` instead of running it; edge cases go in `edge-specs.md`.
+- Rewriting an `/aw` `specs.md` instead of running it; edge cases go in `edge-specs.md` (`[ui:]`) or `edge-specs.api.md` (`[api:]`, `[worker:]`).
 - Treating "no ERROR spans" as proof when the services emitted nothing.
 - Wrapping a failure in a catch-all to make a probe pass.
 - Tearing down a stack someone else is using when the policy says `ask`.

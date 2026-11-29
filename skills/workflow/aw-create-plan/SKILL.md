@@ -63,11 +63,12 @@ Read the existing `version:` from `plan.md` when it exists; the new write uses t
 1. Write the Core brief per [The brief (Core)](#the-brief-core) — always, in that order.
 2. Keep the brief to one screen: at most 60 lines. It states outcomes and limits, never a design — the worker discovers the design while it works, and a guessed design written into a brief becomes a defect the worker follows faithfully.
    Add an Extended section only when the caller asks for one (`/fix-bug` does) — [`rules/extended-sections.md`](rules/extended-sections.md).
+   The one exception is `## Edge Cases`: write it whenever its trigger holds ([`rules/extended-sections.md` § Edge Cases](rules/extended-sections.md#edge-cases)), at most 6 `EC-{n}` rows, outside the 60-line count.
 3. On an iteration, append a Progress Log entry naming the new version: `- [{TIMESTAMP}] Phase 4: plan version 3 written (auto-replan after re-trace)`.
 
 ### Step 3: Derive and seal `checks.yaml`
 
-Write one entry per `AC-{n}` per [checks.yaml](#checksyaml), then seal the immutable fields:
+Write one entry per `AC-{n}`, plus one per checkable `EC-{n}` row, per [checks.yaml](#checksyaml), then seal the immutable fields:
 
 ```bash
 node "${AW_SKILL_DIR:-$HOME/.claude/skills/autonomous-workflow}/scripts/run-checks.mjs" "${DIR}/checks.yaml" --seal
@@ -197,7 +198,7 @@ The two compatibility headings (`## Requirements`, `## Acceptance Criteria (Defi
   status: pending                # pending | pass | fail | unsatisfiable
 ```
 
-1. One entry per `AC-{n}`, same IDs as the plan, no orphans in either direction (`confidence(plan)` rule #11).
+1. One entry per `AC-{n}`, same IDs as the plan, no orphans in either direction (`confidence(plan)` rule #11); an `EC-{n}` entry is allowed only for a row in the plan's `## Edge Cases` that a command can decide.
 2. Pin the contract, not the implementation: `ears` and `expect` are exact; `run` is a first draft the executor may make runnable.
 3. Prefer `command` and `grep`; use `judge` only where no command can decide (visual direction, copy tone). A judge check never gates alone — except a `telemetry:` one, which an executed receipt decides (rule 4).
 4. An AC prefixed `telemetry:` is always `kind: judge`, with `run: "aw-verify run local"` and `expect: "confirms"`: `aw-verify`'s `telemetry-verify` receipt for that `AC-{n}` decides it, and the executor sets `status: pass` only on `confirms`.
@@ -246,7 +247,7 @@ node "${AW_SKILL_DIR:-$HOME/.claude/skills/autonomous-workflow}/scripts/run-chec
 - [ ] The six Core headings are present, in order.
 - [ ] Every Core section passes its row in the section-rules table.
 - [ ] `checks.yaml` has one `pending` entry per `AC-{n}`, and `checks.lock` was written by `--seal` after the last edit.
-- [ ] `plan.md` is at most 60 lines, and Extended sections appear only when the caller asked for them.
+- [ ] `plan.md` is at most 60 lines plus its `## Edge Cases` rows, and Extended sections appear only when the caller asked for them (`## Edge Cases`: when its trigger holds).
 - [ ] Every Guardrail and Requirement cites a source; none is a design choice.
 
 ## Common failures
