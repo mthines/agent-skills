@@ -45,6 +45,8 @@ Every row has the shape `EC-n [kind:target] <Class> — <probe> → <expected gr
 - EC-3 (applies to: AC-2) [api:POST /api/exports] Idempotency — send the same request twice with one Idempotency-Key → one export row, the second call returns the first call's id
 ```
 
+A `[telemetry:]` row also names the failure row whose window shows its signal: `EC-6 (pairs with: EC-2) [telemetry:export.create] Error path — … → span status ERROR, http.response.status_code 403`.
+
 In `intent.md` the rows sit in the matrix table (`| ID | Class | Probe | Applies to | Expected graceful outcome |`), with the tag at the start of the Probe cell.
 IDs are never renumbered: the brief, `checks.yaml`, `edge-specs.md`, `probes.jsonl`, and the report join on them.
 
@@ -77,7 +79,7 @@ For every input, state, and dependency the change touches, pick the rows that ap
 | telemetry | Error path | Each failure row above records its error: span status ERROR with the error attribute, a 4xx/5xx `http.response.status_code`, an error log tied to the trace |
 | telemetry | Orphan span | A rejected or aborted request leaves no unended span and no child span without its parent |
 
-A `[telemetry:]` row is never probed on its own: it names the signal the failure row it pairs with must leave, and `telemetry-verify` reads it from that row's window.
+A `[telemetry:]` row is never probed on its own: its `(pairs with: EC-n)` names the failure row it rides on, and `telemetry-verify` reads it from that row's window.
 
 ## Graceful
 
@@ -139,6 +141,7 @@ Auth comes from `.agents/aw/notes.md` or the repo's README, never from a token p
 
 Edge rows never go into the PR's `intent` region and never become `AC-n` lines: the region publishes what the change must do, the rows are how it was tried.
 They reach the PR only through the report's trace table (`aw-verify`'s [`report.md`](./report.md), `{{TRACE_ROWS}}`).
+One exception: `ui-verify author`'s `Out of bounds:` specs live in the PR body's ui-verify block, with their `EC-n` in the title, because `ui-verify run` checks them on the preview; they are still never `intent` rows.
 `verify-comment.mjs --from-plan` reads only the brief's Acceptance Criteria and Guardrails, so an `## Edge Cases` section in `plan.md` publishes nothing.
 
 ```text

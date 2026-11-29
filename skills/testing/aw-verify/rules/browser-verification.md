@@ -105,7 +105,7 @@ Append to `findings.jsonl` per [`findings.md`](./findings.md):
 
 ## Common mistakes
 
-- Putting edge specs in the PR body. **Fix:** `specs.md` holds acceptance specs only.
+- Putting `edge-specs.md` or `edge-specs.api.md` specs in the PR body. **Fix:** `specs.md` holds acceptance specs only; the PR body's only edge specs are `ui-verify author`'s `Out of bounds:` ones, which it publishes itself.
 - Probing an `[api:]` row with an ad-hoc call and no spec. **Fix:** write the block into `edge-specs.api.md` first, so the request, the expectation, and the side-effect read are recorded and re-runnable.
 - Rewriting an `/aw` spec to make it pass. **Fix:** a spec changes only when the ticket proves it wrong — that is `spec-drift`, reported.
 - Calling an edge case passed because nothing crashed. **Fix:** check every `**Expected:**` item, including the message and preserved state.
