@@ -63,7 +63,7 @@ proposed → validated → approved → shipping → deployed → confirmed → 
 
 Every change is `bus.mjs --apply`, which reads the record, validates the transition, and writes with `expected_version`.
 On a version conflict it re-reads and re-checks against what the other writer stored, so two concurrent `verify` runs cannot both judge one record.
-A second conflict, an unreachable store, or no `LOREKIT_API_KEY` is one `Degraded:` line and exit 0; an illegal transition exits 1.
+A second conflict, or a store the CLI cannot reach (a network failure, or credentials it cannot find), is one `Degraded:` line and exit 0; an illegal transition exits 1.
 
 ```text
 ✗ node bus.mjs --apply ... --to shipping          # on a `validated` record: skips the human gate, exit 1

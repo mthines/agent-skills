@@ -40,6 +40,10 @@ export function judge(input) {
 		if (!s || !Number.isFinite(s.value) || !Number.isFinite(s.n)) throw new Error(`${name}.value and ${name}.n must be numbers`);
 	}
 
+	// One window bucketed and the other a bare per-request stddev would compare a level's noise with a request's: refuse it.
+	const bucketed = (w) => Number.isInteger(w.buckets) && w.buckets >= 2;
+	if (Number.isFinite(baseline.stddev) && Number.isFinite(after.stddev) && bucketed(baseline) !== bucketed(after)) throw new Error("baseline and after must both give samples (or both a bare stddev), not one of each");
+
 	if (baseline.n < t.min_n) return { verdict: "INSUFFICIENT_DATA", effect_pct: null, band_pct: null, reason: `baseline n ${baseline.n} < ${t.min_n}` };
 	if (after.n < t.min_n) return { verdict: "INSUFFICIENT_DATA", effect_pct: null, band_pct: null, reason: `after n ${after.n} < ${t.min_n}` };
 
@@ -61,8 +65,8 @@ export function judge(input) {
 	const band = Math.max(t.min_effect_pct, noise);
 	const why = `${effect >= 0 ? "+" : ""}${round(effect)} % toward ${direction === "down" ? "lower" : "higher"} vs a ${round(band)} % band`;
 
-	if (effect >= band) return { verdict: "CONFIRMED", effect_pct: round(effect), band_pct: round(band), reason: why };
-	if (effect <= -band) return { verdict: "REGRESSED", effect_pct: round(effect), band_pct: round(band), reason: why };
+	if (effect > 0 && effect >= band) return { verdict: "CONFIRMED", effect_pct: round(effect), band_pct: round(band), reason: why };
+	if (effect < 0 && effect <= -band) return { verdict: "REGRESSED", effect_pct: round(effect), band_pct: round(band), reason: why };
 	return { verdict: "NEUTRAL", effect_pct: round(effect), band_pct: round(band), reason: why };
 }
 
@@ -84,7 +88,9 @@ const CASES = [
 	["15 % drop with 24 hourly buckets, bucket stddev 75: level noise is 15 %/√24, so it is real", { direction: "down", baseline: { value: 500, n: 960, stddev: 75, buckets: 24 }, after: { value: 425, n: 950, stddev: 75, buckets: 24 } }, "CONFIRMED"],
 	["the same drop with no bucket count stays inside the conservative legacy band", { direction: "down", baseline: { value: 500, n: 960, stddev: 75 }, after: { value: 425, n: 950 } }, "NEUTRAL"],
 	["samples: the script derives mean, stddev and buckets (same verdict as the explicit form)", { direction: "down", baseline: { n: 960, samples: [440, 560, 500, 380, 620, 500, 470, 530, 410, 590, 500, 500] }, after: { n: 950, samples: [370, 480, 425, 330, 530, 425, 400, 450, 350, 500, 425, 425] } }, "CONFIRMED"],
-	["samples: a single sub-window is refused, never guessed", null, "THROWS"],
+	["samples: a single sub-window is refused, never guessed", { direction: "down", baseline: { n: 100, samples: [500] }, after: { n: 100, value: 1 } }, "THROWS"],
+	["one window as samples and the other as a bare stddev is refused", { direction: "down", baseline: { n: 100, samples: [500, 520, 480, 510] }, after: { n: 100, value: 400, stddev: 300 } }, "THROWS"],
+	["min_effect_pct 0 and a metric that did not move is NEUTRAL, never CONFIRMED", { direction: "down", min_effect_pct: 0, baseline: { value: 500, n: 400 }, after: { value: 500, n: 380 } }, "NEUTRAL"],
 	["custom min_effect_pct 3 accepts a 5 % drop", { direction: "down", min_effect_pct: 3, baseline: { value: 500, n: 400, stddev: 1 }, after: { value: 475, n: 380 } }, "CONFIRMED"],
 ];
 
@@ -93,7 +99,7 @@ function selfTest() {
 	for (const [name, input, expected] of CASES) {
 		if (expected === "THROWS") {
 			let threw = false;
-			try { judge({ direction: "down", baseline: { n: 100, samples: [500] }, after: { n: 100, value: 1 } }); } catch { threw = true; }
+			try { judge(input); } catch { threw = true; }
 			if (!threw) failed++;
 			console.log(`${threw ? "ok  " : "FAIL"} ${name}`);
 			continue;

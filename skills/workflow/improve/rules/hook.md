@@ -15,7 +15,7 @@ A failed call is one `Degraded: improve …` line; it never holds or fails a sta
    Skill("atelier", "<hypothesis sentence, the code path, and the target metric> --improve <id>")
    ```
 
-3. atelier's Build adds one line to the PR body, so `verify` can find the PR from the marker alone:
+3. atelier's Build adds one line to the PR body, so a reader can tell which hypothesis the PR ships (`verify` finds the PR from the record's `pr` field, never from this marker):
 
    ```html
    <!-- improve:v1 id=api-orders-p95-1 -->

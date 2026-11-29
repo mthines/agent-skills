@@ -81,7 +81,7 @@ Every merge is a chance to settle an earlier change, so it runs on every merged 
 
 ```text
 ✗ hold Deliver because improve could not reach LoreKit
-✓ Degraded: improve bus not listed — LoreKit not configured (LOREKIT_API_KEY unset); Deliver outcome unchanged
+✓ Degraded: improve bus not listed — LoreKit unreachable; Deliver outcome unchanged
 ✗ run improve on a merge whose deploy verify ended `failed`
 ✓ VERIFY: proceed → improve verify --sha <sha> → "Improve: judged 1 (api-orders-p95-1 CONFIRMED +39 %), waiting 0"
 ```

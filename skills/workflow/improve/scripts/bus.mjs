@@ -63,9 +63,11 @@ export function applyTransition(record, to, { reason = "", at = null, patch = {}
 export function reviseRecord(parent, { id, at = null, patch = {} }) {
 	const attempt = (parent.attempt ?? 1) + 1;
 	if (attempt > MAX_ATTEMPTS) throw new Error(`attempt ${attempt} exceeds ${MAX_ATTEMPTS}`);
-	if (!["neutral", "regressed", "retried"].includes(parent.state)) throw new Error(`cannot revise a ${parent.state} hypothesis`);
+	if (!["neutral", "regressed"].includes(parent.state)) throw new Error(`cannot revise a ${parent.state} hypothesis`);
+	if (typeof patch.hypothesis !== "string" || !patch.hypothesis.trim() || patch.hypothesis === parent.hypothesis) throw new Error("a revision needs its own hypothesis: a different mechanism, not the same change again");
+	const inherited = Object.fromEntries(["risk_class", "metric", "baseline", "target", "scores"].filter((k) => parent[k] !== undefined).map((k) => [k, parent[k]]));
 	return {
-		v: 1, ...patch, id, state: "proposed", attempt, parent: parent.id,
+		v: 1, ...inherited, ...patch, id, state: "proposed", attempt, parent: parent.id,
 		pr: null, merge_sha: null, deployed_at: null, verdict: null,
 		history: [{ at, state: "proposed", reason: `attempt ${attempt} after ${parent.id} was ${parent.verdict?.verdict ?? parent.state}` }],
 	};
@@ -228,6 +230,20 @@ export function applyOnBus({ repo, id, to, reason, at, patch, env = lorekitEnv()
 	return degraded("not updated", "expected_version conflicted twice");
 }
 
+/**
+ * Revise a neutral or regressed parent once: the parent moves to `retried` first (compare-and-swap, so a second
+ * revise of the same parent finds it already `retried` and is refused), then the attempt-2 child is written.
+ * A crash between the two leaves a `retried` parent with no child; `status` shows it and `--put` repairs it by hand.
+ */
+export function reviseOnBus({ repo, id, newId, at, patch = {}, env = lorekitEnv(), run = runLorekit }) {
+	const got = getRecord({ repo, id, env, run });
+	if (got.status !== "ok") return got;
+	const child = reviseRecord(got.record, { id: newId, at, patch });
+	const moved = applyOnBus({ repo, id, to: "retried", reason: `revised as ${newId}`, at, env, run });
+	if (moved.status !== "ok") return moved;
+	return putRecord({ repo, record: child, env, run });
+}
+
 // ──────────────────────────── self-test ───────────────────────────
 
 // `conflicts` = how many writes lose a race; `conflictState` = the state the winning writer left behind (null: only a version bump).
@@ -271,9 +287,14 @@ function selfTest() {
 		["machine: an unknown state is refused", !canTransition("proposed", "vibing").ok],
 		["apply: appends history and keeps the patch", (() => { const n = applyTransition(rec("deployed"), "confirmed", { reason: "ok", at: "T", patch: { verdict: { verdict: "CONFIRMED" } } }); return n.state === "confirmed" && n.history.at(-1).reason === "ok" && n.verdict.verdict === "CONFIRMED"; })()],
 		["apply: an illegal transition throws", throws(() => applyTransition(rec("proposed"), "shipping"))],
-		["revise: attempt 2 is a fresh proposal pointing at its parent", (() => { const c = reviseRecord(rec("neutral", { verdict: { verdict: "NEUTRAL" } }), { id: "h2", at: "T" }); return c.state === "proposed" && c.attempt === 2 && c.parent === "h1" && c.pr === null && c.verdict === null; })()],
-		["revise: attempt 3 is refused", throws(() => reviseRecord(rec("neutral", { attempt: 2 }), { id: "h3" }))],
-		["revise: only a neutral or regressed parent", throws(() => reviseRecord(rec("confirmed"), { id: "h2" }))],
+		["revise: attempt 2 is a fresh proposal pointing at its parent", (() => { const c = reviseRecord(rec("neutral", { verdict: { verdict: "NEUTRAL" } }), { id: "h2", at: "T", patch: { hypothesis: "a different mechanism" } }); return c.state === "proposed" && c.attempt === 2 && c.parent === "h1" && c.pr === null && c.verdict === null && c.risk_class === "ui" && c.scores.composite === 22 && c.hypothesis === "a different mechanism"; })()],
+		["revise: attempt 3 is refused", throws(() => reviseRecord(rec("neutral", { attempt: 2 }), { id: "h3", patch: { hypothesis: "x" } }))],
+		["revise: only a neutral or regressed parent", throws(() => reviseRecord(rec("confirmed"), { id: "h2", patch: { hypothesis: "x" } }))],
+		["revise: a retried parent cannot be revised again", throws(() => reviseRecord(rec("retried"), { id: "h2", patch: { hypothesis: "x" } }))],
+		["revise: the same hypothesis again is refused", throws(() => reviseRecord(rec("neutral", { hypothesis: "same" }), { id: "h2", patch: { hypothesis: "same" } }))],
+		["revise: no hypothesis is refused", throws(() => reviseRecord(rec("neutral"), { id: "h2" }))],
+		["io: revise moves the parent to retried first, then creates the child", (() => { const f = fakeLorekit({ stored: rec("neutral", { hypothesis: "old" }), version: 4 }); const writes = []; const run = (a) => { if (a[0] === "write") writes.push({ key: a[a.indexOf("--key") + 1], expected: Number(a[a.indexOf("--expected-version") + 1]), value: JSON.parse(a[a.indexOf("--value") + 1]) }); return a[0] === "write" && writes.length === 2 ? "{}" : f.run(a); }; const r = reviseOnBus({ repo: "a/b", id: "h1", newId: "h2", patch: { hypothesis: "new" }, env, run }); return r.status === "ok" && writes.length === 2 && writes[0].key.endsWith("h1") && writes[0].expected === 4 && writes[0].value.state === "retried" && writes[1].key.endsWith("h2") && writes[1].expected === 0 && writes[1].value.attempt === 2 && writes[1].value.parent === "h1"; })()],
+		["io: revising an already retried parent writes nothing", (() => { const f = fakeLorekit({ stored: rec("retried"), version: 5 }); const threw = throws(() => reviseOnBus({ repo: "a/b", id: "h1", newId: "h3", patch: { hypothesis: "x" }, env, run: f.run })); return threw && !f.calls.includes("write"); })()],
 		["streak: counts confirmed approvals newest first and stops at the first that did not work", (() => {
 			const h = (at) => [{ at, state: "approved", reason: "ok" }];
 			const rs = [rec("confirmed", { id: "a", history: h("2026-01-01") }), rec("closed", { id: "b", history: h("2026-01-02") }), rec("neutral", { id: "c", history: h("2026-01-03") }),
@@ -371,10 +392,7 @@ function main() {
 		if (f.put) return emit(putRecord({ repo: need("repo"), record: JSON.parse(readFileSync(need("record"), "utf8")) }));
 		if (f.apply) return emit(applyOnBus({ repo: need("repo"), id: need("id"), to: need("to"), reason: typeof f.reason === "string" ? f.reason : "", at, patch }));
 		if (f.revise) {
-			const got = getRecord({ repo: need("repo"), id: need("id") });
-			if (got.status !== "ok") return emit(got);
-			const child = reviseRecord(got.record, { id: need("new-id"), at, patch });
-			return emit(putRecord({ repo: f.repo, record: child }));
+			return emit(reviseOnBus({ repo: need("repo"), id: need("id"), newId: need("new-id"), at, patch }));
 		}
 		console.error("bus.mjs: one of --check --list --get --put --apply --revise --self-test");
 		process.exit(2);

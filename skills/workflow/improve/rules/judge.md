@@ -19,7 +19,8 @@ A baseline whose window or filter differs from the after-window is refused: re-r
 1. Take `deployed_at` from the record, set by `verify` from the PR's `deployment-verify` state (`deploy_live_at`) or `release.yml` deploy detection ([`hook.md`](./hook.md#verify)).
 2. The after-window is `[deployed_at + ingest_wait_seconds, deployed_at + ingest_wait_seconds + after_window_hours]`.
 3. Before that window has closed, do not measure: leave the record `deployed` and print `waiting until <ISO>`.
-4. Measure `{value, n, stddev}` with `metric.query` over the window.
+4. Measure the window as `{n, samples}`: run `metric.query` once per sub-window ([Noise from sub-windows](#noise-from-sub-windows)) and keep the per-bucket values.
+   The record's baseline holds the same shape, taken at `validate`; give `judge.mjs` both windows as `samples`, never one window as `samples` and the other as a bare `stddev` (it refuses the mix).
 
 ## The verdict rule
 
