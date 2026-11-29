@@ -44,6 +44,8 @@ export function judge(input) {
 	const bucketed = (w) => Number.isInteger(w.buckets) && w.buckets >= 2;
 	if (Number.isFinite(baseline.stddev) && Number.isFinite(after.stddev) && bucketed(baseline) !== bucketed(after)) throw new Error("baseline and after must both give samples (or both a bare stddev), not one of each");
 
+	if (bucketed(after) && !bucketed(baseline)) throw new Error("the after-window gives samples but the baseline has none: re-run validate to store the baseline as samples");
+
 	if (baseline.n < t.min_n) return { verdict: "INSUFFICIENT_DATA", effect_pct: null, band_pct: null, reason: `baseline n ${baseline.n} < ${t.min_n}` };
 	if (after.n < t.min_n) return { verdict: "INSUFFICIENT_DATA", effect_pct: null, band_pct: null, reason: `after n ${after.n} < ${t.min_n}` };
 
@@ -90,6 +92,7 @@ const CASES = [
 	["samples: the script derives mean, stddev and buckets (same verdict as the explicit form)", { direction: "down", baseline: { n: 960, samples: [440, 560, 500, 380, 620, 500, 470, 530, 410, 590, 500, 500] }, after: { n: 950, samples: [370, 480, 425, 330, 530, 425, 400, 450, 350, 500, 425, 425] } }, "CONFIRMED"],
 	["samples: a single sub-window is refused, never guessed", { direction: "down", baseline: { n: 100, samples: [500] }, after: { n: 100, value: 1 } }, "THROWS"],
 	["one window as samples and the other as a bare stddev is refused", { direction: "down", baseline: { n: 100, samples: [500, 520, 480, 510] }, after: { n: 100, value: 400, stddev: 300 } }, "THROWS"],
+	["a sampled after-window against a baseline with no samples is refused (no noise band to judge by)", { direction: "down", baseline: { value: 500, n: 960 }, after: { n: 950, samples: [330, 520, 380, 470, 350, 500] } }, "THROWS"],
 	["min_effect_pct 0 and a metric that did not move is NEUTRAL, never CONFIRMED", { direction: "down", min_effect_pct: 0, baseline: { value: 500, n: 400 }, after: { value: 500, n: 380 } }, "NEUTRAL"],
 	["custom min_effect_pct 3 accepts a 5 % drop", { direction: "down", min_effect_pct: 3, baseline: { value: 500, n: 400, stddev: 1 }, after: { value: 475, n: 380 } }, "CONFIRMED"],
 ];

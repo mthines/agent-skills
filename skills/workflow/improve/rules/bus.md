@@ -78,7 +78,7 @@ A per-run record, or a per-PR record in `repo::` scope, pushes lessons out of th
 
 ## Retry and escalate
 
-- `bus.mjs --revise --id <parent> --new-id <child>` writes the attempt-2 child as a fresh `proposed` record pointing at its parent, and the parent moves to `retried`.
+- `bus.mjs --revise --id <parent> --new-id <child> --patch '{"hypothesis":"<a different mechanism>"}'` writes the attempt-2 child as a fresh `proposed` record pointing at its parent, and the parent moves to `retried`.
   A parent at `attempt: 2` is refused: escalate instead.
 - Escalate by running `Skill("ticket", "create …")` with the hypothesis, the baseline, the verdict, and the PR, then `--to escalated` with the ticket id as the reason.
   When `tracker.yml` has `require: ask` under `--unattended`, ticket skips; put the hypothesis under `Needs you:` instead.

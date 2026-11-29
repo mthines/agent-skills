@@ -81,7 +81,7 @@ Never propose a change to a `critical` or `data` path without marking `risk` 0 o
 5. Run `Skill("confidence", "analysis …")` and `Skill("critical", "analysis …")` on the hypothesis.
    A `critical` finding that names a failure mode in the taxonomy and is not answered → `rejected`.
    A `confidence` score below 70 % leaves the record `proposed`: print the measurements that would raise it under `Needs you:`; never move it to `validated`.
-6. Re-score `evidence` and `confidence`, set the record's baseline to the **second window's** values when they differ from the first by more than the noise band (take the more conservative), then `--to validated`.
+6. Re-score `evidence` and `confidence`, store the baseline as the **second window's** per-bucket `samples` and `n` (the form `verify` measures the after-window in; `judge.mjs` refuses a sampled after-window against a baseline with none), then `--to validated`.
 
 When the data contradicts the mechanism but points at another one, `--to rejected` the hypothesis with the contradicting evidence, then `bus.mjs --put` a new `proposed` record with `parent` set and `attempt: 1`; never `--revise`, which is only for a deployed result ([`bus.md`](./bus.md#retry-and-escalate)).
 

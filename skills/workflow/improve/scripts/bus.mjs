@@ -239,6 +239,8 @@ export function reviseOnBus({ repo, id, newId, at, patch = {}, env = lorekitEnv(
 	const got = getRecord({ repo, id, env, run });
 	if (got.status !== "ok") return got;
 	const child = reviseRecord(got.record, { id: newId, at, patch });
+	const taken = getRecord({ repo, id: newId, env, run });
+	if (taken.status !== "absent") return taken.status === "ok" ? { status: "exists" } : taken;
 	const moved = applyOnBus({ repo, id, to: "retried", reason: `revised as ${newId}`, at, env, run });
 	if (moved.status !== "ok") return moved;
 	return putRecord({ repo, record: child, env, run });
@@ -293,7 +295,8 @@ function selfTest() {
 		["revise: a retried parent cannot be revised again", throws(() => reviseRecord(rec("retried"), { id: "h2", patch: { hypothesis: "x" } }))],
 		["revise: the same hypothesis again is refused", throws(() => reviseRecord(rec("neutral", { hypothesis: "same" }), { id: "h2", patch: { hypothesis: "same" } }))],
 		["revise: no hypothesis is refused", throws(() => reviseRecord(rec("neutral"), { id: "h2" }))],
-		["io: revise moves the parent to retried first, then creates the child", (() => { const f = fakeLorekit({ stored: rec("neutral", { hypothesis: "old" }), version: 4 }); const writes = []; const run = (a) => { if (a[0] === "write") writes.push({ key: a[a.indexOf("--key") + 1], expected: Number(a[a.indexOf("--expected-version") + 1]), value: JSON.parse(a[a.indexOf("--value") + 1]) }); return a[0] === "write" && writes.length === 2 ? "{}" : f.run(a); }; const r = reviseOnBus({ repo: "a/b", id: "h1", newId: "h2", patch: { hypothesis: "new" }, env, run }); return r.status === "ok" && writes.length === 2 && writes[0].key.endsWith("h1") && writes[0].expected === 4 && writes[0].value.state === "retried" && writes[1].key.endsWith("h2") && writes[1].expected === 0 && writes[1].value.attempt === 2 && writes[1].value.parent === "h1"; })()],
+		["io: revise moves the parent to retried first, then creates the child", (() => { const f = fakeLorekit({ stored: rec("neutral", { hypothesis: "old" }), version: 4 }); const writes = []; const run = (a) => { if (a[0] === "write") writes.push({ key: a[a.indexOf("--key") + 1], expected: Number(a[a.indexOf("--expected-version") + 1]), value: JSON.parse(a[a.indexOf("--value") + 1]) }); if (a[0] === "show" && a[a.indexOf("--key") + 1].endsWith("h2")) return JSON.stringify({ remote: { available: true, found: false } }); return a[0] === "write" && writes.length === 2 ? "{}" : f.run(a); }; const r = reviseOnBus({ repo: "a/b", id: "h1", newId: "h2", patch: { hypothesis: "new" }, env, run }); return r.status === "ok" && writes.length === 2 && writes[0].key.endsWith("h1") && writes[0].expected === 4 && writes[0].value.state === "retried" && writes[1].key.endsWith("h2") && writes[1].expected === 0 && writes[1].value.attempt === 2 && writes[1].value.parent === "h1"; })()],
+		["io: a reused child id leaves the parent untouched", (() => { const f = fakeLorekit({ stored: rec("neutral"), version: 4 }); const r = reviseOnBus({ repo: "a/b", id: "h1", newId: "h2", patch: { hypothesis: "new" }, env, run: f.run }); return r.status === "exists" && !f.calls.includes("write"); })()],
 		["io: revising an already retried parent writes nothing", (() => { const f = fakeLorekit({ stored: rec("retried"), version: 5 }); const threw = throws(() => reviseOnBus({ repo: "a/b", id: "h1", newId: "h3", patch: { hypothesis: "x" }, env, run: f.run })); return threw && !f.calls.includes("write"); })()],
 		["streak: counts confirmed approvals newest first and stops at the first that did not work", (() => {
 			const h = (at) => [{ at, state: "approved", reason: "ok" }];
