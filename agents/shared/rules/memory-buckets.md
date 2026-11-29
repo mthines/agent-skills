@@ -25,7 +25,7 @@ This file does not restate those — it only names the buckets and says which ki
 
 - [The kinds](#the-kinds)
 - [The `review*` trio (the confusing one)](#the-review-trio-the-confusing-one)
-- [Master table — all 18 buckets](#master-table--all-18-buckets)
+- [Master table — all 20 buckets](#master-table--all-20-buckets)
 - [First-class properties in LoreKit (`kind` + `host`)](#first-class-properties-in-lorekit-kind--host)
 - [Why the tags are not kind-prefixed](#why-the-tags-are-not-kind-prefixed)
 - [See also](#see-also)
@@ -71,7 +71,7 @@ reviewer-comment-relevance
 
 ---
 
-## Master table — all 18 buckets
+## Master table — all 20 buckets
 
 ### Lessons (`loop::<host>-lessons`, key `<host>-lessons::<slug>`)
 
@@ -92,6 +92,7 @@ hosts and silently halve every usage roll-up.
 | `implement-suggestion-lessons` | `implement-suggestion` | Phase 3 → Phase 7 + `--watch` | `global` \| `repo::` | Classification, gate calibration, lane selection. |
 | `ci-auto-fix-lessons` | `ci-auto-fix` | Phase 3 → Phase 8·9 | **`repo::`** | More conservative: `seen_count ≥ 5` promotion; regression lessons `volatile`, 30d. |
 | `ideate-lessons` | `ideate` | Phase 0 → Phase 7 | `global` \| `repo::` | Mechanics only — divergence runs lessons-blind. |
+| `improve-lessons` | `improve` | `discover` / `validate` start → on a pattern that held across hypotheses | **`repo::`** | Never one hypothesis's numbers: those are the `improve-hypotheses` bus. |
 
 ### Bus (`loop::review-outcomes`, key `review-outcomes::<fingerprint-slug>`)
 
@@ -110,6 +111,12 @@ hosts and silently halve every usage roll-up.
 | Bucket | Owner rule | Producer → Consumer | Lifetime | Never |
 | --- | --- | --- | --- | --- |
 | `atelier-decisions` | [`atelier/rules/decision-log.md`](../../../skills/workflow/atelier/rules/decision-log.md) | `atelier` (after every stage decision, and the outcome sweep at run start) → `atelier`'s own outcome sweep, and a later promotion step | 90d, scope `branch::{owner}/{repo}::{head-branch}`, `kind: bus` and `host: atelier` set explicitly | **Never read to decide a stage.** Outcomes are only human decisions, `decide.mjs` verdicts, and reverts or hotfixes. |
+
+### Bus (`loop::improve-hypotheses`, key `improve-hypotheses::<id>`)
+
+| Bucket | Owner rule | Producer → Consumer | Lifetime | Never |
+| --- | --- | --- | --- | --- |
+| `improve-hypotheses` | [`improve/rules/bus.md`](../../../skills/workflow/improve/rules/bus.md) | `improve` (`discover` writes `proposed`; `bus.mjs --apply` moves it) → `improve verify`, which judges each deployed record against its baseline | 90d, refreshed on write, scope `repo::{owner}/{repo}`, `kind: bus` and `host: improve` set explicitly; also tagged `skill::improve` and `status::<state>` | **Never injected as advice and never gates a stage.** One key per hypothesis, bounded by `max_open`; JSON value, written with `expected_version`. |
 
 ### Signal (`loop::reviewer-comment-relevance`, key `reviewer-comment-relevance::<category>:<claim-gist>`)
 

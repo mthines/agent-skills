@@ -46,6 +46,7 @@ It owns no build, review, verify, or deploy logic: each stage is one delegation,
 | `--unattended` | No human is present: Build forwards `--no-confirm` to `aw` and tells it to run `interview` with `--non-interactive`, so a `blocking` question ends the run as `failed` instead of waiting. |
 | `--keep-draft` | Ready leaves the PR a draft; when CI did not run on the draft (`ci-ran.mjs` prints `CI: not-run`), Ready records `hold` (reason `CI not run: draft — <its reason>`). |
 | `--max-wait <minutes>` | The longest one [wait for CI](#waiting-for-ci) or [wait for approval](#waiting-for-approval) lasts (default 30). `0` never waits: pending CI or a pending approval records a `hold`, as before. |
+| `--improve <id>` | The request ships an `improve` hypothesis: Build puts its `<!-- improve:v1 id=<id> -->` marker in the PR body (`improve/rules/hook.md`, § Ship). Set by `/improve ship`, never by hand. |
 | `--no-deliver` | Stop at the merge: skip the [Deliver](#after-the-merge) step (the default-branch pipeline read, its one fix, the revert, and the deploy verify). |
 | `--accept-gaps` | The user accepts every [preflight](#preflight) gap: Build runs even when a gap leaves a stated criterion unprovable; the gaps ride into `Degraded:`. |
 | `--accept-skip <name,…>` | The user accepts that these [companions](#after-build-returns) did not run (`review-loop`, `create-pr`, `quality-pass`, `aw-verify`); only the user passes it, never an agent, and the decision event records it. |
@@ -233,6 +234,7 @@ The PR must also carry its acceptance criteria and a verify report proving each 
 
 Under `--unattended` add the line `No human is present: run interview with --non-interactive; a blocking question ends the run.`
 With a ticket, add the line `Link ticket <TICKET>: put "<node "$TK" --pr-line --ticket <TICKET>>" in the PR body.`
+With `--improve <id>`, add the line `Put <!-- improve:v1 id=<id> --> on its own line in the PR body.`
 
 - Ready records the head it ran on and the CI evidence; `--next` returns `ready` when the head moved, or when the Ready `proceed` carries no green evidence for this head (a comment written before evidence existed, or by hand).
 - The merge gate reads CI again at the head, right before the merge: a Ready `proceed` never stands in for CI that is not green now.
@@ -503,6 +505,7 @@ A resumed Build `hold` whose reason starts `skipped:` continues at step 3 only w
 ### After the merge
 
 Only once the PR state is `MERGED`, score the quality findings per autonomous-workflow's `rules/finding-outcomes.md` § When it runs, before any worktree is removed:
+When `.agents/aw/improve.yml` has `atelier_hook: true`, Deliver also runs [Improve](./rules/deliver.md#improve) once Verify has settled; with no file, or `atelier_hook` false or unset, nothing about it appears.
 
 ```bash
 AW_SKILL_DIR="${AW_SKILL_DIR:-$HOME/.claude/skills/autonomous-workflow}"

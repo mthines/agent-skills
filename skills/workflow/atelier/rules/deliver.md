@@ -70,6 +70,25 @@ node "$V" --pr <pr-url> --unattended    # one tick, then exit; the scheduled tic
 ✓ flag contract → VERIFY: skipped — flag f: a human steps it with /deployment-verify → Step 4's rollout row
 ```
 
+## Improve
+
+Opt-in: runs only when `.agents/aw/improve.yml` exists **and** has `atelier_hook: true`.
+Every merge is a chance to settle an earlier change, so it runs on every merged PR, not only one that carries an `improve:v1` marker.
+
+1. Run it after `VERIFY: proceed` or `VERIFY: skipped`, and never after `VERIFY: hold` or `failed`: a deploy still being judged is not a clean point to measure against.
+2. Call `Skill("improve", "verify --sha <merge sha> --unattended")` (`improve/rules/hook.md`, § Verify).
+   It judges every deployed hypothesis whose after-window has closed and prints one `Improve:` line.
+3. Put that line in the terminal contract's `Degraded:` slot only when it starts `Degraded:`; otherwise show it under `Needs you:` when a hypothesis escalated, and nowhere when none was judged.
+
+```text
+✗ hold Deliver because improve could not reach LoreKit
+✓ Degraded: improve bus not listed — LoreKit unreachable; Deliver outcome unchanged
+✗ run improve on a merge whose deploy verify ended `failed`
+✓ VERIFY: proceed → improve verify --sha <sha> → "Improve: judged 1 (api-orders-p95-1 CONFIRMED +39 %), waiting 0"
+```
+
+improve never gates: it is evidence, and it never changes Deliver's recorded decision.
+
 ## Fix lane
 
 One round, never more.
