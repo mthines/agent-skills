@@ -110,6 +110,16 @@ Every file is optional; each one unlocks a little more.
 
 ---
 
+## A PR that already exists
+
+`/atelier <pr>` on your own PR skips Build, then runs Intake before Verify: it publishes the acceptance criteria on the PR (`aw-verify intent`), holds when they come from the diff alone (confirm or edit the rows, or pass `--accept-gaps`), and sends a missing flag contract back to `aw` once, so the PR does not fail at the merge for a contract nobody wrote.
+
+`/atelier <pr>` on a PR someone else opened stops with `PR by <author>` and changes nothing.
+`/atelier review <pr>` is the explicit way in: it publishes the criteria, runs one `pr-reviewer` pass and `aw-verify run --no-fix`, and prints an `ATELIER REVIEW` block.
+It never pushes, undrafts, edits the PR body, or merges, and it writes no state comment.
+
+---
+
 ## Flags
 
 | Flag | Effect |

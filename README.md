@@ -156,6 +156,7 @@ How it works inside: [`full-tier.md`](./skills/workflow/autonomous-workflow/aw/r
 ```text
 /atelier Add a CSV export to the reports page
 /atelier https://github.com/owner/repo/pull/123
+/atelier review https://github.com/owner/repo/pull/123   # someone else's PR: criteria, review, proof; never merges
 /atelier setup
 ```
 

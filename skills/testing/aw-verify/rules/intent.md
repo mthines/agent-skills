@@ -40,6 +40,22 @@ A vague criterion here becomes a vague verdict later.
 | 2 | The PR and its ticket | A PR exists for the branch | Derive criteria per Step 3 |
 | 3 | The diff alone | No PR | Derive criteria per Step 3 and write `intent source: diff only` in `intent.md` |
 
+The `intent` operation ends by printing the source as a label, decided by this table, first row that holds:
+
+| Label | When |
+| --- | --- |
+| `brief` | Source 1 |
+| `pr+ticket` | Source 2, and a ticket was found |
+| `pr` | Source 2, no ticket, and the PR body states a behavior or a "how to test" |
+| `diff only` | Source 3, or source 2 with no ticket and a PR body that states no behavior (an empty body, a title only, or a checklist template left blank) |
+
+`diff only` means the criteria restate what the code does, so a caller treats them as unconfirmed.
+
+```text
+✗ INTENT: pr — 4 criteria          # PR body is "fix stuff", no ticket: every criterion came from the diff
+✓ INTENT: diff only — 4 criteria
+```
+
 With source 1, still read the PR and ticket: a behavior they state that no `AC-{n}` covers is a `spec-drift` finding, never a silent new criterion.
 Never renumber an `/aw` criterion; the IDs tie the brief, `checks.yaml`, the specs, and this report together.
 
