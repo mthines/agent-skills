@@ -1,5 +1,13 @@
+// Storybook interaction tests — ONLY for behavior jsdom cannot prove
+// (real layout, CSS, focus across portals) or a design decision worth
+// replaying in the Interactions panel. Logic checks (callback fires,
+// disabled blocks, validation text) belong in `component.test.tsx`.
+// See rules/test-placement.md.
+//
+// Delete the example below and write one story per decision or
+// browser-only behavior the Phase 1 inventory classified as `storybook`.
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 
 import { Component } from "./component";
 
@@ -11,61 +19,42 @@ const meta: Meta<typeof Component> = {
     chromatic: { disableSnapshot: true },
     layout: "padded",
   },
-  args: {
-    onClick: fn(),
-  },
 };
 
 export default meta;
 type Story = StoryObj<typeof Component>;
 
-export const ClickFiresOnClick: Story = {
-  render: (args) => <Component {...args}>Click me</Component>,
-  play: async ({ args, canvasElement, step }) => {
+export const FocusReturnsToTriggerOnClose: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Decision: closing the dialog returns focus to the button that opened it. Why: keyboard users keep their place instead of restarting from the top of the page.",
+      },
+    },
+  },
+  render: (args) => <Component {...args} />,
+  play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
+    const trigger = await canvas.findByRole("button", { name: /open/i });
 
-    await step("User clicks the button", async () => {
-      const button = await canvas.findByRole("button", { name: /click me/i });
-      await userEvent.click(button);
+    await step("Keyboard user opens the dialog", async () => {
+      trigger.focus();
+      await userEvent.keyboard("{Enter}");
+      // Dialogs usually portal to document.body, outside `canvasElement`.
+      const body = within(canvasElement.ownerDocument.body);
+      await expect(await body.findByRole("dialog")).toBeVisible();
     });
 
-    await step("onClick fires exactly once", async () => {
-      await expect(args.onClick).toHaveBeenCalledTimes(1);
+    await step("Escape closes it and focus returns to the trigger", async () => {
+      await userEvent.keyboard("{Escape}");
+      // A closing animation keeps the dialog mounted briefly.
+      await waitFor(() =>
+        expect(
+          within(canvasElement.ownerDocument.body).queryByRole("dialog"),
+        ).toBeNull(),
+      );
+      await expect(trigger).toHaveFocus();
     });
-  },
-};
-
-export const DisabledBlocksClicks: Story = {
-  render: (args) => (
-    <Component {...args} disabled>
-      Click me
-    </Component>
-  ),
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-
-    const button = await canvas.findByRole("button", { name: /click me/i });
-    await expect(button).toBeDisabled();
-
-    await userEvent.click(button);
-    await expect(args.onClick).not.toHaveBeenCalled();
-  },
-};
-
-// Only emit this story if the component actually disables interaction
-// while loading (a spinner alone does NOT prevent clicks). Delete this
-// block if `isLoading` is purely cosmetic on the component under test.
-export const LoadingPreventsInteraction: Story = {
-  render: (args) => (
-    <Component {...args} isLoading>
-      Saving…
-    </Component>
-  ),
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-
-    const button = await canvas.findByRole("button", { name: /saving/i });
-    await userEvent.click(button);
-    await expect(args.onClick).not.toHaveBeenCalled();
   },
 };

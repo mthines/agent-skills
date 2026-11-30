@@ -103,6 +103,9 @@ Full template:
 
 ## Interaction tests
 
+Logic that jsdom-style tests can prove (press fires, disabled blocks, conditional render) goes in `<name>.test.tsx` using `@testing-library/react-native` under Jest, with no device or browser.
+Reserve Storybook interaction tests for gesture, layout, and animation behavior and for design decisions ([`test-placement.md`](./test-placement.md)).
+
 Same file convention as web — `.test.stories.tsx` — but the locator API
 is different.
 React Native components do not expose ARIA roles in the same way.
@@ -128,7 +131,8 @@ Full template:
 The shipped template targets **React Native Web** by default — it
 imports from `storybook/test` and uses `userEvent.click`.
 For on-device, replace the imports per the table above and swap
-`userEvent.click` for `userEvent.press`.
+`userEvent.click` for `userEvent.press`, and a press-and-hold
+`userEvent.pointer` for `fireEvent(el, "pressIn")` / `"pressOut"`.
 Do not run the RN Web template against the on-device runner; it
 compiles but fails at runtime.
 

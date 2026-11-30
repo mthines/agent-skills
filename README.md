@@ -209,7 +209,7 @@ It never flips a flag or deploys: after the merge it tells you how to roll the c
 | [`animations`](./skills/design/animations/SKILL.md) | Performant web motion and perceived performance. |
 | [`animations-native`](./skills/design/animations-native/SKILL.md) | Reanimated and gesture motion for React Native. |
 | [`charting`](./skills/design/charting/SKILL.md) | Picks the right chart and library for your data. |
-| [`storybook`](./skills/design/storybook/SKILL.md) | Stories, playgrounds, and interaction tests per component. |
+| [`storybook`](./skills/design/storybook/SKILL.md) | Stories, playgrounds, jsdom tests, and interaction tests for browser-only behavior and design decisions. |
 | [`behavioral-design`](./skills/design/behavioral-design/SKILL.md) | Helps people adopt a new behavior or tool — ethically. |
 | **`analysis/`** | *Investigate data, diagnose issues* |
 | [`ideate`](./skills/analysis/ideate/SKILL.md) | Research-grounded brainstorming with independent judges. |
