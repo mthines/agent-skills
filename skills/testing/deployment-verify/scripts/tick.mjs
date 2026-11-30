@@ -435,6 +435,17 @@ export function compareControlArms(routes, thresholds) {
 
 const testArms = (routes) => Object.fromEntries(Object.entries(routes || {}).filter(([r]) => !r.endsWith(CONTROL_ARM)));
 
+// Each test route is judged by its own reference: its control arm when the window has one, else its before side.
+// `unjudged` lists routes with neither, so a probe file that pairs only some routes cannot pass the others unseen.
+export function judgeProbeRoutes(beforeRoutes, routes, thresholds) {
+	const paired = compareControlArms(routes, thresholds);
+	const pairedNames = new Set(paired.map((x) => x.route));
+	const rest = Object.fromEntries(Object.entries(testArms(routes)).filter(([r]) => !pairedNames.has(r)));
+	const unpaired = beforeRoutes ? compareRoutes(beforeRoutes, rest, thresholds) : [];
+	const unjudged = Object.keys(rest).filter((r) => !beforeRoutes?.[r]);
+	return { routes: [...paired, ...unpaired], paired, unjudged };
+}
+
 export function sumRoutes(routes) {
 	const xs = Object.values(routes || {});
 	const n = xs.reduce((a, x) => a + x.n, 0);
@@ -588,18 +599,16 @@ export async function tick(state, { contract, config, sha, mergedAt, deployedAt,
 					io.log(`probe history not written: ${e.message}`);
 				}
 			};
-			const paired = compareControlArms(r.routes, t);
-			if (paired.length) {
-				s.routes = paired;
-				s.probe_paired = true;
-			} else {
-				if (!s.probe_before) {
-					await remember();
-					return end("INCONCLUSIVE", `no before-side probe (deploy already live, no history) — baseline recorded for ${version.slice(0, 12)}`);
-				}
-				s.routes = compareRoutes(s.probe_before.routes, r.routes, t);
-				if (!s.routes.length) return end("INCONCLUSIVE", "no route probed on both sides — check each request's route in probes.yml");
+			const judged = judgeProbeRoutes(s.probe_before?.routes, r.routes, t);
+			const paired = judged.paired;
+			if (!paired.length && !s.probe_before) {
+				await remember();
+				return end("INCONCLUSIVE", `no before-side probe (deploy already live, no history) — baseline recorded for ${version.slice(0, 12)}`);
 			}
+			if (paired.length && !s.probe_before && judged.unjudged.length) return end("INCONCLUSIVE", `${judged.unjudged[0]} has no ${CONTROL_ARM} arm and there is no before side — add its control arm in probes.yml`);
+			s.routes = judged.routes;
+			if (paired.length) s.probe_paired = true;
+			if (!s.routes.length) return end("INCONCLUSIVE", "no route probed on both sides — check each request's route in probes.yml");
 			const worst = s.routes.reduce((a, x) => (SEVERITY[x.verdict] > SEVERITY[a.verdict] ? x : a));
 			const verdict = { verdict: worst.verdict, reason: `${worst.route}: ${worst.reason}` };
 			const control = paired.length ? sumRoutes(Object.fromEntries(paired.map((x) => [x.route, x.before]))) : NO_CONTROL;
@@ -757,8 +766,7 @@ export async function tick(state, { contract, config, sha, mergedAt, deployedAt,
 				const r = await probeOnce();
 				if (r.auth) return authStop(r.auth);
 				const secs = Math.round((io.now() - Date.parse(s.rollback_at)) / 1000);
-				const arms = compareControlArms(r.routes, t);
-				const still = (arms.length ? arms : compareRoutes(s.probe_before.routes, r.routes, t)).filter((x) => x.verdict === "ROLLBACK");
+				const still = judgeProbeRoutes(s.probe_before?.routes, r.routes, t).routes.filter((x) => x.verdict === "ROLLBACK");
 				if (still.length) return end("ESCALATE", `${still[0].route} still regressed after rollback; likely not this change`);
 				s.recovery = { ...sumRoutes(testArms(r.routes)), seconds: secs };
 				return end("ROLLED_BACK", `${s.rollback_verdict}; RECOVERED in ${secs} s`);
@@ -1511,6 +1519,13 @@ async function selfTest() {
 
 		s = await drive(probeWorld({ liveAt: T0, after: { ...DRIFTED, "/mcp": { n: 20, errors: 14, avg_ms: 4200, p95: 9900 } } }));
 		line("paired arms: the test arm errors more than its control in the same window → ROLLBACK", s.steps[0]?.verdict === "ROLLBACK" && /^\/mcp: error rate/.test(s.steps[0].reason), s);
+
+		const MIXED_BEFORE = { "/memories": { n: 20, errors: 0, avg_ms: 900, p95: 1200 } };
+		const MIXED_AFTER = { ...DRIFTED, "/memories": { n: 20, errors: 0, avg_ms: 9000, p95: 9500 } };
+		s = await drive(probeWorld({ before: MIXED_BEFORE, after: MIXED_AFTER }));
+		line("mixed probe: a route without a control arm is still judged against its before side → ROLLBACK", s.steps[0]?.verdict === "ROLLBACK" && /^\/memories: latency/.test(s.steps[0].reason) && s.routes.length === 2, s);
+		s = await drive(probeWorld({ liveAt: T0, before: MIXED_AFTER, after: MIXED_AFTER }));
+		line("mixed probe: a route with neither a control arm nor a before side → INCONCLUSIVE naming it", s.outcome === "INCONCLUSIVE" && /^\/memories has no @baseline arm/.test(s.reason), s);
 
 		const SECRET = "lk_ro_SECRETTOKEN0123456789";
 		const w5 = probeWorld({
