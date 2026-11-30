@@ -605,9 +605,9 @@ export async function tick(state, { contract, config, sha, mergedAt, deployedAt,
 				await remember();
 				return end("INCONCLUSIVE", `no before-side probe (deploy already live, no history) — baseline recorded for ${version.slice(0, 12)}`);
 			}
-			if (paired.length && !s.probe_before && judged.unjudged.length) return end("INCONCLUSIVE", `${judged.unjudged[0]} has no ${CONTROL_ARM} arm and there is no before side — add its control arm in probes.yml`);
+			if (paired.length && judged.unjudged.length) return end("INCONCLUSIVE", `${judged.unjudged[0]} has no ${CONTROL_ARM} arm and no before-side probe — add its control arm in probes.yml`);
 			s.routes = judged.routes;
-			if (paired.length) s.probe_paired = true;
+			if (paired.length) s.probe_paired = paired.length === s.routes.length ? "all" : "mixed";
 			if (!s.routes.length) return end("INCONCLUSIVE", "no route probed on both sides — check each request's route in probes.yml");
 			const worst = s.routes.reduce((a, x) => (SEVERITY[x.verdict] > SEVERITY[a.verdict] ? x : a));
 			const verdict = { verdict: worst.verdict, reason: `${worst.route}: ${worst.reason}` };
@@ -616,7 +616,8 @@ export async function tick(state, { contract, config, sha, mergedAt, deployedAt,
 			io.log(`probe after (${version.slice(0, 12)}): ${verdict.verdict} — ${verdict.reason}`);
 			if (verdict.verdict === "PASS") {
 				await remember();
-				return end("PASS", paired.length ? "every probed route held against the previous release in the same window" : `every probed route held against its own before side (${s.probe_before.source})`);
+				const against = { all: "the previous release in the same window", mixed: `its control arm or its own before side (${s.probe_before?.source})` }[s.probe_paired] || `its own before side (${s.probe_before.source})`;
+				return end("PASS", `every probed route held against ${against}`);
 			}
 			if (verdict.verdict === "HOLD") return end("INCONCLUSIVE", `probe window too small: ${verdict.reason} — raise rounds in probes.yml`);
 			s.rollback_verdict = verdict.reason;
@@ -825,8 +826,8 @@ export function probeLines(s) {
 	if (!s.probe_before && !s.probe_after) return [];
 	const f = (x) => `${x.n}/${x.errors}/${x.avg_ms}/${x.p95 ?? "-"}`;
 	return [
-		`probe:    before ${s.probe_paired ? "previous release in the same window (control arm)" : s.probe_before ? `${s.probe_before.source} at ${s.probe_before.at}` : "none"} · after ${s.probe_after ? `${s.probe_after.version.slice(0, 12)} at ${s.probe_after.at}, served by ${s.probe_after.served_by}` : "pending"}`,
-		...(s.routes?.length ? [s.probe_paired ? "route                    control n/err/avg/p95  test n/err/avg/p95    verdict" : "route                    before n/err/avg/p95   after n/err/avg/p95   verdict", ...s.routes.map((r) => `${r.route.padEnd(25)}${f(r.before).padEnd(23)}${f(r.after).padEnd(22)}${r.verdict} ${r.reason}`)] : []),
+		`probe:    before ${[s.probe_paired && "previous release in the same window (control arm)", s.probe_paired !== "all" && s.probe_before && `${s.probe_before.source} at ${s.probe_before.at}`].filter(Boolean).join(" + ") || "none"} · after ${s.probe_after ? `${s.probe_after.version.slice(0, 12)} at ${s.probe_after.at}, served by ${s.probe_after.served_by}` : "pending"}`,
+		...(s.routes?.length ? [{ all: "route                    control n/err/avg/p95  test n/err/avg/p95    verdict", mixed: "route                    ref n/err/avg/p95      test n/err/avg/p95    verdict" }[s.probe_paired] || "route                    before n/err/avg/p95   after n/err/avg/p95   verdict", ...s.routes.map((r) => `${r.route.padEnd(25)}${f(r.before).padEnd(23)}${f(r.after).padEnd(22)}${r.verdict} ${r.reason}`)] : []),
 	];
 }
 
@@ -1526,6 +1527,10 @@ async function selfTest() {
 		line("mixed probe: a route without a control arm is still judged against its before side → ROLLBACK", s.steps[0]?.verdict === "ROLLBACK" && /^\/memories: latency/.test(s.steps[0].reason) && s.routes.length === 2, s);
 		s = await drive(probeWorld({ liveAt: T0, before: MIXED_AFTER, after: MIXED_AFTER }));
 		line("mixed probe: a route with neither a control arm nor a before side → INCONCLUSIVE naming it", s.outcome === "INCONCLUSIVE" && /^\/memories has no @baseline arm/.test(s.reason), s);
+		s = await drive(probeWorld({ before: { "/old": MIXED_BEFORE["/memories"] }, after: { ...DRIFTED, "/new": { n: 20, errors: 20, avg_ms: 50, p95: 60 } } }));
+		line("mixed probe: a new route missing from the before side → INCONCLUSIVE, never PASS", s.outcome === "INCONCLUSIVE" && /^\/new has no @baseline arm/.test(s.reason), s);
+		s = await drive(probeWorld({ before: MIXED_BEFORE, after: { ...DRIFTED, "/memories": MIXED_BEFORE["/memories"] } }));
+		line("mixed probe: a PASS names both references", s.outcome === "PASS" && /control arm or its own before side/.test(s.reason) && probeLines(s).some((l) => /ref n\/err/.test(l)), s);
 
 		const SECRET = "lk_ro_SECRETTOKEN0123456789";
 		const w5 = probeWorld({
