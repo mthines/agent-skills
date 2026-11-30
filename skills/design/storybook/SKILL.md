@@ -352,7 +352,7 @@ live in
 | Signal                                                    | Do                                                                       |
 | --------------------------------------------------------- | ------------------------------------------------------------------------ |
 | Component has no `.stories.tsx`                           | Run the full workflow (Phases 0–5).                                      |
-| Component has `.stories.tsx` but no test files            | Skip to Phase 1 (classify behaviors), then Phase 4. Reuse the existing meta `title` for any `/Tests` peer. |
+| Component has `.stories.tsx` but no test files            | Run Phase 0 (preflight) and Phase 1 (classify behaviors), then Phase 4. Reuse the existing meta `title` for any `/Tests` peer. |
 | Behavior jsdom can prove (callback, disabled, validation) | Write it in `<name>.test.tsx`. No Storybook story.                       |
 | Behavior needs layout, CSS, or real focus; or is a design decision | Write it in `<name>.test.stories.tsx` with a browser-only reason or `Decision:/Why:`. |
 | Existing `.test.stories.tsx` holds logic-only stories     | Propose moving them to jsdom. Never delete without asking.               |

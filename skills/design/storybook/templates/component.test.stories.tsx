@@ -7,7 +7,7 @@
 // Delete the example below and write one story per decision or
 // browser-only behavior the Phase 1 inventory classified as `storybook`.
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 
 import { Component } from "./component";
 
@@ -48,9 +48,12 @@ export const FocusReturnsToTriggerOnClose: Story = {
 
     await step("Escape closes it and focus returns to the trigger", async () => {
       await userEvent.keyboard("{Escape}");
-      await expect(
-        within(canvasElement.ownerDocument.body).queryByRole("dialog"),
-      ).toBeNull();
+      // A closing animation keeps the dialog mounted briefly.
+      await waitFor(() =>
+        expect(
+          within(canvasElement.ownerDocument.body).queryByRole("dialog"),
+        ).toBeNull(),
+      );
       await expect(trigger).toHaveFocus();
     });
   },

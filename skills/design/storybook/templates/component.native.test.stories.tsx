@@ -13,7 +13,7 @@
 // `@testing-library/react-native` under Jest, with no device needed.
 // See rules/test-placement.md and rules/react-native.md.
 import type { Meta, StoryObj } from "@storybook/react-native-web";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 import { View } from "react-native";
 
 import { Component } from "./component";
@@ -53,18 +53,21 @@ export const PressedStateShowsImmediateFeedback: Story = {
   ),
   play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
+    // One `setup()` instance: direct `userEvent.pointer` calls each start
+    // with fresh pointer state, so the release would have no position.
+    const user = userEvent.setup();
 
     await step("User presses and holds the pressable", async () => {
       // Locator ladder: prefer accessibilityRole / accessibilityLabel
       // in the component source. `testID` is the escape hatch.
       const pressable = await canvas.findByRole("button", { name: /tap me/i });
-      await userEvent.pointer({ keys: "[MouseLeft>]", target: pressable });
+      await user.pointer({ keys: "[MouseLeft>]", target: pressable });
       // react-native-web exposes pressed state only through `style`, not ARIA.
       await expect(pressable).toHaveStyle({ opacity: 0.6 }); // match the component's pressed style
     });
 
     await step("Releasing clears the pressed state", async () => {
-      await userEvent.pointer({ keys: "[/MouseLeft]" });
+      await user.pointer({ keys: "[/MouseLeft]" });
       await expect(
         await canvas.findByRole("button", { name: /tap me/i }),
       ).not.toHaveStyle({ opacity: 0.6 });

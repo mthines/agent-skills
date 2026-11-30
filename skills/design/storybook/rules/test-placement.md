@@ -48,7 +48,8 @@ ls **/*.test.tsx **/*.spec.tsx 2>/dev/null | head -3
 | `vitest` + `jsdom` or `happy-dom` environment                 | `vitest`       | Emit `<name>.test.tsx` (or the repo's `.spec.tsx` suffix).                                               |
 | `jest` + `jsdom` environment                                  | `jest`         | Same; swap `vi.fn` for `jest.fn` and imports accordingly.                                                |
 | Vitest or Jest present, no DOM environment                    | `none`         | Do not edit the config. Treat as `none`.                                                                 |
-| Runner found but jest-dom or cleanup missing                  | as above       | Keep the runner, and add `import "@testing-library/jest-dom/vitest"` and `afterEach(cleanup)` to the test setup only with the user's approval. |
+| Runner found but jest-dom or cleanup missing                  | as above       | Keep the runner, and add `import "@testing-library/jest-dom/vitest"` (Jest: `@testing-library/jest-dom`) and `afterEach(cleanup)` to the test setup only with the user's approval. |
+| React Native: `jest` with the `react-native` preset and `@testing-library/react-native` | `jest` | Counts as a runner for native logic tests; it has no DOM environment by design. |
 | Neither present                                               | `none`         | Do **not** install anything. Put every behavior in Storybook and print one line recommending jsdom setup. |
 
 ## Placement table
