@@ -9,7 +9,7 @@ tags: [deployment-verify, probes, synthetic, baseline, control-arm, auth, no-fla
 A no-flag run compares before with after ([`loop.md`](./loop.md#no-flag--before-and-after)).
 On real traffic the two sides are different requests: another route mix, cold instances, the deploy pipeline's own test burst.
 A probe sends the same request set on both sides, after a warm-up, and [`decide.mjs`](../scripts/decide.mjs) judges each route against its own before side.
-When the previous release can still be run beside the new one (a published CLI or package, a pinned image), prefer a [control arm](#control-arm--the-previous-release-in-the-same-window): both releases in one window, so drift in the backend cannot read as a regression.
+When the previous release can still be run beside the new one (a published CLI or package), prefer a [control arm](#control-arm--the-previous-release-in-the-same-window): both releases in one window, so drift in the backend cannot read as a regression.
 [`scripts/probe.mjs`](../scripts/probe.mjs) runs it; [`scripts/tick.mjs`](../scripts/tick.mjs) calls it. This file is their specification.
 
 **Why:** a pooled before/after verdict moves when the route mix moves, not only when the code does: a fast route in the before window and a slow one in the after window read as a latency regression.
@@ -115,11 +115,13 @@ Never record a regressed window: the next deploy would be judged against it, and
 Every round sends each request to the previous release and to the new one, and `decide.mjs` judges `<route>` against `<route>@baseline` from the same window.
 When the after window holds both arms of a route, the controller uses them and needs no before side (no live before probe, no `history`).
 A route with no control arm is still judged against its before side; with neither, the run ends `INCONCLUSIVE` naming the route, so pair every route or none.
+A control arm is always a `command` request: every `http` and `mcp` request goes to the one `base.url` with the shared tag, so an `http` route ending in `@baseline` would probe the new release against itself.
 **Why:** [`../references/design.md` § A control arm for releases that run side by side](../references/design.md#a-control-arm-for-releases-that-run-side-by-side).
 
 ```text
 ✗ Wrong — the old release probed in one window, the new one in the next; the backend slows between them → ROLLBACK on an unchanged release
-✓ Right — both releases in every round; the slow backend shows on both arms → PASS
+✗ Wrong — an http request routed `api.list@baseline`; it hits the same base.url as the test arm → PASS on a real regression
+✓ Right — both releases in every round, each a command running its own binary; the slow backend shows on both arms → PASS
 ```
 
 1. **Order each round baseline, test, test, baseline.** A slow spell or a cold instance mid-window then lands on both arms equally; a fixed order gives one arm every first-after-idle request.
