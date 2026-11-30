@@ -1607,7 +1607,7 @@ async function selfTest() {
 		const relabel = finishArgs([{ name: LABEL }], 7).join(" ") === "pr edit 7 --remove-label deployment-verify --add-label deployment-verify:done" && finishArgs([], 7).join(" ") === "pr edit 7 --add-label deployment-verify:done";
 		line("the relabel removes the label only when the PR carries it", relabel, null);
 	}
-	const total = 58;
+	const total = 65;
 	console.log(failed ? `${failed}/${total} failed` : `${total}/${total} passed`);
 	process.exit(failed ? 1 : 0);
 }
