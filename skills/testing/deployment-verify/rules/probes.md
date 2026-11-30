@@ -163,9 +163,9 @@ The worst route decides: ROLLBACK over HOLD over PASS, with the route named in t
 | --- | --- |
 | PASS | `PASS — every probed route held against its own before side`, or `… against the previous release in the same window` |
 | HOLD | `INCONCLUSIVE — probe window too small …`: raise `rounds` |
-| ROLLBACK | `release.yml` → `rollback` `kind: platform`, else `ESCALATE — rollback needs a human` ([`rollback.md`](./rollback.md)). After a platform rollback, the same probes prove recovery against the same before side; a route still regressed → `ESCALATE` |
+| ROLLBACK | `release.yml` → `rollback` `kind: platform`, else `ESCALATE — rollback needs a human` ([`rollback.md`](./rollback.md)). After a platform rollback, the same probes prove recovery against the same reference (the control arm, else the before side); a route still regressed → `ESCALATE` |
 
-No route probed on both sides → `INCONCLUSIVE`. The report adds one row per route: `before n/err/avg/p95`, `after n/err/avg/p95`, verdict.
+No route judged against a reference → `INCONCLUSIVE`. The report adds one row per route: the reference's `n/err/avg/p95` (`before`, `control`, or `ref` when routes mix the two), the release's (`after` or `test`), and the verdict.
 
 ```text
 ✗ Wrong — pooled: before 60 × /mcp at 10 ms + 20 × /memories at 900 ms; after the mix flips → x3.1 → ROLLBACK

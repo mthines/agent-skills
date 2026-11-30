@@ -763,7 +763,7 @@ export async function tick(state, { contract, config, sha, mergedAt, deployedAt,
 			}
 			if (io.now() < Date.parse(s.recovery_window.due)) return s;
 			if (probing) {
-				// Recovery is judged the way the regression was: the same probes against the same before side.
+				// Recovery is judged the way the regression was: the same probes against the same reference.
 				const r = await probeOnce();
 				if (r.auth) return authStop(r.auth);
 				const secs = Math.round((io.now() - Date.parse(s.rollback_at)) / 1000);
