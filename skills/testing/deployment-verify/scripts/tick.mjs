@@ -800,7 +800,7 @@ export function renderReport(s, contract, pr) {
 		`change:   ${pr?.title ? `${pr.title} (#${pr.number})` : "local run"} · flag ${contract.flag?.key || "none"}${contract.flag ? ` via ${contract.flag.provider}` : ""} · ${s.env}`,
 		...(contract.flag ? [] : [s.probe_before || s.probe_after ? "mode:     no flag — synthetic probes, judged per route" : "mode:     no flag — before/after only, attribution weaker"]),
 		`deploy:   ${s.deploy_live_at ? `live at ${s.deploy_live_at}` : "waiting"}`,
-		`baseline: ${s.baseline ? `${s.baseline.n} requests, ${s.baseline.errors} errors, ${s.baseline.avg_ms} ms` : s.probe_before ? "per route — the probe rows below" : "pending"}`,
+		`baseline: ${s.baseline ? `${s.baseline.n} requests, ${s.baseline.errors} errors, ${s.baseline.avg_ms} ms` : s.probe_before || s.probe_paired ? "per route — the probe rows below" : "pending"}`,
 		`step   test n/err/ms    control n/err/ms   verdict`,
 		...rows,
 	];
