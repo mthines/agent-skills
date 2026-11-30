@@ -14,7 +14,7 @@ license: MIT
 disable-model-invocation: true
 metadata:
   author: mthines
-  version: '0.8.0'
+  version: '0.9.0'
   workflow_type: orchestrator
   tags: [workflow, orchestrator, merge, gate, deployment-verify, lorekit, resumable, telemetry]
 ---
@@ -145,6 +145,7 @@ Run `/atelier` at the top level of a session, never inside a dispatched sub-agen
    A resumed PR keeps the ticket its PR body links; the script is absent or exits 1 → `TICKET=none` and `Degraded: ticket — <reason>`.
 4. **Preflight.** From the target repo's checkout, run `node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/preflight.mjs" --model "<your model id>" --ticket "$TICKET" --task "<request title, ≤ 120 chars>"` (add `--pr <pr-url>` when resuming a PR; drop `--ticket` when `TICKET=none`), print its table, and keep its last line (`PREFLIGHT: ok|limited — <n> gaps (…)`) for the first `--record` (`--preflight "<line>"`).
    When the `telemetry` row is `ok`, call the telemetry tool it names once (a cheap list or query); no tool or an error makes `telemetry` a gap, added to the line.
+   Make that one call find the repo's own telemetry: a span of one of its services in the last 7 days, in the dataset `telemetry.yml` names; none → `telemetry` is a gap (`this session's <name> server shows no <repo> telemetry`). **Why:** [`references/design.md` § Preflight](./references/design.md#preflight).
    Then decide with the [preflight table](#preflight).
    Preflight also starts the run's trace; the scripts below record every stage, and [`rules/telemetry.md`](./rules/telemetry.md) lists the three things you add (**Why:** [`references/telemetry.md`](./references/telemetry.md)).
 5. Probe LoreKit: `memory.*` tools present and one call answers.
