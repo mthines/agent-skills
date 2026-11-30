@@ -114,6 +114,7 @@ Never record a regressed window: the next deploy would be judged against it, and
 
 Every round sends each request to the previous release and to the new one, and `decide.mjs` judges `<route>` against `<route>@baseline` from the same window.
 When the after window holds both arms of a route, the controller uses them and needs no before side (no live before probe, no `history`).
+A route with no control arm is still judged against its before side; with neither, the run ends `INCONCLUSIVE` naming the route, so pair every route or none.
 **Why:** [`../references/design.md` § A control arm for releases that run side by side](../references/design.md#a-control-arm-for-releases-that-run-side-by-side).
 
 ```text
