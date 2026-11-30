@@ -56,7 +56,7 @@ with secrets stored in the OS keychain instead of the repo.
 Reach for this skill when any of the following is true:
 
 - A component has no story file yet and needs visual regression coverage.
-- An existing `*.stories.tsx` lacks an interaction test counterpart.
+- An existing `*.stories.tsx` has no test counterpart (jsdom or Storybook).
 - A `Playground` story is missing or out of sync with current props.
 - The Storybook target is gated by auth and the agent needs to log in.
 - A flaky interaction test needs to be iterated against the running
@@ -371,11 +371,12 @@ live in
 
 ## Composes with
 
-- [`tdd`](../../quality/tdd/SKILL.md) — owns unit / hook tests.
+- [`tdd`](../../quality/tdd/SKILL.md) — owns hook and non-visual tests; component
+  jsdom tests are written here (Phase 4a).
   This skill defers below the visual surface to it.
 - [the `tdd` provenance check](../../quality/tdd/rules/test-provenance.md) —
-  run on the generated `.test.stories.tsx` to ensure the test imports
-  production component code, not a private shim.
+  run on the generated `.test.tsx` and `.test.stories.tsx` to ensure the
+  test imports production component code, not a private shim.
 - [`pr-reviewer`](../../../agents/pr-reviewer.md) — runs the visual check pass
   and posts screenshots on the PR (Critical / High motion findings,
   visual diffs).

@@ -41,12 +41,16 @@ export const FocusReturnsToTriggerOnClose: Story = {
     await step("Keyboard user opens the dialog", async () => {
       trigger.focus();
       await userEvent.keyboard("{Enter}");
-      await expect(await canvas.findByRole("dialog")).toBeVisible();
+      // Dialogs usually portal to document.body, outside `canvasElement`.
+      const body = within(canvasElement.ownerDocument.body);
+      await expect(await body.findByRole("dialog")).toBeVisible();
     });
 
     await step("Escape closes it and focus returns to the trigger", async () => {
       await userEvent.keyboard("{Escape}");
-      await expect(canvas.queryByRole("dialog")).toBeNull();
+      await expect(
+        within(canvasElement.ownerDocument.body).queryByRole("dialog"),
+      ).toBeNull();
       await expect(trigger).toHaveFocus();
     });
   },

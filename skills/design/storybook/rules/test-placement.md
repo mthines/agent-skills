@@ -36,6 +36,8 @@ Set `JSDOM_RUNNER` to `vitest`, `jest`, or `none`.
 jq -r '(.devDependencies // {}) | keys[]' package.json | grep -E '^(vitest|jest|@testing-library/(react|react-native|user-event))$'
 grep -rE "environment:\s*['\"](jsdom|happy-dom)['\"]" vitest.config.* vite.config.* 2>/dev/null
 grep -rE "testEnvironment:\s*['\"]jest-environment-jsdom['\"]|testEnvironment:\s*['\"]jsdom['\"]" jest.config.* 2>/dev/null
+# Setup the template needs: jest-dom matchers and cleanup between tests.
+grep -rE "jest-dom|afterEach\(cleanup\)|globals:\s*true" vitest.config.* vite.config.* vitest.setup.* setup*.ts 2>/dev/null
 # File suffix the repo already uses.
 ls **/*.test.tsx **/*.spec.tsx 2>/dev/null | head -3
 ```
@@ -45,15 +47,17 @@ ls **/*.test.tsx **/*.spec.tsx 2>/dev/null | head -3
 | `vitest` + `jsdom` or `happy-dom` environment                 | `vitest`       | Emit `<name>.test.tsx` (or the repo's `.spec.tsx` suffix).                                               |
 | `jest` + `jsdom` environment                                  | `jest`         | Same; swap `vi.fn` for `jest.fn` and imports accordingly.                                                |
 | Vitest or Jest present, no DOM environment                    | `none`         | Do not edit the config. Treat as `none`.                                                                 |
+| Runner found but jest-dom or cleanup missing                  | as above       | Keep the runner, and add `import "@testing-library/jest-dom/vitest"` and `afterEach(cleanup)` to the test setup only with the user's approval. |
 | Neither present                                               | `none`         | Do **not** install anything. Put every behavior in Storybook and print one line recommending jsdom setup. |
 
 ## Placement table
 
-Walk the rows top to bottom for each behavior.
-The first matching row wins.
+Check the design-decision row first: a behavior that records a deliberate UX decision goes to Storybook even when a jsdom row below also matches it.
+Then walk the other rows top to bottom; the first match wins.
 
 | Behavior                                                                                                                                    | Goes to                                                    | Reason          |
 | ------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- | --------------- |
+| A deliberate UX decision reviewers should watch (e.g. "Escape closes but keeps the draft", "focus returns to the trigger")                  | Storybook, plus a jsdom assertion of the logic half        | design-decision |
 | Callback fires or does not fire                                                                                                             | jsdom                                                      | logic           |
 | Conditional render, validation message, `aria-*` attribute values                                                                           | jsdom                                                      | DOM state       |
 | Disabled or loading blocks interaction                                                                                                      | jsdom                                                      | logic           |
@@ -61,7 +65,6 @@ The first matching row wins.
 | Needs real layout: `getBoundingClientRect`, `ResizeObserver`, `IntersectionObserver`, scroll, overflow or truncation, popover flip           | Storybook                                                  | browser-only    |
 | CSS-driven behavior: `:hover` / `:focus-visible` reveal, `pointer-events`, `visibility`, transitions, `animationend`, container queries     | Storybook                                                  | browser-only    |
 | Focus trap or focus return across portals, tab order through real layout, drag-and-drop, clipboard, canvas                                  | Storybook                                                  | browser-only    |
-| A deliberate UX decision reviewers should watch (e.g. "Escape closes but keeps the draft", "focus returns to the trigger")                  | Storybook, plus a jsdom assertion of the logic half        | design-decision |
 
 When `JSDOM_RUNNER` is `none`, every row routes to Storybook.
 
@@ -85,7 +88,7 @@ Correct — the same check in jsdom:
 // button.test.tsx
 it("calls onClick once", async () => {
   const onClick = vi.fn();
-  render(<Default onClick={onClick}>Click me</Default>);
+  render(<Playground onClick={onClick}>Click me</Playground>);
   await userEvent.click(screen.getByRole("button", { name: /click me/i }));
   expect(onClick).toHaveBeenCalledTimes(1);
 });
@@ -144,7 +147,7 @@ When `<name>.stories.tsx` exists, build the jsdom test from it with `composeStor
 import { composeStories } from "@storybook/react-vite";
 import * as stories from "./button.stories";
 
-const { Default } = composeStories(stories);
+const { Playground } = composeStories(stories);
 ```
 
 When the adapter exposes no `composeStories` (check the adapter's exports), import the component directly.

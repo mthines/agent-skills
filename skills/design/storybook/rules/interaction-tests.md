@@ -223,7 +223,9 @@ export const FocusReturnsToTriggerOnClose: Story = {
 ## `fn()` spies
 
 Pass `fn()` (from `storybook/test`) as default `args` on the meta when
-you need to assert callbacks were called.
+a design-decision story needs to assert a callback was called.
+The examples below show the mechanics; a story that only checks the
+callback fires belongs in jsdom ([`test-placement.md`](./test-placement.md)).
 Storybook auto-resets `fn()` mocks between stories — no manual cleanup.
 
 ```tsx

@@ -135,7 +135,8 @@ Full template:
 The shipped template targets **React Native Web** by default — it
 imports from `storybook/test` and uses `userEvent.click`.
 For on-device, replace the imports per the table above and swap
-`userEvent.click` for `userEvent.press`.
+`userEvent.click` for `userEvent.press`, and a press-and-hold
+`userEvent.pointer` for `fireEvent(el, "pressIn")` / `"pressOut"`.
 Do not run the RN Web template against the on-device runner; it
 compiles but fails at runtime.
 

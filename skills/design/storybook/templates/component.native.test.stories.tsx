@@ -1,7 +1,8 @@
 // Target: React Native Web (`@storybook/react-native-web`).
 // On-device target: replace `storybook/test` with
 // `@testing-library/react-native` (keep `fn` and `expect` from
-// `storybook/test`) and swap `userEvent.click` for `userEvent.press`.
+// `storybook/test`) and replace the `userEvent.pointer` press-and-hold
+// with `fireEvent(pressable, "pressIn")` / `"pressOut"`.
 //
 // Storybook interaction tests — ONLY for gesture, layout, or animation
 // behavior and design decisions worth replaying. Logic checks (press
@@ -55,14 +56,15 @@ export const PressedStateShowsImmediateFeedback: Story = {
       // in the component source. `testID` is the escape hatch.
       const pressable = await canvas.findByRole("button", { name: /tap me/i });
       await userEvent.pointer({ keys: "[MouseLeft>]", target: pressable });
-      await expect(pressable).toHaveAttribute("aria-pressed", "true");
+      // react-native-web exposes pressed state only through `style`, not ARIA.
+      await expect(pressable).toHaveStyle({ opacity: 0.6 }); // match the component's pressed style
     });
 
     await step("Releasing clears the pressed state", async () => {
       await userEvent.pointer({ keys: "[/MouseLeft]" });
       await expect(
         await canvas.findByRole("button", { name: /tap me/i }),
-      ).not.toHaveAttribute("aria-pressed", "true");
+      ).not.toHaveStyle({ opacity: 0.6 });
     });
   },
 };

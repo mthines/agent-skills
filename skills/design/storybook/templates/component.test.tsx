@@ -5,6 +5,9 @@
 //
 // Jest: replace `vi` with `jest` and drop the `vitest` import.
 import { composeStories } from "@storybook/react-vite";
+// Needs `@testing-library/jest-dom` registered in the test setup file (for
+// `toBeDisabled`) and a global `afterEach(cleanup)` — Vitest has no
+// auto-cleanup unless `globals: true`. Add both to setup if missing.
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -13,13 +16,13 @@ import * as stories from "./component.stories";
 
 // If the adapter has no `composeStories`, import `Component` directly
 // and render it with explicit props instead.
-const { Default } = composeStories(stories);
+const { Playground } = composeStories(stories);
 
 describe("Component", () => {
   it("calls onClick once when clicked", async () => {
     const user = userEvent.setup();
     const onClick = vi.fn();
-    render(<Default onClick={onClick}>Click me</Default>);
+    render(<Playground onClick={onClick}>Click me</Playground>);
 
     await user.click(screen.getByRole("button", { name: /click me/i }));
 
@@ -30,9 +33,9 @@ describe("Component", () => {
     const user = userEvent.setup();
     const onClick = vi.fn();
     render(
-      <Default onClick={onClick} disabled>
+      <Playground onClick={onClick} disabled>
         Click me
-      </Default>,
+      </Playground>,
     );
 
     const button = screen.getByRole("button", { name: /click me/i });
@@ -49,9 +52,9 @@ describe("Component", () => {
     const user = userEvent.setup();
     const onClick = vi.fn();
     render(
-      <Default onClick={onClick} isLoading>
+      <Playground onClick={onClick} isLoading>
         Saving…
-      </Default>,
+      </Playground>,
     );
 
     await user.click(screen.getByRole("button", { name: /saving/i }));
