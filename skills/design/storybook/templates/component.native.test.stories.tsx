@@ -1,8 +1,11 @@
 // Target: React Native Web (`@storybook/react-native-web`).
 // On-device target: replace `storybook/test` with
-// `@testing-library/react-native` (keep `fn` and `expect` from
-// `storybook/test`) and replace the `userEvent.pointer` press-and-hold
-// with `fireEvent(pressable, "pressIn")` / `"pressOut"`.
+// `@testing-library/react-native` (keep `expect` from `storybook/test`)
+// and replace the `userEvent.pointer` press-and-hold with
+// `fireEvent(pressable, "pressIn")` / `"pressOut"`.
+// `toHaveStyle` needs an HTML element: on-device, assert the pressed
+// style through the component's style prop instead (e.g. `expect(
+// pressable.props.style)`).
 //
 // Storybook interaction tests — ONLY for gesture, layout, or animation
 // behavior and design decisions worth replaying. Logic checks (press

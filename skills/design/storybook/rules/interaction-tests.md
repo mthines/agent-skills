@@ -15,9 +15,8 @@ Generates `<kebab-case-name>.test.stories.tsx` next to the component
 file.
 The file holds only interaction tests under a `/Tests` namespace.
 Visual regression stories stay in the sibling `.stories.tsx` file.
-Write this file only for behavior [`test-placement.md`](./test-placement.md)
-routes to Storybook (browser-only behavior or a design decision);
-logic jsdom can prove goes in `<name>.test.tsx`.
+Write this file only for behavior [`test-placement.md`](./test-placement.md) routes to Storybook (browser-only behavior or a design decision).
+Logic jsdom can prove goes in `<name>.test.tsx`.
 
 ## Contents
 
@@ -209,7 +208,9 @@ export const FocusReturnsToTriggerOnClose: Story = {
     await step("Keyboard user opens the dialog", async () => {
       trigger.focus();
       await userEvent.keyboard("{Enter}");
-      await expect(await canvas.findByRole("dialog")).toBeVisible();
+      // Dialogs usually portal to document.body, outside `canvasElement`.
+      const body = within(canvasElement.ownerDocument.body);
+      await expect(await body.findByRole("dialog")).toBeVisible();
     });
 
     await step("Escape closes it and focus returns to the trigger", async () => {
@@ -222,10 +223,9 @@ export const FocusReturnsToTriggerOnClose: Story = {
 
 ## `fn()` spies
 
-Pass `fn()` (from `storybook/test`) as default `args` on the meta when
-a design-decision story needs to assert a callback was called.
-The examples below show the mechanics; a story that only checks the
-callback fires belongs in jsdom ([`test-placement.md`](./test-placement.md)).
+Pass `fn()` (from `storybook/test`) as default `args` on the meta when a design-decision story needs to assert a callback was called.
+The examples below show the mechanics.
+A story that only checks the callback fires belongs in jsdom ([`test-placement.md`](./test-placement.md)).
 Storybook auto-resets `fn()` mocks between stories — no manual cleanup.
 
 ```tsx
@@ -287,12 +287,9 @@ export const Logout: Story = {
 ## Where a test goes
 
 Use the placement table in [`test-placement.md`](./test-placement.md).
-In short: "does clicking X call Y", "does typing show message Z", and
-"is the button disabled" are jsdom tests.
-Layout collapse, hover or focus-visible CSS, focus return across
-portals, and deliberate UX decisions are Storybook stories.
-"Does it _look_ right in state X?" stays a visual regression variant in
-`<name>.stories.tsx`.
+In short: "does clicking X call Y", "does typing show message Z", and "is the button disabled" are jsdom tests.
+Layout collapse, hover or focus-visible CSS, focus return across portals, and deliberate UX decisions are Storybook stories.
+"Does it _look_ right in state X?" stays a visual regression variant in `<name>.stories.tsx`.
 
 ## Validation checklist
 

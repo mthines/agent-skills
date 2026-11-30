@@ -14,6 +14,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import * as stories from "./component.stories";
 
+// Global decorators from `.storybook/preview` apply only after
+// `setProjectAnnotations(previewAnnotations)` runs in the test setup file.
 // If the adapter has no `composeStories`, import `Component` directly
 // and render it with explicit props instead.
 const { Playground } = composeStories(stories);

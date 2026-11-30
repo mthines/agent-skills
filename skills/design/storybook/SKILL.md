@@ -30,14 +30,12 @@ metadata:
 
 # Storybook
 
-Scaffold and test Storybook stories — per component: a `Default` story
-and a `Playground` story (both in the visual regression file), a jsdom
-unit test file for everything jsdom can prove, and — only when needed —
-an interaction test file under a `/Tests` namespace.
-jsdom is the default because it is cheaper; Storybook interaction tests
-are reserved for browser-only behavior and for design decisions worth
-replaying in the Interactions panel
-([`rules/test-placement.md`](./rules/test-placement.md)).
+Scaffold and test Storybook stories.
+Per component: a `Default` story and a `Playground` story (both in the visual regression file).
+Plus a jsdom unit test file for everything jsdom can prove.
+Plus, only when needed, an interaction test file under a `/Tests` namespace.
+jsdom is the default because it is cheaper.
+Storybook interaction tests are reserved for browser-only behavior and for design decisions worth replaying in the Interactions panel ([`rules/test-placement.md`](./rules/test-placement.md)).
 Works on React (web) and React Native / Expo (native).
 Auth — when the running Storybook is gated — is opt-in and per-pathname,
 with secrets stored in the OS keychain instead of the repo.
@@ -354,7 +352,7 @@ live in
 | Signal                                                    | Do                                                                       |
 | --------------------------------------------------------- | ------------------------------------------------------------------------ |
 | Component has no `.stories.tsx`                           | Run the full workflow (Phases 0–5).                                      |
-| Component has `.stories.tsx` but no test files            | Skip to Phase 4. Reuse the existing meta `title` for any `/Tests` peer.  |
+| Component has `.stories.tsx` but no test files            | Skip to Phase 1 (classify behaviors), then Phase 4. Reuse the existing meta `title` for any `/Tests` peer. |
 | Behavior jsdom can prove (callback, disabled, validation) | Write it in `<name>.test.tsx`. No Storybook story.                       |
 | Behavior needs layout, CSS, or real focus; or is a design decision | Write it in `<name>.test.stories.tsx` with a browser-only reason or `Decision:/Why:`. |
 | Existing `.test.stories.tsx` holds logic-only stories     | Propose moving them to jsdom. Never delete without asking.               |
@@ -445,7 +443,7 @@ live in
 - [`templates/component.stories.tsx`](./templates/component.stories.tsx)
   — web visual regression scaffold.
 - [`templates/component.test.tsx`](./templates/component.test.tsx)
-  — jsdom unit test scaffold.
+  — jsdom unit test scaffold (web; native uses `@testing-library/react-native`, see [`rules/react-native.md`](./rules/react-native.md)).
 - [`templates/component.test.stories.tsx`](./templates/component.test.stories.tsx)
   — web design-decision interaction test scaffold.
 - [`templates/component.native.stories.tsx`](./templates/component.native.stories.tsx)

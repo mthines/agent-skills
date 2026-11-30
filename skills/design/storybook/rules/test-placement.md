@@ -35,6 +35,7 @@ Set `JSDOM_RUNNER` to `vitest`, `jest`, or `none`.
 # Vitest / Jest present, and which DOM environment?
 jq -r '(.devDependencies // {}) | keys[]' package.json | grep -E '^(vitest|jest|@testing-library/(react|react-native|user-event))$'
 grep -rE "environment:\s*['\"](jsdom|happy-dom)['\"]" vitest.config.* vite.config.* 2>/dev/null
+jq -e '.jest.testEnvironment' package.json 2>/dev/null   # Jest configured inline in package.json
 grep -rE "testEnvironment:\s*['\"]jest-environment-jsdom['\"]|testEnvironment:\s*['\"]jsdom['\"]" jest.config.* 2>/dev/null
 # Setup the template needs: jest-dom matchers and cleanup between tests.
 grep -rE "jest-dom|afterEach\(cleanup\)|globals:\s*true" vitest.config.* vite.config.* vitest.setup.* setup*.ts 2>/dev/null
