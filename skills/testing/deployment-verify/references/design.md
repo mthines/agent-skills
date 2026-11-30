@@ -92,6 +92,14 @@ The signal is written with `expected_version`, because two ticks or a tick and a
 - D0QL has no percentiles, so the latency rule uses averages.
 - Ingestion lags the traffic by tens of seconds, so every measurement waits and, when the skill sent the traffic, checks the count it sent.
 
+## A control arm for releases that run side by side
+
+Before and after are two time windows, so whatever else changes between them reads as the change: a backend that slows or fails, a cold instance, rate limiting, another deploy.
+A release that can run beside its predecessor (a published CLI or package, a pinned image) needs no time gap: each round sends both, so the drift lands on both arms and the difference is the release.
+The baseline, test, test, baseline order spreads a mid-window slowdown and the first-after-idle request over both arms, where a fixed order would hand them to one.
+Process start, DNS and TLS cost the same per call on both arms and cancel; the release's own start-up does not, which is why a no-network request is its own route when start-up matters.
+A command's exit code is not its result: a client that falls back to local data on a remote timeout exits 0, so the probe asserts on its output.
+
 ## Flags a PR flips
 
 A flag compiled into the code has no runtime switch, so a `set` command for it would edit the registry and cut a release: neither instant nor reviewed.
