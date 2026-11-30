@@ -134,9 +134,11 @@ Component source has a larger blast radius than a story, so it is gated:
    - **< 90.** Do not edit the component. Record the finding — repro
      steps, the failing probe, and the proposed fix direction — and move
      to the next finding. The user decides.
-3. After applying a fix, **pin it**: add a regression case to the
-   committed `.test.stories.tsx` under the `/Tests` namespace that
-   reproduces the original failure. The ephemeral probe proved the bug;
+3. After applying a fix, **pin it**: add a regression case that
+   reproduces the original failure — to `<name>.test.tsx` when jsdom can
+   prove the defect, otherwise to the committed `.test.stories.tsx`
+   under the `/Tests` namespace
+   ([`test-placement.md`](./test-placement.md)). The ephemeral probe proved the bug;
    the committed test proves it stays fixed. Follow the hard rules in
    [`interaction-tests.md`](./interaction-tests.md) for the added case.
 4. Re-run the full probe set against the fixed component.
@@ -187,8 +189,8 @@ only the regression tests added to `.test.stories.tsx`.
 - [ ] Each finding triaged as `story` or `component` before any edit.
 - [ ] Component edits applied only at confidence ≥ 90; sub-90 findings
       reported, not patched.
-- [ ] Every applied component fix pinned by a regression case in
-      `.test.stories.tsx`.
+- [ ] Every applied component fix pinned by a regression case — in
+      `<name>.test.tsx` when jsdom-provable, else `.test.stories.tsx`.
 - [ ] Loop capped at two rounds per finding.
 - [ ] No probe deleted, skipped, or `try/catch`-swallowed to force green.
 - [ ] Ephemeral probe script deleted; Storybook process killed on exit.

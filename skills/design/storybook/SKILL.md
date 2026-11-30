@@ -2,10 +2,12 @@
 name: storybook
 description: >
   Scaffolds, audits, and tests Storybook stories for React and React Native — a
-  visual-regression `Default` story, an interactive `Playground`, and an
-  interaction test, with an opt-in adversarial `--validate` pass. Triggers on
-  "scaffold stories", "add storybook", "story for this component", "/storybook".
-argument-hint: "[component-path] [--platform web|native] [--no-interactions] [--no-playground] [--validate] [--auth <profile>]"
+  visual-regression `Default` story, an interactive `Playground`, jsdom unit
+  tests by default, and Storybook interaction tests only for browser-only
+  behavior and design decisions, with an opt-in adversarial `--validate` pass.
+  Triggers on "scaffold stories", "add storybook", "story for this component",
+  "/storybook".
+argument-hint: "[component-path] [--platform web|native] [--no-unit] [--no-interactions] [--no-playground] [--validate] [--auth <profile>]"
 license: MIT
 metadata:
   author: mthines
@@ -15,6 +17,8 @@ metadata:
     - storybook
     - visual-regression
     - interaction-testing
+    - jsdom
+    - vitest
     - playwright
     - react
     - react-native
@@ -26,10 +30,14 @@ metadata:
 
 # Storybook
 
-Scaffold and test Storybook stories — **three artefacts in two files**
-per component: a `Default` story and a `Playground` story (both in the
-visual regression file) plus an interaction test file under a
-`/Tests` namespace.
+Scaffold and test Storybook stories — per component: a `Default` story
+and a `Playground` story (both in the visual regression file), a jsdom
+unit test file for everything jsdom can prove, and — only when needed —
+an interaction test file under a `/Tests` namespace.
+jsdom is the default because it is cheaper; Storybook interaction tests
+are reserved for browser-only behavior and for design decisions worth
+replaying in the Interactions panel
+([`rules/test-placement.md`](./rules/test-placement.md)).
 Works on React (web) and React Native / Expo (native).
 Auth — when the running Storybook is gated — is opt-in and per-pathname,
 with secrets stored in the OS keychain instead of the repo.
@@ -75,7 +83,8 @@ Parse `$ARGUMENTS` in this order:
 | -------------------------- | -------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
 | `<component-path>`         | Prompt the user                                                            | Source file of the component to scaffold stories for.                   |
 | `--platform web\|native`   | Auto-detect (see [`rules/react-native.md`](./rules/react-native.md))       | Web emits `.stories.tsx`; native emits the Expo / RN variant.           |
-| `--no-interactions`        | Generate `<name>.test.stories.tsx`                                         | Skip the interaction test file.                                         |
+| `--no-unit`                | Generate `<name>.test.tsx` when a jsdom runner exists                      | Skip the jsdom unit test file.                                          |
+| `--no-interactions`        | Generate `<name>.test.stories.tsx` when a behavior needs the browser       | Skip the Storybook interaction test file.                               |
 | `--no-playground`          | Include a `Playground` story                                               | Skip the Playground story.                                              |
 | `--no-default`             | Include a `Default` story with grouped variants                            | Skip the visual regression Default story (rare — only for test-only).   |
 | `--validate`               | Off                                                                        | Run the opt-in adversarial validate-and-fix phase (Phase 6) after the scaffold. Local only. |
@@ -84,7 +93,7 @@ Parse `$ARGUMENTS` in this order:
 
 Sub-commands:
 
-```
+```text
 /storybook validate <component>     # Run only the adversarial validate-and-fix phase against an existing story.
 /storybook auth list                # List configured auth profiles in this repo.
 /storybook auth add <profile>       # Register a new profile (writes config + stores secret in OS keychain).
@@ -110,12 +119,12 @@ runs only when `--validate` is passed or the skill is invoked as
 
 | Phase | Name                       | Gate                                                                  |
 | ----- | -------------------------- | --------------------------------------------------------------------- |
-| 0     | Preflight                  | Storybook installed; platform detected; auth profile loaded if asked  |
-| 1     | Component inspection       | Component file read; props and variants enumerated                    |
+| 0     | Preflight                  | Storybook installed; platform and jsdom runner detected; auth profile loaded if asked |
+| 1     | Component inspection       | Component file read; props, variants, and behaviors classified jsdom / storybook |
 | 2     | Visual regression scaffold | `<name>.stories.tsx` written; variants grouped                        |
 | 3     | Playground scaffold        | `Playground` story written with `args` + `argTypes`                   |
-| 4     | Interaction test scaffold  | `<name>.test.stories.tsx` written under `/Tests` namespace            |
-| 5     | Verification               | Storybook running; Playwright CLI iteration confirms rendering        |
+| 4     | Test scaffold (jsdom first)| `<name>.test.tsx` written; `<name>.test.stories.tsx` only if a behavior needs the browser |
+| 5     | Verification               | jsdom tests pass; Storybook running; Playwright CLI confirms rendering |
 | 6     | Adversarial validation     | (opt-in) Probes pass or defects fixed and pinned by a regression test |
 
 ### Phase 0 — Preflight
@@ -134,6 +143,9 @@ ls .storybook/ 2>/dev/null
 #    component libraries (`packages/ui`) consumed by an Expo app
 #    declare `react-native` as a peer.
 jq '(.dependencies // {}) + (.devDependencies // {}) + (.peerDependencies // {}) | keys[]' package.json | grep -E '^(react-native|expo|@storybook/react-native)'
+
+# 4. jsdom runner — vitest / jest with a jsdom or happy-dom environment?
+#    Full detection in rules/test-placement.md. Set JSDOM_RUNNER.
 ```
 
 Decision table:
@@ -145,6 +157,8 @@ Decision table:
 | `react-native` or `expo` in dependencies                 | Set `--platform native`. Load [`rules/react-native.md`](./rules/react-native.md). |
 | Neither present                                          | Set `--platform web`.                                                         |
 | `--auth <profile>` passed                                | Load [`rules/auth.md`](./rules/auth.md). Resolve secret before Phase 5.       |
+| jsdom runner found                                       | `JSDOM_RUNNER=vitest\|jest`. Load [`rules/test-placement.md`](./rules/test-placement.md). |
+| No jsdom runner                                          | `JSDOM_RUNNER=none`. Install nothing; route every behavior to Storybook; print one line recommending jsdom setup. |
 
 ### Phase 1 — Component inspection
 
@@ -159,8 +173,13 @@ Enumerate, in this order:
    (`onClick`, `onChange`, `onSubmit`, …).
 5. Any context providers the component requires (theme, query client,
    router) — these go into the meta `decorators`.
+6. Each behavior to test, classified with the placement table in
+   [`rules/test-placement.md`](./rules/test-placement.md) as `jsdom` or
+   `storybook`, each with a one-word reason (`logic`, `DOM state`,
+   `browser-only`, `design-decision`).
 
-Output the inventory inline before scaffolding.
+Output the inventory inline before scaffolding, ending with a
+`behavior | jsdom/storybook | reason` table.
 The user reads it and corrects misinterpretations before any file is
 written.
 
@@ -218,11 +237,28 @@ Mapping:
 Full example: see "Playground story" in
 [`rules/create-stories.md`](./rules/create-stories.md).
 
-### Phase 4 — Interaction test scaffold
+### Phase 4 — Test scaffold (jsdom first)
 
-Write `<kebab-case-name>.test.stories.tsx` next to the component file.
+Place each behavior where the Phase 1 table put it.
+Full decision table and the design-decision story contract:
+[`rules/test-placement.md`](./rules/test-placement.md).
 
-**Hard rules** (full reasoning in
+**4a — jsdom file** (skip with `--no-unit` or when `JSDOM_RUNNER=none`).
+Write `<kebab-case-name>.test.tsx` next to the component, using the
+repo's existing suffix if it differs (`.spec.tsx`).
+Build it from the sibling stories with `composeStories`.
+Use [`templates/component.test.tsx`](./templates/component.test.tsx).
+On native, logic tests use `@testing-library/react-native` under Jest
+([`rules/react-native.md`](./rules/react-native.md)).
+
+**4b — Storybook file** (skip with `--no-interactions`).
+Write `<kebab-case-name>.test.stories.tsx` **only if at least one
+behavior is classified `storybook`**.
+If every behavior is jsdom-provable, write no file and say so.
+Every story either names its browser-only reason or carries a
+`Decision: … Why: …` description.
+
+**Hard rules for `.test.stories.tsx`** (full reasoning in
 [`rules/interaction-tests.md`](./rules/interaction-tests.md)):
 
 - File suffix is `.test.stories.tsx`.
@@ -231,7 +267,8 @@ Write `<kebab-case-name>.test.stories.tsx` next to the component file.
 - Title is `<same-prefix>/Tests`.
   One Storybook namespace per file — CSF3 allows exactly one default
   export.
-- `tags: ["test"]` is set on the meta so the test runner picks it up.
+- The meta carries the repo's runner tag (see the rule) so the test
+  runner picks it up.
 - `parameters.chromatic = { disableSnapshot: true }` keeps these stories
   out of visual regression.
 - All `userEvent` calls are awaited; all `expect` calls are awaited.
@@ -241,8 +278,10 @@ Write `<kebab-case-name>.test.stories.tsx` next to the component file.
 
 Use the literal scaffolding in:
 
+- [`templates/component.test.tsx`](./templates/component.test.tsx)
+  (jsdom unit test)
 - [`templates/component.test.stories.tsx`](./templates/component.test.stories.tsx)
-  (web)
+  (web Storybook test)
 - [`templates/component.native.test.stories.tsx`](./templates/component.native.test.stories.tsx)
   (React Native / Expo — uses `@storybook/react-native` test helpers)
 
@@ -254,11 +293,13 @@ Full Playwright CLI loop in
 
 Minimum verification, in this order:
 
-1. Story compiles — Storybook prints no error in the terminal.
-2. Story renders — Playwright CLI navigates to the story URL and the
+1. jsdom tests pass via the repo's command (`vitest run <file>` /
+   `jest <file>`), when `<name>.test.tsx` was written.
+2. Story compiles — Storybook prints no error in the terminal.
+3. Story renders — Playwright CLI navigates to the story URL and the
    canvas root selector resolves.
-3. Default story is reachable from the sidebar at the inferred title.
-4. Interaction test passes via the Storybook test runner (e.g.
+4. Default story is reachable from the sidebar at the inferred title.
+5. Interaction test passes via the Storybook test runner (e.g.
    `npm run test-storybook`) — if the runner is wired up.
 
 For visual evidence (a screenshot or short clip of the rendered story),
@@ -297,7 +338,8 @@ regression test → re-validate.
   disabled, focus trap, overflow) are gated: score with
   [`confidence`](../../quality/confidence/SKILL.md), apply only at
   **≥ 90**, and report sub-90 findings for the user to decide. Every
-  applied fix is pinned by a regression case in `.test.stories.tsx`.
+  applied fix is pinned by a regression case — in `<name>.test.tsx` when
+  jsdom can prove the defect, otherwise in `.test.stories.tsx`.
 - **Never** swallow the error, delete a probe, or `.skip` a test to force
   a green run.
 
@@ -312,7 +354,10 @@ live in
 | Signal                                                    | Do                                                                       |
 | --------------------------------------------------------- | ------------------------------------------------------------------------ |
 | Component has no `.stories.tsx`                           | Run the full workflow (Phases 0–5).                                      |
-| Component has `.stories.tsx` but no `.test.stories.tsx`   | Skip to Phase 4. Reuse the existing meta `title` for the `/Tests` peer.  |
+| Component has `.stories.tsx` but no test files            | Skip to Phase 4. Reuse the existing meta `title` for any `/Tests` peer.  |
+| Behavior jsdom can prove (callback, disabled, validation) | Write it in `<name>.test.tsx`. No Storybook story.                       |
+| Behavior needs layout, CSS, or real focus; or is a design decision | Write it in `<name>.test.stories.tsx` with a browser-only reason or `Decision:/Why:`. |
+| Existing `.test.stories.tsx` holds logic-only stories     | Propose moving them to jsdom. Never delete without asking.               |
 | `--validate` passed, or `/storybook validate <component>` | Run Phase 6. Load [`rules/adversarial-validation.md`](./rules/adversarial-validation.md). Local only. |
 | Running in CI                                             | Skip Phase 6 — it drives a live browser and is not reproducible.        |
 | Repo has `react-native` or `expo`                         | Set `--platform native`. Load [`rules/react-native.md`](./rules/react-native.md). |
@@ -355,6 +400,9 @@ live in
 - [`rules/create-stories.md`](./rules/create-stories.md) — visual
   regression `*.stories.tsx` pattern: grouped variants, Playground
   story, layout parameter, static mock data only.
+- [`rules/test-placement.md`](./rules/test-placement.md) — jsdom-first
+  placement table, runner detection, and the design-decision story
+  contract.
 - [`rules/interaction-tests.md`](./rules/interaction-tests.md) —
   `*.test.stories.tsx` hard requirements: `/Tests` namespace, awaited
   `userEvent`, locator ladder, `fn()` spies, `step()` grouping.
@@ -379,6 +427,8 @@ live in
 
 ## References
 
+- [`references/test-placement.md`](./references/test-placement.md) —
+  why jsdom is the default and what only a browser can prove.
 - [`references/platform-detection.md`](./references/platform-detection.md)
   — how the skill decides web vs native, and the Storybook builder
   matrix per framework.
@@ -393,8 +443,10 @@ live in
 
 - [`templates/component.stories.tsx`](./templates/component.stories.tsx)
   — web visual regression scaffold.
+- [`templates/component.test.tsx`](./templates/component.test.tsx)
+  — jsdom unit test scaffold.
 - [`templates/component.test.stories.tsx`](./templates/component.test.stories.tsx)
-  — web interaction test scaffold.
+  — web design-decision interaction test scaffold.
 - [`templates/component.native.stories.tsx`](./templates/component.native.stories.tsx)
   — React Native / Expo visual regression scaffold.
 - [`templates/component.native.test.stories.tsx`](./templates/component.native.test.stories.tsx)
@@ -412,6 +464,11 @@ live in
   `*.spec.stories.tsx` instead of `*.test.stories.tsx`.
 - Dynamic values (`new Date()`, `Math.random()`) in story args —
   guarantees Chromatic / Loki false positives.
+- Putting jsdom-provable logic (callback fires, disabled blocks) in a
+  Storybook play test.
+- Asserting layout or CSS in a jsdom test.
+- A `.test.stories.tsx` story with no browser-only reason and no
+  `Decision:/Why:` description.
 - Skipping the locator ladder and reaching straight for
   `getByTestId`.
 - Storing Storybook credentials in `.env`, `package.json`, or the
@@ -433,8 +490,13 @@ live in
       `--auth` was given.
 - [ ] `<name>.stories.tsx` written with a `Default` story (grouped
       variants) and a `Playground` story (unless `--no-playground`).
-- [ ] `<name>.test.stories.tsx` written under the `/Tests` namespace
-      (unless `--no-interactions`).
+- [ ] Every behavior classified jsdom or storybook, with a reason.
+- [ ] `<name>.test.tsx` written for jsdom-provable behavior (unless
+      `--no-unit` or no jsdom runner).
+- [ ] `<name>.test.stories.tsx` written under the `/Tests` namespace only
+      if a behavior needs the browser (unless `--no-interactions`); each
+      story has a browser-only reason or `Decision:/Why:`.
+- [ ] jsdom tests pass via the repo's test command.
 - [ ] Storybook compiles with no terminal errors.
 - [ ] Playwright CLI confirms the story URL renders.
 - [ ] Interaction test passes via the Storybook test runner (if the
@@ -444,5 +506,5 @@ live in
       under `.agent/storybook/.auth/` and listed in `.gitignore`.
 - [ ] If `--validate` was used: applicable probes ran; findings triaged
       as story or component; component fixes applied only at confidence
-      ≥ 90 and pinned by a regression test; sub-90 findings reported; the
+      ≥ 90 and pinned by a regression test (jsdom when provable); sub-90 findings reported; the
       ephemeral probe script deleted and Storybook killed on exit.

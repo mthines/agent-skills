@@ -103,6 +103,13 @@ Full template:
 
 ## Interaction tests
 
+Logic jsdom-style tests can prove (press fires, disabled blocks,
+conditional render) goes in `<name>.test.tsx` using
+`@testing-library/react-native` under Jest — no device or browser.
+Reserve Storybook interaction tests for gesture, layout, and animation
+behavior and for design decisions
+([`test-placement.md`](./test-placement.md)).
+
 Same file convention as web — `.test.stories.tsx` — but the locator API
 is different.
 React Native components do not expose ARIA roles in the same way.

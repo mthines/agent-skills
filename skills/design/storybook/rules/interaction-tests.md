@@ -15,6 +15,19 @@ Generates `<kebab-case-name>.test.stories.tsx` next to the component
 file.
 The file holds only interaction tests under a `/Tests` namespace.
 Visual regression stories stay in the sibling `.stories.tsx` file.
+Write this file only for behavior [`test-placement.md`](./test-placement.md)
+routes to Storybook (browser-only behavior or a design decision);
+logic jsdom can prove goes in `<name>.test.tsx`.
+
+## Contents
+
+- [Hard requirements](#-hard-requirements)
+- [Detect the runner](#detect-the-runner)
+- [Chromatic compatibility](#chromatic-compatibility)
+- [Locator ladder](#locator-ladder)
+- [Template](#template)
+- [Where a test goes](#where-a-test-goes)
+- [Validation checklist](#validation-checklist)
 
 ## ⛔ Hard requirements
 
@@ -40,6 +53,9 @@ Do not write the file until each is satisfied.
 - Every `expect(...)` call is `await`-ed.
 - Test utilities are imported from `"storybook/test"`, not from
   `@testing-library/*` or `vitest` directly.
+- Every story names its browser-only reason or carries a
+  `parameters.docs.description.story` with `Decision: … Why: …`.
+  A story that does neither belongs in `<name>.test.tsx`.
 
 ## Detect the runner
 
@@ -154,9 +170,12 @@ Use `queryBy` only when asserting absence (`expect(x).toBeNull()`).
 
 ## Template
 
+A design-decision story.
+Logic-only checks (callback fires, disabled blocks) go in jsdom instead.
+
 ```tsx
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { expect, userEvent, within } from "storybook/test";
 
 import { Component } from "./component";
 
@@ -168,44 +187,35 @@ const meta: Meta<typeof Component> = {
     chromatic: { disableSnapshot: true },
     layout: "padded",
   },
-  args: {
-    onClick: fn(),
-  },
 };
 
 export default meta;
 type Story = StoryObj<typeof Component>;
 
-export const ClickFiresOnClick: Story = {
-  render: (args) => <Component {...args}>Click me</Component>,
-  play: async ({ args, canvasElement, step }) => {
-    const canvas = within(canvasElement);
-
-    await step("User clicks the button", async () => {
-      const button = await canvas.findByRole("button", { name: /click me/i });
-      await userEvent.click(button);
-    });
-
-    await step("onClick fires exactly once", async () => {
-      await expect(args.onClick).toHaveBeenCalledTimes(1);
-    });
+export const FocusReturnsToTriggerOnClose: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Decision: closing the dialog returns focus to its trigger. Why: keyboard users keep their place.",
+      },
+    },
   },
-};
-
-export const DisabledBlocksClicks: Story = {
-  render: (args) => (
-    <Component {...args} disabled>
-      Click me
-    </Component>
-  ),
-  play: async ({ args, canvasElement }) => {
+  render: (args) => <Component {...args} />,
+  play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
+    const trigger = await canvas.findByRole("button", { name: /open/i });
 
-    const button = await canvas.findByRole("button", { name: /click me/i });
-    await expect(button).toBeDisabled();
+    await step("Keyboard user opens the dialog", async () => {
+      trigger.focus();
+      await userEvent.keyboard("{Enter}");
+      await expect(await canvas.findByRole("dialog")).toBeVisible();
+    });
 
-    await userEvent.click(button);
-    await expect(args.onClick).not.toHaveBeenCalled();
+    await step("Escape closes it and focus returns to the trigger", async () => {
+      await userEvent.keyboard("{Escape}");
+      await expect(trigger).toHaveFocus();
+    });
   },
 };
 ```
@@ -272,18 +282,15 @@ export const Logout: Story = {
 };
 ```
 
-## When to add a new test
+## Where a test goes
 
-Match the symptom to the test type:
-
-| Question                                                   | Story type                              |
-| ---------------------------------------------------------- | --------------------------------------- |
-| "Does it _look_ right in state X?"                          | Visual regression — add a variant.      |
-| "Does clicking X call callback Y?"                          | Interaction — `fn()` spy.               |
-| "Does typing X show validation message Y?"                  | Interaction — `findByText`.             |
-| "Does opening the dialog focus the right element?"          | Interaction — `expect(el).toHaveFocus()`.|
-| "Does the keyboard tab order go A → B → C?"                 | Interaction — `userEvent.tab()`.        |
-| "Does the layout collapse correctly at width 320?"          | Visual regression — add a variant.      |
+Use the placement table in [`test-placement.md`](./test-placement.md).
+In short: "does clicking X call Y", "does typing show message Z", and
+"is the button disabled" are jsdom tests.
+Layout collapse, hover or focus-visible CSS, focus return across
+portals, and deliberate UX decisions are Storybook stories.
+"Does it _look_ right in state X?" stays a visual regression variant in
+`<name>.stories.tsx`.
 
 ## Validation checklist
 
@@ -295,6 +302,8 @@ Match the symptom to the test type:
 - [ ] Every `userEvent` and `expect` is awaited.
 - [ ] Locator ladder respected — no `getByTestId` before trying
       semantic queries.
+- [ ] Every story has a browser-only reason or a `Decision:/Why:`
+      description; logic-only stories moved to `<name>.test.tsx`.
 - [ ] `fn()` spies declared in meta `args` for every callback the tests
       assert on.
 - [ ] `step()` used for multi-stage interactions.
