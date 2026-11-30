@@ -43,7 +43,7 @@ Let atelier check what it can prove there, and fix the gaps with you:
 | Stage | What runs | It moves on when |
 | --- | --- | --- |
 | 🖌️ **Build & review** | [`aw`](https://github.com/mthines/agent-skills/blob/main/skills/workflow/autonomous-workflow/aw/SKILL.md) builds a draft PR, with its review, verification, and quality pass | the PR exists, every required companion ran, and the early merge gate passes |
-| 👁️ **Verify** | Undrafts the PR, waits for real CI, then [`prepare`](https://github.com/mthines/agent-skills/blob/main/skills/delivery/prepare/SKILL.md) fixes conflicts, CI, and review threads | CI really ran and is green, and the verify report proves every acceptance criterion |
+| 👁️ **Verify** | Undrafts the PR, waits for real CI, then [`prepare`](https://github.com/mthines/agent-skills/blob/main/skills/delivery/prepare/SKILL.md) fixes conflicts, CI, and review threads, and [`review-loop`](https://github.com/mthines/agent-skills/blob/main/skills/quality/review-loop/SKILL.md) reviews the commits pushed since Build | CI really ran and is green, and the verify report proves every acceptance criterion |
 | 🔀 **Merge** | A script gate, then a squash-merge | the gate passes on the live head, and any approval the repo requires has landed |
 | 🚀 **Deliver** | Reads `main`'s pipeline for the merge commit | that pipeline is green; a red one gets one fix, then a revert |
 

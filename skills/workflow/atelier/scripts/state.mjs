@@ -202,7 +202,7 @@ function statusLine(state) {
 		: "**Done:** merged, and `main`'s pipeline is green for the merge commit.";
 	const NEXT = {
 		stop: "Deliver checks `main`'s pipeline for the merge commit.",
-		ready: "Verify gets CI green, resolves review threads, and proves every criterion.",
+		ready: "Verify gets CI green, re-reviews new commits, resolves review threads, and proves every criterion.",
 		merge: "Merge runs the merge gate, then squash-merges.",
 		build: "Build & review finishes the PR.",
 	};

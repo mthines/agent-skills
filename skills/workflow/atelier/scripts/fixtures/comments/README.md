@@ -54,7 +54,7 @@ State: [`built.json`](built.json)
 | ⚪ | Merge | not reached | | | |
 | ⚪ | Deliver | not reached | | | |
 
-**Next:** Verify gets CI green, resolves review threads, and proves every criterion. Atelier carries on by itself.
+**Next:** Verify gets CI green, re-reviews new commits, resolves review threads, and proves every criterion. Atelier carries on by itself.
 
 **Preflight:** `ok — 0 gaps`
 
@@ -85,7 +85,7 @@ Re-run `/atelier https://github.com/mthines/reaper-mcp/pull/195` to resume at th
 | ⚪ | Merge | not reached | | | |
 | ⚪ | Deliver | not reached | | | |
 
-**Next:** Verify gets CI green, resolves review threads, and proves every criterion. Atelier carries on by itself.
+**Next:** Verify gets CI green, re-reviews new commits, resolves review threads, and proves every criterion. Atelier carries on by itself.
 
 **Preflight:** `ok — 0 gaps`
 

@@ -222,7 +222,7 @@ A Build that fails before a PR exists has nowhere to record: skip step 1, write 
 | Stage | Delegation | `proceed` when | Otherwise |
 | --- | --- | --- | --- |
 | **build** | `Skill("aw", "<request> <build suffix>")` (the suffix on its own paragraph), adding `--no-confirm` under `--unattended`; then the [after-Build checklist](#after-build-returns) | aw's `AW RUN COMPLETE` block names a PR URL, every required companion ran (or the user accepted its skip), the [sentinel](#after-build-returns) passes, and the early gate passes | `hold` (reason `skipped: <companions>`), `failed` (reason = aw's `Needs you:` line or the failing check IDs), or `refuse` after a second early-gate refusal |
-| **ready** | unless `--keep-draft`: `gh pr ready <pr-url>` when the PR is a draft, then [wait for the fresh CI run](#after-undrafting); then `Skill("prepare", "<pr-url> --single")`; then the [CI evidence](#ci-evidence); then the [proof](#proof) | prepare printed `Already green` or fixed every PR it touched, `ci-ran.mjs` printed `CI: green`, `threads.mjs` printed `THREADS: clear`, and `verify-comment.mjs --check --proven` printed `report complete` | `CI: not-run … no checks reported` in a repo with no CI → [No CI](#no-ci); any other `CI: not-run` → `hold`, reason = its `CI not run …` text (prefixed `CI not run: draft — ` under `--keep-draft`); `CI: pending` → [wait](#waiting-for-ci), then `hold` only when still pending after `--max-wait`; `CI: red` or prepare blocked → `failed`, reason = that line; `THREADS: open` after prepare → `hold`, reason = that line, `Needs you: <thread links>` (prepare left them for a human); proof still incomplete after one `aw-verify` run → `failed`, reason = `proof: <first problem>` |
+| **ready** | unless `--keep-draft`: `gh pr ready <pr-url>` when the PR is a draft, then [wait for the fresh CI run](#after-undrafting); then `Skill("prepare", "<pr-url> --single")`; then the [review](#review); then the [CI evidence](#ci-evidence); then the [proof](#proof) | prepare printed `Already green` or fixed every PR it touched, `review-loop` stopped `all-threads-resolved` or `already-reviewed`, `ci-ran.mjs` printed `CI: green`, `threads.mjs` printed `THREADS: clear`, and `verify-comment.mjs --check --proven` printed `report complete` | `CI: not-run … no checks reported` in a repo with no CI → [No CI](#no-ci); any other `CI: not-run` → `hold`, reason = its `CI not run …` text (prefixed `CI not run: draft — ` under `--keep-draft`); `CI: pending` → [wait](#waiting-for-ci), then `hold` only when still pending after `--max-wait`; `CI: red` or prepare blocked → `failed`, reason = that line; `review-loop` stopped `ci-red` → `failed`, any other way → `hold`, reason = `review: <its Stop reason line>`; `THREADS: open` after prepare → `hold`, reason = that line, `Needs you: <thread links>` (prepare left them for a human); proof still incomplete after one `aw-verify` run → `failed`, reason = `proof: <first problem>` |
 | **merge** | gate first, on the live head: `node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/merge-gate.mjs" --pr <pr-url>`; exit 0 → [wait for approval](#waiting-for-approval) on the same head; `approved` → `Skill("prepare", "<pr-url> --merge --single")` right away; merged → [finding outcomes](#after-the-merge) | the PR state is `MERGED`; reason = `merged <squash sha>`, plus the gate's `warning:` line when it printed one | gate exit 1 with the JSON's `refused_by` = `ci` and `pending` → [wait for CI](#waiting-for-ci), then run the gate again once; any other `ci` refusal, or a wait that ended `pending`, records **Ready** (not Merge) `hold` (`not-run`, `pending`) or `failed` (`red`), reason = the `MERGE_GATE:` line, so `--next` runs Ready again; `refused_by` = `threads` → record **Ready** `failed`, reason = the `MERGE_GATE:` line, so `--next` runs Ready, whose `prepare` resolves the threads; `refused_by` = `proof` → record **Ready** `failed`, reason = the `MERGE_GATE:` line, so `--next` runs Ready, whose [proof](#proof) step runs `aw-verify`; `refused_by` = `state` → run the Ready record step on the live head (`--record --stage ready --decision proceed --head <sha> --ci-file ci.json --threads-file threads.json`), then run the gate again once; `refused_by` = `contract` → `refuse`, reason = the `MERGE_GATE:` line; approval `manual` or `pending` → Merge `hold`, reason = the `APPROVAL_WAIT:` line, `Needs you:` as the [approval exit table](#waiting-for-approval) says; approval `moved` → run the gate again on the new head once, then wait again; a second `moved` → Merge `hold`, reason = that line; prepare blocked → `hold`, reason = its line |
 
 The build suffix, appended verbatim to every request:
@@ -251,6 +251,24 @@ With `--improve <id>`, add the line `Put <!-- improve:v1 id=<id> --> on its own 
 ```text
 ✗ prepare: Already green (draft, 16 of 18 checks skipped) → record ready proceed
 ✓ gh pr ready <pr-url> → prepare watches the real CI → proceed; under --keep-draft → hold "CI not run: draft"
+```
+
+### Review
+
+Build's `review-loop` judged Build's head; every commit Ready pushes after it (`prepare`'s `ci-auto-fix` and `implement-suggestion` fixes) and every comment a reviewer posts once the PR leaves draft lands after that review.
+So after `prepare` returns, and before the [CI evidence](#ci-evidence) and the proof, run `Skill("review-loop", "<pr-url>")` at the top level of this session, never with `--force` or `--merge`.
+It reviews only the commits since its last review, resolves every open thread through `implement-suggestion --resolve-all`, and stops at once as `already-reviewed` when the head is unchanged and no thread is open.
+Read its `Stop reason:` line: `all-threads-resolved` or `already-reviewed` → continue; `ci-red` → Ready `failed`, reason `review: <the line>`, so the next Ready's `prepare` fixes CI, as on every other red-CI path; `cap-reached` or `no-progress` → Ready `hold`, reason `review: <the line>`, `Needs you: resolve the open threads on <pr-url>, then re-run /atelier <pr-url>`; `skipped (nested dispatch …)` → Ready `hold`, reason `review: <the line>`, `Needs you: run /atelier <pr-url> at the top level of a session`; anything else (`ci-error`, `reviewer-refused`, another `skipped …`) → Ready `hold`, reason `review: <the line>`, `Needs you: <the line>`.
+Run it before the proof, never after: a fix it pushes after the verify report leaves the report on an older head.
+`threads.mjs` still decides `THREADS: clear` afterwards; the review adds the agent pass over the new commits, not a second thread gate.
+**Why:** atelier merges without a person reading the diff, so the last commits before the merge pass the same agent review as the first.
+
+```text
+✗ prepare (ci-auto-fix pushed a fix) → CI evidence → proof → merge       # the fix merges unreviewed
+✓ prepare → review-loop: all-threads-resolved → CI evidence → proof → merge
+✓ prepare (Already green, nothing pushed, no thread) → review-loop: already-reviewed (no reviewer dispatched) → CI evidence
+✗ review-loop: cap-reached → Ready proceed                               # flags remain open
+✓ review-loop: cap-reached → Ready hold "review: Stop reason: cap-reached"
 ```
 
 ### Proof
@@ -425,6 +443,7 @@ Atelier merges on its own, and a person is needed only where one cannot be repla
 | The PR changes a `manual_merge_paths` glob in `.agents/aw/merge.yml` | the repo marked it as never auto-merged | `APPROVAL_WAIT: manual` |
 | A reviewer requested changes | a human's objection is not the agent review's to overrule | `APPROVAL_WAIT: manual` |
 | Build's `review-loop` ended `flagged`, `checks-red` or `NOT REVIEWED`, or `aw` skipped a companion | the agent review did not pass | Build `hold` |
+| Ready's [`review-loop`](#review) stopped without resolving every thread (`cap-reached`, `no-progress`) | flags remain that the loop could not fix or answer | Ready `hold`, reason `review: …` |
 | The merge gate refused the contract, the proof or CI | the change is not shown to work | Ready/Merge `hold`, `failed` or `refuse` |
 | A `--max-wait` ended with CI or an approval check still pending | nothing to act on yet | `hold` with the `APPROVAL_WAIT: pending` line |
 
