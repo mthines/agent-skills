@@ -84,6 +84,13 @@ The OTLP encoder is pr-reviewer's `otlp.mjs`, resolved by path like `merge-gate.
 A copy would drift from the one the L1 self-test and the pr-reviewer smoke workflow prove against a real receiver.
 Moving it to a shared folder would break the Agent0 bundle, which copies only the `agents/` tree.
 
+## Why a repo-local `.agents/aw/.env`
+
+One machine works on several projects, and each project may send its traces to a different Dash0 organization.
+Shell variables are global and a worktree does not inherit a project's settings, so the destination sits in a gitignored `.agents/aw/.env` that each worktree carries itself.
+It is a lower layer: a variable in the process env still wins, and `*_TELEMETRY=off` still beats both.
+Only the three export families are read from it, and a value is never printed, because it can hold a token.
+
 ## Why the PR_REVIEWER export settings are reused
 
 A user who set `PR_REVIEWER_OTLP_*` already chose where agent-skills telemetry goes, and atelier's traces carry the same kind of facts (repository, PR, model).

@@ -94,6 +94,7 @@ import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import { OtlpExporter, attrs } from "./otlp.mjs";
+import { exportEnv } from "./export-env.mjs";
 
 export { attrs };
 
@@ -699,13 +700,14 @@ export function detectConversationId(env) {
 
 /** @param {NodeJS.ProcessEnv} env @returns {{ endpoint: string, headers: Record<string, string> }} */
 export function exportTarget(env) {
-  const mode = String(env.PR_REVIEWER_TELEMETRY || "").toLowerCase();
+  const e = /** @type {NodeJS.ProcessEnv} */ (exportEnv(env)); // process env, then the repo's .agents/aw/.env (export-env.mjs)
+  const mode = String(e.PR_REVIEWER_TELEMETRY || "").toLowerCase();
   if (mode === "off") return { endpoint: "", headers: {} };
-  if (env.PR_REVIEWER_OTLP_ENDPOINT) {
-    return { endpoint: env.PR_REVIEWER_OTLP_ENDPOINT, headers: parseHeaders(env.PR_REVIEWER_OTLP_HEADERS) };
+  if (e.PR_REVIEWER_OTLP_ENDPOINT) {
+    return { endpoint: e.PR_REVIEWER_OTLP_ENDPOINT, headers: parseHeaders(e.PR_REVIEWER_OTLP_HEADERS) };
   }
-  if (mode === "on" && env.OTEL_EXPORTER_OTLP_ENDPOINT) {
-    return { endpoint: env.OTEL_EXPORTER_OTLP_ENDPOINT, headers: parseHeaders(env.OTEL_EXPORTER_OTLP_HEADERS) };
+  if (mode === "on" && e.OTEL_EXPORTER_OTLP_ENDPOINT) {
+    return { endpoint: e.OTEL_EXPORTER_OTLP_ENDPOINT, headers: parseHeaders(e.OTEL_EXPORTER_OTLP_HEADERS) };
   }
   return { endpoint: "", headers: {} };
 }
@@ -2382,6 +2384,7 @@ async function selfTest() {
 const isEntryPoint = process.argv[1] && process.argv[1].endsWith("review-telemetry.mjs");
 if (isEntryPoint) {
   if (process.argv.includes("--self-test")) {
+    process.env.AW_ENV_FILE = "off"; // a developer's real .agents/aw/.env must not change a self-test
     const fails = await selfTest();
     console.log(`${fails.length === 0 ? "✓" : "✗"} review-telemetry self-test: ${fails.length === 0 ? "all checks passed" : `${fails.length} failed`}`);
     process.exit(fails.length === 0 ? 0 : 1);

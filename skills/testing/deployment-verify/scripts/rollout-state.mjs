@@ -19,6 +19,7 @@ const warn = (msg) => process.stderr.write(`deployment-verify: ${msg}\n`);
 // The same export settings atelier uses, so a rollout lands in the dataset its run did: off wins, then ATELIER_OTLP_*,
 // then PR_REVIEWER_OTLP_*, then the host's OTEL_EXPORTER_OTLP_* only when ATELIER_TELEMETRY=on. Keep in step with atelier's telemetry.mjs exportTarget.
 export function exportTarget(env = process.env) {
+	env = exportEnv(env);
 	const mode = String(env.ATELIER_TELEMETRY || "").toLowerCase();
 	if (mode === "off") return { endpoint: "", headers: {} };
 	if (env.ATELIER_OTLP_ENDPOINT) return { endpoint: env.ATELIER_OTLP_ENDPOINT, headers: parseHeaders(env.ATELIER_OTLP_HEADERS) };
@@ -63,6 +64,31 @@ export function otlpScript(env = process.env, home = homedir()) {
 	if (!hit) throw new Error(`cannot find pr-reviewer/scripts/otlp.mjs (set DEPLOYMENT_VERIFY_OTLP_MJS, tried ${candidates.join(", ")})`);
 	return hit;
 }
+
+// pr-reviewer's export-env.mjs (the repo-local .agents/aw/.env layer): the same places as otlpScript, but one that is not
+// there means process env alone, never an error; an override naming a missing file is not guessed past.
+export function exportEnvScript(env = process.env, home = homedir()) {
+	if (env.DEPLOYMENT_VERIFY_EXPORT_ENV_MJS) return existsSync(env.DEPLOYMENT_VERIFY_EXPORT_ENV_MJS) ? env.DEPLOYMENT_VERIFY_EXPORT_ENV_MJS : null;
+	const here = dirname(realpathSync(fileURLToPath(import.meta.url)));
+	const installed = (() => {
+		try {
+			return join(dirname(realpathSync(join(home, ".claude", "agents", "pr-reviewer.md"))), "pr-reviewer", "scripts", "export-env.mjs");
+		} catch {
+			return null;
+		}
+	})();
+	const candidates = [join(here, "..", "..", "..", "..", "agents", "pr-reviewer", "scripts", "export-env.mjs"), installed, "/tmp/workspace/agent-skills/agents/pr-reviewer/scripts/export-env.mjs"].filter(Boolean);
+	return candidates.find((p) => existsSync(p)) ?? null;
+}
+
+const exportEnv = await (async () => {
+	try {
+		const file = exportEnvScript();
+		return file ? (await import(pathToFileURL(file).href)).exportEnv : (env) => env;
+	} catch {
+		return (env) => env;
+	}
+})();
 
 // A transition is a first state, or a change of phase, step, or outcome; a lease or a window change is not one.
 export function changed(prev, next) {
@@ -112,6 +138,7 @@ export async function emitRollout({ prev, next, pr, slug = null, env = process.e
 // ───────────────────────────── self-test ─────────────────────────────
 
 async function selfTest() {
+	process.env.AW_ENV_FILE = "off"; // a developer's real .agents/aw/.env must not change a self-test
 	let failed = 0;
 	let n = 0;
 	const t = (name, ok, detail = "") => {
