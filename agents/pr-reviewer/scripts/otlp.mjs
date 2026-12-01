@@ -335,11 +335,19 @@ export class OtlpExporter {
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(POST_TIMEOUT_MS),
     });
-    if (!res.ok) throw new Error(`${path} → ${res.status} ${(await res.text()).slice(0, 160)}`);
+    const text = await res.text();
+    if (!res.ok) throw new Error(`${path} → ${res.status} ${text.slice(0, 160)}`);
+    // A 2xx can still drop data: OTLP reports it as partialSuccess.rejectedSpans / rejectedDataPoints > 0.
+    // An errorMessage with nothing rejected is a warning on a fully accepted request (OTLP spec), not a failure.
+    let ps = null;
+    try { ps = JSON.parse(text)?.partialSuccess ?? null; } catch {}
+    const rejected = Number(ps?.rejectedSpans ?? ps?.rejectedDataPoints ?? 0);
+    if (rejected > 0) throw new Error(`${path} → ${res.status} partial_success rejected=${rejected} ${String(ps?.errorMessage ?? "").slice(0, 160)}`);
+    return `${path} ${res.status}`;
   }
 
   /** Ship everything. Never throws, never rejects — a dead backend is not a caller failure.
-   *  @returns {Promise<{exported: boolean, reason?: string, traceId?: string, spans?: number}>} */
+   *  @returns {Promise<{exported: boolean, reason?: string, traceId?: string, spans?: number, responses?: string[]}>} */
   async flush() {
     if (!this.enabled) return { exported: false, reason: "OTEL_EXPORTER_OTLP_ENDPOINT unset" };
     /** @type {[string, object][]} */
@@ -348,9 +356,11 @@ export class OtlpExporter {
     if (m) jobs.push(["/v1/metrics", m]);
     /** @type {string[]} */
     const errors = [];
+    /** @type {string[]} */
+    const responses = [];
     for (const [path, body] of jobs) {
       try {
-        await this.#post(path, body);
+        responses.push(await this.#post(path, body));
       } catch (e) {
         errors.push(/** @type {Error} */ (e).message);
       }
@@ -359,7 +369,7 @@ export class OtlpExporter {
       console.error(`⚠ telemetry export failed (run still valid): ${errors.join(" | ")}`);
       return { exported: false, reason: errors.join(" | ") };
     }
-    return { exported: true, traceId: this.traceId, spans: this.spans.length };
+    return { exported: true, traceId: this.traceId, spans: this.spans.length, responses };
   }
 
   /** Backend-agnostic pointer for a log line, so a run links to its own trace. */
@@ -459,6 +469,20 @@ if (isEntryPoint && process.argv.includes("--self-test")) {
   dead.span("run").end();
   const r = await dead.flush();
   if (r.exported !== false) fails.push("an unreachable backend must report exported:false");
+  const { createServer } = await import("node:http");
+  let reply = '{"partialSuccess":{"rejectedSpans":"1","errorMessage":"bad"}}';
+  const srv = createServer((_q, s) => { s.writeHead(200, { "content-type": "application/json" }); s.end(reply); });
+  await new Promise((ok) => srv.listen(0, "127.0.0.1", () => ok(null)));
+  const partial = new OtlpExporter({ endpoint: `http://127.0.0.1:${/** @type {any} */ (srv.address()).port}` });
+  partial.span("run").end();
+  const pr = await partial.flush();
+  if (pr.exported !== false || !/rejected=1/.test(pr.reason || "")) fails.push("a 200 with partialSuccess.rejectedSpans>0 must report exported:false");
+  reply = '{"partialSuccess":{"errorMessage":"deprecated field"}}';
+  const warnOnly = new OtlpExporter({ endpoint: `http://127.0.0.1:${/** @type {any} */ (srv.address()).port}` });
+  warnOnly.span("run").end();
+  const wr = await warnOnly.flush();
+  srv.close();
+  if (wr.exported !== true) fails.push("a 200 whose partialSuccess has only an errorMessage (a warning) must report exported:true");
   console.log(`${fails.length === 0 ? "✓" : "✗"} otlp self-test: ${fails.length === 0 ? "all checks passed" : `${fails.length} failed`}`);
   for (const f of fails) console.log(`    ✗ ${f}`);
   process.exit(fails.length === 0 ? 0 : 1);

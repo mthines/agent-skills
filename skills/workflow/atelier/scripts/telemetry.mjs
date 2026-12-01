@@ -591,7 +591,7 @@ export async function finishRun(runDir, opts = {}, env = process.env) {
 		} catch (e) {
 			result = { exported: false, reason: `otlp.mjs not loaded: ${String(e.message).slice(0, 160)}` };
 		}
-		const out = { ...summary, exported: result.exported, ...(result.reason && exportTarget(env).endpoint ? { reason: result.reason } : {}) };
+		const out = { ...summary, exported: result.exported, ...(result.responses ? { responses: result.responses } : {}), ...(result.reason && exportTarget(env).endpoint ? { reason: result.reason } : {}) };
 		writeFileSync(summaryPath, `${JSON.stringify(out, null, 2)}\n`, "utf8");
 		return out;
 	} catch (e) {
@@ -919,7 +919,11 @@ async function main(argv) {
 			const t = exportTarget();
 			if (!t.endpoint) return warn("smoke: no export endpoint set (ATELIER_OTLP_ENDPOINT or PR_REVIEWER_OTLP_ENDPOINT)");
 			const r = await smoke();
-			console.log(JSON.stringify({ exported: r.run.exported, trace_id: r.run.trace_id, run_id: r.run.run_id, outcome_exported: r.outcome?.exported ?? false, via: t.source }));
+			// Dash0 routes by `Dash0-Dataset`; any other key is ignored and the data lands in the token's default dataset.
+			// HTTP header names are case-insensitive, so `dash0-dataset=…` routes the same way.
+			const dataset = Object.entries(t.headers).find(([k]) => k.toLowerCase() === "dash0-dataset")?.[1] ?? null;
+			if (!dataset) warn(`smoke: no Dash0-Dataset header (keys: ${Object.keys(t.headers).join(",") || "none"}) — the token's org's default dataset receives the data`);
+			console.log(JSON.stringify({ exported: r.run.exported, trace_id: r.run.trace_id, run_id: r.run.run_id, outcome_exported: r.outcome?.exported ?? false, via: t.source, endpoint: t.endpoint, dataset, responses: r.run.responses ?? [] }));
 			if (!r.run.exported) process.exit(1);
 		} else warn("pass one of wait, finish, summary, smoke, --self-test");
 	} catch (e) {
