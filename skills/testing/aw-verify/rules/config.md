@@ -31,7 +31,7 @@ It is committed, so a teammate who clones the repo runs `/aw-verify` with no set
 | `.agents/aw/release.yml` | yes | `deployment-verify` | Deploy detection, flag providers, rollback commands, rollout steps, thresholds per environment, and the `pipeline:` block `atelier`'s Deliver stage reads |
 | `.agents/aw/scripts/` | yes | `environments.yml` commands | Runnable helpers: `auth/login-headful.mjs`, `auth/login-credentials.mjs`, `auth/refresh-preview.mjs`, `flags/` set-and-restore scripts, seed scripts. No secrets |
 | `.agents/aw/.env.test-user` | never (gitignored) | `login-hook.mjs` only, never an agent | `TESTING_USERNAME`, `TESTING_PASSWORD` for the fixture test user ([`auth.md § The login hook`](./auth.md#the-login-hook-autonomous-sign-in)) |
-| `.agents/aw/.env` | never (gitignored) | the telemetry exporters (pr-reviewer, atelier, deployment-verify) | `PR_REVIEWER_OTLP_ENDPOINT` and `_HEADERS` (also `ATELIER_*`, `OTEL_EXPORTER_OTLP_*`): where this checkout's traces go; a process env variable wins; `AW_ENV_FILE=off` disables it |
+| `.agents/aw/.env` | never (gitignored) | the telemetry exporters (pr-reviewer, atelier, deployment-verify) | `PR_REVIEWER_OTLP_ENDPOINT` and `_HEADERS` (also `ATELIER_OTLP_*`, `OTEL_EXPORTER_OTLP_*`, `*_TELEMETRY`): where this checkout's traces go; a process env variable wins; `AW_ENV_FILE=off` disables it |
 | `~/.agents/aw/config.yml` | never | every skill in the suite | Your policies, and your per-repo overrides under `repos.<owner>/<name>` |
 
 gw's `autoCopyFiles` does not expand globs, so a repo lists `.agents/aw/.env` explicitly next to `.agents/aw/.env.test-user`.

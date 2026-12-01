@@ -10,8 +10,9 @@
 //   2. then `<git toplevel>/.agents/aw/.env` (each worktree has its own copy);
 //   3. then nothing.
 //
-// Only PR_REVIEWER_*, ATELIER_* and OTEL_EXPORTER_OTLP_* keys are taken from the file, so a stray `PATH=` or
-// `HOME=` in it changes nothing. A value is never printed or logged: it can hold a bearer token.
+// Only the export settings (`*_OTLP_*`, `PR_REVIEWER_TELEMETRY`, `ATELIER_TELEMETRY`) are taken from the file, so a stray
+// `PATH=` or `HOME=` in it changes nothing. A file that git tracks is ignored: a committed file is another person's
+// setting. A value is never printed or logged: it can hold a bearer token.
 //
 // The layer applies only to the real `process.env`, or when `AW_ENV_FILE` names a file. A plain object a
 // caller passes in (a test's fixture) is returned as it is, so an injected env never reads the host's file.
