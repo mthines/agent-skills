@@ -8,6 +8,10 @@ Export is opt-in.
 Set `PR_REVIEWER_OTLP_ENDPOINT` and `PR_REVIEWER_OTLP_HEADERS`, or set `PR_REVIEWER_TELEMETRY=on` to reuse the standard `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_HEADERS`.
 A host's own `OTEL_*` variables are never picked up silently: an Agent0 sandbox sets them for its own process telemetry, and a review trace carries repository names, PR URLs, and a git user name.
 `PR_REVIEWER_TELEMETRY=off` wins over everything.
+These settings can also live in the repo's gitignored `.agents/aw/.env` (the git toplevel of the working directory, so each worktree has its own copy); a variable in the process env wins over the file, even an empty one.
+Only `PR_REVIEWER_*`, `ATELIER_*` and `OTEL_EXPORTER_OTLP_*` keys are read from it, and a value is never logged.
+`AW_ENV_FILE=off` disables the file and `AW_ENV_FILE=<path>` reads that file instead; the self-tests set `off`.
+The reader is `scripts/export-env.mjs`.
 The summary — `telemetry-summary.json`, and a table on stderr — is written whether or not anything is exported.
 
 ```text

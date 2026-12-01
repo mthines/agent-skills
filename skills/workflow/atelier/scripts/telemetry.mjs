@@ -35,6 +35,18 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { agentScript, isMain, makeTester, parseArgs } from "./lib.mjs";
 
+// The repo-local `.agents/aw/.env` layer is pr-reviewer's `export-env.mjs`, loaded once by path (never copied). An
+// ATELIER_EXPORT_ENV_MJS naming a missing file, or a checkout without the module, leaves the settings to process env alone.
+const exportEnv = await (async () => {
+	try {
+		const override = process.env.ATELIER_EXPORT_ENV_MJS;
+		const file = override ? (existsSync(override) ? override : null) : agentScript("pr-reviewer", "export-env.mjs", "ATELIER_EXPORT_ENV_MJS");
+		return file ? (await import(pathToFileURL(file).href)).exportEnv : (env) => env;
+	} catch {
+		return (env) => env;
+	}
+})();
+
 export const LEDGER_FILE = "telemetry.jsonl";
 export const SUMMARY_FILE = "telemetry-summary.json";
 export const SERVICE = "atelier";
@@ -409,6 +421,7 @@ export function counterPoints(startNs, endNs, labelSets, finalValue) {
 }
 
 export function exportTarget(env = process.env) {
+	env = exportEnv(env);
 	const mode = String(env.ATELIER_TELEMETRY || "").toLowerCase();
 	if (mode === "off") return { endpoint: "", headers: {}, source: "off" };
 	if (env.ATELIER_OTLP_ENDPOINT) return { endpoint: env.ATELIER_OTLP_ENDPOINT, headers: parseHeaders(env.ATELIER_OTLP_HEADERS), source: "ATELIER_OTLP_*" };
@@ -917,6 +930,7 @@ async function main(argv) {
 // ───────────────────────────── self-test ─────────────────────────────
 
 async function selfTest() {
+	process.env.AW_ENV_FILE = "off"; // a developer's real .agents/aw/.env must not change a self-test
 	const { t, done } = makeTester("telemetry");
 	const S = 1_000_000_000_000_000_000n;
 	const at = (sec) => S + BigInt(sec) * 1_000_000_000n;

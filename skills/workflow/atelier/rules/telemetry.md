@@ -71,6 +71,11 @@ Export is opt-in; the summary (`telemetry-summary.json` next to the ledger) is w
 | `ATELIER_TELEMETRY=on` and `OTEL_EXPORTER_OTLP_ENDPOINT` | the host's OTLP endpoint |
 | none of these | nothing |
 
+Each `PR_REVIEWER_*`, `ATELIER_*` and `OTEL_EXPORTER_OTLP_*` value above can also come from the repo's gitignored `.agents/aw/.env` (read from `git rev-parse --show-toplevel`, so each worktree has its own copy).
+A variable set in the process env wins over the file, even when it is empty, and `ATELIER_TELEMETRY=off` still wins over both.
+`AW_ENV_FILE=off` disables the file, and `AW_ENV_FILE=<path>` reads that file instead; the self-tests set `off`.
+The resolver is pr-reviewer's `export-env.mjs`, found at `ATELIER_EXPORT_ENV_MJS` or like `otlp.mjs`; without it atelier reads the process env only.
+
 ```text
 ✗ OTEL_EXPORTER_OTLP_ENDPOINT set by the host → atelier exports there     # a host's own OTEL_* is never picked up silently
 ✓ ATELIER_OTLP_ENDPOINT=https://ingress.eu-west-1.aws.dash0.com ATELIER_OTLP_HEADERS="Authorization=Bearer <token>,Dash0-Dataset=default"
