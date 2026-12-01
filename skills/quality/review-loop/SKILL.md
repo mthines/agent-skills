@@ -46,7 +46,7 @@ Each iteration runs sub-steps A (`pr-reviewer`), B (`implement-suggestion --reso
 - [Modes](#modes)
 - [Step 0: Resolve the PR and preconditions](#step-0-resolve-the-pr-and-preconditions)
 - [Step 1: Loop](#step-1-loop--review--applyresolve--simplify)
-- [Sub-step A — the named dispatch](#sub-step-a--the-named-dispatch)
+- [Sub-step A — the named dispatch](#sub-step-a--the-named-dispatch) · [the generic route](#sub-step-a--the-generic-route)
 - [Iteration 1 — apply first](#iteration-1--apply-first-when-the-last-review-still-stands)
 - [Sub-step D — CI](#sub-step-d--ci)
 - [Step 1.6](#step-16-ui-verify-run-report-only-once-on-exit) · [Step 2](#step-2-refresh-the-pr-description-and-linear-note-on-convergence) · [Step 2.5](#step-25-merge-under---merge) · [Step 3](#step-3-report)
@@ -151,12 +151,14 @@ If no PR reference is found, switch to local mode ([`rules/local-mode.md`](./rul
 | 2 | `/tmp/workspace/agent-skills/env.sh` exists | `agent0` | A `general` sub-agent reading the `pr-reviewer` bundle — [`rules/agent0-runtime.md`](./rules/agent0-runtime.md), read from the install per [Dash0 Agent0 sandboxes](#dash0-agent0-sandboxes) |
 | 3 | The dispatch tool's own list of agent types includes `pr-reviewer` | `named` | `pr-reviewer` |
 | 4 | That list omits `pr-reviewer`, and the host is Agent0: `/tmp/workspace` or `/tmp/.opencode/skills` exists, or `/tmp/.opencode/agents/general.md` does | `agent0`, after the [on-demand install](#on-demand-install--step-0-row-4), which creates `/tmp/workspace` when absent | As row 2 |
-| 5 | That list omits `pr-reviewer`, and none of row 4's Agent0 signals exists | `none` | Nothing — emit `skipped (pr-reviewer is not a dispatchable agent type here)` and return |
+| 5 | That list omits `pr-reviewer`, none of row 4's Agent0 signals exists, and `$AGENT_SUPPORT` resolves ([Locating the support tree](../pr-review/SKILL.md#locating-the-support-tree) — the same resolution rows 3's `prepare-review.mjs` call already depends on) | `generic` | A `general`-purpose sub-agent given `agents/pr-reviewer.md`'s resolved absolute path and told to export the anchor — [`rules/general-host.md`](./rules/general-host.md) |
+| 6 | Row 5's condition, but `$AGENT_SUPPORT` does not resolve either | `none` | Nothing — emit `skipped (pr-reviewer is not a dispatchable agent type here, and its support tree could not be located)` and return |
 
 1. **Row 1.** A tool that takes a `subagent_type` (or equivalent agent-name) parameter is a dispatch tool whatever it is called; substitute its name wherever this file writes `Task(...)`. None → the nested-dispatch line when you are a dispatched sub-agent, the harness line otherwise.
 2. **Row 2.** A prepared sandbox keeps the bundle route even if its setup also registered `pr-reviewer`. Source `env.sh` and apply the [installed-copy rule](#dash0-agent0-sandboxes) before sub-step A.
-3. **Rows 3–5.** Read the agent types the dispatch tool publishes (its description or its `subagent_type` parameter); never test-dispatch to find out. When no list is visible, dispatch `pr-reviewer` once: a rejection naming the agent type (`Unknown agent type`, `not a valid agent type`) continues at rows 4–5, never a row-1 skip.
+3. **Rows 3–6.** Read the agent types the dispatch tool publishes (its description or its `subagent_type` parameter); never test-dispatch to find out. When no list is visible, dispatch `pr-reviewer` once: a rejection naming the agent type (`Unknown agent type`, `not a valid agent type`) continues at rows 4–6, never a row-1 skip. A dispatch tool that takes no `subagent_type`-like parameter at all (so it cannot even be asked for `pr-reviewer`) — Amp's is this shape — never counts as "that list omits `pr-reviewer`"; it means the same thing: no named-agent-type path exists, so rows 4–6 decide.
 4. **Row 4.** Run the block below once, in this context. `/tmp/workspace/agent-skills/env.sh` existing afterwards is the only success test; otherwise emit the install-failed skip line and return — never retry, never review in this context instead.
+5. **Row 5.** This is the default outcome on a host with a dispatch tool, no Agent0 signal, and no named `pr-reviewer` type — read [`rules/general-host.md`](./rules/general-host.md) before sub-step A on this row; it owns the whole procedure, Step 0.7's state read and the cleanup included.
 
 #### On-demand install — Step 0 row 4
 
@@ -202,7 +204,7 @@ Read the outcome from the last line:
 | `INSTALL: ok` | Set `REVIEWER_ROUTE = agent0`, apply the [installed-copy rule](#dash0-agent0-sandboxes), read `/tmp/workspace/agent-skills/CONSTRAINTS.md` (this session loaded no `AGENTS.md` pointing at it), and continue as if the sandbox had been prepared. Report the review source as `installed on demand` |
 | `INSTALL: failed — <reason>` | Emit `skipped (Agent0 install failed: <reason>)` and return. Never retry, and never review in this context instead |
 
-Never conclude "no dispatch" from the absence of the name `Task`, and never conclude "no reviewer" from a dispatch tool that lacks the `pr-reviewer` type — rows 2–4 exist for that host.
+Never conclude "no dispatch" from the absence of the name `Task`, and never conclude "no reviewer" from a dispatch tool that lacks the `pr-reviewer` type, or lacks a `subagent_type`-like parameter at all — rows 2–5 exist for that host.
 
 Parse the flags and set the iteration cap:
 
@@ -299,7 +301,8 @@ while ITERATION < CAP:
                       prompt="<PR-URL>" + (" --critical" if CRITICAL == 1 else ""))
         # <dispatch> is the dispatch tool Step 0 found. Never Skill("pr-reviewer").
         # REVIEWER_ROUTE == "named": sent as "Sub-step A — the named dispatch" describes.
-        # AGENT0 == 1 (rules/agent0-runtime.md): subagent_type="general" with that rule's bundle-pointing prompt — never pr-reviewer, never a review in this context.
+        # REVIEWER_ROUTE == "agent0" (rules/agent0-runtime.md): subagent_type="general" with that rule's bundle-pointing prompt — never pr-reviewer, never a review in this context.
+        # REVIEWER_ROUTE == "generic" (rules/general-host.md): subagent_type="general" (or whatever this dispatch tool calls its general-purpose type) with that rule's prompt, which names agents/pr-reviewer.md's resolved absolute path — never pr-reviewer, never a review in this context.
         # A refusal or BLOCKED reply is not a review: STOP_REASON = "reviewer-refused"; break.
         NEW_FINDINGS  = (pr-reviewer reported new actionable findings)
         FINAL_VERDICT = review.verdict   # PASS | WARN | FAIL — the --merge approval gate reads this (FAIL blocks)
@@ -382,6 +385,22 @@ prepare-review.mjs --cleanup <dir>/context.json
 <dispatch>(subagent_type="pr-reviewer", prompt="<PR-URL>")
 ```
 
+### Sub-step A — the generic route
+
+On `REVIEWER_ROUTE == "generic"` (Step 0 row 5): no dispatch tool here can be asked for `pr-reviewer` by name, and this is not Agent0, so there is no agent-type registry to lean on at all.
+Read [`rules/general-host.md`](./rules/general-host.md) before sub-step A and follow it instead of the named dispatch above; do not try the named-dispatch shape first and fall back — Step 0 already settled which route this run takes.
+It dispatches one `general`-purpose sub-agent per iteration, given `agents/pr-reviewer.md`'s resolved absolute path and the exact anchor the agent's own Step 0.1 requires it to export, and skips the hybrid intent-worker split entirely (the generic sub-agent runs `prepare-review.mjs` itself, in-context, exactly as the named route's no-dispatch fallback already does) — simplicity here matters more than the hybrid split's extra isolation, because this route runs on hosts this skill has never driven before.
+
+```text
+# RIGHT — one dispatch, the agent file's resolved path named explicitly, the anchor export first
+<dispatch>(subagent_type="general", prompt="export CLAUDE_AGENT_FILE=/abs/path/to/agents/pr-reviewer.md\nRead that file and follow it exactly, from Step 0, for <PR-URL>. … ")
+
+# WRONG — the same Task(subagent_type="pr-reviewer", …) the named route uses: on this host subagent_type
+# is not a registry key, so the dispatched sub-agent gets only the literal prompt text and never
+# learns it should read agents/pr-reviewer.md at all
+<dispatch>(subagent_type="pr-reviewer", prompt="<PR-URL>")
+```
+
 ### Iteration 1 — apply first when the last review still stands
 
 Before anything else at iteration 1, with a PR reference, `FORCE == 0`, and `MERGE == 0`, read [`rules/already-reviewed.md`](./rules/already-reviewed.md): when the head is unchanged since the last review and no thread is open, the loop stops with `STOP_REASON = "already-reviewed"` and dispatches nothing.
@@ -446,9 +465,9 @@ Only when `MERGE == 1`: read [`rules/merge.md`](./rules/merge.md) and run it —
 review-loop on PR #<n> (<RESOLVED_REPO>)
 
 Iterations: <N> of <CAP>
-Stop reason: <all-threads-resolved | no-progress (flags remain) | cap-reached | ci-red (cap on ci-auto-fix handoffs) | ci-error (check query failed) | reviewer-refused (Agent0) | already-reviewed (head unchanged; --force overrides) | ui-red (lane findings not posted) | report-only (--no-feedback) | skipped (sub-agent dispatch unavailable) | skipped (nested dispatch — must run at top level) | skipped (pr-reviewer is not a dispatchable agent type here) | skipped (Agent0 install failed: <reason>)>
+Stop reason: <all-threads-resolved | no-progress (flags remain) | cap-reached | ci-red (cap on ci-auto-fix handoffs) | ci-error (check query failed) | reviewer-refused (Agent0 | generic) | already-reviewed (head unchanged; --force overrides) | ui-red (lane findings not posted) | report-only (--no-feedback) | skipped (sub-agent dispatch unavailable) | skipped (nested dispatch — must run at top level) | skipped (pr-reviewer is not a dispatchable agent type here, and its support tree could not be located) | skipped (Agent0 install failed: <reason>)>
 # The STOP_REASON the loop set — never re-derived from the iteration count.
-Review source: <pr-reviewer | pr-reviewer bundle via general sub-agent (Agent0<, installed on demand>)>
+Review source: <pr-reviewer | pr-reviewer bundle via general sub-agent (Agent0<, installed on demand>) | pr-reviewer via general sub-agent (generic route)>
 
 Per-iteration summary:
   Iteration 1: <verdict | review skipped (prior review at <PRIOR_SHA> still stands)>, <N findings>, <M applied>, <A answered/resolved>, <K simplify recipes>, <U threads still open>
@@ -480,7 +499,7 @@ Never describe a run that stopped with CI red, or that skipped, as converged; a 
 ## Hard rules
 
 - **The only permitted `polish` invocation is `Skill("polish", "simplify")`.** Every other mode runs a reviewer pass and creates a dispatch cycle.
-- **Never review in this context.** Sub-step A is always a dispatch: `pr-reviewer`, or under Agent0 a `general` sub-agent reading the bundle. A refusing reply is `reviewer-refused`, never a clean pass.
+- **Never review in this context.** Sub-step A is always a dispatch: `pr-reviewer` by name, a `general` sub-agent reading the bundle under Agent0, or a `general` sub-agent given `agents/pr-reviewer.md`'s resolved path on the generic route. A refusing reply is `reviewer-refused`, never a clean pass.
 - **Never write to GitHub directly, except the Step 2 description refresh.** `pr-reviewer` posts reviews and `implement-suggestion` resolves threads.
 - **Never undraft the PR — except under `--merge`**, where Step 2.5 undrafts only after every merge gate passed.
 - **`--merge` merges only on a clean approval.** `STOP_REASON == "all-threads-resolved"`, zero open threads, a `PASS` or `WARN` verdict (never `FAIL`), and green CI. The final verdict is the post-refresh re-review's when Step 2 changed the body after a non-`PASS` review. Squash only, never `--admin` or `--force`.

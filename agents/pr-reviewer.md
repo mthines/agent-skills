@@ -45,12 +45,23 @@ re-run the block in any later *Bash* call that needs it.
 is not evidence of anything. `resolve()` is the only admissible test. **When `AGENT_SUPPORT` does not
 resolve** (empty `AGENT_MD`), announce `Support tree unresolved — <what was tried>.`, name what is
 lost (Phases A–F run on their rule files; Step 4a hard-stops), and never improvise an artifact the
-renderer owns. A caller that dispatches this definition by file path (e.g. a Dash0 Agent0
-automation) **MUST** export the anchor before Step 0:
+renderer owns. **This is not only a Dash0 Agent0 concern.** Any caller that dispatches this
+definition by file path rather than through a harness-level `pr-reviewer` agent-type registry —
+a Dash0 Agent0 automation, a `general`-purpose sub-agent on a host whose dispatch tool has no
+`subagent_type` concept at all (such as Amp's `Task`), or any other generic dispatch —
+**MUST** export the anchor before Step 0, every time, whatever the host:
 
 ```bash
 export CLAUDE_AGENT_FILE=/path/to/this/pr-reviewer.md   # the exact path you were told to read
 ```
+
+A dispatcher that skips this line is not sending a smaller review: without `AGENT_SUPPORT`, this run
+cannot find `review-telemetry.mjs`, cannot mark `finders`, `consolidate`, or `verify`, and
+`finalize.mjs` caps the verdict at `WARN` with `review incomplete: …` no matter what the run found
+([`run-telemetry.md` § This is not optional bookkeeping](./pr-reviewer/rules/run-telemetry.md#this-is-not-optional-bookkeeping)).
+A host with no dedicated `pr-reviewer` agent type is exactly the case this export exists for, not an
+exception to it — [`skills/quality/review-loop/rules/general-host.md`](../skills/quality/review-loop/rules/general-host.md)
+is the dispatcher-side half of this contract.
 
 Why these rules exist: `agents/pr-reviewer/references/agent-body-rationale.md` (on demand only).
 
@@ -604,14 +615,15 @@ Announce `context.reviewContext.announce` verbatim whenever the packet carries t
 
 Skip the gate checks entirely if `--skip-gates` was passed; set all Gate 1–5 results to `SKIPPED`.
 
-**Load the rule files in these calls, never one `Read` per file** — unless the zero-delta short-circuit fired (Step 0.8's `FAST_ZERO_DELTA` or Step 1.2b's `REVIEW_DIFF == ""`), when only `gates` and `thread-reconcile` are needed (skip the second and third lines).
-Each call stays under the Bash tool's output cap (~30 KB, above which it saves to a file and shows 2 KB); `read-rules.mjs` refuses a larger bundle.
+**Load the rule files in these calls, never one `Read` per file** — unless the zero-delta short-circuit fired (Step 0.8's `FAST_ZERO_DELTA` or Step 1.2b's `REVIEW_DIFF == ""`), when only `gates` and `thread-reconcile` are needed (skip the second, third, and fourth lines).
+Each call stays under the Bash tool's output cap (~30 KB, above which it saves to a file and shows 2 KB); `read-rules.mjs` refuses a larger bundle — `verify-and-render` and `finders` are read separately rather than bundled so each keeps headroom under that cap as both files grow.
 Keep `gates` even under `--skip-gates` (§ Gate criteria reads its *Gate states* before Step 3); skip the last line on a first-pass review.
 
 ```text
 node "$AGENT_SUPPORT/pr-reviewer/scripts/read-rules.mjs" gates judgments
 node "$AGENT_SUPPORT/pr-reviewer/scripts/read-rules.mjs" inline-pipeline
-node "$AGENT_SUPPORT/pr-reviewer/scripts/read-rules.mjs" verify-and-render finders
+node "$AGENT_SUPPORT/pr-reviewer/scripts/read-rules.mjs" verify-and-render
+node "$AGENT_SUPPORT/pr-reviewer/scripts/read-rules.mjs" finders
 node "$AGENT_SUPPORT/pr-reviewer/scripts/read-rules.mjs" thread-reconcile   # re-review only
 ```
 

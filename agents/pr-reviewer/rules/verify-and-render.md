@@ -23,6 +23,16 @@ tags:
 
 ### 2.6b Verify each candidate (Phase E)
 
+**Mark `verify` on the first command that verifies one of the pooled candidates, before you run it** — `--attr candidates=<n>`, the count about to be verified, `0` when there are none ([`run-telemetry.md` § `verify` opens before the verification it measures](./run-telemetry.md#verify-opens-before-the-verification-it-measures)). This holds on every host: a named agent-type dispatch, a generic sub-agent reading this file, and an inline run all mark it the same way.
+
+```bash
+# correct: the marker opens before the first probe, with the pooled count
+node "$TELEMETRY" step verify --attr tool_calls_so_far=<N> --attr candidates=<n> --run-dir "$RUN_DIR"; echo "## flag default"; grep -n "enableQueue" src/config/flags.ts
+
+# incorrect: Phase E runs to completion with no marker — finalize.mjs posts this review as incomplete even with every candidate verified
+echo "## flag default"; grep -n "enableQueue" src/config/flags.ts
+```
+
 See [`agents/shared/rules/finding-verifier.md`](../../shared/rules/finding-verifier.md). Read it once,
 here. The verifier is the *only* filter in the pipeline that judges whether a candidate is real,
 and it is deliberately separated from the finders that produced them — see the polarity rule at
