@@ -346,7 +346,7 @@ export class OtlpExporter {
   }
 
   /** Ship everything. Never throws, never rejects — a dead backend is not a caller failure.
-   *  @returns {Promise<{exported: boolean, reason?: string, traceId?: string, spans?: number}>} */
+   *  @returns {Promise<{exported: boolean, reason?: string, traceId?: string, spans?: number, responses?: string[]}>} */
   async flush() {
     if (!this.enabled) return { exported: false, reason: "OTEL_EXPORTER_OTLP_ENDPOINT unset" };
     /** @type {[string, object][]} */
