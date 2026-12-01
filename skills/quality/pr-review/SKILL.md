@@ -23,6 +23,7 @@ Why each choice below exists: [`references/design-rationale.md`](./references/de
 
 - [Operations](#operations)
 - [Before Step 0: on a Dash0 Agent0 host](#before-step-0-on-a-dash0-agent0-host)
+- [Before Step 0: on a generic host](#before-step-0-on-a-generic-host-no-named-pr-reviewer-agent-type)
 - [Step 0: Parse the argument](#step-0-parse-the-argument) · [Step 1: Resolve the PR](#step-1-resolve-the-pr)
 - [Step 2: Dispatch the agent](#step-2-dispatch-the-agent) · [Worker preamble](#worker-preamble--the-intent-worker) · [When sub-agent dispatch is unavailable](#when-sub-agent-dispatch-is-unavailable)
 - [Step 3: Report](#step-3-report)
@@ -54,7 +55,21 @@ It governs the review operation; `remember` dispatches nothing and resolves its 
   **Step 2 runs workers first on this host.** A sub-agent here cannot dispatch, so the reviewer cannot isolate any finder itself. On `hybrid`, step 4 sends two `general` workers in one message instead of the worker and the reviewer: the intent worker and the other-finders worker, each with the prompt `$AGENT_SKILLS_ROOT/pr-reviewer/rules/agent0-runtime.md` § Phase D lists, writing `<dir>/intent/intent.json` and `<dir>/others/others.json` (plus `<dir>/others/others.trace.json`).
   Stamp it beside the intent stamp with `mkdir -p <dir>/others && date +%s > <dir>/others/dispatched_at`. When both return, dispatch the reviewer alone with `<PR_REF> <pass-through flags> --context <dir>/context.json`, with no `--intent-from` and no `INTENT_WAIT:` line: it finds both files beside its context. Step 5b's pass-2 workers join the worker message. On `in-context`, step 5 is unchanged.
 - **Unprepared** — no `env.sh`, but `/tmp/workspace`, `/tmp/.opencode/skills/`, or `/tmp/.opencode/agents/general.md` exists. This skill does not install. Stop with `/pr-review — skipped (Agent0 sandbox not prepared; run /review-loop <PR> --no-feedback, which installs on demand and reviews once)`. After that install, `/pr-review` takes the prepared branch.
-- **Neither** — not Agent0. Continue with Step 0.
+- **Neither** — not Agent0. Continue with [Before Step 0: on a generic host](#before-step-0-on-a-generic-host-no-named-pr-reviewer-agent-type).
+
+## Before Step 0: on a generic host (no named `pr-reviewer` agent type)
+
+Not every harness with a sub-agent dispatch tool lets you ask for an agent by name — Amp's `Task` takes a prompt, a description, and an id, never a `subagent_type`, so `pr-reviewer` can never be dispatched as a named type there.
+That is not Agent0 either, so the section above does not apply, and the bundle, the install script, and the compiled `pr-reviewer.agent0.md` do not exist on this host.
+
+Settle this the same way Step 2 settles dispatch availability: by capability, never by a failed call.
+
+- **This dispatch tool takes a `subagent_type` (or equivalent agent-name) parameter, and its published agent types include `pr-reviewer`.** Continue with Step 0 and Step 2's `Task(subagent_type="pr-reviewer", …)` form unchanged.
+- **It does not — no such parameter exists, or its list omits `pr-reviewer`.** Resolve `$AGENT_SUPPORT` per [Locating the support tree](#locating-the-support-tree) below.
+  - **It resolves.** Continue with Step 0; at Step 2, follow [`review-loop`'s `rules/general-host.md`](../review-loop/rules/general-host.md) instead of the `Task(subagent_type="pr-reviewer", …)` form — read it once, here, substituting `<PR_REF> <pass-through flags>` for its `<PR-URL>` and this skill's own run directory for its `<dir>`. The rest of Step 2 (models, worker preamble, dispatch-unavailable skip) is unchanged, except that this route sends no intent worker and passes no `--context`: the dispatched sub-agent runs `prepare-review.mjs` itself.
+  - **It does not resolve either.** Stop with `/pr-review — skipped (pr-reviewer is not a dispatchable agent type here, and its support tree could not be located)`. Never review in this context instead.
+
+This changes nothing about `remember`, which resolves its own tree and dispatches nothing.
 
 ## Step 0: Parse the argument
 
@@ -294,7 +309,7 @@ fi
 
 - **Read-only, always.** Never edit a file, commit, push, resolve a thread, or write to GitHub — the agent posts its own sticky report and inline findings.
 - **One prepare, one review dispatch per invocation, plus the intent worker in the same message when the budget is `hybrid`, and the two pass-2 workers when `budget.finderPasses` is `2`. Do not loop.** The caller that ran prepare runs `--cleanup`.
-- **Absent sub-agent dispatch is a skip, not a fallback — and it is a capability test, not a name test.** Never review in this context and label it a `pr-reviewer` review, and never retry the dispatch.
+- **Absent sub-agent dispatch is a skip, not a fallback — and it is a capability test, not a name test.** Never review in this context and label it a `pr-reviewer` review, and never retry the dispatch. A dispatch tool that cannot be asked for `pr-reviewer` by name is not absent dispatch: it is the generic-host route above, not a skip.
 - **An already-reviewed head is a skip, not a review.** `.mode == "zero-delta"` without `--force` dispatches nothing; `--force` forwards `--full`, never `--force`.
 - **Never re-adjudicate the verdict.** Report `PASS` / `WARN` / `FAIL` as returned, with the blocking findings named.
 - **`remember` writes an `fp`-keyed rule with `explicit: true`, or asks** — never an invented key — and never suppresses a `standards` or `(blocking)` finding ([`rules/remember.md`](./rules/remember.md)).

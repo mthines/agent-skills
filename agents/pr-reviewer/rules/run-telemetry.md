@@ -5,6 +5,20 @@ A/B rounds 3–9 on sync-tray#72 measured 13–16 seconds per turn, but only fou
 This rule gives every run a per-step breakdown, and exports it as a trace in the shape Dash0's AI Coding Insights reads.
 [`review-telemetry.mjs`](../scripts/review-telemetry.mjs) is the executable form.
 
+## This is not optional bookkeeping
+
+`finalize.mjs` compares the steps this run planned (`context.telemetry.markers.steps`) against the step markers actually on the ledger.
+A planned `finders`, `lenses`, `consolidate`, or `verify` step with no marker makes **the review incomplete — whatever it found**.
+A would-be `PASS` is capped at `WARN` with the reason `review incomplete: no <steps> step recorded`, and a confirmed blocker still posts `FAIL` with `Review incomplete.` appended.
+This applies on every host and every dispatch shape alike — a named agent-type dispatch, a generic sub-agent given this file by path, or a run that never dispatched at all and is following this body inline — because `finalize.mjs` reads the ledger, never the harness.
+A host with no dedicated `pr-reviewer` agent type is not an excuse the verdict recognizes: mark the steps below exactly as a named dispatch would, or the run posts a `WARN` it did not earn.
+Full mechanics — why a marker outranks the step's own output as proof it ran, the two-topology budget, and the verification self-check — are in [`dispatch-topology.md` § An incomplete review is never a clean verdict](./dispatch-topology.md#an-incomplete-review-is-never-a-clean-verdict).
+
+**"I did the work" is not the same claim as "I marked the step".**
+The marker is the only evidence `finalize.mjs` can see; a candidate in `judgments.json` is not a substitute.
+See [§ What you mark](#what-you-mark-the-model-steps) below for where each one belongs, and the step-specific reminders in [`finders.md`](./finders.md) (Phase D), [`inline-pipeline.md`](./inline-pipeline.md) (Phase D start, 2.4, 2.5), and [`verify-and-render.md`](./verify-and-render.md) (2.6b) for the literal command at the point each step actually begins.
+Read this rule once, but mark each step where you reach it, never from memory of this paragraph.
+
 ## What is recorded without you
 
 | Step | Recorded by | When |

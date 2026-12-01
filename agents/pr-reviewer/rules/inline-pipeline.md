@@ -70,6 +70,17 @@ Run the pipeline as defined in `agents/shared/rules/rubric-composition.md`:
 See [`agents/pr-reviewer/rules/finders.md`](./finders.md) for the polarity rule,
 the candidate record schema, and diversify-then-vote. Read it once, here.
 
+**Mark `finders` on the first finder's own first command, on every host.**
+A dedicated agent-type dispatch, a generic sub-agent given this file by path, and an inline run (no dispatch at all) all owe the same marker — `finalize.mjs` reads the ledger, never which of those three delivered this file ([`run-telemetry.md`](./run-telemetry.md#this-is-not-optional-bookkeeping)).
+
+```bash
+# correct: the marker rides the finder's own first command
+node "$TELEMETRY" step finders --attr tool_calls_so_far=<N> --run-dir "$RUN_DIR"; grep -n "retryRequest" src/jobs/sync.ts
+
+# incorrect: Phase D runs, but nothing on the ledger says so — finalize.mjs posts this review as incomplete
+grep -n "retryRequest" src/jobs/sync.ts
+```
+
 Finder candidates enter the **same raw candidate stream** as rubric output and are subject to
 every downstream gate, including the Step 2.5 dedupe — so the intent finder's candidates and
 Gate 1's are deduped rather than posted twice.
@@ -201,6 +212,8 @@ Also drop cosmetic `nitpick` / `suggestion` findings on a docs/comment-only `inc
 See `agents/shared/rules/holistic-review.md`. Runs after rubric composition and before
 dedupe.
 
+**Mark `lenses` on this step's first command, whenever it runs** (the skip list below decides whether it runs at all — a skipped step takes no marker): `node "$TELEMETRY" step lenses --attr tool_calls_so_far=<N> --run-dir "$RUN_DIR"; <this step's first command>`.
+
 Skip when **any** of the following are true:
 - `--no-holistic` was passed.
 - The `TRIVIAL_SKIP` cache from Step 1.7b is true (conditions in `agents/shared/rules/holistic-review.md` § Trivial-skip set — do not recompute them here).
@@ -299,6 +312,8 @@ Emit the `Measurability review (2.4e)` log block even when the lens was quiet, s
 clean run are distinguishable.
 
 ### 2.5 Dedupe + consolidate
+
+**Mark `consolidate` before this runs**: `node "$TELEMETRY" step consolidate --attr tool_calls_so_far=<N> --run-dir "$RUN_DIR"; <the first consolidation command>`.
 
 See `agents/shared/rules/rubric-composition.md § Consolidation`.
 Dedupe, group by file, and sort by `(prefix priority, line)` — priority order `issue > suggestion > question > nitpick`.
