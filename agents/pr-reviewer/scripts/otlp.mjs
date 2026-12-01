@@ -337,11 +337,12 @@ export class OtlpExporter {
     });
     const text = await res.text();
     if (!res.ok) throw new Error(`${path} → ${res.status} ${text.slice(0, 160)}`);
-    // A 2xx can still drop data: OTLP reports it in partialSuccess (rejectedSpans / rejectedDataPoints + errorMessage).
+    // A 2xx can still drop data: OTLP reports it as partialSuccess.rejectedSpans / rejectedDataPoints > 0.
+    // An errorMessage with nothing rejected is a warning on a fully accepted request (OTLP spec), not a failure.
     let ps = null;
     try { ps = JSON.parse(text)?.partialSuccess ?? null; } catch {}
     const rejected = Number(ps?.rejectedSpans ?? ps?.rejectedDataPoints ?? 0);
-    if (rejected > 0 || ps?.errorMessage) throw new Error(`${path} → ${res.status} partial_success rejected=${rejected} ${String(ps?.errorMessage ?? "").slice(0, 160)}`);
+    if (rejected > 0) throw new Error(`${path} → ${res.status} partial_success rejected=${rejected} ${String(ps?.errorMessage ?? "").slice(0, 160)}`);
     return `${path} ${res.status}`;
   }
 
@@ -469,13 +470,19 @@ if (isEntryPoint && process.argv.includes("--self-test")) {
   const r = await dead.flush();
   if (r.exported !== false) fails.push("an unreachable backend must report exported:false");
   const { createServer } = await import("node:http");
-  const srv = createServer((_q, s) => { s.writeHead(200, { "content-type": "application/json" }); s.end('{"partialSuccess":{"rejectedSpans":"1","errorMessage":"bad"}}'); });
+  let reply = '{"partialSuccess":{"rejectedSpans":"1","errorMessage":"bad"}}';
+  const srv = createServer((_q, s) => { s.writeHead(200, { "content-type": "application/json" }); s.end(reply); });
   await new Promise((ok) => srv.listen(0, "127.0.0.1", () => ok(null)));
   const partial = new OtlpExporter({ endpoint: `http://127.0.0.1:${/** @type {any} */ (srv.address()).port}` });
   partial.span("run").end();
   const pr = await partial.flush();
-  srv.close();
   if (pr.exported !== false || !/rejected=1/.test(pr.reason || "")) fails.push("a 200 with partialSuccess.rejectedSpans>0 must report exported:false");
+  reply = '{"partialSuccess":{"errorMessage":"deprecated field"}}';
+  const warnOnly = new OtlpExporter({ endpoint: `http://127.0.0.1:${/** @type {any} */ (srv.address()).port}` });
+  warnOnly.span("run").end();
+  const wr = await warnOnly.flush();
+  srv.close();
+  if (wr.exported !== true) fails.push("a 200 whose partialSuccess has only an errorMessage (a warning) must report exported:true");
   console.log(`${fails.length === 0 ? "✓" : "✗"} otlp self-test: ${fails.length === 0 ? "all checks passed" : `${fails.length} failed`}`);
   for (const f of fails) console.log(`    ✗ ${f}`);
   process.exit(fails.length === 0 ? 0 : 1);
