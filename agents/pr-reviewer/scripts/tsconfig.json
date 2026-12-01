@@ -13,6 +13,7 @@
   },
   "files": [
     "otlp.mjs",
+    "export-env.mjs",
     "review-telemetry.mjs",
     "route-depth.mjs",
     "review-packet.mjs",
