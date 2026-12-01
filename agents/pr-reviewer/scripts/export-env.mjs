@@ -24,12 +24,13 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 export const ENV_FILE = ".agents/aw/.env";
 // An endpoint and its headers (a bearer token) come from one layer only, so a token never reaches another org's endpoint.
 const PAIRED_FAMILIES = ["PR_REVIEWER_OTLP_", "ATELIER_OTLP_", "OTEL_EXPORTER_OTLP_"];
-const ALLOWED_KEY = /^(?:PR_REVIEWER_|ATELIER_|OTEL_EXPORTER_OTLP_)[A-Z0-9_]*$/;
+// Only what `exportTarget` reads: a key the exporters take from process env elsewhere (PR_REVIEWER_OMIT_USER_INFO) must not look honored from the file.
+const ALLOWED_KEY = /^(?:(?:PR_REVIEWER|ATELIER)_(?:OTLP_[A-Z0-9_]*|TELEMETRY)|OTEL_EXPORTER_OTLP_[A-Z0-9_]*)$/;
 
 /** One dotenv file as `{ KEY: value }`: `KEY=value`, an optional `export ` prefix, single or double quotes,
  *  `#` comments (a whole line, or after whitespace following an unquoted value), blank lines.
@@ -66,6 +67,17 @@ export function repoEnvFile(cwd = process.cwd()) {
   }
 }
 
+/** True when git tracks the file: a committed `.env` is someone else's setting, never a local one.
+ *  @param {string} path @returns {boolean} */
+function isTracked(path) {
+  try {
+    execFileSync("git", ["ls-files", "--error-unmatch", "--", basename(path)], { cwd: dirname(path), stdio: "ignore", timeout: 5000 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** The allowed keys of the file layer, or `{}` when it is off, absent, unreadable or not a file.
  *  @param {NodeJS.ProcessEnv|Record<string, string|undefined>} env
  *  @param {{ cwd?: string, read?: (path: string) => string }} [opts] @returns {Record<string, string>} */
@@ -74,6 +86,7 @@ function fileLayer(env, { cwd, read = (p) => readFileSync(p, "utf8") } = {}) {
   if (pointer.toLowerCase() === "off") return {};
   const path = pointer || repoEnvFile(cwd);
   if (!path) return {};
+  if (!pointer && isTracked(path)) return {};
   /** @type {Record<string, string>} */
   const layer = {};
   try {
@@ -161,6 +174,11 @@ function selfTest() {
     ok("a worktree reads its own copy, not the main checkout's", !("PR_REVIEWER_OTLP_ENDPOINT" in loadExportEnv({}, { cwd: join(tmp, "wt") })));
     ok("repoEnvFile is null outside a git repo and names the toplevel's file inside one", repoEnvFile(join(tmp, "plain")) === null && repoEnvFile(join(a, "sub/dir")) === join(realpathSync(a), ENV_FILE));
 
+    const tracked = repo("tracked", "PR_REVIEWER_OTLP_ENDPOINT=https://tracked.example\nPR_REVIEWER_OMIT_USER_INFO=true\n");
+    ok("a key outside the exporter's own settings is never taken", !("PR_REVIEWER_OMIT_USER_INFO" in loadExportEnv({}, { cwd: tracked })) && loadExportEnv({}, { cwd: tracked }).PR_REVIEWER_OTLP_ENDPOINT === "https://tracked.example");
+    execFileSync("git", ["add", "-f", ENV_FILE], { cwd: tracked, stdio: "ignore" });
+    ok("a file git tracks is ignored", !("PR_REVIEWER_OTLP_ENDPOINT" in loadExportEnv({}, { cwd: tracked })));
+    ok("an AW_ENV_FILE path is read even when it sits in a tracked file", loadExportEnv({ AW_ENV_FILE: join(tracked, ENV_FILE) }).PR_REVIEWER_OTLP_ENDPOINT === "https://tracked.example");
     const plain = { PR_REVIEWER_OTLP_ENDPOINT: "https://plain.example" };
     ok("exportEnv returns an injected env unchanged", exportEnv(plain) === plain);
     const named = { AW_ENV_FILE: join(a, ENV_FILE) };
