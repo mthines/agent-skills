@@ -27,6 +27,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 export const ENV_FILE = ".agents/aw/.env";
+// An endpoint and its headers (a bearer token) come from one layer only, so a token never reaches another org's endpoint.
+const PAIRED_FAMILIES = ["PR_REVIEWER_OTLP_", "ATELIER_OTLP_", "OTEL_EXPORTER_OTLP_"];
 const ALLOWED_KEY = /^(?:PR_REVIEWER_|ATELIER_|OTEL_EXPORTER_OTLP_)[A-Z0-9_]*$/;
 
 /** One dotenv file as `{ KEY: value }`: `KEY=value`, an optional `export ` prefix, single or double quotes,
@@ -78,6 +80,12 @@ function fileLayer(env, { cwd, read = (p) => readFileSync(p, "utf8") } = {}) {
     for (const [k, v] of Object.entries(parseDotenv(read(path)))) if (ALLOWED_KEY.test(k)) layer[k] = v;
   } catch {
     return {};
+  }
+  for (const family of PAIRED_FAMILIES) {
+    if (env[`${family}ENDPOINT`] !== undefined || env[`${family}HEADERS`] !== undefined) {
+      delete layer[`${family}ENDPOINT`];
+      delete layer[`${family}HEADERS`];
+    }
   }
   return layer;
 }
@@ -134,6 +142,10 @@ function selfTest() {
     ok("keys outside the three families, HOME and PATH included, are never taken", !("SECRET" in withFile) && withFile.HOME === "/h" && withFile.PATH === undefined);
     const wins = loadExportEnv({ AW_ENV_FILE: "p", PR_REVIEWER_OTLP_ENDPOINT: "https://env.example", ATELIER_OTLP_HEADERS: "" }, { read: reads });
     ok("a process value wins, an empty one too", wins.PR_REVIEWER_OTLP_ENDPOINT === "https://env.example" && wins.ATELIER_OTLP_HEADERS === "");
+    const split = loadExportEnv({ AW_ENV_FILE: "p", PR_REVIEWER_OTLP_ENDPOINT: "https://env.example" }, { read: () => "PR_REVIEWER_OTLP_ENDPOINT=https://file.example\nPR_REVIEWER_OTLP_HEADERS=Authorization=Bearer file-token\nATELIER_OTLP_HEADERS=k=file\n" });
+    ok("an env endpoint never gets the file's headers", split.PR_REVIEWER_OTLP_ENDPOINT === "https://env.example" && split.PR_REVIEWER_OTLP_HEADERS === undefined);
+    ok("an env headers value never gets the file's endpoint", loadExportEnv({ AW_ENV_FILE: "p", PR_REVIEWER_OTLP_HEADERS: "" }, { read: () => "PR_REVIEWER_OTLP_ENDPOINT=https://file.example\n" }).PR_REVIEWER_OTLP_ENDPOINT === undefined);
+    ok("the pairing is per family: another family still comes from the file", split.ATELIER_OTLP_HEADERS === "k=file");
     const input = { AW_ENV_FILE: "p" };
     ok("loadExportEnv returns a new object and leaves its input alone", loadExportEnv(input, { read: reads }) !== input && Object.keys(input).join() === "AW_ENV_FILE");
     ok("AW_ENV_FILE=off adds nothing", !("PR_REVIEWER_OTLP_ENDPOINT" in loadExportEnv({ AW_ENV_FILE: "off" }, { read: reads })));

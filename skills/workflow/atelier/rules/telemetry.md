@@ -72,7 +72,7 @@ Export is opt-in; the summary (`telemetry-summary.json` next to the ledger) is w
 | none of these | nothing |
 
 Each `PR_REVIEWER_*`, `ATELIER_*` and `OTEL_EXPORTER_OTLP_*` value above can also come from the repo's gitignored `.agents/aw/.env` (read from `git rev-parse --show-toplevel`, so each worktree has its own copy).
-A variable set in the process env wins over the file, even when it is empty, and `ATELIER_TELEMETRY=off` still wins over both.
+A variable set in the process env wins over the file, even when it is empty; an endpoint and its headers are never split across the two (setting either in the env ignores the file's pair), and `ATELIER_TELEMETRY=off` still wins over both.
 `AW_ENV_FILE=off` disables the file, and `AW_ENV_FILE=<path>` reads that file instead; the self-tests set `off`.
 The resolver is pr-reviewer's `export-env.mjs`, found at `ATELIER_EXPORT_ENV_MJS` or like `otlp.mjs`; without it atelier reads the process env only.
 

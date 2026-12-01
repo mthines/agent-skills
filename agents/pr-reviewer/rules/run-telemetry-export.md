@@ -10,6 +10,7 @@ A host's own `OTEL_*` variables are never picked up silently: an Agent0 sandbox 
 `PR_REVIEWER_TELEMETRY=off` wins over everything.
 These settings can also live in the repo's gitignored `.agents/aw/.env` (the git toplevel of the working directory, so each worktree has its own copy); a variable in the process env wins over the file, even an empty one.
 Only `PR_REVIEWER_*`, `ATELIER_*` and `OTEL_EXPORTER_OTLP_*` keys are read from it, and a value is never logged.
+An endpoint and its headers come from one layer only: when the process env sets either `*_OTLP_ENDPOINT` or `*_OTLP_HEADERS` of a family, the file's pair for that family is ignored, so a token never goes to another organization's endpoint.
 `AW_ENV_FILE=off` disables the file and `AW_ENV_FILE=<path>` reads that file instead; the self-tests set `off`.
 The reader is `scripts/export-env.mjs`.
 The summary — `telemetry-summary.json`, and a table on stderr — is written whether or not anything is exported.
