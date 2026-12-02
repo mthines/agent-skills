@@ -61,10 +61,11 @@
 // one, and removes a stale <file> when there is none; the MCP access path posts it itself.
 // Exit codes: 0 written or printed; 1 refused (local path, a verify marker, media a reviewer cannot see, or bad input); 2 GitHub call failed.
 
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
 
 export const MARKER = "<!-- verify:report -->";
@@ -92,6 +93,11 @@ const shaOf = (region) => (region.split("\n").find((l) => l.includes("<sub>") &&
 const headlineOf = (region) => (region.split("\n").find((l) => l.trim() && !l.includes(STALE)) || "");
 // The verdict glyph of a region's headline, or null when it carries none.
 export const verdictOf = (region) => VERDICTS.find((v) => headlineOf(region).includes(v)) ?? null;
+
+// A short, stable fingerprint of one criterion's text (media provenance's `crit:` field, below).
+// Not a security hash: a human can forge a match, but this only ever flags a run for a fresh
+// capture, never substitutes for one, so a forged match costs nothing a stale screenshot already risks.
+export const critHash = (text) => createHash("sha256").update(String(text).trim()).digest("hex").slice(0, 8);
 
 // GitHub renders Markdown inside <details> only with a blank line after </summary> and before
 // </details>; an agent that forgets them shows the reviewer raw Markdown. Add them here.
@@ -517,6 +523,13 @@ export function splice(existing, section, content, { replaceAll = false, now = n
   if (bad) throw new Error(`refused: the region holds a local path a reviewer cannot open: ${bad.trim()}`);
   const hidden = section === "aggregate" ? hiddenMediaLine(content) : null;
   if (hidden) throw new Error(`refused: a screenshot or recording sits where a reviewer must click to see it: ${hidden}. Put recordings and screenshots in the media strip under the verdict (one recording, two thumbnails, the rest in one "+N more" fold) and have Details only name them`);
+  // Media provenance (rules/pr-comment.md § Media provenance): a screenshot or recording with no
+  // ` · AC-n · <sha>` in its own caption or alt text carries no record of when it was captured or
+  // what it proves, so a later re-stamp of this same region (a new head, a rebase, a fix loop that
+  // never re-probed this item) could never be told apart from a fresh capture. Refused the same way
+  // a local path or a hidden screenshot is, so no caller can post one by skipping a step.
+  const unproven = mediaItems(content).find((m) => !m.sha);
+  if (unproven) throw new Error(`refused: ${unproven.path} has no " · AC-n · <sha>" provenance in its caption or alt text, recording which commit it was captured on and which criterion it proves (rules/pr-comment.md § Media provenance)`);
   if (section === "intent") {
     if (/<!--/.test(content)) throw new Error("refused: the intent region holds an HTML comment, which a reader cannot see");
     if (!/^\s*<details>\s*<summary>/.test(content)) throw new Error("refused: the intent region must open with a visible, collapsed <details><summary>");
@@ -607,6 +620,67 @@ export function flipNotice(existing, section, written, url, head = null) {
 // unknown type is left in place, and the local-path refusal then names it.
 const MEDIA_TYPES = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml", mp4: "video/mp4", mov: "video/quicktime", webm: "video/webm" };
 const MEDIA_REF = /(!\[[^\]]*\]\()([^)\s]+\.(?:png|jpe?g|gif|webp|svg|mp4|mov|webm))(\))|(^|\n)(\s*)((?:\.{0,2}\/|~\/|\/)?[^\s()<>`|]+\.(?:mp4|mov|webm))(?=\s*(?:\n|$))|(<(?:img|video)\b[^>]*\bsrc=")([^"]+\.(?:png|jpe?g|gif|webp|svg|mp4|mov|webm))(")/g;
+
+// Media provenance (rules/pr-comment.md § Media provenance): every screenshot and recording in an
+// `aggregate` or `ui` region carries, in the same human-visible text a reviewer already reads (an
+// `<img>`'s `alt`, a markdown image's alt text, or a recording's caption line), a trailing
+// ` · <AC-n[,AC-n…]> · <sha>` (and, optionally, ` · crit:<hash8>` from critHash, above) naming which
+// commit it was captured on and which criterion it proves — visible with no click, so a reviewer
+// sees it is current, and parsed by `mediaFreshnessProblems` below. A non-UI repo never has media
+// in these regions, so the requirement never fires there.
+export const MEDIA_PROVENANCE = / · ((?:AC|G)-\d+(?:,(?:AC|G)-\d+)*) · ([0-9a-f]{7,40})(?: · crit:([0-9a-f]{8}))?/;
+
+// Every already-embedded media reference, unlike MEDIA_REF above: that one exists to find a *local
+// path* worth uploading, so it requires a known file extension. Once uploaded, a GitHub asset URL
+// commonly has none (`https://github.com/user-attachments/assets/<uuid>`), so provenance scanning
+// (over a rendered region, local path or uploaded URL alike) needs its own, extension-agnostic match:
+// an `<img>`/`<video>` tag's `src`, a markdown image's URL, or a bare recording line (one carrying
+// `user-attachments/assets/` or a `.mp4`/`.mov`/`.webm` suffix, the same two signals `hiddenMediaLine`'s
+// `MEDIA` constant uses to recognize a recording with no extension requirement).
+const IMG_TAG = /<img\b[^>]*>/gi;
+const VIDEO_TAG = /<video\b[^>]*>/gi;
+const MD_IMAGE = /!\[([^\]]*)\]\(([^)\s]+)\)/g;
+const BARE_RECORDING = /(^|\n)[ \t]*(https?:\/\/\S*(?:user-attachments\/assets\/\S*|\.(?:mp4|mov|webm)))[ \t]*(?=\n|$)/gi;
+
+// Every media reference in `region`, with its provenance when the caption or alt text carries one
+// (`sha`/`ac`/`crit` all null otherwise — the caller decides what an absent one means: `splice`
+// refuses to write it, a reader of an older region treats it as unproven).
+export function mediaItems(region) {
+  const text = region || "";
+  const items = [];
+  const withProvenance = (path, index, caption) => {
+    const p = caption.match(MEDIA_PROVENANCE);
+    items.push({ path, index, caption, ac: p ? p[1].split(",") : null, sha: p ? p[2] : null, crit: p?.[3] ?? null });
+  };
+  const captionAbove = (index) => {
+    const lines = text.slice(0, index).split("\n");
+    let i = lines.length - 1;
+    while (i >= 0 && lines[i].trim() === "") i--;
+    return i >= 0 ? lines[i] : "";
+  };
+  for (const m of text.matchAll(MD_IMAGE)) withProvenance(m[2], m.index, m[1]);
+  for (const m of text.matchAll(IMG_TAG)) {
+    const src = m[0].match(/\bsrc="([^"]*)"/)?.[1];
+    if (src) withProvenance(src, m.index, m[0].match(/\balt="([^"]*)"/)?.[1] ?? "");
+  }
+  for (const m of text.matchAll(VIDEO_TAG)) {
+    const src = m[0].match(/\bsrc="([^"]*)"/)?.[1];
+    if (src) withProvenance(src, m.index, captionAbove(m.index));
+  }
+  for (const m of text.matchAll(BARE_RECORDING)) withProvenance(m[2].trim(), m.index, captionAbove(m.index));
+  return items.sort((a, b) => a.index - b.index);
+}
+
+// `<!-- media:unchanged-since=<sha> — <reason> -->` (rules/pr-comment.md § Media provenance,
+// mirroring `atelier:no-flag`'s shape): the only recorded way a stale item passes the freshness
+// gate without a fresh capture. Read from the whole PR body, anywhere, like `deployment-verify`'s
+// markers; a justification is never enough on its own — `mediaFreshnessProblems` still requires it
+// to name the exact sha the stale item was captured at.
+const JUSTIFICATION = /<!-- media:unchanged-since=([0-9a-f]{7,40}) — ([^\n>]+?) -->/g;
+export function mediaJustifications(prBody) {
+  return [...(prBody || "").matchAll(JUSTIFICATION)].map((m) => ({ sha: m[1], reason: m[2].trim() })).filter((j) => j.reason);
+}
+
 // A host-agnostic last resort when the GitHub upload endpoint fails (it returns 404 for some hosting
 // setups — see upload-ladder.md's rung 2 note): a shell command, named only by an env var the caller
 // (never this script) sets from `~/.agents/aw/config.yml` → `media.upload_command` per `config.md` §
@@ -659,10 +733,57 @@ export async function uploadMedia(content, { slug, baseDirs, log = (m) => consol
   return out;
 }
 
+// A re-run replaces a region's text wholesale (splice above), so a superseded screenshot or
+// recording is never still linked anywhere this script writes; these two helpers are the other
+// half — an asset GitHub itself still hosts at its old URL once nothing references it.
+const ASSET_URL = /https:\/\/github\.com\/user-attachments\/assets\/[A-Za-z0-9-]+/g;
+export function orphanedAssets(before, after) {
+  const now = new Set((after || "").match(ASSET_URL) || []);
+  return [...new Set((before || "").match(ASSET_URL) || [])].filter((u) => !now.has(u));
+}
+
+// GitHub's REST API has no endpoint that deletes a `user-attachments` asset, so a dropped upload
+// is only ever orphaned here — unreferenced in every region, visible to nobody who did not keep the
+// URL — never actually removed; the log line says exactly that instead of implying it is gone.
+// `media.delete_command` (config.md § Personal keys, mirroring `media.upload_command`) is the only
+// way a run deletes one for real: a host-agnostic command the caller exports as
+// `AW_MEDIA_DELETE_COMMAND`, for repos whose own upload host supports deletion.
+export function unpublishOrphaned(urls, log = (m) => console.error(m)) {
+  if (!urls.length) return;
+  const cmd = process.env.AW_MEDIA_DELETE_COMMAND;
+  if (!cmd) { log(`verify-comment: ${urls.length} superseded upload${urls.length === 1 ? "" : "s"} dropped from every region, still reachable on GitHub by direct link (it has no delete API; set media.delete_command for a host that supports one): ${urls.slice(0, 3).join(", ")}${urls.length > 3 ? ", …" : ""}`); return; }
+  for (const url of urls) {
+    const r = spawnSync("sh", ["-c", cmd.replaceAll("{url}", url)], { encoding: "utf8", timeout: 120_000 });
+    if (r.status !== 0) log(`verify-comment: AW_MEDIA_DELETE_COMMAND exited ${r.status ?? r.signal} for ${url}: ${(r.stderr || "").trim().slice(0, 200)}`);
+  }
+}
+
 function gh(args, input) {
   const r = spawnSync("gh", args, { encoding: "utf8", input });
   if (r.status !== 0) throw Object.assign(new Error((r.stderr || r.stdout || "gh failed").trim()), { code: 2 });
   return r.stdout.trim();
+}
+
+// `--media-fresh`'s real `diffFiles`: the changed paths between two commits, from a checkout at
+// `repoDir`. `mediaFreshnessProblems` takes this as a plain function so its own tests inject a fake
+// one and need no real git history.
+function gitDiffFiles(repoDir) {
+  return (sha, head) => {
+    const r = spawnSync("git", ["diff", "--name-only", `${sha}...${head}`], { cwd: repoDir, encoding: "utf8" });
+    if (r.status !== 0) throw new Error((r.stderr || r.stdout || "git diff failed").trim().split("\n")[0]);
+    return r.stdout.split("\n").map((s) => s.trim()).filter(Boolean);
+  };
+}
+
+// `is-ui-diff.mjs`'s path, the way atelier's merge-gate.mjs finds it: a sibling `testing/ui-verify`
+// skill directory, an env var override, or an installed `~/.claude/skills` copy. aw-verify reuses
+// this one classifier instead of guessing its own list of UI file extensions and directories.
+function isUiDiffScript() {
+  const here = dirname(fileURLToPath(import.meta.url)); // .../skills/testing/aw-verify/scripts
+  const candidates = [process.env.UI_VERIFY_DIR, join(here, "..", "..", "ui-verify"), join(homedir(), ".claude", "skills", "ui-verify")].filter(Boolean);
+  const hit = candidates.find((d) => existsSync(join(d, "SKILL.md")));
+  if (!hit) throw new Error(`cannot find the ui-verify skill (set UI_VERIFY_DIR, tried ${candidates.join(", ")})`);
+  return join(hit, "scripts", "is-ui-diff.mjs");
 }
 
 // On the viewer's own PR (or a PR whose body already holds the report), write the report into the
@@ -719,6 +840,7 @@ export function upsert({ pr, repo, section, content, replaceAll, to = "auto", ma
     const body = splice(existing, section, content, { replaceAll, head, merged, marks });
     try {
       const url = run(["api", "-X", "PATCH", `repos/${slug}/issues/comments/${id}`, "--input", "-", "--jq", ".html_url"], JSON.stringify({ body }));
+      unpublishOrphaned(orphanedAssets(existing, body));
       const notice = flipNotice(existing, section, body, url, head);
       if (notice) {
         try { run(["api", "-X", "POST", `repos/${slug}/issues/${prNumber}/comments`, "--input", "-", "--jq", ".html_url"], JSON.stringify({ body: notice })); }
@@ -731,7 +853,9 @@ export function upsert({ pr, repo, section, content, replaceAll, to = "auto", ma
   }
   // A comment we may not edit hands its regions and history to the new one.
   const body = splice(existing, section, content, { replaceAll, head, merged, marks });
-  return dropBodyCopy(run(["api", "-X", "POST", `repos/${slug}/issues/${prNumber}/comments`, "--input", "-", "--jq", ".html_url"], JSON.stringify({ body })));
+  const posted = dropBodyCopy(run(["api", "-X", "POST", `repos/${slug}/issues/${prNumber}/comments`, "--input", "-", "--jq", ".html_url"], JSON.stringify({ body })));
+  unpublishOrphaned(orphanedAssets(existing, body));
+  return posted;
 }
 
 // Write the report into the PR body; OVER_LIMIT or null when the comment must take it instead (the
@@ -755,6 +879,7 @@ function writeBody({ slug, prNumber, prUrl, prBody, bodyReport, found, section, 
     console.error("verify-comment: the PR body edit is refused; writing the comment instead");
     return null;
   }
+  unpublishOrphaned(orphanedAssets(existing, block));
   if (seed) {
     const pointer = `${MOVED}\nThe verify report moved to the [PR description](${url}).`;
     try { run(["api", "-X", "PATCH", `repos/${slug}/issues/comments/${seed[0]}`, "--input", "-", "--jq", ".html_url"], JSON.stringify({ body: pointer })); }
@@ -813,6 +938,52 @@ export function browserProblems(prBody, comments = [], { head = null } = {}) {
   const sha = shaOf(agg);
   if (head && head.length >= 7 && sha !== head.slice(0, 7)) return [`the browser report ran on ${sha ?? "no named commit"}; the PR head is ${head.slice(0, 7)}: run aw-verify run preview <pr-url>`];
   return [];
+}
+
+// `--media-fresh`: every screenshot and recording in `aggregate`/`ui` is still proof of the PR's
+// live head, not just re-stamped onto it (the gap this closes: `provenProblems`/`browserProblems`
+// above only check the region's own single sha, which `upsert` always advances to the live head on
+// every write, whether or not anything was recaptured — see references/design.md § Media provenance).
+// An item whose own sha already equals the head is fresh by definition and never checked further.
+// For an older item: a changed criterion's text (`crit` mismatch) always fails, with no override —
+// rewording what a screenshot must show is a decision about the spec, not about the diff, so only a
+// fresh capture answers it. Otherwise, `diffFiles(itemSha, head)` plus `classify(files)` (real git
+// and `is-ui-diff.mjs` in the CLI, both injectable in tests) decide: no UI file touched → the old
+// media still proves it; a UI file touched → fails unless a
+// `<!-- media:unchanged-since=<itemSha> — <reason> -->` justification names that exact sha (never a
+// looser or newer one — the gate does not trust an unrelated or blanket justification). With no
+// `diffFiles`/`classify` at all (no checkout to diff against, or the classifier failed to load) a
+// stale item fails too: "cannot tell" is not proof, and `--repo-dir` or a justification are both one
+// flag away.
+export function mediaFreshnessProblems(prBody, comments = [], { head = null, diffFiles = null, classify = null } = {}) {
+  if (!head) return [];
+  const regions = parseRegions(bodyBlock(prBody) || comments.find((c) => c.startsWith(MARKER)) || "");
+  const intentRows = parseIntent(regions.get("intent") || "");
+  const justifications = mediaJustifications(prBody);
+  const head7 = head.slice(0, 7);
+  const problems = [];
+  for (const section of ["aggregate", "ui"]) {
+    const region = regions.get(section);
+    if (!region) continue;
+    for (const item of mediaItems(region)) {
+      if (!item.sha || item.sha.slice(0, 7) === head7) continue;
+      const changedCrit = item.crit && item.ac?.find((id) => {
+        const row = intentRows.find((c) => c.id === id);
+        return row && critHash(row.text) !== item.crit;
+      });
+      if (changedCrit) { problems.push(`${section}: ${item.path} was captured at \`${item.sha}\` but ${changedCrit}'s criterion text has changed since — recapture it`); continue; }
+      // diffFiles and classify travel together: an unclassified diff is no safer to trust than
+      // none at all (a naive "any file changed" guess would pass a non-UI refactor and fail a
+      // one-line comment edit alike), so either missing fails the same way.
+      if (!diffFiles || !classify) { problems.push(`${section}: ${item.path} was captured at \`${item.sha}\`, older than the head \`${head7}\`, with no checkout to confirm the UI is unchanged since then — pass --repo-dir, or record <!-- media:unchanged-since=${item.sha} — <why> -->`); continue; }
+      let files;
+      try { files = diffFiles(item.sha, head); } catch (e) { problems.push(`${section}: could not diff \`${item.sha}\`..\`${head7}\` to check ${item.path} is still fresh: ${e.message}`); continue; }
+      if (!classify(files).isUI) continue;
+      const covers = justifications.some((j) => j.sha.slice(0, 7) === item.sha.slice(0, 7));
+      if (!covers) problems.push(`${section}: ${item.path} was captured at \`${item.sha}\`, older than the head \`${head7}\`, and the diff since then touches a UI file — recapture it, or record <!-- media:unchanged-since=${item.sha} — <why> --> once you have confirmed nothing visual changed`);
+    }
+  }
+  return problems;
 }
 
 // The rules both gates share. `rows` are the parsed criteria (null: none published), `report` the rendered
@@ -1285,12 +1456,93 @@ function selfTest() {
     const agg = "## ✅ Verified — does x\n\nWorks.\n\n<details><summary>Details</summary>\n\nmore\n\n</details>";
     assert(checkReport(withBlock("t", splice(splice("", "intent", intentUi), "aggregate", agg))).some((p) => p.includes("caps the run")), "PR gate: a ui: AC ⏭️ under ✅ fails");
   }
+  // Media provenance and freshness (the stale-media case: dash0hq/dash0#30978, #30955, #30951 —
+  // a proof re-stamped on a new head without recapturing the screenshots it still shows).
+  {
+    const img = (alt, path = `${url}/a.png`) => `<img src="${path}" width="420" alt="${alt}">`;
+    const okImg = `## ✅ Verified — x\n\n${img("The chart renders inline · AC-1 · 076fafc")}\n\n<sub>\`076fafc\` · preview · 0 findings · updated now</sub>\n\n<details><summary>Details</summary>\n\nmore\n\n</details>`;
+    assert(mediaItems(okImg)[0].sha === "076fafc" && mediaItems(okImg)[0].ac[0] === "AC-1" && mediaItems(okImg)[0].crit === null, "mediaItems reads an <img> alt text's provenance suffix");
+    const withCrit = img("x · AC-1,AC-2 · 076fafc · crit:a1b2c3d4");
+    const two = mediaItems(withCrit)[0];
+    assert(two.ac.join() === "AC-1,AC-2" && two.crit === "a1b2c3d4", "mediaItems reads several AC ids and an optional crit hash");
+    assert(mediaItems(img("no provenance here"))[0].sha === null, "mediaItems reports no sha when the caption carries no provenance suffix");
+    const mdImg = `![Placed inline · AC-1 · 076fafc](${url}/b.png)`;
+    assert(mediaItems(mdImg)[0].sha === "076fafc" && mediaItems(mdImg)[0].ac[0] === "AC-1", "mediaItems reads a markdown image's alt text the same way");
+    const recCaption = `▶️ ✅ <b>Place an image</b> → it renders inline · AC-1 · 076fafc\n\n${url}/c.mp4`;
+    assert(mediaItems(recCaption)[0].sha === "076fafc", "mediaItems reads a recording's caption line, the nearest non-blank line above its bare URL");
+    let noProv = false;
+    try { splice("", "aggregate", `## ✅ Verified — x\n\n${img("no provenance")}\n\n<details><summary>Details</summary>\n\nmore\n\n</details>`); } catch (e) { noProv = /provenance/.test(e.message); }
+    assert(noProv, "splice refuses an aggregate screenshot with no provenance suffix");
+    const provenAgg = splice("", "aggregate", okImg);
+    assert(provenAgg.includes(img("The chart renders inline · AC-1 · 076fafc")), "splice accepts and writes a screenshot that carries its provenance suffix");
+    assert(critHash("same text") === critHash("same text") && critHash("same text") !== critHash("different text") && /^[0-9a-f]{8}$/.test(critHash("x")), "critHash is stable for the same text, differs for different text, and is 8 lowercase hex characters");
+    assert(mediaJustifications("intro\n\n<!-- media:unchanged-since=abc1234 — only the copy changed -->\n\nmore").length === 1
+      && mediaJustifications("<!-- media:unchanged-since=abc1234 — only the copy changed -->")[0].sha === "abc1234", "mediaJustifications reads an unchanged-since marker from anywhere in the PR body");
+    assert(mediaJustifications("<!-- media:unchanged-since=abc1234 —  -->").length === 0, "mediaJustifications refuses a justification with an empty reason");
+    // mediaFreshnessProblems: the gate the merge gate's --media-fresh runs.
+    const intentRegion = "<details><summary>📋 Acceptance criteria — 1 criterion</summary>\n\n- AC-1 [ui:/x] Saving shows a toast\n\n</details>";
+    const aggAt = (sha, caption = "The chart renders inline") => withBlock("t", splice(splice("", "intent", intentRegion), "aggregate",
+      `## ✅ Verified — x\n\n${img(`${caption} · AC-1 · ${sha}`)}\n\n<sub>\`${sha}\` · preview · 0 findings · updated now</sub>\n\n<details><summary>Details</summary>\n\nmore\n\n</details>`));
+    assert(mediaFreshnessProblems(aggAt("abc1234")).length === 0, "mediaFreshnessProblems: no head given means nothing to compare against, so it passes");
+    assert(mediaFreshnessProblems(aggAt("abc1234"), [], { head: "abc1234def" }).length === 0, "mediaFreshnessProblems: media captured at the live head is fresh");
+    const uiFiles = (sha, head) => ["components/ui/src/Card.tsx"];
+    const nonUiFiles = (sha, head) => ["services/billing/charge.ts"];
+    // A minimal stand-in classifier (the real one is is-ui-diff.mjs's `classify`): UI iff a path
+    // sits under a "ui" directory segment. Every test below injects it alongside diffFiles, as the
+    // CLI always does, so "no classify" tests only the CLI's own fail-closed fallback, below.
+    const classifyUi = (files) => ({ isUI: files.some((f) => f.split("/").includes("ui")), matched: files.map((path) => ({ path })) });
+    assert(mediaFreshnessProblems(aggAt("abc1234"), [], { head: "def5678aaa", diffFiles: uiFiles, classify: classifyUi }).some((p) => p.includes("touches a UI file")), "mediaFreshnessProblems: older media, and the diff since then touches a UI file, fails");
+    assert(mediaFreshnessProblems(aggAt("abc1234"), [], { head: "def5678aaa", diffFiles: nonUiFiles, classify: classifyUi }).length === 0, "mediaFreshnessProblems: older media is still proof when the diff since then touches no UI file");
+    const bodyWithJustification = `<!-- media:unchanged-since=abc1234 — only the breadcrumb copy changed, same layout -->\n\n${aggAt("abc1234")}`;
+    assert(mediaFreshnessProblems(bodyWithJustification, [], { head: "def5678aaa", diffFiles: uiFiles, classify: classifyUi }).length === 0, "mediaFreshnessProblems: a justification naming the exact capture sha excuses a UI-touching diff");
+    assert(mediaFreshnessProblems(`<!-- media:unchanged-since=zzzzzzz — unrelated -->\n\n${aggAt("abc1234")}`, [], { head: "def5678aaa", diffFiles: uiFiles, classify: classifyUi }).some((p) => p.includes("touches a UI file")), "mediaFreshnessProblems: a justification naming a different sha does not excuse this item");
+    assert(mediaFreshnessProblems(aggAt("abc1234"), [], { head: "def5678aaa" }).some((p) => p.includes("no checkout")), "mediaFreshnessProblems: with no diffFiles at all, a stale item fails rather than passing silently");
+    assert(mediaFreshnessProblems(aggAt("abc1234"), [], { head: "def5678aaa", diffFiles: uiFiles }).some((p) => p.includes("no checkout")), "mediaFreshnessProblems: with diffFiles but no classify (the classifier failed to load), a stale item still fails rather than guessing");
+    const aggWithCrit = (sha, critHashValue) => withBlock("t", splice(splice("", "intent", intentRegion), "aggregate",
+      `## ✅ Verified — x\n\n${img(`The chart renders inline · AC-1 · ${sha} · crit:${critHashValue}`)}\n\n<sub>\`${sha}\` · preview · 0 findings · updated now</sub>\n\n<details><summary>Details</summary>\n\nmore\n\n</details>`));
+    assert(mediaFreshnessProblems(aggWithCrit("abc1234", critHash("Saving shows a toast")), [], { head: "def5678aaa", diffFiles: nonUiFiles, classify: classifyUi }).length === 0, "mediaFreshnessProblems: the crit hash matches the current criterion text, so an unchanged-UI diff still passes");
+    const rewordedIntent = "<details><summary>📋 Acceptance criteria — 1 criterion</summary>\n\n- AC-1 [ui:/x] Saving shows a confirmation toast\n\n</details>";
+    const rewordedBody = withBlock("t", splice(splice("", "intent", rewordedIntent), "aggregate",
+      `## ✅ Verified — x\n\n${img(`The chart renders inline · AC-1 · abc1234 · crit:${critHash("Saving shows a toast")}`)}\n\n<sub>\`abc1234\` · preview · 0 findings · updated now</sub>\n\n<details><summary>Details</summary>\n\nmore\n\n</details>`));
+    assert(mediaFreshnessProblems(rewordedBody, [], { head: "def5678aaa", diffFiles: nonUiFiles, classify: classifyUi }).some((p) => p.includes("criterion text has changed")), "mediaFreshnessProblems: AC-1's reworded text fails even when the file diff touches no UI file");
+    assert(mediaFreshnessProblems(`<!-- media:unchanged-since=abc1234 — reworded only -->\n\n${rewordedBody}`, [], { head: "def5678aaa", diffFiles: uiFiles, classify: classifyUi }).some((p) => p.includes("criterion text has changed")), "mediaFreshnessProblems: an unchanged-since justification never excuses a changed criterion's text");
+    // Replace, not append: a fresh aggregate drops the stale screenshot's URL everywhere, and
+    // orphanedAssets/unpublishOrphaned are the other half (an unpublish best-effort hook). Two
+    // distinct asset IDs (orphanedAssets reads only the ID segment, before any trailing path), so
+    // "old" and "new" are actually told apart, unlike every other media fixture above that reuses
+    // one shared `url` and only varies the appended file name.
+    const oldUrl = "https://github.com/user-attachments/assets/aaaa1111old/old.png";
+    const newUrl = "https://github.com/user-attachments/assets/bbbb2222new/new.png";
+    const before = img("old shot · AC-1 · abc1234", oldUrl);
+    const after = img("new shot · AC-1 · def5678", newUrl);
+    const beforeAgg = withBlock("t", splice("", "aggregate", `## ✅ Verified — x\n\n${before}\n\n<details><summary>Details</summary>\n\nmore\n\n</details>`));
+    const afterAgg = withBlock("t", splice(splice("", "aggregate", `## ✅ Verified — x\n\n${before}\n\n<details><summary>Details</summary>\n\nmore\n\n</details>`), "aggregate", `## ✅ Verified — x\n\n${after}\n\n<details><summary>Details</summary>\n\nmore\n\n</details>`, { replaceAll: true }));
+    assert(!afterAgg.includes(oldUrl) && afterAgg.includes(newUrl), "a replaced aggregate drops the superseded screenshot's URL from the rendered body, never appends it alongside the new one");
+    assert(orphanedAssets(beforeAgg, afterAgg).length === 1 && orphanedAssets(beforeAgg, afterAgg)[0].endsWith("aaaa1111old"), "orphanedAssets finds exactly the URL the replacement dropped");
+    assert(orphanedAssets(beforeAgg, beforeAgg).length === 0, "orphanedAssets finds nothing when nothing was dropped");
+    let unpubLogged = "";
+    unpublishOrphaned([oldUrl], (m) => { unpubLogged = m; });
+    assert(/still reachable on GitHub/.test(unpubLogged) && /old\.png/.test(unpubLogged), "unpublishOrphaned names what it could not actually delete when no delete command is configured");
+    const prevDel = process.env.AW_MEDIA_DELETE_COMMAND;
+    try {
+      process.env.AW_MEDIA_DELETE_COMMAND = "echo deleting {url} >&2";
+      let ran = "";
+      unpublishOrphaned([oldUrl], (m) => { ran = m; });
+      assert(ran === "", "unpublishOrphaned logs nothing when the configured delete command exits 0");
+      process.env.AW_MEDIA_DELETE_COMMAND = "exit 3";
+      let failed = "";
+      unpublishOrphaned([oldUrl], (m) => { failed = m; });
+      assert(/exited 3/.test(failed), "unpublishOrphaned logs a failing delete command's exit code instead of silently keeping the asset");
+    } finally {
+      if (prevDel === undefined) delete process.env.AW_MEDIA_DELETE_COMMAND; else process.env.AW_MEDIA_DELETE_COMMAND = prevDel;
+    }
+  }
   console.log(`verify-comment self-test: ${n} assertions passed`);
 }
 
 // Every flag the CLI reads; an unknown one exits 1, so a renamed flag fails loudly instead of being ignored.
 export const FLAGS = ["--pr", "--repo", "--section", "--file", "--replace-all", "--to", "--dry-run", "--existing", "--seed",
-  "--head", "--notice-out", "--comment-url", "--marks", "--from-plan", "--statuses", "--print", "--self-test", "--check", "--ui", "--no-upload", "--local", "--checks", "--proven", "--browser", "--run", "--base", "--test-files", "--out", "--ui-diff", "--reason", "--fold-check", "--body-file"];
+  "--head", "--notice-out", "--comment-url", "--marks", "--from-plan", "--statuses", "--print", "--self-test", "--check", "--ui", "--no-upload", "--local", "--checks", "--proven", "--browser", "--run", "--base", "--test-files", "--out", "--ui-diff", "--reason", "--fold-check", "--body-file", "--media-fresh", "--repo-dir", "--surface-json"];
 const args = process.argv.slice(2);
 const opt = (k) => { const i = args.indexOf(k); return i === -1 ? undefined : args[i + 1]; };
 const has = (k) => args.includes(k);
@@ -1409,10 +1661,25 @@ else if (isMain) {
       const slug = opt("--repo") || checkPr.match(/github\.com\/([^/]+\/[^/]+)\/pull\//)?.[1] || gh(["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]);
       const body = Buffer.from(gh(["api", `repos/${slug}/pulls/${num}`, "--jq", ".body // \"\" | @base64"]).trim(), "base64").toString("utf8");
       const comments = gh(["api", `repos/${slug}/issues/${num}/comments`, "--paginate", "--jq", ".[] | (.body | @base64)"]).split("\n").filter(Boolean).map((b) => Buffer.from(b, "base64").toString("utf8")).reverse();
-      const liveHead = has("--proven") || has("--browser") ? gh(["api", `repos/${slug}/pulls/${num}`, "--jq", ".head.sha"]).trim() : null;
-      const problems = [...checkReport(body, comments, { ui: has("--ui") }), ...(has("--proven") ? provenProblems(body, comments, { head: liveHead }) : []), ...(has("--browser") ? browserProblems(body, comments, { head: liveHead }) : [])];
+      const liveHead = has("--proven") || has("--browser") || has("--media-fresh") ? gh(["api", `repos/${slug}/pulls/${num}`, "--jq", ".head.sha"]).trim() : null;
+      let mediaProblems = [];
+      if (has("--media-fresh")) {
+        const repoDir = opt("--repo-dir") || process.cwd();
+        const diffFiles = existsSync(join(repoDir, ".git")) ? gitDiffFiles(repoDir) : null;
+        let classifyFn = null;
+        if (diffFiles) {
+          try {
+            const { classify } = await import(pathToFileURL(isUiDiffScript()).href);
+            const surfaceArg = opt("--surface-json");
+            const surface = surfaceArg ? JSON.parse(surfaceArg) : null;
+            classifyFn = (files) => classify(files, surface);
+          } catch (e) { console.error(`verify-comment: --media-fresh could not load the ui-verify UI-file classifier (${e.message}); a stale item cannot be confirmed fresh and will be refused`); }
+        }
+        mediaProblems = mediaFreshnessProblems(body, comments, { head: liveHead, diffFiles, classify: classifyFn });
+      }
+      const problems = [...checkReport(body, comments, { ui: has("--ui") }), ...(has("--proven") ? provenProblems(body, comments, { head: liveHead }) : []), ...(has("--browser") ? browserProblems(body, comments, { head: liveHead }) : []), ...mediaProblems];
       if (problems.length) { console.error(`verify-comment: the PR's report is incomplete:\n${problems.map((p) => `  - ${p}`).join("\n")}`); process.exit(1); }
-      console.log("report complete: intent region ticked, aggregate in the template shape" + (has("--ui") ? ", ui-verify spec present" : "") + (has("--proven") ? ", every criterion proven" : "") + (has("--browser") ? ", browser run on the preview at the head" : ""));
+      console.log("report complete: intent region ticked, aggregate in the template shape" + (has("--ui") ? ", ui-verify spec present" : "") + (has("--proven") ? ", every criterion proven" : "") + (has("--browser") ? ", browser run on the preview at the head" : "") + (has("--media-fresh") ? ", media fresh at the head" : ""));
       process.exit(0);
     }
     const fromPlan = opt("--from-plan");
