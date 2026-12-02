@@ -46,6 +46,19 @@ An `api:` or `worker:` criterion has no surface a reviewer would look at, so com
 A gate that reads only the PR therefore ran after every decision it should have bounded, so `--check --local` applies the same rules to the run directory.
 Agents claim completion far more often than they finish, and an instruction does not change that; a deterministic count of criteria with a final mark does ([arXiv 2611.10063](https://arxiv.org/pdf/2611.10063), [MAST, arXiv 2503.13657](https://arxiv.org/pdf/2503.13657v3)).
 
+## Media provenance
+
+A region's `<sub>` line names the commit the *report* ran on, stamped fresh by `verify-comment.mjs` on every write — including a `report` re-render that touches no code, a rebase that re-stamps onto a new head, and a fix loop that re-probed one criterion out of ten.
+That single sha therefore proves nothing about any individual screenshot: a reviewer reading `076fafc` at the top of the report has no way to tell whether the image three screens down was captured on that commit or three commits ago.
+dash0hq/dash0#30978 (AIG-144) is the case this closes: the UI changed (an inline `#N` link became a PR chip), the acceptance criterion and the report were both re-stamped to say so, and the screenshot still showed the old UI until a human happened to notice.
+#30955 and #30951 are the quieter version of the same gap — a rebase re-stamped the proof on the new head with no recapture at all, and nothing caught it, because the freshness check that existed (`provenProblems`) only ever compared the region's own sha against the PR head, which `upsert` keeps in lock-step on every write regardless of what is inside.
+
+The fix ties provenance to the item, not the region: every image and recording carries its own capture sha (and, optionally, a hash of the criterion text it proves) in the same caption or alt text a reviewer already reads, so the proof is visible with no click and parseable by a script with no model in the loop.
+`splice()` refuses to write a region with an unproven item, the same way it already refused a local path or a hidden screenshot, so the requirement cannot be skipped by forgetting a step.
+The gate (`--media-fresh`) then asks the one question a single-sha check cannot: did the *diff since this item's own capture* touch anything the item would show?
+Reusing `ui-verify`'s `is-ui-diff.mjs` for that answer, rather than inventing a second UI-file heuristic, keeps the two gates (which diffs count as flaggable, which stale media counts as suspect) answering the same question the same way, and keeps a non-UI repo's cost at zero: nothing the classifier calls UI means every stale item passes on the first check.
+The one way past a real UI-touching diff is a justification naming the *exact* stale sha, mirroring `atelier:no-flag`'s shape deliberately: both are a recorded, reviewable human decision that a mechanical check cannot make for itself, never a blanket opt-out a later diff can silently ride on.
+
 ## The agent signs in only where the user said
 
 The fixture login is run by the user or a scheduler by default, because a credential typed by the agent is a credential the agent holds.

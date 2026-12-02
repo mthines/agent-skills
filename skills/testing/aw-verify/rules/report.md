@@ -100,7 +100,7 @@ The layout is [`pr-comment.md § Layout`](./pr-comment.md#layout-criteria-verdic
 | `{{HEAD_SHA7}}` / `{{ENV}}` / `{{FINDING_COUNT}}` | Seven-character head SHA; `local` or `preview`; `<n> findings` (`<n> findings (<k> fixed)` after a fix loop). Never a CI state |
 | `{{WORTH_A_LOOK}}` | When a criterion is `⏭️` and covered only by tests: `#### Worth a look in the preview`, then one `- [ ] **AC-n:** <what to look at and where>` line each; otherwise nothing. A plain checklist, never a table |
 | `{{UPDATED}}` | Left as is: `verify-comment.mjs` stamps the write time |
-| `{{MEDIA_STRIP}}` | Per [`pr-comment.md § Media strip`](./pr-comment.md#media-strip): one visible recording (caption line, then the bare `.mp4` URL), then one visible row of up to two `<img width="420">` thumbnails, failed checks first, headers under 40 characters; the rest in a closed `+<r> more recordings · +<n> more screenshots` block, recordings first, never more than two columns; nothing when the run has no media |
+| `{{MEDIA_STRIP}}` | Per [`pr-comment.md § Media strip`](./pr-comment.md#media-strip): one visible recording (caption line, then the bare `.mp4` URL), then one visible row of up to two `<img width="420">` thumbnails, failed checks first, headers under 40 characters; the rest in a closed `+<r> more recordings · +<n> more screenshots` block, recordings first, never more than two columns; nothing when the run has no media. Every caption and alt text ends with its provenance, `· AC-n · <sha>` ([`pr-comment.md § Media provenance`](./pr-comment.md#media-provenance)) |
 | `{{SKIPPED_LINE}}` | `⏭️ *Not checked <where>: <what>; <what covers it instead>.*`, or nothing |
 | `{{APPROACH}}` / `{{IMPACT_MAP}}` | One paragraph on how the run tested the feature; the PR's impact map per [`pr-comment.md § Impact map`](./pr-comment.md#impact-map) |
 | `{{PROBE_RESULT}}` / `{{PROBE_LINES}}` | `<n> probes, nothing broke`, `<n> probes, <k> broke`, or `skipped (<reason>)`; one `- what I tried → what happened` line per probe |
@@ -115,6 +115,7 @@ The layout is [`pr-comment.md § Layout`](./pr-comment.md#layout-criteria-verdic
 
 Collect, upload, and embed every screenshot **and recording** per [`pr-comment.md § Media`](./pr-comment.md#media): image paths from `findings.jsonl` `evidence` and `probes.jsonl` `screenshots`, video paths from `probes.jsonl` `recordings` and the adversarial findings' `evidence`.
 Upload only when the comment will post ([`pr-comment.md § When to post`](./pr-comment.md#when-to-post)); otherwise **Details** says `not attached (<reason>)` and the terminal lists every file's absolute path.
+Caption and alt-text every item with its provenance — the AC it proves and the head sha it was captured on — before it is embedded ([`pr-comment.md § Media provenance`](./pr-comment.md#media-provenance)): `verify-comment.mjs` refuses to write a region holding one that has none, so an item with no caption yet gets one at capture time, never patched on afterward.
 
 ## Destinations
 
@@ -132,5 +133,5 @@ Upload only when the comment will post ([`pr-comment.md § When to post`](./pr-c
 
 Re-render from the existing run directory, re-run the Media steps, upsert the `aggregate` region (always, on any PR), and print the terminal block.
 Then make the criteria current: when the PR has no `intent` region, publish it ([`intent.md § Step 6`](./intent.md#step-6--publish-the-criteria-on-the-pr)); either way set each row's **Status** from the run's results, so a PR `/aw` opened ends with every criterion ticked.
-Finish with the gate: `node "${CLAUDE_SKILL_DIR}/scripts/verify-comment.mjs" --pr <pr-url> --check [--ui]` must print `report complete`; a hand-written report that skips the template shows up there as a `must open with` or `no … Details` line.
+Finish with the gate: `node "${CLAUDE_SKILL_DIR}/scripts/verify-comment.mjs" --pr <pr-url> --check [--ui] --media-fresh --repo-dir .` must print `report complete`; a hand-written report that skips the template shows up there as a `must open with` or `no … Details` line.
 Missing run directory → `no verify run found for <branch>`.
