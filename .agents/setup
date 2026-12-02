@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Orb setup for mthines/agent-skills.
+#
+# The repo is an npm/pnpm workspace: a root devDependency set (Nx, TypeScript,
+# ESLint, Vitest, Prettier...) plus one workspace package, packages/vscode-agent-tasks.
+# `package.json` pins the exact package manager via `packageManager`
+# (pnpm@10.13.1@<hash>); modern pnpm reads that field and transparently runs
+# the pinned version itself, so this script never installs or pins pnpm.
+#
+# The repo's own L1 contract checks (`node scripts/eval/l1.mjs`, the check this
+# script verifies at the end) are zero-dependency Node + bash: they need no
+# install at all. `pnpm install` below is for the workspace package under
+# packages/ (build, typecheck, test, lint) and the devDependencies those use.
+set -euo pipefail
+
+step() { printf '\n==> %s\n' "$1"; }
+time_step() {
+  local label="$1"; shift
+  local start end
+  start=$(date +%s)
+  "$@"
+  end=$(date +%s)
+  printf '    (%ds)\n' "$((end - start))"
+}
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+step "Checking toolchain"
+if ! command -v node >/dev/null 2>&1; then
+  echo "node not found on PATH; this orb image is missing Node.js" >&2
+  exit 1
+fi
+echo "node: $(node --version)"
+
+if ! command -v pnpm >/dev/null 2>&1; then
+  echo "pnpm not found on PATH; installing the version pinned in package.json" >&2
+  npm install -g pnpm@"$(node -p "require('./package.json').packageManager.split('@')[1].split('+')[0]")"
+fi
+echo "pnpm: $(pnpm --version)"
+
+step "Installing workspace dependencies (pnpm install --frozen-lockfile)"
+time_step "pnpm install" pnpm install --frozen-lockfile
+
+step "Verifying L1 contract checks (zero-dependency; confirms the toolchain works end to end)"
+time_step "l1" node scripts/eval/l1.mjs
+
+step "Setup complete"
