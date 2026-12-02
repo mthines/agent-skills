@@ -76,6 +76,7 @@ Under `repos.<slug>`, a key keeps its committed path, so an `environments.yml` k
 | `sign_in_host` | `repos.<slug>.environments.environments.<env>.auth.sign_in_host` | The one host on which the agent may sign in itself as the repo's test user ([`auth.md § Pre-authorized sign-in`](./auth.md#pre-authorized-sign-in)) |
 | `policies.*` | `policies`, `repos.<slug>.policies` | Run policies ([Resolve](#resolve-the-config-every-skill-before-any-other-step)) |
 | `media.upload_command` | `media.upload_command`, `repos.<slug>.media.upload_command` | A host-agnostic fallback upload command for the PR report's media, tried when GitHub's own upload endpoint fails (a `404` on some hosts); the caller exports it to `AW_MEDIA_UPLOAD_COMMAND` before running `verify-comment.mjs` (attach-media's `rules/upload-ladder.md § Rung 2.5`) |
+| `media.delete_command` | `media.delete_command`, `repos.<slug>.media.delete_command` | A host-agnostic command that deletes a superseded upload for real (GitHub's own `user-attachments` assets have no delete API); the caller exports it to `AW_MEDIA_DELETE_COMMAND` before running `verify-comment.mjs` ([`pr-comment.md § Media provenance`](./pr-comment.md#media-provenance)). `{url}` is substituted. Without it, a superseded upload is only ever dropped from every region, never actually removed, and `verify-comment.mjs` says so |
 
 ```yaml
 # ✓ ~/.agents/aw/config.yml

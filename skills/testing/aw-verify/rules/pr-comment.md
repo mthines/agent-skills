@@ -51,6 +51,7 @@ Everything a skill writes into the PR description is readable by a reviewer and 
 - [Layout: criteria, verdict, media, then collapsed detail](#layout-criteria-verdict-media-then-collapsed-detail)
 - [Before/after capture](#beforeafter-capture)
 - [Media](#media)
+- [Media provenance](#media-provenance)
 - [Write the region](#write-the-region)
 - [Report line](#report-line)
 
@@ -144,13 +145,13 @@ Agent0 shows an attached image inline wherever its answer places it. **Nothing n
 
 - [ ] **AC-14:** the card shows the artifact it read (covered by tests only)
 
-▶️ ✅ <b>Place an image in the answer</b> → it renders inline
+▶️ ✅ <b>Place an image in the answer</b> → it renders inline · AC-1 · 076fafc
 
 https://github.com/user-attachments/assets/…
 
 | ✅ Placed → inline | ✅ Made-up id → not shown |
 | :---: | :---: |
-| <img src="https://github.com/user-attachments/assets/…" width="420" alt="The chart renders inline in the answer"> | <img src="https://github.com/user-attachments/assets/…" width="420" alt="An unknown id shows an error"> |
+| <img src="https://github.com/user-attachments/assets/…" width="420" alt="The chart renders inline in the answer · AC-1 · 076fafc"> | <img src="https://github.com/user-attachments/assets/…" width="420" alt="An unknown id shows an error · AC-1 · 076fafc"> |
 
 <details><summary>Details</summary>
 
@@ -232,8 +233,8 @@ A message typed while Agent0 works is read inside the same turn. **Nothing needs
 A recording shows the change working in a few seconds, so it leads; thumbnails make the rest scannable without a click.
 
 1. **Order:** failed checks first, then the brief's acceptance criteria in order, then probes; within that order, recordings before screenshots.
-2. **Visible recording:** the first recording in that order, as one caption line `▶️ <emoji> <b><what I did></b> → <what happened>` and, on the next line, its bare `.mp4` URL. GitHub renders a bare URL on its own line as a player and a URL in a table cell as a plain link, so a recording never goes in a table.
-3. **Visible screenshots:** one table of at most two columns, the first two screenshots. Never more than two columns: a narrower thumbnail is too small to read without opening it. Header cell: `<emoji> <short action → outcome>`, under 40 characters so it does not wrap. Body cell: `<img src="<url>" width="420" alt="<caption>">`. Align columns `:---:`.
+2. **Visible recording:** the first recording in that order, as one caption line `▶️ <emoji> <b><what I did></b> → <what happened> · <provenance>` and, on the next line, its bare `.mp4` URL. GitHub renders a bare URL on its own line as a player and a URL in a table cell as a plain link, so a recording never goes in a table.
+3. **Visible screenshots:** one table of at most two columns, the first two screenshots. Never more than two columns: a narrower thumbnail is too small to read without opening it. Header cell: `<emoji> <short action → outcome>`, under 40 characters so it does not wrap. Body cell: `<img src="<url>" width="420" alt="<caption> · <provenance>">`. Align columns `:---:`. `<provenance>` is `AC-n[,AC-n…] · <sha>` (§ Media provenance) and is mandatory: `verify-comment.mjs` refuses to write any `aggregate` or `ui` region holding an image or recording whose caption or alt text lacks it.
 4. **The rest,** directly under it: one closed `<details><summary>+<r> more recordings · +<n> more screenshots</summary>`, holding the other recordings first (caption line, then URL), then tables of two columns in the same shape. Drop the half of the summary that is zero.
 5. **A pair travels together.** A `ui-verify` theme pair (its `rules/recording.md` § Theme pair capture) or a before/after pair (§ Before/after capture, below) is one visible row, not two separate entries competing for the cap: its two images share one table row, captioned `(light)` / `(dark)` or `Before` / `After` in the header cells, and the cap (§ Media) counts the pair as one item. Never split a pair across the visible row and the collapsed rest — a reviewer who sees only the "after" half of a before/after, or only one theme of a pair, learns nothing a single screenshot would not have told them.
 
@@ -244,23 +245,23 @@ A recording shows the change working in a few seconds, so it leads; thumbnails m
 
 ```markdown
 <!-- ✓ -->
-▶️ ❌ <b>Use a made-up image id</b> → it is fetched (404)
+▶️ ❌ <b>Use a made-up image id</b> → it is fetched (404) · AC-2 · abc1234
 
 https://github.com/user-attachments/assets/…
 
 | ❌ Made-up id → fetched | ✅ Placed → inline |
 | :---: | :---: |
-| <img src="https://github.com/user-attachments/assets/…" width="420" alt="A request for an unknown id"> | <img src="https://github.com/user-attachments/assets/…" width="420" alt="The chart renders inline"> |
+| <img src="https://github.com/user-attachments/assets/…" width="420" alt="A request for an unknown id · AC-1 · abc1234"> | <img src="https://github.com/user-attachments/assets/…" width="420" alt="The chart renders inline · AC-1 · abc1234"> |
 
 <details><summary>+1 more recording · +6 more screenshots</summary>
 
-▶️ ✅ <b>Reload the chat</b> → the image stays in place
+▶️ ✅ <b>Reload the chat</b> → the image stays in place · AC-1 · abc1234
 
 https://github.com/user-attachments/assets/…
 
 | ✅ Turn ends → collapse | … |
 | :---: | :---: |
-| <img src="https://github.com/user-attachments/assets/…" width="420" alt="Tool rows collapsed"> | … |
+| <img src="https://github.com/user-attachments/assets/…" width="420" alt="Tool rows collapsed · AC-1 · abc1234"> | … |
 
 </details>
 
@@ -290,7 +291,7 @@ Use this recipe whenever the acceptance criteria describe a visual change to som
    ```markdown
    | Before | After |
    | :---: | :---: |
-   | <img src="https://github.com/user-attachments/assets/…" width="420" alt="Save button reads Submit, in the old grey"> | <img src="https://github.com/user-attachments/assets/…" width="420" alt="Save button reads Save, in accent blue"> |
+   | <img src="https://github.com/user-attachments/assets/…" width="420" alt="Save button reads Submit, in the old grey · AC-3 · abc1234 · crit:9f1c2a0b"> | <img src="https://github.com/user-attachments/assets/…" width="420" alt="Save button reads Save, in accent blue · AC-3 · abc1234 · crit:9f1c2a0b"> |
    ```
 
 5. **Write the alt text to say what the reader should notice**, not what the screenshot is: alt text is the only part that survives when GitHub's image proxy fails to load it, so `"Save button reads Submit, in the old grey"` carries the finding on its own; `"Before screenshot"` carries nothing.
@@ -346,6 +347,54 @@ None → the line `No impact map on this PR (/impact-map <pr> --body draws one).
    ```
 
    `FOLD_CHECK: ok …` → done. `FOLD_CHECK: failed — …` (exit 1) → the media strip (§ Media strip) is not where this rule says it must be; fix the region, or say in **Details** that nothing could be shown, and write once more. Never report the run complete on a `failed` fold check.
+
+## Media provenance
+
+A region's one `<sub>` line names the commit the *report* was run on; it says nothing about which commit each individual screenshot or recording was *captured* on.
+Re-stamping a report onto a new head (a rebase, a fix loop that re-probed only one criterion, a wording-only re-run) does not recapture every image that report still shows — see [`../references/design.md` § Media provenance](../references/design.md#media-provenance) for the incident this closes (dash0hq/dash0#30978, #30955, #30951: a `<sub>` line that advanced to the new head while its screenshots still showed the old UI).
+
+**Every image and recording in an `aggregate` or `ui` region carries its own provenance**, in the caption or alt text a reviewer already reads, no click required:
+
+```text
+<what the reader sees> · <AC-n[,AC-n…]> · <sha>[ · crit:<hash8>]
+```
+
+| Part | Meaning |
+| --- | --- |
+| `<AC-n[,AC-n…]>` | The criterion ID(s) this item proves, comma-separated with no space |
+| `<sha>` | The commit this item was captured on (the run's own head at capture time, seven or more hex characters) |
+| `crit:<hash8>` | Optional: the first 8 hex characters of a SHA-256 of the criterion's exact text at capture time (`critHash()` in `verify-comment.mjs`), so a later reworded criterion is caught even when no file changed |
+
+```markdown
+<!-- ✓ -->
+| <img src="https://github.com/user-attachments/assets/…" width="420" alt="Save button reads Submit, in the old grey · AC-3 · 9f1c2a0"> | <img src="https://github.com/user-attachments/assets/…" width="420" alt="Save button reads Save, in accent blue · AC-3 · 9f1c2a0"> |
+
+<!-- ✗ no provenance: verify-comment.mjs refuses to splice this region -->
+| <img src="https://github.com/user-attachments/assets/…" width="420" alt="Save button reads Submit, in the old grey"> | … |
+```
+
+`splice()` (`verify-comment.mjs`) refuses to write any `aggregate` or `ui` region that embeds a screenshot or recording with no ` · AC-n · <sha>` suffix in its own caption or alt text, the same way it refuses a local path or a hidden screenshot: write every item's provenance before the region is spliced, never after.
+
+**The gate.** `verify-comment.mjs --pr <pr-url> --check --media-fresh [--repo-dir <path>] [--surface-json <json>]` (atelier's merge gate runs it as part of the proof half, alongside `--proven` and `--browser`) reads the PR's live head and, for every item whose own `<sha>` is older:
+
+1. A `crit:<hash>` that no longer matches the named criterion's current text → always fails, with no override (rewording a criterion is a decision about the spec, not the diff; only a fresh capture answers it).
+2. Otherwise, diffs `<sha>..<head>` and classifies the changed files with `ui-verify`'s `is-ui-diff.mjs` (`--surface-json` forwards a repo's learned UI surface, as the merge gate's `--surface-json`/`.agents/aw/ui.yml` already does):
+   - No UI file touched → the old item still proves the criterion; nothing to do.
+   - A UI file touched → fails unless the PR body names that exact sha in a justification (below).
+3. With no checkout to diff against (`--repo-dir` missing or not a repo), a stale item fails too — "cannot tell" is never proof.
+
+**The justification**, the only recorded way past a UI-touching diff with no fresh capture, mirrors `atelier:no-flag`'s shape: it must name the *exact* sha the stale item carries, never a looser or newer one, so one justification cannot cover every stale item at once.
+
+```text
+<!-- media:unchanged-since=9f1c2a0 — only the breadcrumb's copy changed; the layout and spacing did not -->
+```
+
+```text
+✗ rebase onto main, re-run `aw-verify report`, PR head advances, screenshots stay the ones from three commits ago
+✓ node "$VC" --pr <url> --check --media-fresh --repo-dir .   # MEDIA_FRESH: refuse — aggregate: … was captured at `9f1c2a0`, older than the head `3e8b1d2`, and the diff since then touches a UI file — recapture it, or record <!-- media:unchanged-since=9f1c2a0 — <why> -->
+```
+
+A repo with no UI (`is-ui-diff.mjs` never matches) never fails this gate: with nothing the classifier calls UI, a stale item's diff is always "no UI file touched," so `--media-fresh` costs nothing there.
 
 ## Write the region
 

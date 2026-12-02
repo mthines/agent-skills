@@ -11,7 +11,9 @@
 //   CI ran green  = prepare's scripts/ci-ran.mjs (ciStatus/classify), read at the head right now
 //   user-visible  = ui-verify's scripts/is-ui-diff.mjs, run by path
 //   flag contract = deployment-verify's parseContract() from scripts/tick.mjs
-//   proof         = aw-verify's checkReport() from scripts/verify-comment.mjs (the `--check` gate)
+//   proof         = aw-verify's checkReport() from scripts/verify-comment.mjs (the `--check` gate), plus
+//                   mediaFreshnessProblems() (the same file) so a re-stamped proof whose screenshots were never
+//                   recaptured since a UI-touching diff refuses the same way an unproven criterion does
 //   threads       = prepare's scripts/threads.mjs (threadStatus/classify), read at the head right now
 //
 //   node merge-gate.mjs --pr <n|url>                          files, body, and CI via gh
@@ -90,13 +92,30 @@ export function decideThreads(th) {
 }
 
 // The proof half: aw-verify's own end-of-run gate over the PR body and its comments (newest first).
-// Returns the problems `verify-comment.mjs --check --proven` would print; [] means `report complete`.
+// Returns the problems `verify-comment.mjs --check --proven --media-fresh` would print; [] means `report complete`.
 // --proven: a complete report can still say ❌ Not verified or ⛔ Blocked, which a merge must refuse.
 // `proven: false` (the early gate) asks only that the report exists in the template shape: right after Build, before
-// Ready's fixes move the head, a verdict tied to a head is not yet the question.
-export async function proofCheck({ body, comments = [], ui = false, head = null, proven = true }) {
-	const { checkReport, provenProblems } = await import(pathToFileURL(join(skillDir("aw-verify", "testing", "AW_VERIFY_DIR"), "scripts", "verify-comment.mjs")).href);
-	return [...checkReport(body, comments, { ui }), ...(proven ? provenProblems(body, comments, { head }) : [])];
+// Ready's fixes move the head, a verdict tied to a head (or its media's freshness) is not yet the question, so
+// media freshness is checked only alongside --proven, never under --early.
+// `repoDir`/`surfaceJson`/`surfaceFile` feed mediaFreshnessProblems the same `git diff` and is-ui-diff.mjs
+// classifier the contract half already resolved for `isUI`, so a stale screenshot is judged by the one UI-file
+// definition this gate uses everywhere, never a second guess.
+export async function proofCheck({ body, comments = [], ui = false, head = null, proven = true, repoDir = null, surfaceJson = null, surfaceFile = null }) {
+	const { checkReport, provenProblems, mediaFreshnessProblems } = await import(pathToFileURL(join(skillDir("aw-verify", "testing", "AW_VERIFY_DIR"), "scripts", "verify-comment.mjs")).href);
+	const media = proven && repoDir ? mediaFreshnessProblems(body, comments, { head, diffFiles: gitDiffFiles(repoDir), classify: (files) => userVisible(files, { surfaceJson, surfaceFile }) }) : [];
+	return [...checkReport(body, comments, { ui }), ...(proven ? provenProblems(body, comments, { head }) : []), ...media];
+}
+
+// The real `diffFiles` mediaFreshnessProblems takes: changed paths between a stale media item's own capture
+// sha and the PR's live head, from the PR's checkout at `repoDir`. Returns null (never proof, by design — see
+// aw-verify's mediaFreshnessProblems doc comment) when `repoDir` is not a checkout `git` can read.
+function gitDiffFiles(repoDir) {
+	if (!existsSync(join(repoDir, ".git"))) return null;
+	return (sha, head) => {
+		const r = spawnSync("git", ["diff", "--name-only", `${sha}...${head}`], { cwd: repoDir, encoding: "utf8" });
+		if (r.status !== 0) throw new Error((r.stderr || r.stdout || "git diff failed").trim().split("\n")[0]);
+		return r.stdout.split("\n").map((s) => s.trim()).filter(Boolean);
+	};
 }
 
 // A merge needs proof that every acceptance criterion holds: the PR's verify report, ticked, in the template shape.
@@ -435,7 +454,7 @@ export async function gate({ files, body, surfaceJson, surfaceFile, repoDir = pr
 	const threadsRefusal = d.decision === "pass" && threads && !early ? decideThreads(threads) : null;
 	if (threadsRefusal) [d, refusedBy] = [threadsRefusal, "threads"];
 	// Tied to the head CI was read at: a report recorded before a later push is not proof of this head.
-	const proof = comments ? await proofCheck({ body, comments, ui: ui.isUI, head: ci?.head ?? null, proven: !early }) : null;
+	const proof = comments ? await proofCheck({ body, comments, ui: ui.isUI, head: ci?.head ?? null, proven: !early, repoDir, surfaceJson, surfaceFile }) : null;
 	const proofRefusal = d.decision === "pass" && proof ? decideProof(proof, { ui: ui.isUI, early }) : null;
 	if (proofRefusal) [d, refusedBy] = [proofRefusal, "proof"];
 	else if (proof && d.decision === "pass") d = { ...d, reason: `${d.reason}; ${early ? "verify report present (proven at Ready)" : "every criterion proven (verify report complete)"}` };
@@ -617,6 +636,39 @@ async function selfTest() {
 	t("a criterion left ⬜ refuses on proof, naming it", r.refused_by === "proof" && /AC-2/.test(r.reason), JSON.stringify(r));
 	r = await gate({ files: ["src/components/Header.tsx"], body: FLAG_BODY + PROOF_BODY, repoDir: empty, ci: greenCi, comments: [] });
 	t("a UI diff also needs its ui-verify spec block, and the how names run preview", r.refused_by === "proof" && /ui-verify spec/.test(r.how) && /run preview/.test(r.how), JSON.stringify(r));
+	// Media freshness (rules/pr-comment.md § Media provenance): the gate's proof half also refuses a
+	// re-stamped report whose screenshot is older than the head and the diff since then touches a UI file —
+	// the dash0hq/dash0#30978/#30955/#30951 case, caught here with a real git repo, not a fake diffFiles.
+	{
+		const mediaRepo = mkdtempSync(join(tmpdir(), "atelier-gate-media-"));
+		const git = (...a) => execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false", ...a], { cwd: mediaRepo, encoding: "utf8" });
+		git("init", "-q", "-b", "main");
+		writeFileSync(join(mediaRepo, "README.md"), "x\n");
+		git("add", "."); git("commit", "-qm", "base");
+		const staleSha = git("rev-parse", "HEAD").trim();
+		mkdirSync(join(mediaRepo, "components", "ui"), { recursive: true });
+		writeFileSync(join(mediaRepo, "components", "ui", "Header.tsx"), "export const Header = () => null;\n");
+		git("add", "."); git("commit", "-qm", "restyle header");
+		const headSha = git("rev-parse", "HEAD").trim();
+		const mediaIntent = "<details><summary>📋 Acceptance criteria — 1 criterion · 1 ✅</summary>\n\n| | Criterion | Proof |\n| :-- | :-- | :-- |\n| ✅&nbsp;AC‑1 | Header renders | ui:/x · browser |\n\n</details>";
+		const mediaSpec = "<!-- ui-verify:v2 -->\n<details><summary>spec</summary>\n</details>\n<!-- /ui-verify:v2 -->\n";
+		// The region's own <sub> sha is always the (re-stamped) head — upsert always advances it on every
+		// write — while `itemSha` is what the embedded screenshot's own caption names: the exact gap this
+		// closes, where provenProblems alone sees a report "run on the head" that still shows old media.
+		const mediaAgg = (itemSha, extra = "") => withBlock(`${FLAG_BODY}\n${mediaSpec}`, splice(splice("", "intent", mediaIntent), "aggregate",
+			`## ✅ Verified — x\n\n<img src="https://github.com/user-attachments/assets/aaaa" width="420" alt="Header renders · AC-1 · ${itemSha}">\n\n<sub>\`${headSha}\` · preview · 0 findings · updated now</sub>\n\n<details><summary>Details</summary>\n\nmore\n\n</details>${extra}`, { now: new Date(), head: headSha }));
+		const mediaCi = { ...greenCi, head: headSha };
+		r = await gate({ files: ["components/ui/Header.tsx"], body: mediaAgg(staleSha), repoDir: mediaRepo, ci: mediaCi, comments: [] });
+		t("✗ a re-stamped report whose screenshot predates a UI-touching diff refuses on proof, naming the stale sha and the fix", r.refused_by === "proof" && r.proof.some((p) => p.includes(staleSha.slice(0, 7)) && p.includes("touches a UI file")), JSON.stringify(r));
+		r = await gate({ files: ["components/ui/Header.tsx"], body: mediaAgg(headSha), repoDir: mediaRepo, ci: mediaCi, comments: [] });
+		t("✓ a screenshot captured at the live head passes the media-freshness check", r.decision === "pass", JSON.stringify(r));
+		const justified = `<!-- media:unchanged-since=${staleSha} — only copy changed, confirmed by hand -->\n${mediaAgg(staleSha)}`;
+		r = await gate({ files: ["components/ui/Header.tsx"], body: justified, repoDir: mediaRepo, ci: mediaCi, comments: [] });
+		t("✓ a media:unchanged-since justification naming the exact stale sha excuses it", r.decision === "pass", JSON.stringify(r));
+		r = await gate({ files: ["components/ui/Header.tsx"], body: mediaAgg(staleSha), repoDir: mediaRepo, ci: mediaCi, comments: [], early: true });
+		t("the early gate never checks media freshness (no verdict tied to a head yet)", r.decision === "pass", JSON.stringify(r));
+		rmSync(mediaRepo, { recursive: true, force: true });
+	}
 	r = await gate({ files: ["docs/guide.md"], body: "no report", repoDir: empty, ci: red, comments: [] });
 	t("red CI still refuses on ci before proof", r.refused_by === "ci", JSON.stringify(r));
 	r = await gate({ files: ["src/components/Header.tsx"], body: "no contract", repoDir: empty, ci: greenCi, comments: [] });
