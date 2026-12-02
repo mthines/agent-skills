@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Orb resume for mthines/agent-skills. Runs on every wake of an already-set-up
+# orb. Nothing here needs network access, auth, or a database: the repo has
+# none. Just a fast sanity check that the toolchain `.agents/setup` installed
+# is still in place, so a problem shows up immediately instead of as a
+# confusing failure three steps into the first command.
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+command -v node >/dev/null 2>&1 || { echo "resume: node missing" >&2; exit 1; }
+command -v pnpm >/dev/null 2>&1 || { echo "resume: pnpm missing" >&2; exit 1; }
+[ -d node_modules ] || { echo "resume: node_modules missing — run .agents/setup" >&2; exit 1; }
+
+echo "resume: node $(node --version), pnpm $(pnpm --version), node_modules present"

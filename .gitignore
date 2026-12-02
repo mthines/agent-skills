@@ -9,6 +9,9 @@ __pycache__/
 .agent
 .mcp.json
 
+# Amp orb portal registrations
+.amp/portals/*
+
 # Agent/tool config directories
 .claude
 .adal
