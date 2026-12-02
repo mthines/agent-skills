@@ -63,7 +63,8 @@ Full procedure: [`rules/upload-ladder.md`](./rules/upload-ladder.md).
 | --- | --- | --- |
 | 1 | `gh pr edit --help` lists `--attach` (gh ≥ 2.99) and `gh auth status` passes | `gh pr edit` / `gh issue edit` / `gh pr comment` with `--body-file` and one `--attach` per file |
 | 2 | Rung 1 fails, and a token resolves from `gh auth token`, `$GH_TOKEN`, or `$GITHUB_TOKEN` | `curl` POST to `https://uploads.github.com/user-attachments/assets`, then write the body over REST |
-| 3 | Neither rung can run (no token, GitHub Enterprise Server, MCP-only host, no write access) | Upload nothing; report `not attached (<reason>)` with the local paths |
+| 2.5 | Rungs 1 and 2 both fail (a `404` on some hosts), and `media.upload_command` is configured ([`rules/upload-ladder.md § Rung 2.5`](./rules/upload-ladder.md#rung-25--a-configured-fallback-upload-command)) | Run the configured command, host-agnostic and never built in here, substituting `{file}`/`{content_type}`; its one printed URL replaces the path |
+| 3 | No rung can run (no token, GitHub Enterprise Server, MCP-only host, no write access, no fallback configured) | Upload nothing; report `not attached (<reason>)` with the local paths |
 
 ## Step 3: Write the owned region
 

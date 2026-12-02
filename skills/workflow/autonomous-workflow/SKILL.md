@@ -199,7 +199,8 @@ With no `verify:` block the line is what Lite did before path rules: `local` on 
 
 **After-PR run.** Once `create-pr` returns the URL, wait for the preview deployment (aw-verify's `rules/config.md` → `environments.preview.url`), then `Skill("aw-verify", "run preview <pr-url>")` (`run local <pr-url>` for `local after-pr`); a stale session signs in through the login hook (aw-verify's `rules/auth.md`).
 It replaces the checks-mode aggregate on the PR, so gate on its report: `verify-comment.mjs --pr <pr-url> --check --ui --browser` (drop `--browser` for `local`, and `--ui` on a diff with no UI file) must print `report complete`; `--ui` checks the `ui-verify` spec block, which `create-pr` Step 6.4 writes on every UI diff.
-A failed criterion or `❌ not verified` re-enters Phase 3 under the same turn cap and pushes to the same PR; a preview that never deploys, or `LOGIN: failed`, goes under `Needs you:` with the reason, and the PR keeps the checks-mode report.
+A failed criterion or `❌ not verified` re-enters Phase 3 under the same turn cap and pushes to the same PR.
+A preview that never deploys, or `LOGIN: failed`, is never left as the stale checks-mode report standing in for a browser run it never got: `aw-verify` posts a `⛔ Blocked` aggregate naming the reason (`blocked (auth: …)`, `blocked (preview: never deployed)`), which replaces the checks-mode one, so a reviewer never sees an old ✅ or ⚠️ that predates a path rule requiring `preview`/`local`. The `--browser` gate keeps failing (`report complete` is never printed) until a real browser run posts; the loop ends under `Needs you:` with the reason, and the run is not verified.
 
 ```text
 ✗ Wrong — rule says preview after-pr, Lite runs local before the PR and stops
@@ -217,7 +218,7 @@ A failed criterion or `❌ not verified` re-enters Phase 3 under the same turn c
    Copy every `Degraded: flag <key> not restored …` line `aw-verify` printed into the run's `Degraded:` verbatim, and its restore command into `Needs you:`.
 2. A failed `ui:` criterion, a `❌ not verified` verdict, or a `telemetry:` AC whose receipt is `contradicts` re-enters Phase 3 under the same turn cap.
    Any other `telemetry:` receipt that is not `confirms` goes under `Degraded:`, as Full Step 4.1 leaves it unpassed.
-3. `VERIFY_RUN: checks before-pr` on a UI diff → checks mode as in step 0, each `ui:` AC no test reaches recorded `unsatisfiable` (the verdict caps at `⚠️`; `create-pr` Step 6.4 authors the `ui-verify` spec block, so Phase 6's `--check --ui` still passes), and, when `.agents/aw/environments.yml` is missing (`run_why` names it), `verify run: not configured` under `Degraded:` and `run /aw-verify setup` under `Needs you:`; never block on setup.
+3. `VERIFY_RUN: checks before-pr` on a UI diff → checks mode as in step 0, also passing `--ui-diff yes --reason "<run_why>"` (`run_why` is `verify-env.mjs`'s own reason, such as `the path rule says checks` or `no environments.yml: run /aw-verify setup`), so the report names why browser verification did not run instead of the untrue "No UI file in the diff", and caps at `⚠️` even when every check passes. Each `ui:` AC no test reaches is recorded `unsatisfiable` (`create-pr` Step 6.4 authors the `ui-verify` spec block, so Phase 6's `--check --ui` still passes), and, when `.agents/aw/environments.yml` is missing (`run_why` names it), `verify run: not configured` under `Degraded:` and `run /aw-verify setup` under `Needs you:`; never block on setup.
 4. Print the `verify run:` line from Full's `AW EVIDENCE` block ([`aw/rules/full-tier.md` § Step 4](./aw/rules/full-tier.md#step-4--verify-walkthrough-pr-evidence)) in Lite's `AW EVIDENCE` block.
 
 ```text

@@ -113,6 +113,27 @@ That endpoint serves PR comments too.
 ![Dashboard with the new revenue widget](https://github.com/user-attachments/assets/1f0c…)
 ```
 
+## Rung 2.5 — a configured fallback upload command
+
+Rung 2's endpoint (`uploads.github.com`) is undocumented and returns `404` from some hosting setups — some Amp orbs among them (`not attached (upload endpoint unavailable)` every run, with no way to clear it).
+`attach-media` is generic and ships to many repos and hosts, so it builds in no particular fallback destination; instead, when rung 1 and rung 2 both fail (a `404`, a `403`, or no token), it runs an optional, personal, host-agnostic command, if one is configured:
+
+```yaml
+# ~/.agents/aw/config.yml — personal, never committed (config.md § Personal keys)
+media:
+  upload_command: 'my-upload-tool --file "{file}" --content-type "{content_type}"'
+```
+
+The command runs from the checkout root with `{file}` (the absolute local path) and `{content_type}` (its MIME type) substituted, and must print exactly one `http(s)://` URL on its first stdout line; that line replaces the local path exactly as a `uploads.github.com` URL would.
+What the command does is entirely up to the user's own infrastructure — an S3 bucket, an internal artifact store, a script that retries the GitHub endpoint against a mirror — never hardcoded here.
+A missing config key, an exit code other than 0, or no URL on stdout all mean "no fallback": fall through to rung 3, logging why (`AW_MEDIA_UPLOAD_COMMAND exited <code>`, or `printed no http(s) URL`), never silently treating a failed attempt as success.
+`verify-comment.mjs`'s own `uploadMedia()` reads the same command from the `AW_MEDIA_UPLOAD_COMMAND` env var (the caller sets it from the resolved personal config, the same way a telemetry endpoint is passed — `config.md`'s `.env` row), so a report's media strip gets the same fallback.
+
+```text
+✗ Wrong — rung 2 returns 404 on every run on this host, every screenshot stays "not attached" forever, nothing anyone can do about it
+✓ Right — configure media.upload_command once, pointing at infrastructure this host can actually reach
+```
+
 ## `--to urls`
 
 `gh --attach` uploads only as part of a body or comment write, so `--to urls` starts at rung 2.
@@ -128,7 +149,7 @@ When rung 2 cannot run, print `not attached (<reason>) — <abs-path>` for each 
 
 ## Rung 3 — no upload path
 
-Upload nothing and leave the body untouched.
+Upload nothing and leave the body untouched, only once rung 2.5 was tried and had nothing configured or also failed.
 Report each file as `not attached (<reason>)`.
 The reason is exactly one of the following:
 
@@ -137,6 +158,6 @@ The reason is exactly one of the following:
 | `no GitHub token` | `gh` is absent or unauthenticated and neither env var is set. The usual case is an MCP-only cloud session. |
 | `GitHub Enterprise Server` | The repo host is not `github.com` and not a `*.ghe.com` Enterprise Cloud host. |
 | `no write access` | Either rung returned `403`. |
-| `upload endpoint unavailable` | Rung 2 returned `404`. |
+| `upload endpoint unavailable` | Rung 2 returned `404`, and no `media.upload_command` is configured ([Rung 2.5](#rung-25--a-configured-fallback-upload-command)). |
 
-Add the one command the user can run on a machine with gh ≥ 2.99: `gh pr edit <n> --attach <file>`.
+Add the one command the user can run on a machine with gh ≥ 2.99: `gh pr edit <n> --attach <file>`, and, when every rung failed, mention `media.upload_command` as the way to stop hitting this on every run.

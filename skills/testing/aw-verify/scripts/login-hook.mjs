@@ -6,8 +6,19 @@
 // This script, run by a Claude Code PostToolUse hook after every Bash or Write call, finds the marker and
 // runs that environment's `auth.refresh.command` from the committed `.agents/aw/environments.yml`, with
 // the variables of the gitignored `.agents/aw/.env.test-user` (TESTING_USERNAME, TESTING_PASSWORD) and
-// PREVIEW_URL in the command's environment only. It writes `verify/login-result` (no secret in it), a
-// redacted `verify/login-hook.log`, and removes the marker. The agent then reads the result with --wait.
+// PREVIEW_URL in the command's environment only. When that file is absent — a host (CI, a sandbox) that
+// already exports TESTING_USERNAME/TESTING_PASSWORD as real process env vars, instead of the file — the
+// hook uses those directly rather than failing: `refresh.command` already inherits `process.env`, so
+// nothing more is needed. The var names are `AW_TEST_USER_ENV_VARS` (comma-separated), default
+// `TESTING_USERNAME,TESTING_PASSWORD`; only when neither the file nor every named var is present does the
+// hook fail with "no credentials" — it never decides there is "no sign-in" just because the file is
+// missing. It writes `verify/login-result` (no secret in it), a redacted `verify/login-hook.log`, and
+// removes the marker. The agent then reads the result with --wait.
+// A `refresh.command` that needs Playwright's Chromium and finds it missing exits non-zero with the
+// installer's own "Executable doesn't exist … playwright install" text; the hook recognizes that text in
+// the command's output and reports the specific, actionable reason instead of a bare exit code (the
+// shipped login script templates also auto-install the browser once before giving up — see
+// templates/scripts/login-credentials.mjs.template).
 //
 // Hook mode (stdin is the hook's JSON; its `cwd` picks the checkout). Always exits 0: a hook that fails
 // must never block the agent's tool call; the outcome is in login-result.
@@ -32,7 +43,16 @@ const RUNNING = "needs-login.running";
 const RESULT = "login-result";
 const LOG = "login-hook.log";
 export const ENV_FILE = ".agents/aw/.env.test-user";
+// Names `handle` checks in `process.env` when `ENV_FILE` (or `AW_TEST_USER_ENV_FILE`) does not exist,
+// so a host that already exports the fixture user's credentials as real env vars is not treated as
+// having none. Overridable (comma-separated) with `AW_TEST_USER_ENV_VARS`, for a repo whose convention
+// uses other names.
+export const DEFAULT_TEST_USER_VARS = ["TESTING_USERNAME", "TESTING_PASSWORD"];
 const NO_HOOK_GRACE_MS = 5000;
+// The installer's own wording (`playwright install`, `cdn.playwright.dev`, Playwright's exact
+// "Executable doesn't exist" message) across every Playwright version — recognized, never guessed, so a
+// renamed message is simply not matched rather than mis-happening to match something else.
+const BROWSER_MISSING = /Executable doesn't exist|browserType\.launch:.*Looks like Playwright (?:Test |)was just installed|please run the following command.*playwright install/is;
 
 // `verify/needs-login` anywhere under `.agent/` (a branch name holds slashes, so walk a few levels).
 export function findMarkers(root, maxDepth = 6) {
@@ -136,10 +156,20 @@ export function handle(root, verifyDir, { envFile = process.env.AW_TEST_USER_ENV
   if (bad) return write("failed", `url refused: ${bad}`, { env: req.env });
 
   const envPath = isAbsolute(envFile) ? envFile : join(root, envFile);
-  if (!existsSync(envPath)) return write("failed", `no ${envFile}`, { env: req.env });
-  const inRepo = !relative(root, envPath).startsWith("..");
-  if (inRepo && !gitIgnored(root, relative(root, envPath))) return write("failed", `${envFile} is not gitignored; refusing to read it`, { env: req.env });
-  const creds = parseDotenv(readFileSync(envPath, "utf8"));
+  const testUserVars = (process.env.AW_TEST_USER_ENV_VARS || DEFAULT_TEST_USER_VARS.join(","))
+    .split(",").map((v) => v.trim()).filter(Boolean);
+  let creds = {};
+  if (existsSync(envPath)) {
+    const inRepo = !relative(root, envPath).startsWith("..");
+    if (inRepo && !gitIgnored(root, relative(root, envPath))) return write("failed", `${envFile} is not gitignored; refusing to read it`, { env: req.env });
+    creds = parseDotenv(readFileSync(envPath, "utf8"));
+  } else {
+    // No file — the credentials may already be real env vars on this host (CI, a sandbox that injects
+    // secrets directly), not a reason to call this "no sign-in": `refresh.command` below inherits
+    // `process.env` regardless, so nothing else is needed once every named var is present.
+    const present = testUserVars.every((v) => process.env[v] != null && process.env[v] !== "");
+    if (!present) return write("failed", `no credentials: no ${envFile}, and ${testUserVars.join("/")} not set in the environment`, { env: req.env });
+  }
 
   const state = envCfg.auth?.storage_state ? join(root, envCfg.auth.storage_state) : null;
   const before = state ? mtime(state) : 0;
@@ -148,10 +178,18 @@ export function handle(root, verifyDir, { envFile = process.env.AW_TEST_USER_ENV
     cwd: root, timeout, encoding: "utf8",
     env: { ...process.env, ...creds, PREVIEW_URL: req.url, AUTH_STORAGE_STATE: envCfg.auth?.storage_state ?? "" },
   });
-  const secrets = Object.values(creds);
-  writeFileSync(join(verifyDir, LOG), redact(`$ refresh.command (env ${req.env}, ${req.url})\n${run.stdout ?? ""}${run.stderr ?? ""}\nexit ${run.status ?? run.signal}\n`, secrets));
+  // Redact every credential value the command's environment could hold: the file's own entries, plus
+  // the named test-user vars when they came from `process.env` rather than the (absent) file.
+  const secrets = [...Object.values(creds), ...testUserVars.map((v) => process.env[v]).filter(Boolean)];
+  const output = `${run.stdout ?? ""}${run.stderr ?? ""}`;
+  writeFileSync(join(verifyDir, LOG), redact(`$ refresh.command (env ${req.env}, ${req.url})\n${output}\nexit ${run.status ?? run.signal}\n`, secrets));
   if (run.error?.code === "ETIMEDOUT" || run.signal === "SIGTERM") return write("failed", `refresh.command timed out after ${timeout / 1000}s`, { env: req.env });
-  if (run.status !== 0) return write("failed", `refresh.command exited ${run.status}; see ${LOG}`, { env: req.env });
+  if (run.status !== 0) {
+    const reason = BROWSER_MISSING.test(output)
+      ? `Playwright's Chromium is not installed; run \`npx playwright install chromium\` and re-run (see ${LOG})`
+      : `refresh.command exited ${run.status}; see ${LOG}`;
+    return write("failed", reason, { env: req.env });
+  }
   if (state && mtime(state) <= before) return write("failed", `${envCfg.auth.storage_state} was not refreshed`, { env: req.env });
   return write("ok", "signed in", { env: req.env, storage_state: envCfg.auth?.storage_state ?? null });
 }
@@ -193,6 +231,9 @@ async function selfTest() {
     writeFileSync(join(dir, ".gitignore"), ".agent/\n.agents/aw/.env.test-user\n.auth/\n");
     // The login stand-in writes the state only when the credentials reached it, and echoes them to test redaction.
     const login = `mkdir -p .auth && [ "$TESTING_USERNAME" = e2e@x.dev ] && [ "$TESTING_PASSWORD" = 's3cret pw' ] && echo "user $TESTING_USERNAME pw $TESTING_PASSWORD at $PREVIEW_URL" && date +%s%N > .auth/preview.json`;
+    // A refresh.command that needs Playwright's Chromium and finds it missing: exits non-zero with the
+    // installer's own wording, never a secret.
+    const chromiumMissing = `echo "browserType.launch: Executable doesn't exist at /tmp/ms-playwright/chromium-1234/chrome-linux/chrome" 1>&2 && exit 7`;
     writeFileSync(join(dir, ".agents/aw/environments.yml"), [
       "version: 1", "environments:",
       "  local:", "    url: http://localhost:5173", "    auth:", "      storage_state: .auth/local.json",
@@ -200,7 +241,10 @@ async function selfTest() {
       "  preview:", "    url:", "      from: pr-deployment",
       "      comment: { authors: [\"vercel[bot]\"], host_pattern: 'shop-git-[a-z0-9-]+\\.vercel\\.app' }",
       "    auth:", "      storage_state: .auth/preview.json", "      refresh:", "        when: always",
-      `        command: >-\n          sh -c '${login.replace(/'/g, "'\\''")}'`, "        timeout_seconds: 30", "",
+      `        command: >-\n          sh -c '${login.replace(/'/g, "'\\''")}'`, "        timeout_seconds: 30",
+      "  chromium:", "    url: http://localhost:4000", "    auth:", "      storage_state: .auth/chromium.json",
+      "      refresh:",
+      `        command: >-\n          sh -c '${chromiumMissing.replace(/'/g, "'\\''")}'`, "",
     ].join("\n"));
     writeFileSync(join(dir, ENV_FILE), "TESTING_USERNAME=e2e@x.dev\nTESTING_PASSWORD='s3cret pw'\n");
     const vd = join(dir, ".agent/feat/x/verify");
@@ -244,6 +288,51 @@ async function selfTest() {
     runHook(dir);
     t("an env file that is not gitignored is never read", /not gitignored/.test(result().reason));
     writeFileSync(join(dir, ".gitignore"), ".agent/\n.agents/aw/.env.test-user\n.auth/\n");
+
+    // No .env.test-user file, but the credentials are already real env vars on this host (CI, a sandbox
+    // that injects secrets directly): the hook must not decide "no sign-in" just because the file is
+    // absent -- it reads process.env instead, since refresh.command inherits it either way.
+    // The fixture's own creds are read back from the file (never retyped) so this test exercises the
+    // exact value the stand-in login checks, whatever that value is.
+    const fixtureCreds = parseDotenv(readFileSync(join(dir, ENV_FILE), "utf8"));
+    rmSync(join(dir, ENV_FILE), { force: true });
+    mark({ env: "preview", url: "https://shop-git-feat-x.vercel.app" });
+    Object.assign(process.env, fixtureCreds);
+    try {
+      runHook(dir);
+      t("no .env.test-user file, but TESTING_USERNAME/PASSWORD are real env vars: sign-in still succeeds", result().status === "ok");
+      const log2 = readFileSync(join(vd, LOG), "utf8");
+      t("the log redacts credentials that came from process.env too, not only the file", !log2.includes(fixtureCreds.TESTING_PASSWORD) && !log2.includes(fixtureCreds.TESTING_USERNAME) && log2.includes("***"));
+    } finally {
+      for (const k of Object.keys(fixtureCreds)) delete process.env[k];
+    }
+
+    // Neither the file nor the env vars: a specific, named reason -- never a bare "no .env.test-user"
+    // that reads as "no sign-in available" when the real cause is "nobody set it up yet".
+    mark({ env: "preview", url: "https://shop-git-feat-x.vercel.app" });
+    runHook(dir);
+    t("no file and no env vars: a named \"no credentials\" reason naming both", result().status === "failed" && /no credentials/.test(result().reason) && /TESTING_USERNAME/.test(result().reason) && /TESTING_PASSWORD/.test(result().reason));
+
+    // AW_TEST_USER_ENV_VARS lets a repo whose convention uses other names still skip the file.
+    mark({ env: "preview", url: "https://shop-git-feat-x.vercel.app" });
+    process.env.AW_TEST_USER_ENV_VARS = "TESTING_USERNAME, TESTING_PASSWORD";
+    Object.assign(process.env, fixtureCreds);
+    try {
+      runHook(dir);
+      t("AW_TEST_USER_ENV_VARS is read (and trimmed) when the file is absent", result().status === "ok");
+    } finally {
+      delete process.env.AW_TEST_USER_ENV_VARS;
+      for (const k of Object.keys(fixtureCreds)) delete process.env[k];
+    }
+
+    // Restore the file: the tests below assume it exists.
+    writeFileSync(join(dir, ENV_FILE), Object.entries(fixtureCreds).map(([k, v]) => `${k}=${v}`).join("\n") + "\n");
+
+    // A refresh.command that fails because Playwright's Chromium is missing gets a specific, actionable
+    // reason (install command named), never a bare "exited 7; see login-hook.log".
+    mark({ env: "chromium", url: "http://localhost:4000" });
+    runHook(dir);
+    t("a refresh.command that fails on a missing Chromium names the install command", result().status === "failed" && /playwright install chromium/.test(result().reason) && /Chromium is not installed/.test(result().reason));
 
     mark({ env: "preview", url: "https://shop-git-feat-x.vercel.app" });
     t("--wait with no hook installed: no-hook, marker removed", (await waitFor(vd, 2, 0)).startsWith("LOGIN: no-hook") && !existsSync(join(vd, MARKER)));
