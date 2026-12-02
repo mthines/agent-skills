@@ -24,6 +24,7 @@ The runner is an **on-demand orchestrator** — it resolves once, dispatches the
 - [Step 4c: Telemetry — `telemetry-verify` on each window](#step-4c-telemetry--telemetry-verify-on-each-window)
 - [Step 4d: Motion profile — only when the diff adds motion](#step-4d-motion-profile--only-when-the-diff-adds-motion)
 - [Step 4e: Theme pair capture — only when the diff touches color/theme tokens](#step-4e-theme-pair-capture--only-when-the-diff-touches-colortheme-tokens)
+- [Step 4f: Layout check — overlap, clipped text, overflow](#step-4f-layout-check--overlap-clipped-text-overflow)
 - [Step 5: Report the verdict](#step-5-report-the-verdict)
 - [Step 5a: Post the `ui` region](#step-5a-post-the-ui-region)
 - [Step 5b: Post findings (under `--post-findings`)](#step-5b-post-findings-under---post-findings)
@@ -301,6 +302,37 @@ Follow [`recording.md` § Theme pair capture](./recording.md#theme-pair-capture)
 
 A pair whose second shot could not be forced (the Chrome driver on a page with no in-app toggle) is one `theme:` line, never a silent single screenshot.
 
+## Step 4f: Layout check — overlap, clipped text, overflow
+
+**Unlike every other pass in this step, this one's findings cap the verdict** — full procedure, oracles, exclusions, and config: [`layout-check.md`](./layout-check.md).
+Run it for every UI diff, right after Step 4 (it can start in the same message as Step 4b's adversarial dispatch — both read the already-passed specs and neither touches the other's state) and before Step 5.
+
+Skip it, and record the line named, when: `ui.yml` sets `layout.enabled: false` (requires a `reason`) → `layout: skipped (disabled in ui.yml: <reason>)`; no spec has `result: pass` → `layout: skipped (no passing spec to check)`; the run already stopped.
+`--no-screenshots` still runs the check (its findings need the image) but drops a *passing* row's screenshot, same as the adversarial pass.
+There is no `--no-layout` flag — [`layout-check.md § Opt-out`](./layout-check.md#opt-out) is deliberately the only way off.
+
+**Driver `chrome`** — follow [`layout-check.md`](./layout-check.md) in this session, resizing the window per viewport.
+**Driver `playwright`** — dispatch a general-purpose sub-agent:
+
+```text
+Task(
+  subagent_type: "general-purpose",
+  description: "ui-verify layout check against PR preview",
+  prompt: |
+    Check the change these specs describe for overlapping content, clipped text, and horizontal overflow at several viewport widths, on the live preview.
+    Your procedure is <absolute path of this skill>/rules/layout-check.md — read it and follow it.
+    Aw-Target file: <TARGET>
+    Specs file: .agent/{branch}/.ui-verify/specs.md
+    Layout specs: <ids of the specs whose result was pass>
+    Viewports: <ui.yml's layout.viewports, or the default>
+    Playwright bin: .agent/{branch}/.aw-tester/playwright-bin
+    Output dir: .agent/{branch}/.ui-verify/layout/
+)
+```
+
+A reply with no `layout:` block is `layout: not run (<first line of the reply>)` — never a silent clean pass.
+When this step returns, fold every `layout:` finding into `findings.jsonl` per [`browser-verification.md § Step 5`](../../aw-verify/rules/browser-verification.md#step-5--record-findings) (`kind: layout`, `severity: high`, already graded — never re-judge it down), so the fix loop and the verdict table treat it exactly like any other high finding.
+
 ## Step 5: Report the verdict
 
 The runner returns a compact YAML verdict (`verdict: green | red | inconclusive`, one entry per spec with `result` and, on failure, `diagnostics` capped at 30 lines) — identical shape from either driver.
@@ -335,7 +367,11 @@ Never tell the user to attach files by hand: Step 5a uploads them into the PR co
 
 Keep the happy-path verdict line first and unchanged; a critical finding is stated in the summary line, never by rewriting `verdict`.
 
-**Surface the telemetry** under a **Telemetry** heading, after the adversarial pass: each window's `TELEMETRY` block verbatim — its journey lines, `signals:` and `findings:` lines, and `[receipt] verdict:` line — or the `skipped (…)` / `not run (…)` line.
+**Surface the layout check** under a **Layout** heading, right after the adversarial pass — **this one does rewrite the acceptance picture**: one summary line (`layout: <n> viewports checked, <N> findings (overlap <o>, clipped <c>, overflow <v>)`, or the `skipped (…)` / `not run (…)` line from Step 4f), then each finding with its viewport, expected vs actual, and its screenshot path, then the passed rows.
+State plainly, in the same line, that every finding here was folded into `findings.jsonl` as `severity: high` and will keep the report at `❌ not verified` until fixed — never let a reader infer this from the findings table alone.
+Then say explicitly, per [`layout-check.md § Visual review of the screenshots`](./layout-check.md#visual-review-of-the-screenshots), whether every screenshot from this run (the happy-path captures and this check's per-viewport captures) was opened and inspected for overlap and responsiveness: `layout screenshots reviewed: yes` or `not reviewed (<reason>)` — the latter is itself a gap worth flagging, since the automated probe alone does not satisfy the acceptance criterion.
+
+**Surface the telemetry** under a **Telemetry** heading, after the layout check: each window's `TELEMETRY` block verbatim — its journey lines, `signals:` and `findings:` lines, and `[receipt] verdict:` line — or the `skipped (…)` / `not run (…)` line.
 Like the adversarial pass, a telemetry finding never rewrites `verdict`.
 
 **Surface the motion profile** under a **Motion** heading, after the telemetry: the `motion:` block's `summary` line, then each finding most severe first, then each target's status line — or the `skipped (…)` / `not run (…)` line.

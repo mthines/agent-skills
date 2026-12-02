@@ -1,0 +1,7 @@
+{"id": "LC-01", "spec": "Spec-breadcrumb-bug", "viewport": "mobile", "width": 375, "findings": [{"type": "overlap", "ratio": 0.58, "a": {"text": "Checkout Bot", "selector": "span.agent-name"}, "b": {"text": "Managed agent", "selector": "span.tag"}}]}
+{"id": "LC-02", "spec": "Spec-breadcrumb-fixed", "viewport": "mobile", "width": 375, "findings": []}
+{"id": "LC-03", "spec": "Spec-tooltip", "viewport": "mobile", "width": 375, "findings": []}
+{"id": "LC-04", "spec": "Spec-nav-overflow", "viewport": "mobile", "width": 375, "findings": [{"type": "overflow", "kind": "document", "scrollWidth": 593, "clientWidth": 375}]}
+{"id": "LC-05", "spec": "Spec-nav-overflow", "viewport": "desktop", "width": 1440, "findings": []}
+{"id": "LC-06", "spec": "Spec-clipped", "viewport": "mobile", "width": 375, "findings": [{"type": "clipped", "selector": "div.cell", "text": "Production payments pipeline"}]}
+{"id": "LC-07", "spec": "Spec-clipped-with-title", "viewport": "mobile", "width": 375, "findings": []}
