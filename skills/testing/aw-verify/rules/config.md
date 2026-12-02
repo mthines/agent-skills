@@ -169,6 +169,16 @@ adversarial:
   deny_actions: ['/reset workspace/i']
   mock_endpoints: ['POST /api/invites/**']
   mask_testids: [user-avatar]
+layout:                               # overlap/overflow/clipped-text check — ui-verify's rules/layout-check.md
+  enabled: true                       # the only way off is enabled: false with a reason (see layout-check.md § Opt-out)
+  viewports:
+    - { name: mobile, width: 375 }
+    - { name: tablet, width: 768 }
+    - { name: desktop, width: 1440 }
+  max_specs: 6
+  min_intersection_ratio: 0.15
+  overflow_tolerance_px: 1
+  exclude_selectors: ['[data-decorative-badge]']
 verify:                               # optional: which environment proves a diff, and when — below
   rules:
     - { paths: ['apps/web/**', 'packages/ui/**'], env: preview, when: after-pr }

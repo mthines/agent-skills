@@ -42,6 +42,7 @@ Update a record in place (rewrite its line) when its status changes; never appen
 | `ungraceful` | Bad input or a failed dependency is handled without a usable message, loses data, or needs a reload |
 | `ux` | Works, but confusing flow, wrong copy, missing loading/empty state (judge with the `ux` skill) |
 | `a11y` | Keyboard trap, missing label, focus lost, contrast |
+| `layout` | Overlapping visible content, a clipped/truncated label with no fallback, or horizontal overflow — `ui-verify`'s layout check ([`layout-check.md`](../../ui-verify/rules/layout-check.md)); always `severity: high` (never `low`), so it caps the verdict at `❌ not verified` until fixed |
 | `telemetry-error` | ERROR span, ERROR/WARN log, or unexpected 4xx/5xx the UI did not show |
 | `performance` | Over `interactive_span_ms`, N+1 children, request waterfall, repeated identical calls |
 | `missing-signal` | The feature's new path emits no span/log/metric, or an expected attribute is absent |

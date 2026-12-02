@@ -1,0 +1,77 @@
+// ui-verify layout check harness.
+//
+// The layout check (rules/layout-check.md) copies this file to
+// <output dir>/layout.spec.ts, keeps everything above the TARGETS marker as-is,
+// and writes one test() per plan row below it. Ephemeral scratch under
+// .agent/{branch}/ — never committed, never moved into the project's own tests.
+//
+// Run (from the repo checkout):
+//   "$PW" test --config "<output dir>/playwright.config.ts"
+// Every value comes from an LC_* environment variable. A credential is read from
+// the env var the overlay NAMES — this file never holds a secret.
+
+import { test, type Page } from '@playwright/test';
+import { appendFileSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+
+const OUT = process.env.LC_OUT!;                              // <output dir>, absolute
+const BASE = process.env.LC_BASE_URL!;                        // overlay base_url, no trailing slash
+const PROBE = process.env.LC_PROBE!;                          // absolute path to scripts/layout-check-probe.js
+const STORAGE = process.env.LC_STORAGE_STATE || '';           // overlay auth.storage_state, or ''
+const BYPASS_NAME = process.env.LC_BYPASS_NAME || '';         // overlay auth.bypass_header.name
+const BYPASS_ENV = process.env.LC_BYPASS_ENV || '';           // overlay auth.bypass_header.env (a NAME)
+const EXCLUDE_SELECTORS = JSON.parse(process.env.LC_EXCLUDE_SELECTORS || '[]'); // layout.exclude_selectors
+const MIN_RATIO = Number(process.env.LC_MIN_RATIO || 0.15);   // layout.min_intersection_ratio
+const OVERFLOW_TOLERANCE = Number(process.env.LC_OVERFLOW_TOLERANCE || 1); // layout.overflow_tolerance_px
+const RESULTS = join(OUT, 'results.jsonl');
+const CAPTURES = join(OUT, 'captures');
+mkdirSync(OUT, { recursive: true });
+mkdirSync(CAPTURES, { recursive: true });
+
+test.use({
+  baseURL: BASE,
+  storageState: STORAGE || undefined,
+  extraHTTPHeaders:
+    BYPASS_NAME && process.env[BYPASS_ENV] ? { [BYPASS_NAME]: process.env[BYPASS_ENV]! } : {},
+  serviceWorkers: 'block',
+});
+
+type Viewport = { name: string; width: number; height: number };
+
+type Row = {
+  id: string;                               // LC-NN
+  spec: string;                             // Spec-N this viewport checks
+  viewport: Viewport;                       // one of ui.yml's layout.viewports
+  reach: (page: Page) => Promise<void>;     // navigate to the spec's already-passed route
+};
+
+async function collect(page: Page, row: Row) {
+  await page.setViewportSize({ width: row.viewport.width, height: row.viewport.height });
+  await row.reach(page);
+  await page.addScriptTag({ path: PROBE });
+  const result = await page.evaluate(
+    ([excludeSelectors, minRatio, overflowTolerance]) =>
+      (window as any).__layoutCheckProbe.collect({
+        exclude_selectors: excludeSelectors,
+        min_intersection_ratio: minRatio,
+        overflow_tolerance_px: overflowTolerance,
+      }),
+    [EXCLUDE_SELECTORS, MIN_RATIO, OVERFLOW_TOLERANCE] as const
+  );
+  await page.screenshot({ path: join(CAPTURES, `${row.id.toLowerCase()}-${row.viewport.name}.png`), fullPage: true });
+  appendFileSync(
+    RESULTS,
+    JSON.stringify({ id: row.id, spec: row.spec, viewport: row.viewport.name, width: row.viewport.width, findings: result.findings }) + '\n'
+  );
+}
+
+// ───────────────────────────── TARGETS ─────────────────────────────
+// Replace the worked example with one test() per plan.md row (one per spec × viewport).
+
+test('LC-01 Spec-1: mobile 375px', async ({ page }) =>
+  collect(page, {
+    id: 'LC-01',
+    spec: 'Spec-1',
+    viewport: { name: 'mobile', width: 375, height: 900 },
+    reach: async (p) => { await p.goto('/dashboards'); await p.getByRole('heading', { name: 'Dashboards' }).waitFor(); },
+  }));

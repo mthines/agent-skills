@@ -310,6 +310,8 @@ Never write the report or tick a criterion by hand to pass it: only `verify-comm
 ✓ verify-comment --check → "no intent region" → aw-verify run checks <pr> → report complete → Ready proceed
 ```
 
+**A layout finding (overlap, clipped text, overflow) is proof the gate already refuses, with no logic of its own here.** `ui-verify`'s layout check (`rules/layout-check.md`) folds an overlap, a truncated label, or horizontal scroll at a configured width into `findings.jsonl` at `severity: high`, keeping the report at `❌ Not verified` — the `--proven` check above already refuses that, so the `aw-verify run` it dispatches on exit 1 runs its own fix loop (`rules/fix-loop.md`), fixes the finding, and re-verifies before the next check can pass. A run that never clears it stays `failed`/`hold`, never `proceed`, so it never reaches the merge gate — the exact case [dash0hq/dash0#30955](https://github.com/dash0hq/dash0/pull/30955)'s tag-over-name overlap slipped through before this check existed.
+
 ### CI evidence
 
 After `prepare` returns, re-read the head (`prepare` may have pushed a fix), read CI at that head with `prepare`'s own helper, and keep its output as the Ready evidence:

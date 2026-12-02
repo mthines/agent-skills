@@ -100,6 +100,7 @@ Append to `findings.jsonl` per [`findings.md`](./findings.md):
 | A failed `**No side effect:**` item | `ungraceful` for a rejected request that still wrote, `functional` for a duplicate effect |
 | An uncaught console error or failed request during a passing spec | `crash` or `telemetry-error` |
 | A `ui-verify` adversarial finding | Map to a kind; keep its screenshot as evidence |
+| A `ui-verify` layout finding (overlap, clipped text, overflow) | `layout`, `severity: high` as already graded by `grade-layout.mjs` — never re-judge its severity down; keep its viewport screenshot as evidence |
 | A `TELEMETRY` finding | Already written by `telemetry-verify` as `T-<n>`; do not duplicate it |
 | A confusing but working flow | `ux`, after `Skill("ux", "<component path> — <what felt wrong>")` confirms it |
 
