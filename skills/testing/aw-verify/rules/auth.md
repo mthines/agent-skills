@@ -161,6 +161,7 @@ A missing or expired state file, or `refresh.when: always` → ask the hook firs
 - **Source:** `credentials.provider` (`env` | `bitwarden` | `1password`) is personal, in `~/.agents/aw/config.yml`; the item name is `auth.credentials.item`. Bitwarden needs `BW_SESSION` and a fresh `bw sync` (an item added since the last sync is invisible). A locked vault is `unconfirmed (unlock <provider> and re-run)`.
 - **`auth.login_url` carries the org param** (`…/sign-in?org=<org>`). Without it a multi-org app bounces to a sign-in page for an org the user is not in, and the post-login check times out.
 - **A failed login** prints `final page:` and `page errors:` and saves `<state_file>.fail.png`. "Incorrect password" → the stored item is wrong; another org in the URL → `login_url` lacks the org.
+- **A missing Chromium** (`refresh.command` fails with Playwright's own "Executable doesn't exist … playwright install" text) is recognized by the login hook and reported as `blocked (browser: Chromium not installed)` with the install command (`npx playwright install chromium`), never a bare exit code and never a silent reroute to checks mode.
 - **Unattended:** [`aw-refresh-auth.sh.template`](../templates/scripts/aw-refresh-auth.sh.template) and [`.plist.template`](../templates/scripts/aw-refresh-auth.plist.template) refresh the file every 6 h under the user's account (needs `bw unlock --raw > ~/.config/aw/bw-session`, `chmod 600`; use a vault that holds only the fixture user). The wrapper is untested; the login script is tested.
 
 **Google SSO:** scripted Google logins are blocked. Use a password-capable test account against the app's own form, or a pre-captured state a human refreshes on a schedule; with neither, authed specs are `skipped` with the reason — never a faked pass.
@@ -232,7 +233,9 @@ Then paste into `~/.claude/settings.json` (all repos) or the repo's `.claude/set
 ```
 
 The user installs it; an agent never edits its own hook settings.
-Only a fixture or e2e test user goes in the file, never a real person's account; with no file the hook reports `LOGIN: failed — no .agents/aw/.env.test-user`.
+Only a fixture or e2e test user goes in the file, never a real person's account.
+A host that already exports `TESTING_USERNAME`/`TESTING_PASSWORD` as real process env vars (CI, a sandbox that injects them directly) needs no file: the hook reads `process.env` instead, since `refresh.command` inherits it either way — `AW_TEST_USER_ENV_VARS` (comma-separated) names other vars for a repo whose convention differs.
+Only when **neither** the file **nor** every named var is present does the hook report `LOGIN: failed — no credentials: no .agents/aw/.env.test-user, and TESTING_USERNAME/TESTING_PASSWORD not set in the environment`: a specific, actionable reason, never read as "no sign-in configured" when credentials exist somewhere the hook has not been told to look, and never silently treated as a license to skip verification ([`checks-mode.md` § Required means verify or fail](./checks-mode.md#required-means-verify-or-fail)).
 
 
 ## Pre-authorized sign-in

@@ -37,6 +37,11 @@
 //     in report.md.template's shape; --pr upserts both regions, --local writes intent.md + report.md for --check --local
 //     add --run [--base <ref>] [--test-files a,b] [--out <runs.json>]: <runs.json> maps each AC to its command, and the
 //     script runs it at the head and, with --base, in a worktree at the merge base with the branch's test files over it
+//     --ui-diff yes|no says whether THIS diff touches a UI file (from is-ui-diff.mjs, never guessed here); on a diff
+//     with no UI file (the default, --ui-diff no or omitted) the report truthfully says so. --ui-diff yes is a
+//     deliberate, named skip of browser verification — required means verify or fail, so it is refused without
+//     --reason "<why: missing creds, missing browser, auth expired, …>", and the rendered report caps at ⚠️ and
+//     names the skip reason instead of claiming "No UI file in the diff" on a diff that has one
 //   node verify-comment.mjs --self-test
 //
 // --replace-all drops every other region (aw-verify's aggregate rewrite).
@@ -295,7 +300,16 @@ export function intentFromPlan(planMd, { statuses = null } = {}) {
 // a bare string is `after` alone (run-checks.mjs --statuses). An AC with no run stays ⬜ and blocks the verdict.
 const RUN_MARK = { pass: "✅ pass", fail: "❌ fail", unsatisfiable: "⏭️ not run" };
 const BEFORE_MARK = { fail: "fails (catches it)", pass: "⚠️ passes (does not catch it)", "n/a": "n/a" };
-export function checksReport(planMd, runs, { head = null, updated = "{{UPDATED}}" } = {}) {
+// `uiDiff: true` means the diff this run is proving DOES touch a UI file (computed by the caller with
+// `is-ui-diff.mjs`, never guessed here). Checks mode is correct, truthful proof only for a diff with no
+// UI file; on a UI diff it is a deliberate skip of browser verification, which `rules/checks-mode.md`
+// requires an explicit, human-reviewable reason for — never a silent stand-in for a failed login,
+// missing credentials, or missing browser. `skipReason` carries that reason into the rendered report, and
+// is required whenever `uiDiff` is true: a caller with no reason to give has no business rendering this
+// template, and the run-level rule (`rules/auth.md`, `rules/checks-mode.md`) is that it instead ends
+// `⛔ blocked (auth: …)` / `⛔ blocked (browser: …)` with the ordinary `report.md.template`, not this one.
+export function checksReport(planMd, runs, { head = null, updated = "{{UPDATED}}", uiDiff = false, skipReason = null } = {}) {
+  if (uiDiff && !skipReason) throw new Error("refused: uiDiff is true (the diff touches a UI file) with no skipReason; checks mode is never a silent fallback for a failed login, missing credentials, or missing browser — either give the reason browser verification did not run, or end the run ⛔ blocked instead (rules/checks-mode.md)");
   const { acs } = planCriteria(planMd);
   if (!acs.length) throw Object.assign(new Error("no AC in the brief"), { code: 3 });
   // `pending` (run-checks.mjs --statuses for a check not yet run) is no run: the criterion stays ⬜.
@@ -328,9 +342,12 @@ export function checksReport(planMd, runs, { head = null, updated = "{{UPDATED}}
   const [verdict, headline] = failed.length ? ["❌ Not verified", `${failed.length} of ${acs.length} criteria failed their recorded run`]
     : edgeFailed.length ? ["❌ Not verified", `${edgeFailed.length} edge-case ${edgeFailed.length === 1 ? "check failed its" : "checks failed their"} recorded run`]
     : missing.length ? ["⛔ Blocked", `${missing.length} of ${acs.length} criteria have no recorded run`]
-    : skipped.length || blind.length || edgeSkipped.length || edgePending.length ? ["⚠️ Verified with open items", `${proven} of ${acs.length} criteria proven by recorded test runs`]
+    // A UI diff proven only by checks (browser verification skipped, never silently) never reads as a
+    // clean ✅: the promise a `ui:` AC makes is what the user sees, and no command run saw that.
+    : uiDiff || skipped.length || blind.length || edgeSkipped.length || edgePending.length ? ["⚠️ Verified with open items", `${proven} of ${acs.length} criteria proven by recorded test runs`]
     : ["✅ Verified", `${acs.length} of ${acs.length} criteria proven by recorded test runs`];
   const attention = [
+    uiDiff && `Browser verification skipped on a UI diff: ${skipReason}.`,
     failed.length && `Failed: ${failed.join(", ")}.`,
     missing.length && `No run recorded: ${missing.join(", ")}.`,
     skipped.length && `Not run on this machine: ${skipped.join(", ")}.`,
@@ -356,7 +373,9 @@ export function checksReport(planMd, runs, { head = null, updated = "{{UPDATED}}
     "",
     "<details><summary>Details</summary>",
     "",
-    "**How I tested it.** No UI file in the diff, so no browser or environment ran. A criterion is ✅ only when its command passed on the branch; the Before column is the same command on the base, where a fail shows the test catches the change. `run` in Recorded by means `verify-comment.mjs --run` executed the command and read its exit code; `hand` means the agent typed the result.",
+    // Computed from `uiDiff`, never a constant: a diff with UI files took this path only on an explicit,
+    // named skip, and the report says so instead of the untrue "No UI file in the diff" line.
+    `**How I tested it.** ${uiDiff ? `This diff touches a UI file; browser verification did not run — ${skipReason}.` : "No UI file in the diff, so no browser or environment ran."} A criterion is ✅ only when its command passed on the branch; the Before column is the same command on the base, where a fail shows the test catches the change. \`run\` in Recorded by means \`verify-comment.mjs --run\` executed the command and read its exit code; \`hand\` means the agent typed the result.`,
     "",
     "| AC | Command | Before (base) | After (branch) | Evidence | Recorded by |",
     "| --- | --- | --- | --- | --- | --- |",
@@ -563,25 +582,52 @@ export function flipNotice(existing, section, written, url, head = null) {
 // unknown type is left in place, and the local-path refusal then names it.
 const MEDIA_TYPES = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml", mp4: "video/mp4", mov: "video/quicktime", webm: "video/webm" };
 const MEDIA_REF = /(!\[[^\]]*\]\()([^)\s]+\.(?:png|jpe?g|gif|webp|svg|mp4|mov|webm))(\))|(^|\n)(\s*)((?:\.{0,2}\/|~\/|\/)?[^\s()<>`|]+\.(?:mp4|mov|webm))(?=\s*(?:\n|$))|(<(?:img|video)\b[^>]*\bsrc=")([^"]+\.(?:png|jpe?g|gif|webp|svg|mp4|mov|webm))(")/g;
+// A host-agnostic last resort when the GitHub upload endpoint fails (it returns 404 for some hosting
+// setups — see upload-ladder.md's rung 2 note): a shell command, named only by an env var the caller
+// (never this script) sets from `~/.agents/aw/config.yml` → `media.upload_command` per `config.md` §
+// Personal keys, mirroring how a telemetry endpoint is named. `{file}` and `{content_type}` are
+// substituted; the command must print exactly one http(s) URL on its first stdout line, which this
+// script treats the same as a GitHub asset URL. No destination is built in here: this repo is generic
+// and used by many hosts, so the command is whatever the user's own infrastructure needs (an S3
+// bucket, an internal artifact store, a working GHE upload) — never GitHub- or Amp-specific.
+export async function uploadViaFallbackCommand(file, type, log) {
+  const tpl = process.env.AW_MEDIA_UPLOAD_COMMAND;
+  if (!tpl) return null;
+  const cmd = tpl.replaceAll("{file}", file).replaceAll("{content_type}", type);
+  const r = spawnSync("sh", ["-c", cmd], { encoding: "utf8", timeout: 120_000 });
+  if (r.status !== 0) { log(`verify-comment: AW_MEDIA_UPLOAD_COMMAND exited ${r.status ?? r.signal}: ${(r.stderr || "").trim().slice(0, 200)}`); return null; }
+  const url = (r.stdout || "").split("\n").map((l) => l.trim()).find((l) => /^https?:\/\//.test(l));
+  if (!url) { log(`verify-comment: AW_MEDIA_UPLOAD_COMMAND printed no http(s) URL for ${file}`); return null; }
+  return url;
+}
+
 export async function uploadMedia(content, { slug, baseDirs, log = (m) => console.error(m) }) {
   const found = new Set();
   for (const m of content.matchAll(MEDIA_REF)) { const path = m[2] ?? m[6] ?? m[8]; if (path && !/^https?:/.test(path)) found.add(path); }
   if (!found.size) return content;
-  const token = (process.env.GH_TOKEN || process.env.GITHUB_TOKEN || spawnSync("gh", ["auth", "token"], { encoding: "utf8" }).stdout || "").trim();
-  if (!token) { log("verify-comment: no GitHub token, so local media was not uploaded"); return content; }
   const { readFileSync: read, existsSync, statSync } = await import("node:fs");
   const { resolve: res, basename } = await import("node:path");
-  const auth = { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" };
-  const repoId = (await (await fetch(`https://api.github.com/repos/${slug}`, { headers: auth })).json()).id;
+  const token = (process.env.GH_TOKEN || process.env.GITHUB_TOKEN || spawnSync("gh", ["auth", "token"], { encoding: "utf8" }).stdout || "").trim();
+  const auth = token ? { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" } : null;
+  if (!token) log("verify-comment: no GitHub token, so GitHub upload is skipped (AW_MEDIA_UPLOAD_COMMAND, when set, is still tried)");
+  const repoId = auth ? (await (await fetch(`https://api.github.com/repos/${slug}`, { headers: auth })).json()).id : null;
   let out = content;
   for (const path of found) {
     const file = [path.replace(/^~\//, `${process.env.HOME}/`), ...baseDirs.map((d) => res(d, path))].find((f) => f.startsWith("/") ? existsSync(f) : false) || (existsSync(path) ? res(path) : null);
     const type = MEDIA_TYPES[path.split(".").pop().toLowerCase()];
     if (!file || !type) { log(`verify-comment: not uploaded (missing or unknown type): ${path}`); continue; }
     if (statSync(file).size > 10 * 1024 * 1024) { log(`verify-comment: not uploaded (over 10 MB): ${path}`); continue; }
-    const r = await fetch(`https://uploads.github.com/user-attachments/assets?name=${encodeURIComponent(basename(file))}&content_type=${encodeURIComponent(type)}&repository_id=${repoId}`, { method: "POST", headers: { ...auth, "Content-Type": "application/octet-stream" }, body: read(file) });
-    const url = r.ok ? (await r.json()).url : null;
-    if (!url) { log(`verify-comment: upload failed (${r.status}): ${path}`); continue; }
+    let url = null;
+    if (auth) {
+      const r = await fetch(`https://uploads.github.com/user-attachments/assets?name=${encodeURIComponent(basename(file))}&content_type=${encodeURIComponent(type)}&repository_id=${repoId}`, { method: "POST", headers: { ...auth, "Content-Type": "application/octet-stream" }, body: read(file) });
+      url = r.ok ? (await r.json()).url : null;
+      if (!url) {
+        const extra = r.status === 404 ? " — upload endpoint unavailable on this host; never retried against another host" : "";
+        log(`verify-comment: GitHub upload failed (${r.status}${extra}): ${path}`);
+      }
+    }
+    if (!url) url = await uploadViaFallbackCommand(file, type, log);
+    if (!url) { log(`verify-comment: not uploaded (every upload route failed or is unconfigured): ${path}`); continue; }
     out = out.replace(new RegExp(`(?<![\\w./-])${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "g"), () => url);
     log(`verify-comment: uploaded ${basename(file)}`);
   }
@@ -1131,6 +1177,16 @@ function selfTest() {
     threw = "";
     try { checksReport(plan, { "AC-1": { after: "fail", evidence: "wrote /tmp/out.wav" } }); } catch (e) { threw = e.message; }
     assert(/local path/.test(threw), "checks-only: evidence naming a local path is refused before anything is posted");
+    // Required means verify or fail: checks mode on a UI diff is never a silent fallback.
+    threw = "";
+    try { checksReport(plan, runsOf("runs-pass.json"), { uiDiff: true }); } catch (e) { threw = e.message; }
+    assert(/uiDiff is true/.test(threw) && /skipReason/.test(threw) && /blocked instead/.test(threw), "checks-only: uiDiff true with no skipReason is refused, naming the blocked alternative");
+    const skipped = checksReport(plan, runsOf("runs-pass.json"), { uiDiff: true, skipReason: "missing TESTING_USERNAME/TESTING_PASSWORD" });
+    assert(skipped.verdict === "⚠️ Verified with open items", "checks-only: a UI diff proven only by checks is capped at ⚠️, never a clean ✅, however many criteria passed");
+    assert(/Browser verification skipped on a UI diff: missing TESTING_USERNAME\/TESTING_PASSWORD/.test(skipped.report), "checks-only: the skip reason appears verbatim in the report, never silently absorbed");
+    assert(/This diff touches a UI file; browser verification did not run — missing TESTING_USERNAME\/TESTING_PASSWORD/.test(skipped.report), "checks-only: \"How I tested it\" names the true reason on a UI diff, never the constant \"No UI file in the diff\" line");
+    assert(!/No UI file in the diff/.test(skipped.report), "checks-only: a UI diff never gets the \"No UI file in the diff\" text — it is computed, not hardcoded");
+    assert(/No UI file in the diff/.test(checksReport(plan, runsOf("runs-pass.json")).report), "checks-only: a diff with no UI file keeps the truthful \"No UI file in the diff\" text (uiDiff defaults to false)");
     const body = (r) => withBlock("t", splice(splice("", "intent", r.intent), "aggregate", r.report));
     assert(checkReport(body(bad)).length === 0 && provenProblems(body(bad)).some((p) => p.includes("AC-2")) && provenProblems(body(bad)).some((p) => p.includes("Not verified")), "proven: a complete ❌ report passes --check but not --proven");
     assert(provenProblems(body(part)).some((p) => p.includes("Blocked")), "proven: a ⛔ verdict is not proven");
@@ -1204,13 +1260,40 @@ function selfTest() {
 
 // Every flag the CLI reads; an unknown one exits 1, so a renamed flag fails loudly instead of being ignored.
 export const FLAGS = ["--pr", "--repo", "--section", "--file", "--replace-all", "--to", "--dry-run", "--existing", "--seed",
-  "--head", "--notice-out", "--comment-url", "--marks", "--from-plan", "--statuses", "--print", "--self-test", "--check", "--ui", "--no-upload", "--local", "--checks", "--proven", "--browser", "--run", "--base", "--test-files", "--out"];
+  "--head", "--notice-out", "--comment-url", "--marks", "--from-plan", "--statuses", "--print", "--self-test", "--check", "--ui", "--no-upload", "--local", "--checks", "--proven", "--browser", "--run", "--base", "--test-files", "--out", "--ui-diff", "--reason"];
 const args = process.argv.slice(2);
 const opt = (k) => { const i = args.indexOf(k); return i === -1 ? undefined : args[i + 1]; };
 const has = (k) => args.includes(k);
 
+// Separate from selfTest() because it is async (uploadViaFallbackCommand spawns a process); top-level
+// await works here because this file is an ES module.
+async function selfTestAsync() {
+  let pass = 0, fail = 0;
+  const t = (name, cond) => { if (cond) pass++; else { fail++; console.error(`FAIL ${name}`); } };
+  const prevCmd = process.env.AW_MEDIA_UPLOAD_COMMAND;
+  try {
+    delete process.env.AW_MEDIA_UPLOAD_COMMAND;
+    t("uploadViaFallbackCommand: unconfigured (no AW_MEDIA_UPLOAD_COMMAND) returns null, never a made-up URL", (await uploadViaFallbackCommand("/tmp/x.png", "image/png", () => {})) === null);
+    process.env.AW_MEDIA_UPLOAD_COMMAND = 'echo "https://example.invalid/assets/{file}"';
+    t("uploadViaFallbackCommand: {file} is substituted and the printed URL is used", (await uploadViaFallbackCommand("a.png", "image/png", () => {})) === "https://example.invalid/assets/a.png");
+    process.env.AW_MEDIA_UPLOAD_COMMAND = "exit 3";
+    let logged = "";
+    t("uploadViaFallbackCommand: a failing command returns null and is logged, never thrown past", (await uploadViaFallbackCommand("a.png", "image/png", (m) => { logged = m; })) === null && /exited 3/.test(logged));
+    process.env.AW_MEDIA_UPLOAD_COMMAND = "echo not-a-url";
+    t("uploadViaFallbackCommand: output with no http(s) URL is refused, never adopted as one", (await uploadViaFallbackCommand("a.png", "image/png", () => {})) === null);
+  } finally {
+    if (prevCmd === undefined) delete process.env.AW_MEDIA_UPLOAD_COMMAND; else process.env.AW_MEDIA_UPLOAD_COMMAND = prevCmd;
+  }
+  console.log(`verify-comment self-test (async): ${pass} passed, ${fail} failed`);
+  return fail === 0;
+}
+
 const isMain = process.argv[1] && realpathSync(resolve(process.argv[1])) === fileURLToPath(import.meta.url);
-if (isMain && args.includes("--self-test")) selfTest();
+if (isMain && args.includes("--self-test")) {
+  selfTest();
+  const ok = await selfTestAsync();
+  if (!ok) process.exit(1);
+}
 else if (isMain) {
   try {
     const unknown = args.find((a) => a.startsWith("--") && !FLAGS.includes(a));
@@ -1231,7 +1314,14 @@ else if (isMain) {
         for (const [id, r] of Object.entries(runs)) console.error(`${id}: before ${r.before ?? "n/a"} · after ${r.after} — ${r.evidence}`);
       }
       const out = opt("--local");
-      const { intent, report, verdict } = checksReport(planMd, runs, { head: opt("--head") ?? null, updated: out || has("--print") ? new Date().toISOString().slice(0, 16).replace("T", " ") + " UTC" : "{{UPDATED}}" });
+      // `--ui-diff yes` means this diff DOES touch a UI file (computed by the caller with is-ui-diff.mjs,
+      // per rules/checks-mode.md Step 1); checks mode is then a deliberate, named skip of browser
+      // verification and needs `--reason`, never a silent stand-in for a failed login or missing browser.
+      const uiDiffArg = opt("--ui-diff");
+      if (uiDiffArg !== undefined && !["yes", "no"].includes(uiDiffArg)) throw new Error(`--ui-diff "${uiDiffArg}" is not yes or no`);
+      const uiDiff = uiDiffArg === "yes";
+      if (uiDiff && !opt("--reason")) throw new Error("--ui-diff yes needs --reason \"<why browser verification did not run>\" — checks mode is never a silent fallback for a failed login, missing credentials, or missing browser (rules/checks-mode.md)");
+      const { intent, report, verdict } = checksReport(planMd, runs, { head: opt("--head") ?? null, updated: out || has("--print") ? new Date().toISOString().slice(0, 16).replace("T", " ") + " UTC" : "{{UPDATED}}", uiDiff, skipReason: opt("--reason") ?? null });
       if (has("--print")) { process.stdout.write(`${intent}\n\n${report}\n`); process.exit(0); }
       if (out) {
         writeFileSync(join(out, "intent.md"), intent + "\n");
