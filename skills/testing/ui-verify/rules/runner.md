@@ -23,6 +23,7 @@ The runner is an **on-demand orchestrator** — it resolves once, dispatches the
 - [Step 4b: Adversarial pass — try to break it](#step-4b-adversarial-pass--try-to-break-it)
 - [Step 4c: Telemetry — `telemetry-verify` on each window](#step-4c-telemetry--telemetry-verify-on-each-window)
 - [Step 4d: Motion profile — only when the diff adds motion](#step-4d-motion-profile--only-when-the-diff-adds-motion)
+- [Step 4e: Theme pair capture — only when the diff touches color/theme tokens](#step-4e-theme-pair-capture--only-when-the-diff-touches-colortheme-tokens)
 - [Step 5: Report the verdict](#step-5-report-the-verdict)
 - [Step 5a: Post the `ui` region](#step-5a-post-the-ui-region)
 - [Step 5b: Post findings (under `--post-findings`)](#step-5b-post-findings-under---post-findings)
@@ -283,6 +284,23 @@ Task(
 
 A reply with no `motion:` block is `motion: not run (<first line of the reply>)`.
 
+## Step 4e: Theme pair capture — only when the diff touches color/theme tokens
+
+Run `ui-verify`'s own detector, in the same shape as Step 4d:
+
+```bash
+gh pr diff <pr> | node "${CLAUDE_SKILL_DIR}/scripts/is-theme-diff.mjs"          # a PR
+node "${CLAUDE_SKILL_DIR}/scripts/is-theme-diff.mjs" --base "$(git merge-base origin/HEAD HEAD)"   # a local specs-path run
+```
+
+On `THEME_DIFF: no`, record `theme: skipped (no color/theme tokens in the diff)` and go to Step 5 **without reading [`recording.md` § Theme pair capture](./recording.md#theme-pair-capture)** — the rule costs nothing on a diff that does not touch theming.
+Also skip with its line when `--no-theme-pair` was passed, no spec passed (`theme: skipped (no passing spec to capture)`), the run already stopped, or `--no-screenshots` was passed (`theme: skipped (--no-screenshots)`).
+
+On `THEME_DIFF: yes`, run it in this session, right after Step 4 (or after Step 4d when it ran) — it only re-shoots the already-passing specs' screenshots in the other color scheme, so it needs no sub-agent dispatch and no separate browser session the way motion profiling does.
+Follow [`recording.md` § Theme pair capture](./recording.md#theme-pair-capture).
+
+A pair whose second shot could not be forced (the Chrome driver on a page with no in-app toggle) is one `theme:` line, never a silent single screenshot.
+
 ## Step 5: Report the verdict
 
 The runner returns a compact YAML verdict (`verdict: green | red | inconclusive`, one entry per spec with `result` and, on failure, `diagnostics` capped at 30 lines) — identical shape from either driver.
@@ -302,7 +320,7 @@ Never shorten a pass to its verdict word: the evidence lines are what lets a rev
 Relay each spec's `result` and `reason` exactly as the runner graded them: never soften a `fail`, and never harden a `skipped` — contract § 6.5 grades a closed-list `unreachable` cause `skipped` before it looks at `changed`, so `changed: not-exercised` on a preview with a named flag off is `skipped`, not `fail`.
 List the specs whose title starts with `Out of bounds:` after the others, under an **Out of bounds** heading ([`out-of-bounds.md`](./out-of-bounds.md)); they are graded and counted in `verdict` exactly like the rest.
 
-**Surface the screenshots.** When the verdict carries a `captures:` array (it does on every default run, since `--auto-capture` is on — see Step 4), list each `path` in the report under a **Screenshots** heading. State the count and the directory (`.agent/{branch}/.aw-tester/captures/`); if `captures:` is absent, say `no screenshots (--no-screenshots)`. Never inline the image bytes — the paths are the deliverable.
+**Surface the screenshots.** When the verdict carries a `captures:` array (it does on every default run, since `--auto-capture` is on — see Step 4), list each `path` in the report under a **Screenshots** heading. State the count and the directory (`.agent/{branch}/.aw-tester/captures/`); if `captures:` is absent, say `no screenshots (--no-screenshots)`. Never inline the image bytes — the paths are the deliverable. When Step 4e captured a theme pair, list both files per spec, labelled `(light)` / `(dark)`, per [`recording.md` § Theme pair capture](./recording.md#theme-pair-capture); otherwise say `theme: skipped (<reason>)`.
 
 Never tell the user to attach files by hand: Step 5a uploads them into the PR comment.
 

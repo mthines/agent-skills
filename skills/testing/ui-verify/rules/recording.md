@@ -57,3 +57,39 @@ Recordings (3):
 ❌ WRONG
 Recordings: yes                      # no paths — nobody can open them
 ```
+
+## Theme pair capture
+
+A token regression routinely reads fine in one color scheme and breaks in the other — `pr-screenshot`'s own rule treats "capture both themes, both in the body" as mandatory for exactly this reason.
+Run [`scripts/is-theme-diff.mjs`](../scripts/is-theme-diff.mjs) the same way [`runner.md § Step 4d`](./runner.md#step-4d-motion-profile--only-when-the-diff-adds-motion) runs `is-motion-diff.mjs`:
+
+```bash
+gh pr diff <pr> | node "${CLAUDE_SKILL_DIR}/scripts/is-theme-diff.mjs"          # a PR
+node "${CLAUDE_SKILL_DIR}/scripts/is-theme-diff.mjs" --base "$(git merge-base origin/HEAD HEAD)"   # a local specs-path run
+```
+
+On `THEME_DIFF: no`, capture once, as every other spec does.
+On `THEME_DIFF: yes`, capture **every passing spec's screenshot twice** — once per color scheme — instead of once:
+
+| Driver | How |
+| --- | --- |
+| `playwright` | Run the auto-capture a second time with the page's emulated color scheme flipped: `page.emulateMedia({ colorScheme: 'dark' })` (or `'light'`, whichever the first pass did not already use), re-shoot the same locator, save beside the first capture |
+| `chrome` | Toggle the OS or app theme switch the spec's target already exposes (most apps ship one), re-shoot with `capture.mjs step "<label>"`; when the page has no in-app toggle and the Chrome driver cannot force `prefers-color-scheme` the way Playwright's `emulateMedia` does, record `theme: skipped (chrome driver cannot force color-scheme on this page — no in-app toggle)` and capture once |
+| A Storybook target reachable by `iframe.html?...` | Re-request the same story URL with its `globals=theme:` value flipped between `dark` and `light`, per `pr-screenshot`'s own convention — no `emulateMedia` needed |
+
+Name the two files `<spec-id>-auto-final-light.png` / `<spec-id>-auto-final-dark.png` (replacing the single `<spec-id>-auto-final.png` the spec would otherwise produce), both beside the existing capture directory.
+A pair travels together through every later step — Step 5's **Screenshots** heading, the upload, and the PR media strip (`aw-verify`'s `rules/pr-comment.md` § Media strip) — captioned `(light)` / `(dark)`, never collapsed to one: a reviewer who sees only the theme the runner happened to run in cannot tell the other theme still works.
+
+`theme: skipped (--no-theme-pair)`, `theme: skipped (no passing spec to capture)`, and `theme: skipped (--no-screenshots)` are the only other skip reasons; the capture is cheap enough that nothing else excuses it on a flagged diff.
+
+```text
+✅ RIGHT
+Screenshots (4):
+  Spec-1 (light) — .agent/feat-tokens/.aw-tester/captures/spec-1-auto-final-light.png
+  Spec-1 (dark)  — .agent/feat-tokens/.aw-tester/captures/spec-1-auto-final-dark.png
+  Spec-2 (light) — .agent/feat-tokens/.aw-tester/captures/spec-2-auto-final-light.png
+  Spec-2 (dark)  — .agent/feat-tokens/.aw-tester/captures/spec-2-auto-final-dark.png
+
+❌ WRONG
+THEME_DIFF: yes, but only Spec-1-auto-final.png is captured   # the PR shows one theme; the other is unproven
+```

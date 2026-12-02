@@ -12,7 +12,7 @@ argument-hint: '[run [local|preview|checks]|intent|setup|report] [<pr-url>|<pr-n
 license: MIT
 metadata:
   author: mthines
-  version: '4.1.1'
+  version: '4.2.0'
   workflow_type: orchestrator
   tags: [verify, e2e-verification, ui-verify, telemetry-verify, autonomous-workflow, stack-drivers, fix-loop, setup]
 ---
