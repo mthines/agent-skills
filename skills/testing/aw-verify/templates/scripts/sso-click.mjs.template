@@ -1,0 +1,123 @@
+#!/usr/bin/env node
+// sso-click.mjs — click through an EXISTING Google session for `auth.strategy: sso-click-through`.
+//
+// Ported from the `pr-screenshot` skill's `sso.mjs` (github.com/dash0hq/agent-marketplace-internal):
+// drives exactly three clicks on a persistent Chrome profile that already holds a signed-in Google
+// session — "Sign in with Google" (or "Continue with Google") -> the account chip -> "Allow" — and
+// saves the resulting storage state. It never types an email or password: Google blocks a scripted
+// login that *authenticates*, but clicking through a session the profile already holds is a
+// different, narrower action nothing in Google's bot detection flags (verified against a real
+// Clerk-gated app by the skill this was ported from).
+//
+// >>> THIS SCRIPT NEVER TYPES A CREDENTIAL <<<
+// A page offering only a password or passkey field, with no Google SSO affordance, is refused
+// (exit 4) — never a silent fallback to typing one. Use login-credentials.mjs.template or
+// login-headful.mjs.template for a password-capable account instead.
+//
+// Environment variables:
+//   AUTH_LOGIN_URL              — required; the page that starts the sign-in flow
+//   AUTH_STORAGE_STATE          — required; output path (typically ./.auth/<name>.json)
+//   SSO_PROFILE_DIR             — required; the persistent Chrome profile directory that already
+//                                 holds the Google session (gitignored, machine-local — a human, or
+//                                 login-headful.mjs.template run once by hand against this same
+//                                 directory, establishes the session; this script never creates one)
+//   SSO_ACCOUNT                 — optional; a substring of the test account's email, to disambiguate
+//                                 when Google's account chooser lists more than one signed-in account
+//   AUTH_POST_LOGIN_URL_PATTERN — optional; JS regex matched against the page URL after "Allow",
+//                                 to confirm the click-through actually landed signed in
+//   AUTH_TIMEOUT_MS             — optional; max wait for each step (default 30000)
+//
+// Exit codes: 0 ok · 1 bad usage · 2 could not save storage state · 3 the post-login URL pattern
+// never matched · 4 the page offers a password/passkey field and no SSO affordance — refused,
+// never typed · 5 the profile holds no Google session to click through (chooser never appeared)
+import { chromium } from 'playwright';
+import { mkdir } from 'node:fs/promises';
+import path from 'node:path';
+
+const LOGIN_URL = process.env.AUTH_LOGIN_URL;
+const OUTPUT = process.env.AUTH_STORAGE_STATE;
+const PROFILE_DIR = process.env.SSO_PROFILE_DIR;
+const ACCOUNT_SUBSTRING = process.env.SSO_ACCOUNT;
+const POST_LOGIN_PATTERN = process.env.AUTH_POST_LOGIN_URL_PATTERN;
+const TIMEOUT_MS = Number(process.env.AUTH_TIMEOUT_MS ?? 30_000);
+
+if (!LOGIN_URL || !OUTPUT || !PROFILE_DIR) {
+  console.error('AUTH_LOGIN_URL, AUTH_STORAGE_STATE, and SSO_PROFILE_DIR must be set.');
+  process.exit(1);
+}
+
+await mkdir(path.dirname(OUTPUT), { recursive: true });
+
+// A real, persistent profile — the same one a human (or login-headful.mjs.template, run once
+// against this directory) already signed into Google in. Never a fresh/incognito context: that
+// has no session to click through.
+const context = await chromium.launchPersistentContext(PROFILE_DIR, {
+  headless: true,
+  channel: 'chrome', // real Chrome, not bundled Chromium: macOS encrypts each browser's cookie
+                      // store with its own key, so a profile Chrome wrote is unreadable by Chromium
+});
+const page = context.pages()[0] ?? (await context.newPage());
+
+async function fail(code, message) {
+  console.error(message);
+  await context.close();
+  process.exit(code);
+}
+
+await page.goto(LOGIN_URL, { waitUntil: 'load' });
+
+// Match by accessible name, both labels real apps use. Never match the bare word "Google": Clerk
+// renders the button as an icon with no visible text, and a loose has-text("Google") selector hits
+// the app's own nav once already signed in, which reads as an endless sign-in loop.
+const ssoButton = page.getByRole('button', { name: /Sign in with Google|Continue with Google/i }).first();
+const hasSso = await ssoButton.isVisible({ timeout: TIMEOUT_MS }).catch(() => false);
+
+if (!hasSso) {
+  const passwordField = page.locator('input[type="password"]');
+  const hasPassword = await passwordField.isVisible({ timeout: 2000 }).catch(() => false);
+  if (hasPassword) {
+    await fail(4, 'No "Sign in with Google" / "Continue with Google" affordance, and the page offers a password field — refusing rather than typing one. Use login-credentials.mjs.template or login-headful.mjs.template instead.');
+  }
+  await fail(4, 'No "Sign in with Google" / "Continue with Google" affordance on this page, and no password field either — the page may not be what AUTH_LOGIN_URL expects.');
+}
+
+await ssoButton.click();
+
+// Google's account chooser. The consent screen prints the account's own email as body text, so a
+// chip-first selector list clicks that email forever and never reaches "Allow" — click the consent
+// button FIRST, falling back to the account chip only when no consent button is showing yet (a
+// chooser with more than one account still needs the chip picked before consent appears).
+const allowButton = page.getByRole('button', { name: /^Allow$/i }).first();
+const chooserAppeared = await Promise.race([
+  allowButton.isVisible({ timeout: TIMEOUT_MS }).then((v) => v),
+  page.getByText(ACCOUNT_SUBSTRING || /@/).first().isVisible({ timeout: TIMEOUT_MS }).then((v) => v),
+]).catch(() => false);
+if (!chooserAppeared) {
+  await fail(5, `The profile at ${PROFILE_DIR} shows no Google account chooser — it may hold no signed-in Google session. Sign in once by hand in this profile (or with login-headful.mjs.template against the same SSO_PROFILE_DIR), then retry.`);
+}
+
+if (!(await allowButton.isVisible().catch(() => false))) {
+  const accountChip = page.getByText(ACCOUNT_SUBSTRING || /@/).first();
+  await accountChip.click();
+}
+if (await allowButton.isVisible({ timeout: TIMEOUT_MS }).catch(() => false)) {
+  await allowButton.click();
+}
+
+if (POST_LOGIN_PATTERN) {
+  try {
+    await page.waitForURL(new RegExp(POST_LOGIN_PATTERN), { timeout: TIMEOUT_MS });
+  } catch {
+    await fail(3, `Clicked through, but the URL never matched /${POST_LOGIN_PATTERN}/ within ${TIMEOUT_MS}ms.`);
+  }
+}
+
+try {
+  await context.storageState({ path: OUTPUT });
+  console.error(`✓ Saved storage state to ${OUTPUT} after a zero-credential SSO click-through.`);
+} catch (err) {
+  await fail(2, `Could not save storage state: ${err.message}`);
+}
+
+await context.close();
+process.exit(0);

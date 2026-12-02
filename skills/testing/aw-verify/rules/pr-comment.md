@@ -49,6 +49,7 @@ Everything a skill writes into the PR description is readable by a reviewer and 
 - [Regions and owners](#regions-and-owners)
 - [When to post](#when-to-post)
 - [Layout: criteria, verdict, media, then collapsed detail](#layout-criteria-verdict-media-then-collapsed-detail)
+- [Before/after capture](#beforeafter-capture)
 - [Media](#media)
 - [Write the region](#write-the-region)
 - [Report line](#report-line)
@@ -234,11 +235,12 @@ A recording shows the change working in a few seconds, so it leads; thumbnails m
 2. **Visible recording:** the first recording in that order, as one caption line `▶️ <emoji> <b><what I did></b> → <what happened>` and, on the next line, its bare `.mp4` URL. GitHub renders a bare URL on its own line as a player and a URL in a table cell as a plain link, so a recording never goes in a table.
 3. **Visible screenshots:** one table of at most two columns, the first two screenshots. Never more than two columns: a narrower thumbnail is too small to read without opening it. Header cell: `<emoji> <short action → outcome>`, under 40 characters so it does not wrap. Body cell: `<img src="<url>" width="420" alt="<caption>">`. Align columns `:---:`.
 4. **The rest,** directly under it: one closed `<details><summary>+<r> more recordings · +<n> more screenshots</summary>`, holding the other recordings first (caption line, then URL), then tables of two columns in the same shape. Drop the half of the summary that is zero.
+5. **A pair travels together.** A `ui-verify` theme pair (its `rules/recording.md` § Theme pair capture) or a before/after pair (§ Before/after capture, below) is one visible row, not two separate entries competing for the cap: its two images share one table row, captioned `(light)` / `(dark)` or `Before` / `After` in the header cells, and the cap (§ Media) counts the pair as one item. Never split a pair across the visible row and the collapsed rest — a reviewer who sees only the "after" half of a before/after, or only one theme of a pair, learns nothing a single screenshot would not have told them.
 
 | Media | Shown |
 | --- | --- |
-| 1 recording, ≤ 2 screenshots | All visible |
-| More | One recording and one row of two visible; the rest under `+<r> more recordings · +<n> more screenshots` |
+| 1 recording, ≤ 2 screenshots (or 1 pair) | All visible |
+| More | One recording and one row of two visible (or one pair); the rest under `+<r> more recordings · +<n> more screenshots` |
 
 ```markdown
 <!-- ✓ -->
@@ -272,6 +274,32 @@ https://github.com/user-attachments/assets/…
 
 <!-- ✗ full width: each screenshot is 1,000 px tall -->
 ![AC-1](https://github.com/user-attachments/assets/…)
+```
+
+### Before/after capture
+
+A single "after" screenshot proves the new state exists; it does not prove anything changed, and a reviewer who was not already looking at the old screen has no baseline to compare it against.
+Use this recipe whenever the acceptance criteria describe a visual change to something that already existed (a relabeled button, a restyled row, a moved control) rather than a wholly new surface, and a plain "after" shot would leave the reviewer guessing what it used to look like.
+
+1. **Capture "after" from the PR's own checkout,** the way every other screenshot in this run is taken.
+2. **Capture "before" from a second worktree checked out on the base branch**, not by stashing or checking the PR branch out in place: `git worktree add ../<repo>-before <base-branch>` (or `origin/<base>` when the base branch has no local copy), start whatever serves the UI there (a second Storybook, a second dev server, on a different port), and shoot the identical target — the same story id, the same route, the same viewport — from that worktree.
+   Never `git stash` or `git checkout <base>` in the PR's own worktree to grab the "before" shot: the stash stack and the checked-out ref are shared across every worktree on the same clone, so a parallel capture, a background process, or the run itself can collide with its own baseline mid-shot.
+3. **Upload both in one call** so they land together: `node "${SCREENCAST_DIR:-$HOME/.claude/skills/screencast}/scripts/annotate.mjs" …` or the plain capture tool for each, then one `attach-media` (or `upload.mjs`-equivalent) call naming both files.
+4. **Embed as a pair**, two columns, `Before` then `After`, the same shape the media strip already uses for any two-column row (§ Media strip, item 5):
+
+   ```markdown
+   | Before | After |
+   | :---: | :---: |
+   | <img src="https://github.com/user-attachments/assets/…" width="420" alt="Save button reads Submit, in the old grey"> | <img src="https://github.com/user-attachments/assets/…" width="420" alt="Save button reads Save, in accent blue"> |
+   ```
+
+5. **Write the alt text to say what the reader should notice**, not what the screenshot is: alt text is the only part that survives when GitHub's image proxy fails to load it, so `"Save button reads Submit, in the old grey"` carries the finding on its own; `"Before screenshot"` carries nothing.
+6. Remove the scratch worktree once the capture is uploaded (`git worktree remove ../<repo>-before`); it is not part of the PR's history and nothing in this recipe depends on it surviving the run.
+
+```text
+✗ git stash; git checkout main; npm run storybook; <capture "before">; git checkout -; git stash pop
+  # the stash and the checkout race any other worktree reading the same clone
+✓ git worktree add ../agent-skills-before origin/main; (cd ../agent-skills-before && npm run storybook -- --port 6018); <capture "before" from :6018>; <capture "after" from the PR's own :6017>; git worktree remove ../agent-skills-before
 ```
 
 ### Details
@@ -311,6 +339,13 @@ None → the line `No impact map on this PR (/impact-map <pr> --body draws one).
 5. A file `attach-media` skipped or could not upload → **Details** says `<screenshot | recording> not attached (<reason>)`, and the terminal lists the file's absolute path; the comment never does.
 6. **The tested commit is the PR head, or the report says so.** The `<sub>` line carries the commit you tested. When the head moved during the run, say which commit each result was seen on, and re-run what the newer commits touch.
 7. **Recordings are never silently missing.** When the region holds no recording, **Details** says why: `recordings: not attached (<reason>)` — `--no-recording`, `no UI criterion`, `screencast not installed`, the runner's `notes` line, or the upload failure.
+8. **Prove the media is actually visible, not just present.** A naive "the body contains a `user-attachments` URL" check passes on a screenshot a surrounding `<details>` fold hides from every reviewer (the incident `pr-screenshot` ported this rule from: PR #18687, seven correctly uploaded screenshots, all folded away). After `verify-comment.mjs` writes, run it once more to assert the finished body, not only the region this script wrote:
+
+   ```bash
+   node "$VC" --fold-check --pr <pr-url>
+   ```
+
+   `FOLD_CHECK: ok …` → done. `FOLD_CHECK: failed — …` (exit 1) → the media strip (§ Media strip) is not where this rule says it must be; fix the region, or say in **Details** that nothing could be shown, and write once more. Never report the run complete on a `failed` fold check.
 
 ## Write the region
 

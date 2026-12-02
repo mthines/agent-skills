@@ -42,6 +42,14 @@
 //     deliberate, named skip of browser verification — required means verify or fail, so it is refused without
 //     --reason "<why: missing creds, missing browser, auth expired, …>", and the rendered report caps at ⚠️ and
 //     names the skip reason instead of claiming "No UI file in the diff" on a diff that has one
+//   node verify-comment.mjs --fold-check --pr <n|url> [--repo <owner/name>]
+//     node verify-comment.mjs --fold-check --body-file <body.md|->
+//     asserts at least one image/video in the body is reachable without a click — not inside a
+//     collapsed <details> unless it is under the media strip's "+N more" fold (rules/pr-comment.md
+//     § Media strip); checks the whole body, not only this script's own region, so it also catches
+//     a surrounding PR template folding away media another tool wrote (the #18687 incident this
+//     guards against). A body with no media reference at all passes (nothing to hide); exit 1 names
+//     the first hidden reference found
 //   node verify-comment.mjs --self-test
 //
 // --replace-all drops every other region (aw-verify's aggregate rewrite).
@@ -154,6 +162,23 @@ export function hiddenMediaLine(text) {
     } else if (stack.length ? !stack.some((d) => d.fold) : seenDetails) return t.trim().slice(0, 100);
   }
   return null;
+}
+
+// Standalone above-the-fold assertion over a whole PR body (`--fold-check`, rules/pr-comment.md §
+// Media strip), not only the one region this script writes. Added after a real incident (PR #18687,
+// cited in the pr-screenshot skill this check is ported from): seven correctly uploaded screenshots
+// were all wrapped by the PR body *template's own* `<details><summary>Details</summary>`, applied
+// outside any region a tool controls, so the PR read as having no screenshots even though a naive
+// "body contains a user-attachments URL" check passes on it. Reuses hiddenMediaLine, which already
+// walks the real <details> stack and recognizes the "+N more" exception, so the same rule that
+// guards aw-verify's own region here guards the body a human, pr-screenshot, or any other tool wrote.
+// A body with no media reference at all is reported, never failed: this asserts visibility, not
+// that a screenshot must exist (a PR with no visible UI effect has nothing to show, by design).
+export function foldCheck(body) {
+  const mediaCount = (body.match(/<img\b|user-attachments\/assets\/|\.mp4\b/gi) || []).length;
+  if (mediaCount === 0) return { ok: true, mediaCount, hidden: null };
+  const hidden = hiddenMediaLine(body);
+  return { ok: !hidden, mediaCount, hidden };
 }
 
 // The criteria of an `intent` region, in one of two strict grammars a reader parses with no model.
@@ -861,6 +886,11 @@ function selfTest() {
   assert(hiddenMediaLine(`<details><summary>✅ row ${url}.mp4</summary>\n\nok\n\n</details>`) !== null, "media on the summary line is refused");
   let hiddenRefused = false; try { splice("", "aggregate", `<details><summary>✅ row</summary>\n\n${url}.mp4\n\n</details>`); } catch { hiddenRefused = true; }
   assert(hiddenRefused, "splice refuses hidden media in the aggregate region");
+  // --fold-check: the whole-body assertion ported from pr-screenshot's PR #18687 incident guard.
+  assert(foldCheck(`Some intro.\n\n![shot](${url}.png)\n\nMore text.`).ok, "a visible image above any fold passes");
+  assert(foldCheck("No media in this body at all, just prose.").ok, "a body with no media at all passes (nothing to hide)");
+  assert(!foldCheck(`<details><summary>Details</summary>\n\n![shot](${url}.png)\n\n</details>`).ok, "every image folded inside a plain Details block fails — the #18687 incident shape");
+  assert(foldCheck(`![shot](${url}.png)\n\n<details><summary>+2 more screenshots</summary>\n\n![s2](${url}.png)\n\n</details>`).ok, "a visible first screenshot plus the rest under a +N more fold passes");
   const one = splice("", "ui", "UI v1");
   assert(one.startsWith(MARKER), "a new body starts with the marker");
   assert(parseRegions(one).get("ui") === "UI v1", "a new region round-trips");
@@ -1260,7 +1290,7 @@ function selfTest() {
 
 // Every flag the CLI reads; an unknown one exits 1, so a renamed flag fails loudly instead of being ignored.
 export const FLAGS = ["--pr", "--repo", "--section", "--file", "--replace-all", "--to", "--dry-run", "--existing", "--seed",
-  "--head", "--notice-out", "--comment-url", "--marks", "--from-plan", "--statuses", "--print", "--self-test", "--check", "--ui", "--no-upload", "--local", "--checks", "--proven", "--browser", "--run", "--base", "--test-files", "--out", "--ui-diff", "--reason"];
+  "--head", "--notice-out", "--comment-url", "--marks", "--from-plan", "--statuses", "--print", "--self-test", "--check", "--ui", "--no-upload", "--local", "--checks", "--proven", "--browser", "--run", "--base", "--test-files", "--out", "--ui-diff", "--reason", "--fold-check", "--body-file"];
 const args = process.argv.slice(2);
 const opt = (k) => { const i = args.indexOf(k); return i === -1 ? undefined : args[i + 1]; };
 const has = (k) => args.includes(k);
@@ -1351,6 +1381,24 @@ else if (isMain) {
       const marks = JSON.parse(marksArg.trim().startsWith("{") ? marksArg : readFileSync(marksArg, "utf8"));
       writeFileSync(join(local, "intent.md"), applyMarks(intent, marks, { local: true }));
       console.log(`marked ${Object.keys(marks).join(", ")} in ${join(local, "intent.md")}`);
+      process.exit(0);
+    }
+    if (has("--fold-check")) {
+      const bodyFile = opt("--body-file");
+      let body;
+      if (bodyFile) {
+        body = readFileSync(bodyFile === "-" ? 0 : bodyFile, "utf8");
+      } else {
+        if (!opt("--pr")) throw new Error("--fold-check needs --pr <n|url> or --body-file <path>");
+        const foldPr = String(opt("--pr"));
+        const num = foldPr.match(/(\d+)\/?$/)?.[1];
+        if (!num) throw new Error(`cannot read a PR number from "${foldPr}"`);
+        const slug = opt("--repo") || foldPr.match(/github\.com\/([^/]+\/[^/]+)\/pull\//)?.[1] || gh(["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]);
+        body = Buffer.from(gh(["api", `repos/${slug}/pulls/${num}`, "--jq", ".body // \"\" | @base64"]).trim(), "base64").toString("utf8");
+      }
+      const { ok, mediaCount, hidden } = foldCheck(body);
+      if (!ok) { console.error(`verify-comment: FOLD_CHECK: failed — this media is folded inside a collapsed section a reviewer must click to see: "${hidden}". Move at least one image or video above the first <details> block, or under the media strip's "+N more" fold (rules/pr-comment.md § Media strip)`); process.exit(1); }
+      console.log(mediaCount === 0 ? "FOLD_CHECK: ok (no media in this PR)" : `FOLD_CHECK: ok (${mediaCount} media reference${mediaCount === 1 ? "" : "s"}, none hidden)`);
       process.exit(0);
     }
     if (has("--check")) {
