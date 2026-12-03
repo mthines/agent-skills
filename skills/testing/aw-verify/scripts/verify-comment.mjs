@@ -149,23 +149,41 @@ export function localPathLine(text) {
 const MEDIA = /<img\b|user-attachments\/assets\/|\.mp4\b/i;
 
 // Media a reviewer cannot see without a click: inside a <details> that is not the strip's
-// "+N more" fold (a check row, Details), or placed after the first <details>, so the strip is empty.
-// A <picture> block is exempt: the impact map lives in Details by design (impact-map template).
-// Reads tags across lines, so a <summary> on its own line still opens a row. Returns the offending
-// text, or null. rules/pr-comment.md § Media strip.
+// "+N more" fold (a check row, Details), or placed after the first <details> within the same
+// witness region, so the strip is empty. A <picture> block is exempt: the impact map lives in
+// Details by design (impact-map template). Reads tags across lines, so a <summary> on its own
+// line still opens a row. Returns the offending text, or null. rules/pr-comment.md § Media strip.
+//
+// `text` may hold aw-verify's own `<!-- verify:section=X -->` … `<!-- /verify:section=X -->`
+// markers (a whole PR body might; one call's own region content, splice's hiddenMediaLine(content)
+// call below, never does). When it does, only a non-"intent" section's media is judged by "a fold
+// was already seen": an author's own collapsed notes before the report, a spec block another tool
+// wrote, and the intent table (which, by design, always opens collapsed — splice() requires it)
+// sit outside or ahead of aw-verify's aggregate/ui/telemetry regions, and must never flip that flag
+// for a region reached later — the false positive on #31209, where visible media in `aggregate`
+// read as hidden because the intent table's own collapsed criteria list came first. The true
+// <details> NESTING DEPTH is still tracked across the whole text, never reset at a region boundary,
+// so a PR template that wraps the whole report in one outer <details> (the #18687 shape) still
+// reads as nested once a checked region's media is reached, and is still caught. With no markers at
+// all, `text` is itself one self-contained region and is judged throughout, as before.
 export function hiddenMediaLine(text) {
   const body = text.replace(/<picture>[\s\S]*?<\/picture>/gi, "");
-  const token = /<details\b[^>]*>|<\/details>|<summary>([\s\S]*?)<\/summary>|<img\b[^>]*>|\S*user-attachments\/assets\/\S*|\S*\.mp4\b/gi;
+  const scoped = /<!-- verify:section=[a-zA-Z]+ -->/.test(body);
+  const token = /<details\b[^>]*>|<\/details>|<summary>([\s\S]*?)<\/summary>|<img\b[^>]*>|\S*user-attachments\/assets\/\S*|\S*\.mp4\b|<!-- verify:section=([a-zA-Z]+) -->|<!-- \/verify:section=[a-zA-Z]+ -->/gi;
   const stack = [];
   let seenDetails = false;
+  let section = scoped ? null : ""; // scoped: not yet inside a named section; unscoped: the whole text counts
+  const checked = () => !scoped || (section !== null && section !== "intent");
   for (const m of body.matchAll(token)) {
     const t = m[0];
+    if (/^<!-- verify:section=/.test(t)) { section = m[2]; seenDetails = false; continue; }
+    if (/^<!-- \/verify:section=/.test(t)) { section = null; seenDetails = false; continue; }
     if (/^<details/i.test(t)) { stack.push({ fold: false }); seenDetails = true; }
     else if (/^<\/details>/i.test(t)) stack.pop();
     else if (/^<summary>/i.test(t)) {
-      if (MEDIA.test(m[1])) return m[1].trim().slice(0, 100);
+      if (checked() && MEDIA.test(m[1])) return m[1].trim().slice(0, 100);
       if (stack.length) stack[stack.length - 1].fold = /^\s*\+\d+ more/.test(m[1]);
-    } else if (stack.length ? !stack.some((d) => d.fold) : seenDetails) return t.trim().slice(0, 100);
+    } else if (checked() && (stack.length ? !stack.some((d) => d.fold) : seenDetails)) return t.trim().slice(0, 100);
   }
   return null;
 }
@@ -1062,6 +1080,17 @@ function selfTest() {
   assert(foldCheck("No media in this body at all, just prose.").ok, "a body with no media at all passes (nothing to hide)");
   assert(!foldCheck(`<details><summary>Details</summary>\n\n![shot](${url}.png)\n\n</details>`).ok, "every image folded inside a plain Details block fails — the #18687 incident shape");
   assert(foldCheck(`![shot](${url}.png)\n\n<details><summary>+2 more screenshots</summary>\n\n![s2](${url}.png)\n\n</details>`).ok, "a visible first screenshot plus the rest under a +N more fold passes");
+  // --fold-check, scoped to aw-verify's own non-"intent" regions (#31209): an author's collapsed
+  // notes and a spec block another tool wrote, both sitting before the verify:report marker, and
+  // the intent region's own table (by design always collapsed — splice() requires it), must never
+  // flip "a fold was already seen" for media the aggregate region shows in the open; the same
+  // aggregate media, moved inside a plain <details> in its own region, must still fail.
+  const authorNotesBeforeReport = `Some feature notes.\n\n<details><summary>Details</summary>\n\nimplementation notes, no media here\n\n</details>\n\n<!-- ui-verify:v2 -->\n<details>\n<summary>🧪 UI verification spec</summary>\n\nSpec text, no media here either\n\n</details>\n<!-- /ui-verify:v2 -->\n\n`;
+  const intentRegionFixture = `<!-- verify:section=intent -->\n<details><summary>📋 Acceptance criteria — 1 criterion</summary>\n\n- AC-1 [ui:/x] does a thing\n\n</details>\n<!-- /verify:section=intent -->`;
+  const aggregateRegionFixture = (media) => `<!-- verify:section=aggregate -->\n## ✅ Verified — x\n\n${media}\n\n<details><summary>Details</summary>\n\nmore\n\n</details>\n<!-- /verify:section=aggregate -->`;
+  const reportBodyFixture = (aggMedia) => `${authorNotesBeforeReport}${MARKER}\n\n${intentRegionFixture}\n\n${aggregateRegionFixture(aggMedia)}\n${END}`;
+  assert(foldCheck(reportBodyFixture(`${url}.mp4`)).ok, "an author's collapsed notes, a spec block, and the always-collapsed intent table before the report never hide the aggregate's own visible media — the #31209 false positive");
+  assert(!foldCheck(reportBodyFixture(`<details><summary>Details</summary>\n\n${url}.mp4\n\n</details>`)).ok, "media folded inside a plain <details> in the report's own aggregate region still fails");
   const one = splice("", "ui", "UI v1");
   assert(one.startsWith(MARKER), "a new body starts with the marker");
   assert(parseRegions(one).get("ui") === "UI v1", "a new region round-trips");
