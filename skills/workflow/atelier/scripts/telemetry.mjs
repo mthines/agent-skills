@@ -366,6 +366,7 @@ export function addStateGauge(ex, run, atNs) {
 		"atelier.stage.name": run.stageReached,
 		"atelier.run.state": stateOf(run),
 		"atelier.reason_bucket": bucket,
+		"atelier.pr.author": run.facts.author || null,
 		...(run.facts.smoke === true ? { "atelier.smoke": true } : {}),
 	}, "s");
 }
@@ -393,6 +394,7 @@ export function identity(run) {
 		"vcs.ref.head.revision": f.head_sha || null,
 		"vcs.ref.head.name": f.branch || null,
 		"atelier.pr.url": f.pr_url || null,
+		"atelier.pr.author": f.author || null,
 		"atelier.ticket.id": f.ticket_id || null,
 		"atelier.ticket.url": f.ticket_url || null,
 		"atelier.task.title": f.task_title || null,
@@ -478,8 +480,9 @@ export function toExporter(run, env, otlp) {
 	const smoke = run.facts.smoke === true ? { "atelier.smoke": true } : {};
 	const failed = run.outcome === "failed";
 	const lastReason = run.finish?.reason ?? run.lastDecision?.reason ?? "";
-	// The run counters also carry the duplicate mark, so a merge rate can leave duplicates out of its denominator.
-	const runLabels = { ...smoke, ...(run.duplicate ? { "atelier.run.duplicate": true } : {}) };
+	// The run counters also carry the duplicate mark, so a merge rate can leave duplicates out of its denominator,
+	// and the author, bounded by the repo's contributors (never a free-text reason, a PR URL, or a run id).
+	const runLabels = { ...smoke, ...(run.duplicate ? { "atelier.run.duplicate": true } : {}), ...(run.facts.author ? { "atelier.pr.author": run.facts.author } : {}) };
 	ex.spans.push({
 		traceId, spanId: rootId, name: "atelier.run", kind: 1,
 		startTimeUnixNano: String(run.startNs), endTimeUnixNano: String(run.endNs),
@@ -715,7 +718,7 @@ export const markPreflight = guarded(async ({ startNs, status, gaps = [], accept
 });
 
 /** state.mjs --next: the resumed run opens the stage it will run; the time since the last recorded decision was a human's. */
-export const markNext = guarded(async ({ stage, state, pr = null, runDir } = {}) => {
+export const markNext = guarded(async ({ stage, state, pr = null, author = null, runDir } = {}) => {
 	const dir = activeRunDir({ runDir });
 	if (!dir) return null;
 	const last = state?.stages?.[state.stage];
@@ -725,6 +728,7 @@ export const markNext = guarded(async ({ stage, state, pr = null, runDir } = {})
 		if (Number.isFinite(idle)) Object.assign(attrs, { "resume.idle_s": idle, "resume.after": last.decision, "resume.after_bucket": reasonBucket(last.reason) });
 	}
 	if (pr || state?.pr) appendRecord(dir, { t: "facts", pr: pr || state.pr });
+	if (author) appendRecord(dir, { t: "facts", facts: { author } });
 	appendRecord(dir, { t: "attr", target: "run", attrs });
 	if (stage && stage !== "stop" && STAGES.includes(stage)) appendRecord(dir, { t: "stage", name: stage });
 	await emitState(dir);
@@ -732,10 +736,11 @@ export const markNext = guarded(async ({ stage, state, pr = null, runDir } = {})
 });
 
 /** state.mjs --companions: Build's aw time ends; the after-Build checklist begins. */
-export const markCompanions = guarded(async ({ decision, tier, skipped = [], accepted = [], pr = null, runDir } = {}) => {
+export const markCompanions = guarded(async ({ decision, tier, skipped = [], accepted = [], pr = null, author = null, runDir } = {}) => {
 	const dir = activeRunDir({ runDir });
 	if (!dir) return null;
 	if (pr) appendRecord(dir, { t: "facts", pr });
+	if (author) appendRecord(dir, { t: "facts", facts: { author } });
 	appendRecord(dir, { t: "stage", name: "companions" });
 	const bag = { "companions.decision": decision, "companions.skipped": [...skipped].sort().join(",") || null, "companions.accepted": [...accepted].sort().join(",") || null, tier: tier || null };
 	appendRecord(dir, { t: "attr", target: "stage", attrs: bag });
@@ -780,7 +785,7 @@ export const markGate = guarded(async ({ result, contractOnly, early = false, pr
 });
 
 /** state.mjs --record: close the open stage with the decision; a decision that ends the run finishes and exports it. */
-export const markDecision = guarded(async ({ stage, decision, reason = "", head = null, pr = null, memory = null, cwd = process.cwd(), runDir } = {}, env = process.env) => {
+export const markDecision = guarded(async ({ stage, decision, reason = "", head = null, pr = null, author = null, memory = null, cwd = process.cwd(), runDir } = {}, env = process.env) => {
 	let dir = activeRunDir({ runDir });
 	if (!dir) {
 		// A record with no run (preflight skipped, or ATELIER_RUN_DIR unset in this shell) starts one here.
@@ -792,6 +797,7 @@ export const markDecision = guarded(async ({ stage, decision, reason = "", head 
 		await beginRun(dir, { ...host, ...(repo ? { repo } : {}), ...smokeFacts(env, repo), ...prf }, {}, env);
 	}
 	if (memory && Object.keys(memory).length) appendRecord(dir, { t: "memory", memory });
+	if (author) appendRecord(dir, { t: "facts", facts: { author } });
 	appendRecord(dir, { t: "decision", stage, decision, reason, sha: head, pr });
 	if (RUN_ENDING.has(decision) || (stage === "merge" && decision === "proceed")) return finishRun(dir, {}, env);
 	await emitState(dir, env);
@@ -1015,6 +1021,15 @@ async function selfTest() {
 			&& get(root, "atelier.stage.reached") === "ready" && get(root, "atelier.run.reason_bucket") === "ci_not_run_draft");
 		t("root splits active and waiting time", get(root, "atelier.run.wait_s") === 300 && get(root, "atelier.run.active_s") === 1300);
 		t("root carries VCS semconv and the PR", get(root, "vcs.repository.name") === "web" && get(root, "vcs.owner.name") === "acme" && get(root, "vcs.change.id") === "41" && get(root, "atelier.pr.url") === pr);
+		t("no author leaves the attribute off entirely, never a placeholder", get(root, "atelier.pr.author") === undefined);
+		const authored = toExporter({ ...run, facts: { ...run.facts, author: "octocat" } }, env, otlp);
+		const authoredRoot = authored.tracePayload().resourceSpans[0].scopeSpans[0].spans[0];
+		t("an author on run.facts rides on the root span", get(authoredRoot, "atelier.pr.author") === "octocat");
+		const authoredMetrics = authored.metricPayload().resourceMetrics[0].scopeMetrics[0].metrics;
+		const authoredAttrs = (n) => authoredMetrics.find((m) => m.name === n).sum.dataPoints.flatMap((p) => p.attributes);
+		const hasAuthor = (list) => list.some((x) => x.key === "atelier.pr.author" && x.value.stringValue === "octocat");
+		t("the author rides on both run counters and the state gauge", hasAuthor(authoredAttrs(RUN_COUNTER)) && hasAuthor(authoredAttrs(MERGED_COUNTER))
+			&& hasAuthor(authoredMetrics.find((m) => m.name === STATE_GAUGE).gauge.dataPoints[0].attributes));
 		t("root carries memory: lorekit, lessons used, expected decision events", get(root, "atelier.memory.lorekit") === "ok" && get(root, "atelier.memory.lessons_used") === 2 && get(root, "atelier.memory.decision_events") === 2);
 		t("a hold is not an error", root.status.code === 0 && spans.every((s) => s.status.code === 0));
 		const names = spans.map((s) => s.name);
@@ -1086,8 +1101,9 @@ async function selfTest() {
 		for (const k of ["ATELIER_OTLP_ENDPOINT", "PR_REVIEWER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_ENDPOINT"]) delete process.env[k]; // a test never reaches the host's backend
 		const first = await markPreflight({ startNs: nowNs(), status: "ok", gaps: [], model: "claude-opus-5-5", ticket: "AI-3112", task: "Fix the PR column" });
 		t("preflight begins a run in ATELIER_RUN_DIR and opens build", first === dir && readLedger(dir).at(-1).name === "build");
-		await markCompanions({ decision: "proceed", tier: "Lite", skipped: [], pr });
+		await markCompanions({ decision: "proceed", tier: "Lite", skipped: [], pr, author: "octocat" });
 		t("the PR is on the run as soon as --companions names it", buildRun(readLedger(dir)).facts.pr_url === pr);
+		t("markCompanions records the PR author too", buildRun(readLedger(dir)).facts.author === "octocat");
 		const none = await markDecision({ stage: "build", decision: "proceed", head: "abc1234", pr }, env);
 		t("a proceed does not end the run", none === null && !isFinished(readLedger(dir)));
 		const gaugeOf = (r) => r.body?.resourceMetrics?.[0]?.scopeMetrics?.[0]?.metrics?.find((m) => m.name === STATE_GAUGE)?.gauge?.dataPoints?.[0];
@@ -1120,6 +1136,11 @@ async function selfTest() {
 		const ra = (k) => root?.spans?.[0]?.attributes?.find((x) => x.key === k)?.value;
 		t("the root names the work: ticket, task, work.ref = the PR", ra("atelier.ticket.id")?.stringValue === "AI-3112" && ra("atelier.task.title")?.stringValue === "Fix the PR column"
 			&& ra("atelier.work.ref")?.stringValue === pr);
+		t("the author recorded at --companions rides to the merged run's own span", ra("atelier.pr.author")?.stringValue === "octocat");
+		const metricsBody = received.slice(base).find((r) => r.path === "/v1/metrics")?.body;
+		const metricAttrs = (name) => metricsBody?.resourceMetrics?.[0]?.scopeMetrics?.[0]?.metrics?.find((m) => m.name === name)?.sum?.dataPoints?.flatMap((p) => p.attributes) ?? [];
+		t("atelier.runs and atelier.prs.merged both carry the author as a label", [RUN_COUNTER, MERGED_COUNTER].every((name) =>
+			metricAttrs(name).some((x) => x.key === "atelier.pr.author" && x.value.stringValue === "octocat")));
 		t("ATELIER_SMOKE marks the exported run smoke, with its reason", ra("atelier.smoke")?.boolValue === true && ra("atelier.smoke_reason")?.stringValue === "env");
 		t("the summary file is written", JSON.parse(readFileSync(join(dir, SUMMARY_FILE), "utf8")).outcome === "merged");
 		const again = await finishRun(dir, {}, env);

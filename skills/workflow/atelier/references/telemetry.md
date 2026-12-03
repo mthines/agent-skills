@@ -38,6 +38,18 @@ The line is one constant, `DUPLICATE_MAX_ACTIVE_S` in `telemetry.mjs`, and a run
 pr-reviewer's root is `invoke_agent pr-reviewer` so AI SDLC Insights can list an Agent0 review as a session.
 Atelier always runs inside a harness session the Dash0 agent plugin already records, so a GenAI root would list every run as a second, zero-cost session; `atelier.run` under `agent-skills/atelier` stays queryable without that.
 
+## Why the author rides on the counters and the gauge, not only the trace
+
+A dashboard that breaks merged PRs and runs down by author needs the attribute on the metrics, not only on the span nobody aggregates by: a trace is read one run at a time, a metric is summed across all of them.
+A login is bounded by the repo's contributors, a handful to a few hundred, unlike the free-text reason, PR URL, or run id the counters already keep off (`rules/telemetry.md` says why): it never grows a series per run, so it is as safe a label as the repo name already on the state gauge.
+`state.mjs` resolves it once a PR is named, the same place `atelier.pr.url` already comes from, so no new command or model turn is spent on it.
+
+## Why the merge commit's author is the fallback, not a second attribute
+
+`gh pr view --json author` returns no login for a deleted account or some bot identities, and a dashboard panel that reads `atelier.pr.author` should still show someone for a PR that merged.
+The merge commit always has an author, GitHub's or plain git's, so it is read only once the PR is merged and its own author is still empty — never for an open PR, where no merge commit exists yet to ask.
+A separate `atelier.pr.author` and `atelier.merge.author` would double the group-by column a dashboard needs for the same question; one attribute, falling back once, keeps it one column.
+
 ## Why the counters look like pr-reviewer's
 
 `atelier.runs` and `atelier.prs.merged` reuse pr-reviewer's run-counter shape: CUMULATIVE, one series per run, a 0 baseline every 30 s backdated across the run, because `increase()` drops a DELTA point that has no earlier sample in its series.

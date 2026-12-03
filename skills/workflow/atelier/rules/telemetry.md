@@ -26,6 +26,7 @@ The scripts record it; [`scripts/telemetry.mjs`](../scripts/telemetry.mjs) is th
 | --- | --- |
 | run starts, `preflight` span, its new and accepted gaps; the work (`--ticket`, `--task`, branch, `origin` repo, the branch's open PR via `gh`) | `preflight.mjs` (begins the run; a run still open in the ledger is exported as `abandoned`, ending at its own last event — [Abandoned runs](#abandoned-runs)) |
 | the run's PR, as soon as any command names it (`--pr` URL, or a number resolved against `origin`) | `state.mjs --next` · `--companions` · `--record`, `merge-gate.mjs --pr` |
+| its author, the GitHub login `gh pr view --json author` returns, else — only once merged, when the PR's own author still has none — the merge commit's (`gh api repos/.../commits/<sha>`) | `state.mjs --next` · `--companions` · `--record` |
 | the next stage opens on a resume; the human wait since the last hold | `state.mjs --next` |
 | `build` ends, `companions` starts; tier, skipped and accepted companions | `state.mjs --companions` |
 | a finished after-Build checklist step | `state.mjs --checkpoint` |
@@ -109,7 +110,7 @@ Every attribute and metric name below is a dashboard contract: renaming one empt
 | `atelier.stage <name>` | `preflight` · `setup` (a resume before `--next`) · `build` · `companions` · `ready` · `merge`; `atelier.stage.name`, `.decision`, `.reason`, `.reason_bucket`, `.recorded_as` (the state-machine stage when it differs); ERROR only on `failed` |
 | `atelier.wait <kind>` | child of its stage; `atelier.wait.kind`, `atelier.wait.exit_code` |
 | `atelier.outcome` | its own trace; `atelier.outcome` (`clean` · `reverted` · `hotfixed`), `atelier.outcome.previous`, `atelier.outcome.evidence_count`, `atelier.merge_sha` |
-| every span | `vcs.repository.name`, `vcs.owner.name`, `vcs.repository.url.full`, `vcs.change.id` (PR number), `vcs.ref.head.revision`, `vcs.ref.head.name` (branch at preflight), `atelier.pr.url`, `atelier.ticket.id`, `atelier.ticket.url`, `atelier.task.title` (≤ 120 chars), `atelier.work.ref`, `atelier.run.id`, `atelier.harness`, `gen_ai.request.model`, `atelier.smoke`, `atelier.smoke_reason` |
+| every span | `vcs.repository.name`, `vcs.owner.name`, `vcs.repository.url.full`, `vcs.change.id` (PR number), `vcs.ref.head.revision`, `vcs.ref.head.name` (branch at preflight), `atelier.pr.url`, `atelier.pr.author` (the PR's GitHub login, else the merge commit's author), `atelier.ticket.id`, `atelier.ticket.url`, `atelier.task.title` (≤ 120 chars), `atelier.work.ref`, `atelier.run.id`, `atelier.harness`, `gen_ai.request.model`, `atelier.smoke`, `atelier.smoke_reason` |
 
 `atelier.work.ref` is never empty: the PR URL, else the ticket URL, else the ticket id, else `<owner>/<repo>@<branch>`, else `unknown`; show it as a table's identifying column.
 
@@ -117,9 +118,9 @@ Every attribute and metric name below is a dashboard contract: renaming one empt
 
 | Metric | Type | Attributes |
 | --- | --- | --- |
-| `atelier.runs` | CUMULATIVE sum, one series per run (`service.instance.id` = trace id), 0 baseline every 30 s | `atelier.run.outcome`, `atelier.smoke`, `atelier.run.duplicate` |
-| `atelier.prs.merged` | same shape, final value 1 when merged | `atelier.smoke`, `atelier.run.duplicate` |
-| `atelier.run.state` | GAUGE, seconds: epoch time of the transition; one series per run and state | `atelier.run.id`, `atelier.work.ref`, `vcs.repository.name`, `atelier.stage.name`, `atelier.run.state` (`active` · `waiting_ci` · `waiting_review` · `waiting_human` · `waiting_other` · then the six outcomes), `atelier.reason_bucket` (ended runs), `atelier.smoke` |
+| `atelier.runs` | CUMULATIVE sum, one series per run (`service.instance.id` = trace id), 0 baseline every 30 s | `atelier.run.outcome`, `atelier.smoke`, `atelier.run.duplicate`, `atelier.pr.author` (once known) |
+| `atelier.prs.merged` | same shape, final value 1 when merged | `atelier.smoke`, `atelier.run.duplicate`, `atelier.pr.author` (once known) |
+| `atelier.run.state` | GAUGE, seconds: epoch time of the transition; one series per run and state | `atelier.run.id`, `atelier.work.ref`, `vcs.repository.name`, `atelier.stage.name`, `atelier.run.state` (`active` · `waiting_ci` · `waiting_review` · `waiting_human` · `waiting_other` · then the six outcomes), `atelier.reason_bucket` (ended runs), `atelier.pr.author` (once known), `atelier.smoke` |
 | `deployment.rollout.state` | GAUGE, seconds, from `deployment-verify` (service `deployment-verify`): epoch time of the rollout's last transition; keyed by `atelier.work.ref` (the run's PR URL) | `deployment.phase`, `deployment.step`, `deployment.outcome`, `deployment.env`, `atelier.smoke` |
 | `atelier.outcomes` | CUMULATIVE sum, 0 then 1 per outcome change | `atelier.outcome`, `atelier.smoke` |
 | `atelier.stage.duration` | DELTA histogram, seconds | `atelier.stage.name`, `atelier.stage.decision`, `atelier.smoke` |
@@ -203,6 +204,11 @@ GROUP BY t, outcome ORDER BY t
 -- merged PRs (run over the week you want)
 SELECT uniqExact(span_attributes['atelier.pr.url']) AS merged FROM spans
 WHERE resource_attributes['service.name'] = 'atelier' AND name = 'atelier.run' AND span_attributes['atelier.run.outcome'] = 'merged' AND span_attributes['atelier.smoke'] != 'true'
+
+-- runs and merged PRs by author (an absent attribute, a PR whose own author and merge commit both had none, groups under '')
+SELECT span_attributes['atelier.pr.author'] AS author, countIf(span_attributes['atelier.run.outcome'] = 'merged') AS merged, count() AS runs
+FROM spans WHERE resource_attributes['service.name'] = 'atelier' AND name = 'atelier.run' AND span_attributes['atelier.smoke'] != 'true'
+GROUP BY author ORDER BY merged DESC
 
 -- time per stage (avg and max; percentiles: the dashboard's atelier.stage.duration panels)
 SELECT span_attributes['atelier.stage.name'] AS stage, count() AS n, avg(duration) / 1e9 AS avg_s, max(duration) / 1e9 AS max_s
