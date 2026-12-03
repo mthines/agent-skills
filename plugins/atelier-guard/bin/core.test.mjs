@@ -136,6 +136,16 @@ t("bashDecision: a bare-number gate pass covers a full-URL merge of the same PR"
 	t("reproduction: the session's current PR now tracks 42, not the stale URL for 41", marker.pr === "42");
 	t("reproduction: gh pr merge 42 (bare, zero gate calls for 42) is denied — the exact leak pr-reviewer found", /merge-gate\.mjs/.test(bashDecision({ command: "gh pr merge 42 --squash", threads: CLEAR, marker })?.reason ?? ""));
 }
+// Cross-repo collision (the pr-reviewer finding on the second fix): comparing bare PR numbers alone let a
+// gate pass for repo-a's PR #41 unlock merging repo-b's PR #41 in the same session, since both reduced to
+// the same number. Two full URLs for the same number in different repos must never match.
+const UOther = "https://github.com/other-org/other-repo/pull/41";
+t("bashDecision: a gate pass for one repo's PR never covers another repo's PR with the same number", /merge-gate\.mjs/.test(bashDecision({ command: `gh pr merge ${UOther}`, threads: CLEAR, marker: { gatePassedFor: U } })?.reason ?? ""));
+t("bashDecision: same repo, same number, still passes (the baseline this guards)", bashDecision({ command: `gh pr merge ${U}`, threads: CLEAR, marker: { gatePassedFor: U } }) === null);
+// A bare number on either side carries no repo at all, so it is read as the session's own repo (the same
+// assumption every bare gh pr merge <n> already makes against cwd's origin) — this is not a regression of
+// the bare-number support, only a guard against two *full URLs* disagreeing on repo.
+t("bashDecision: a bare-number merge still matches a full-URL pass for the matching number (no repo to compare)", bashDecision({ command: "gh pr merge 41", threads: CLEAR, marker: { gatePassedFor: U } }) === null);
 
 // noteBashCall / noteBashResult
 {

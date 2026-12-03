@@ -118,13 +118,28 @@ export function prFromPrompt(text) {
 	return m ? m[1] : null;
 }
 
-// The PR number alone, from either form `prTarget`/`gatePassedFor` can hold (a full URL or a bare number),
-// so a gate call that named one form and a merge command that named the other still compare equal — the
-// identity that matters here is the PR, not which way it was spelled. `null` for anything else (unset).
-function prNumberOf(ref) {
+// The identity of either form `prTarget`/`gatePassedFor` can hold: a full URL carries its own owner/repo
+// and number, a bare number carries only a number (it names no repo — the same thing already true of a
+// bare `gh pr merge <n>` or `--pr <n>`, which only means something against the session's own checkout).
+// `{ repo, number }`, `repo` null when the ref carried none; `number` null when the ref is unparseable.
+function prIdentityOf(ref) {
 	const s = String(ref || "");
-	const m = s.match(/\/pull\/(\d+)$/) || s.match(/^#?(\d+)$/);
-	return m ? m[1] : null;
+	const url = s.match(/\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)$/);
+	if (url) return { repo: url[1], number: url[2] };
+	const bare = s.match(/^#?(\d+)$/);
+	return { repo: null, number: bare ? bare[1] : null };
+}
+
+// Two PR references name the same PR: never on a differing number, and never when both carry a repo and
+// the repos differ. A bare number on either side names no repo, so it is read as the session's own repo —
+// the reviewer's finding was that comparing numbers alone let PR #41 in one repo pass for PR #41 in
+// another; full URLs for two different repos must never be read as the same PR just because the numbers match.
+function samePr(a, b) {
+	const ia = prIdentityOf(a);
+	const ib = prIdentityOf(b);
+	if (!ia.number || !ib.number || ia.number !== ib.number) return false;
+	if (ia.repo && ib.repo && ia.repo !== ib.repo) return false;
+	return true;
 }
 
 // What a Bash/shell command does that the guard denies: "merge", "ready-proceed", or null.
@@ -294,9 +309,7 @@ export function bashDecision({ command, threads, marker = null }) {
 	if (kind === "merge") {
 		const pr = prTarget(command) ?? marker?.pr ?? null;
 		const passedFor = marker?.gatePassedFor ?? null;
-		const prNum = prNumberOf(pr);
-		const passedNum = prNumberOf(passedFor);
-		if (!prNum || !passedNum || prNum !== passedNum) {
+		if (!pr || !passedFor || !samePr(pr, passedFor)) {
 			return {
 				what: "Merging",
 				reason: `${GATE_RULE} This session has not seen a real merge-gate.mjs --pr <pr> call print MERGE_GATE: pass for ${pr ?? "this PR"} (or the last one for it refused, or it was a different PR). Run it on the live head of ${pr ?? "this PR"}, follow its how-to when it refuses — never \"ship it\" or a manual check in its place — and merge only once it passes for this exact PR.`,
