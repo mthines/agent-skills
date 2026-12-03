@@ -23,6 +23,7 @@ A **one-way door** is one of three tiers. The gate decides it from the file list
 | **irreversible** | A destructive migration or data rewrite, data deletion, a breaking public API/schema change, an auth/billing/permissions change, or a removed/reshaped route. | Needs a human's recorded [`--human-verified`](#human-verified) approval before the merge, whatever flag it also carries — a flag alone is never enough. |
 
 Mechanical signals only ever raise the tier; when more than one fires, the strictest wins.
+A changed auth/billing/permissions *code path* behind a declared flag reads as flag-contained instead; a migration/data file on the same path, or any match with no declared flag, still reads as irreversible (`scripts/merge-gate.mjs`'s own comments, [`../references/design.md`](../references/design.md)).
 
 ## Large two-way doors
 
@@ -65,7 +66,7 @@ flag_policy:
   always_flag: [...]
   migration_globs: [...]        # graded by content (classifyMigration() in merge-gate.mjs)
   one_way_globs: [...]          # schema/API-contract paths, always irreversible
-  billing_auth_globs: [...]     # always irreversible
+  billing_auth_globs: [...]     # irreversible, unless a declared flag gates a code path (not a migration/data file)
   outward_globs: [...]          # ships flag-off for free, flip needs a human
   redirect_globs: [...]
   api_route_globs: [...]

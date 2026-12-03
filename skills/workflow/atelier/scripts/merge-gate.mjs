@@ -300,14 +300,30 @@ export const DEFAULT_MIGRATION_GLOBS = ["**/migrations/**", "**/migrate/**", "**
 // not a browser that gets a 404 page, so losing one is its own trigger, never folded into "removed route".
 export const DEFAULT_REDIRECT_GLOBS = ["**/next.config.*", "**/vercel.json", "**/_redirects", "**/redirects.json", "**/netlify.toml"];
 export const DEFAULT_API_ROUTE_GLOBS = ["**/api/**/route.{ts,js,mjs,jsx,tsx}", "**/pages/api/**", "**/app/api/**"];
-// Auth, billing, and permission paths (rules/flag-policy.md § The one-way tiers): always `one-way-irreversible`,
-// the same reasoning as the schema globs above — a flag can hide the code path, but an auth check that already
-// ran, a charge that already went through, or a permission already granted is not undone by flipping it back off.
+// Auth, billing, and permission paths (rules/flag-policy.md § The one-way tiers): `one-way-irreversible` by
+// default, the same reasoning as the schema globs above — a flag can hide the code path, but an auth check
+// that already ran, a charge that already went through, or a permission already granted is not undone by
+// flipping it back off. A changed *code path* here is the one narrow exception (flagTriggers' billingAuth
+// block, below): fully behind a declared flag, nothing in it runs at all until a human flips that flag on, so
+// it is contained the same way an additive migration is — the flag-off merge itself does nothing irreversible.
+// Never downgraded, whatever the flag says, because nothing mechanical tells them apart from a code path that
+// merely touches these directories: a migration or raw-data file under one of these globs (also matched by
+// `migrationGlobs`, or whose extension is not an ordinary source-code one — DATA_EXT_RE below), and anything
+// matched with no declared flag at all — "signals only upgrade, never downgrade" (rules/flag-policy.md § The
+// one-way tiers) means the glob match's default stays the strictest reading, not a guess that a non-code file
+// is safe to contain.
 // Deliberately no generic "billing" glob: "billing" is a common, ordinary-sounding path segment (this very
 // file's own self-tests use `src/app/billing/page.tsx` as a plain route fixture), so a bare `**/billing/**`
 // would false-positive on routine route and page changes far more often than it would catch a real charge or
 // entitlement path. `**/payments/**` and the more specific entries below name the risk without that collision.
 export const DEFAULT_BILLING_AUTH_GLOBS = ["**/payments/**", "**/permissions/**", "**/rbac/**", "**/entitlements/**", "**/auth/**"];
+// A billing/auth path is contained only when it also reads as source code: anything else — a migration (this
+// file's own migrationGlobs), or any extension that is not an ordinary source-code one (.sql, .yml, .yaml,
+// .json, .csv, .toml, no extension at all, …) — is permission-grant data, role/entitlement data, or billing
+// config/pricing: it takes effect on deploy the moment the file lands, with no runtime check a flag could
+// gate, so a flag cannot contain it. The default stays the conservative "not code" reading for an extension
+// this list does not recognize, same as `classifyMigration`'s "unknown" never guessing additive.
+const CODE_EXT_RE = /\.(mjs|cjs|jsx?|tsx?|py|rb|go|java|kt|kts|rs|php|cs|scala)$/i;
 // Outward side effects (rules/flag-policy.md § The one-way tiers): an email, a webhook, or data written to
 // another service, where the flag-off merge is as safe as any two-way door but the flip itself needs a human
 // to have looked, because a bad rollout here cannot be un-sent. A repo whose own paths do not match this
@@ -475,7 +491,7 @@ function tagMeta(hits, meta) {
 	return hits;
 }
 
-export function flagTriggers({ files, matched, stats, policy = DEFAULT_FLAG_POLICY, oneWayMarker = null, repoDir = null }) {
+export function flagTriggers({ files, matched, stats, policy = DEFAULT_FLAG_POLICY, oneWayMarker = null, repoDir = null, hasFlag = false }) {
 	const any = (p, globs) => globs.map(globToRegExp).some((re) => re.test(p));
 	const hits = [];
 	const tiers = [];
@@ -495,8 +511,15 @@ export function flagTriggers({ files, matched, stats, policy = DEFAULT_FLAG_POLI
 	}
 	const always = files.filter((p) => any(p, policy.alwaysFlag));
 	if (always.length) push(`${always[0]} is on the repo's always-flag list${always.length > 1 ? ` (+${always.length - 1} more)` : ""}`, "two-way");
+	// A billing/auth code path contained entirely behind a declared flag reads as one-way-flag-contained,
+	// same as an additive migration; a migration/data file under the same globs, or any match with no
+	// declared flag, keeps the old always-irreversible reading — CODE_EXT_RE's comment above explains why.
 	const billingAuth = files.filter((p) => any(p, policy.billingAuthGlobs));
-	if (billingAuth.length) push(`${billingAuth[0]} is an auth, billing, or permissions path — irreversible whatever the flag says${billingAuth.length > 1 ? ` (+${billingAuth.length - 1} more)` : ""}`, "one-way-irreversible");
+	const billingAuthData = billingAuth.filter((p) => any(p, policy.migrationGlobs) || !CODE_EXT_RE.test(p));
+	const billingAuthCode = billingAuth.filter((p) => !billingAuthData.includes(p));
+	if (billingAuthData.length) push(`${billingAuthData[0]} is billing/auth data, config, or a migration file — irreversible whatever the flag says${billingAuthData.length > 1 ? ` (+${billingAuthData.length - 1} more)` : ""}`, "one-way-irreversible");
+	if (billingAuthCode.length && hasFlag) push(`${billingAuthCode[0]} is an auth, billing, or permissions code path behind a declared flag — flag-contained${billingAuthCode.length > 1 ? ` (+${billingAuthCode.length - 1} more)` : ""}`, "one-way-flag-contained");
+	else if (billingAuthCode.length) push(`${billingAuthCode[0]} is an auth, billing, or permissions path — irreversible with no declared flag${billingAuthCode.length > 1 ? ` (+${billingAuthCode.length - 1} more)` : ""}`, "one-way-irreversible");
 	const oneWay = files.filter((p) => any(p, policy.oneWayGlobs));
 	if (oneWay.length) push(`${oneWay[0]} is a one-way-door path (schema or API contract) — another service may already have read it${oneWay.length > 1 ? ` (+${oneWay.length - 1} more)` : ""}`, "one-way-irreversible");
 	const outward = files.filter((p) => any(p, policy.outwardGlobs));
@@ -960,7 +983,7 @@ export async function gate({ files, body, surfaceJson, surfaceFile, repoDir = pr
 	// Computed for every diff, not only a user-visible one: a migration or an always-flag path is a one-way
 	// door whether or not it also touches a pixel (flagTriggers' own comment; rules/flag-policy.md § Two-way and one-way doors).
 	const oneWayMarker = parseOneWay(body);
-	const triggers = flagTriggers({ files, matched: ui.matched, stats, policy, oneWayMarker, repoDir });
+	const triggers = flagTriggers({ files, matched: ui.matched, stats, policy, oneWayMarker, repoDir, hasFlag: contract.has });
 	const noFlag = parseNoFlag(body);
 	// Only ever at the full gate, where a head to judge freshness against exists; the early gate (right after
 	// Build) runs before anyone could have verified anything by hand. Read for a non-UI diff too, now that a
@@ -1540,6 +1563,17 @@ async function selfTest() {
 	// irreversible; the outward-glob paths, with no author marker, ship flag-off for free, same as a two-way door.
 	r = await gate({ files: ["src/permissions/grantAdmin.ts"], body: "no contract", repoDir: empty, stats: stats({ "src/permissions/grantAdmin.ts": ["MODIFIED", 10, 2] }) });
 	t("a permissions path is always irreversible, whatever class or flag the author gives it", r.decision === "refuse" && r.door?.tier === "one-way-irreversible" && /auth, billing, or permissions path/.test(r.reason), r.reason);
+	// Flag-contained carve-out (rules/flag-policy.md § The one-way tiers): a changed auth/billing/permissions
+	// *code path* fully behind a declared flag is flag-contained, the same concession classifyMigration makes
+	// for an additive migration — but only a declared flag ever moves it off irreversible, never a guess.
+	r = await gate({ files: ["src/permissions/grantAdmin.ts"], body: FLAG_BODY, repoDir: empty, stats: stats({ "src/permissions/grantAdmin.ts": ["MODIFIED", 10, 2] }) });
+	t("an auth/billing code path behind a declared flag is flag-contained, not irreversible", r.decision === "pass" && r.flag === "newHeader" && r.door?.tier === "one-way-flag-contained" && /behind a declared flag — flag-contained/.test(r.flag_triggers?.[0]), JSON.stringify(r));
+	r = await gate({ files: ["src/permissions/grantAdmin.ts"], body: "no contract", repoDir: empty, stats: stats({ "src/permissions/grantAdmin.ts": ["MODIFIED", 10, 2] }) });
+	t("…but the same code path with no declared flag stays irreversible — the glob match never relaxes on its own", r.decision === "refuse" && r.door?.tier === "one-way-irreversible" && /irreversible with no declared flag/.test(r.reason), r.reason);
+	r = await gate({ files: ["src/permissions/grants.sql"], body: FLAG_BODY, repoDir: empty, stats: stats({ "src/permissions/grants.sql": ["MODIFIED", 10, 2] }) });
+	t("…and a migration/data file under the same auth/billing path stays irreversible even behind a declared flag — a flag cannot contain data that takes effect on deploy", r.decision === "refuse" && r.door?.tier === "one-way-irreversible" && /billing\/auth data, config, or a migration file/.test(r.reason), JSON.stringify(r));
+	r = await gate({ files: ["src/entitlements/roles.yml"], body: FLAG_BODY, repoDir: empty, stats: stats({ "src/entitlements/roles.yml": ["MODIFIED", 10, 2] }) });
+	t("…a non-migration data/config extension under an auth/billing path is the same: role/entitlement data stays irreversible behind a flag too", r.decision === "refuse" && r.door?.tier === "one-way-irreversible" && /billing\/auth data, config, or a migration file/.test(r.reason), JSON.stringify(r));
 	r = await gate({ files: ["src/emails/sendWelcome.ts"], body: "no contract", repoDir: empty, stats: stats({ "src/emails/sendWelcome.ts": ["MODIFIED", 10, 2] }) });
 	t("a mechanical outward-glob path (an email sender), with no marker and no flag, ships flag-off for free — nothing here is harder to revert than an ordinary merge", r.decision === "pass" && r.door?.tier === "one-way-outward" && /ships flag-off/.test(r.reason), JSON.stringify(r));
 	r = await gate({ files: [HDR, "src/emails/sendWelcome.ts"], body: "no contract", repoDir: empty, stats: stats({ [HDR]: ["MODIFIED", 3, 2], "src/emails/sendWelcome.ts": ["MODIFIED", 10, 2] }) });
