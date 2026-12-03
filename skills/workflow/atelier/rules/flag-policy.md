@@ -11,6 +11,19 @@ A change that has nothing to roll out does not need one, and a registry full of 
 Whether a change needs one comes down to one question: can a plain `git revert` fully undo it, with nothing left over?
 **Why:** [`../references/design.md` § The merge gate](../references/design.md#the-merge-gate).
 
+## Contents
+
+- [Two-way and one-way doors](#two-way-and-one-way-doors)
+- [Author-declared one-way doors](#author-declared-one-way-doors)
+- [Large two-way doors](#large-two-way-doors)
+- [Hard triggers](#hard-triggers)
+- [The no-flag marker](#the-no-flag-marker)
+- [What a no-flag change still needs](#what-a-no-flag-change-still-needs)
+- [`merge.yml`](#mergeyml)
+- [Human-verified](#human-verified)
+- [Explain the door decision](#explain-the-door-decision)
+- [Never](#never)
+
 ## Two-way and one-way doors
 
 A **two-way door** is undone by a plain revert with nothing left over: a dropdown's items go back to their old order, a label goes back to its old text, a refactor's output is unchanged either way.
@@ -19,19 +32,59 @@ It ships autonomously once tests and visual/UI verification pass, with no flag: 
 A **one-way door** is hard to reverse, or has consequences on revert, whatever a plain `git revert` does to the source: the rows a migration already wrote stay written; a contract another service already read stays read; data already deleted, or an email, webhook, or other externally persisted effect already sent, cannot be called back by reverting a commit.
 It ships only conditionally: behind a feature flag and/or with a human's recorded approval, never on the author's word alone.
 
-The gate decides the door with two checks, and either one landing on "one-way" is final — an author's word can only add caution, never remove it:
+The gate decides the door with three checks, and any one landing on "one-way" is final — an author's word can only add caution, never remove it:
 
-1. **The author's marker.** The no-flag marker below is the author's claim that this is a two-way door; a flag or before/after contract is the claim (or the fact) that it is a one-way one.
+1. **The author's own one-way marker.** `<!-- atelier:one-way — <why> -->` (below) is the author's word that this is a one-way door even though no mechanical signal would have caught it — an external side effect a file list cannot see.
 2. **Mechanical signals.** The gate counts these itself, from the PR's file list, and the author cannot override them (below). A migration, a schema or contract file, an always-flag path, or a removed route is a one-way door whether or not the author's marker says otherwise, and whether or not the diff touches a UI file at all — a backend-only migration is not "user-visible" by `is-ui-diff.mjs`'s pixel test, but it is still a one-way door by this one.
+3. **The no-flag marker's absence.** The no-flag marker below is the author's claim that this is a two-way door; a flag or before/after contract is the claim (or the fact) that it is a one-way one.
 
 ```text
 ✗ a migration file, marked <!-- atelier:no-flag — refactor: … --> → the marker passes it            # the label is not the proof
 ✓ a migration file, marked <!-- atelier:no-flag — refactor: … --> → the mechanical signal still refuses it
 ✗ a dropdown reorder refused because "reorder" is not one of the six example classes                 # dash0hq/dash0#31239
 ✓ a dropdown reorder passes: the class documents a two-way door, it is not a closed enum
+✗ a job marked <!-- atelier:one-way — writes billing emails --> AND <!-- atelier:no-flag — internal: … -->  → the no-flag class wins
+✓ the one-way marker is a hard trigger too — it is checked first, so the no-flag class is never even read
 ```
 
 Reversibility, not file type, decides the door: most everyday two-way-door changes happen to be UI (copy, style, a reorder), and most everyday one-way-door changes happen to touch a database or a contract file, but either kind can show up anywhere in the diff.
+
+## Author-declared one-way doors
+
+A mechanical signal only ever catches a *file pattern*; some one-way doors have no file pattern to catch at all — a job that writes to an external billing provider, a one-off backfill, a third-party API call with side effects, none of which show up as a migration or a route change in the PR's file list.
+For these, the author declares the door directly:
+
+```text
+<!-- atelier:one-way — <why> -->
+```
+
+The reason is required, same as the no-flag marker's; a marker with no reason still refuses, naming that as the problem rather than silently passing or silently refusing for an unrelated reason.
+It behaves exactly like any other hard trigger in [Hard triggers](#hard-triggers) below: it runs on every diff (UI or not, before `is-ui-diff.mjs` is even asked), it needs a flag and a flag contract or a human's recorded approval, and a `<!-- atelier:no-flag -->` marker on the same PR is never read — the gate checks the hard-trigger list first, so the two-way class is not merely outvoted, it is never reached.
+
+```text
+✓ <!-- atelier:one-way — writes invoice emails to the billing provider; cannot be recalled once sent -->
+✗ <!-- atelier:one-way -->                                            # no reason: refuses, naming the missing reason
+```
+
+## Large two-way doors
+
+A size trigger (below) is a blast-radius check, not a reversibility one: a diff that is honestly two-way but large still deserves more scrutiny than the author's word alone, by default.
+Unlike every other hard trigger, a size-only hit (no migration, no removed route, no always-flag path, no marker — nothing else wrong) clears with real evidence instead of a flag:
+
+| Evidence | Clears it when |
+| --- | --- |
+| A `deployment-verify:v1` contract with no `flag` (a before/after contract) | its `root_spans` name at least one span — the gate does not verify the span is actually exercised at runtime, only that the contract names one instead of being filled in empty just to pass this check |
+| A fresh [human-verified](#human-verified) signal | the same signal that already bypasses every other trigger, since a person who tested the change directly already looked at its size |
+
+Neither → the size trigger stands and forces the flag path, exactly as before this section existed.
+A one-way-door trigger (a migration, a removed route, the author's own marker, `require_flag: always`) is never cleared this way: reversibility is not a question evidence about one deploy can answer, only size is.
+
+```text
+✗ a 300-line two-way reorder, no contract, no human-verified → still needs a flag              # unchanged
+✓ a 300-line two-way reorder + a before/after contract naming the span it touches → no flag needed
+✓ a 300-line two-way reorder + Mads's human-verified signal at the current head → no flag needed
+✗ a 300-line two-way reorder + a before/after contract with an empty root_spans list           # names nothing touched
+```
 
 ## Hard triggers
 
@@ -41,15 +94,37 @@ When one hits, the change needs a flag and a flag contract (or a human's recorde
 | Trigger | Hits when | Default | `merge.yml` key |
 | --- | --- | --- | --- |
 | New route | a file the PR adds, renames, or copies into a route glob (a moved page is a new URL) | `**/app/**/page.{tsx,ts,jsx,js}`, `**/pages/**` | `route_globs` (replaces the list) |
-| Removed route | a file the PR deletes that matches a route glob | (same list as above) | `route_globs` |
+| Removed route | precise cases below | (same list as above) | `route_globs`, `redirect_globs` |
+| API route removed | an API route handler is deleted or renamed | `**/api/**/route.{ts,js,mjs,jsx,tsx}`, `**/pages/api/**`, `**/app/api/**` | `api_route_globs` (replaces the list) |
 | Always-flag path | any changed file matches a glob | none | `always_flag` |
 | One-way-door path | any changed file matches a migration, schema, or API-contract glob | `**/migrations/**`, `**/migrate/**`, `**/*.sql`, `**/schema.prisma`, `**/*.proto`, `**/openapi*.yaml`, `**/openapi*.yml`, `**/openapi*.json`, `**/*.graphql`, `**/*.gql` | `one_way_globs` (replaces the list) |
-| Large diff | added plus deleted lines in the diff's UI files exceed the limit | 150 | `max_unflagged_lines` |
-| Many new files | the PR adds more UI files than the limit | 2 | `max_new_ui_files` |
+| Author-declared one-way door | `<!-- atelier:one-way — <why> -->` is in the PR body ([above](#author-declared-one-way-doors)) | — | — |
+| Large diff | added plus deleted lines in the diff's UI files exceed the limit — [bypassable](#large-two-way-doors) | 150 | `max_unflagged_lines` |
+| Many new files | the PR adds more UI files than the limit — [bypassable](#large-two-way-doors) | 2 | `max_new_ui_files` |
 
-A removed route is its own one-way door: the page is gone for whoever already followed its last link, bookmark, or search result, which a revert of the source does not undo for them.
-The size triggers are the blast-radius check: a change this large still needs the flag path (or a human's recorded approval) even when it is honestly a two-way door, because at that size "a plain revert undoes it" deserves more scrutiny than the author's word alone.
-The UI files the size triggers count are the ones `is-ui-diff.mjs` matches, so tests and the `exclude` globs in `.agents/aw/ui.yml` never count; the route, always-flag, and one-way-door globs look at every changed file, UI or not.
+### Removed route, precisely
+
+A route change is a one-way door only in these mechanical cases; everything else is a normal two-way-door change, however the file moved:
+
+| Case | Hits when | Does not hit when |
+| --- | --- | --- |
+| (a) Deleted or renamed, no redirect | a route-glob file is deleted, or renamed/moved, and the PR touches no file matching `redirect_globs` (`next.config.*`, `vercel.json`, `_redirects`, `redirects.json`, `netlify.toml` by default) | the PR adds a redirect for it — the gate reads only that a redirect-config file was touched, never what it says |
+| (b) Dynamic segment reshaped | a renamed route-glob file's bracketed segments change (`/checks/[id]/page.tsx` → `/checks/[slug]/page.tsx`) — same segment count and names, different order, or vice versa, all count | the segment names and order are unchanged, even across an unrelated directory move |
+| (c) API route removed | an `api_route_globs` file is deleted or renamed | its own row above, never folded into "removed route": an API route's callers are programs, not a browser that gets a 404 page |
+| (d) Public URL param removed | **not mechanically detected.** A query or URL-state parameter change needs the diff's content, not its file list, so the gate cannot catch it; a repo names its public params in `flag_policy.public_url_params` so a human or Intake can check a removal against that list by hand | an internal URL-state param not on that list — the gate has no way to tell the two apart on its own, which is exactly why this case stays a documented limit rather than a guess |
+
+A route that is only **added** never counts as removed, whatever else changed in the same diff; a route the PR renames or moves without a redirect is one-way under case (a) even though it was also, separately, counted as a new route above — the two triggers are independent and both can fire on one file.
+
+```text
+✗ a page deleted, no redirect anywhere in the diff → passes as "just cleanup"
+✓ a page deleted, no redirect anywhere in the diff → refuse: removed route, no redirect added in this PR
+✗ /checks/[id] renamed to /checks/[slug], with a redirect in next.config.js → passes because a redirect exists
+✓ /checks/[id] renamed to /checks/[slug], with a redirect → still refuses: the segment NAME changed, which breaks anyone who built a link or saved search using [id], a redirect from the path alone does not fix that
+✓ a page moved to a new directory, same file name, same segments → passes: no case above hits
+```
+
+The size triggers are the blast-radius check: a change this large still needs the flag path (or a human's recorded approval, or the evidence in [Large two-way doors](#large-two-way-doors)) even when it is honestly a two-way door, because at that size "a plain revert undoes it" deserves more scrutiny than the author's word alone.
+The UI files the size triggers count are the ones `is-ui-diff.mjs` matches, so tests and the `exclude` globs in `.agents/aw/ui.yml` never count; every other trigger in this table looks at every changed file, UI or not.
 When the gate cannot count (no file list, a file missing from it, or a file with no change type) it refuses a marker instead of guessing: an unknown size is never a small one.
 A rename adds no code, so it does not count toward the new-file limit; a copy does.
 
@@ -107,6 +182,9 @@ flag_policy:
   route_globs: ["components/ui/src/app/**/page.tsx"]   # replaces the default list
   always_flag: ["components/ui/src/**/navigation/**", "components/ui/src/**/onboarding/**"]
   one_way_globs: ["db/migrations/**", "**/*.sql", "schemas/**"]   # replaces the default migration/schema/contract list
+  redirect_globs: ["next.config.ts", "config/redirects.yml"]   # replaces the default redirect-config file list
+  api_route_globs: ["services/api/src/routes/**"]   # replaces the default API-route-handler list
+  public_url_params: ["sort", "filter", "page"]   # query/URL-state params a human or Intake checks a removal against (rules/flag-policy.md § Removed route, case d) — read by nothing mechanically, a declared answer only
   classes: [bugfix, copy, style, a11y, refactor, internal, already-flagged]   # restores the closed list; omit this key to leave the class open
   require_flag: always                                  # every user-visible diff needs a flag, as before this policy
 ```
@@ -158,6 +236,24 @@ Clear a signal that no longer applies (the diff changed enough that the old note
 
 ```bash
 node "$S" --human-verified --clear --body-file state.md > next.md && node "$S" --upsert --pr <pr-url> --body-file next.md
+```
+
+## Explain the door decision
+
+`gate()`'s JSON carries a `door` field — `{ tier: "two-way" | "one-way" | "n/a", why: "<the gate's own reason>" }` — read off the contract half's own verdict before CI, threads, or proof can touch it, so it names the actual deciding rule, not a guess:
+
+```text
+two-way: no flag (reorder): reorder and reword the settings dropdown, a plain revert undoes it; no deploy verify runs here: nothing watches this change after the merge
+one-way: user-visible diff, the deployment-verify:v1 contract names no flag; a flag is required: the atelier:one-way marker gives no reason
+n/a: not user-visible — no UI file in the diff
+```
+
+Put this line in the PR description and the atelier state comment so a reader sees why a change shipped the way it did, not only that it did ([`intake.md`](./intake.md) writes it for an existing PR).
+
+```text
+✗ "Verified, merge next"                                                                              # says nothing about the door
+✓ "two-way: no migration, no removed route, under size limit" — the deciding rule, in the gate's own words
+✓ "one-way: atelier:one-way marker — writes to external billing" — names the marker and its reason
 ```
 
 ## Never
