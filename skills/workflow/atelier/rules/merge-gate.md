@@ -47,6 +47,9 @@ A repo is **hosted** when `.agents/aw/release.yml` loads a `production` environm
 | not user-visible, hosted | neither, an opt-out with no reason, or a contract `deployment-verify` would refuse | 1 | `refuse`, naming both fixes |
 | user-visible | a valid `deployment-verify:v1` contract with `flag.key` whose `flag.provider` `release.yml` declares | 0 | `pass` |
 | user-visible | a contract with `flag.key` and no provider to step it (no `release.yml`, `providers: []`, or no `flag.provider`) | 0 | `pass` + `warning: deployment-verify cannot step this flag here: no provider; a human flips it` |
+| user-visible, a live [human-verified signal](./flag-policy.md#human-verified) on the PR's atelier comment, not hosted | anything (a flag contract, a marker, or neither) | 0 | `pass`, ignoring every trigger and `require_flag`; a flag contract already present gets a warning offering to remove it |
+| user-visible, a live human-verified signal, hosted | a valid before/after `deployment-verify:v1` contract (no `flag`), or a flag contract | 0 | `pass`, `verified on the deploy` or behind the flag |
+| user-visible, a live human-verified signal, hosted | neither | 1 | `refuse`, asking for the before/after contract: a human's review is not Deliver's post-deploy watch |
 | user-visible, a [hard trigger](./flag-policy.md#hard-triggers) hits, or `flag_policy.require_flag: always` | no flag contract (none, one that does not parse, one with no `flag`, a `flag.provider` that a non-empty `providers` list lacks (a typo), or any other `deployment-verify` refusal); a marker never changes this | 1 | `refuse`, naming the trigger |
 | user-visible, no trigger | no flag contract (none, one that does not parse, one with no `flag`, a `flag.provider` that a non-empty `providers` list lacks (a typo), or any other `deployment-verify` refusal) and no `atelier:no-flag` marker | 1 | `refuse`, naming both ways through |
 | user-visible, no trigger, hosted | a valid `atelier:no-flag` marker and a valid `deployment-verify:v1` contract with no `flag` | 0 | `pass`, `no flag (<class>): <why>; verified on the deploy` |
@@ -62,6 +65,8 @@ A repo is **hosted** when `.agents/aw/release.yml` loads a `production` environm
    With no matching provider, `cohort` is not required: only a provider splits traffic on it.
 3. On a refusal, print the gate's how-to lines verbatim under `Needs you:`; they name a provider only when `release.yml` declares one.
 4. On a pass with a `warning:`, carry the warning into the stage reason and the Step 4 `Needs you:` line.
+5. **Live** means the signal's head is the diff's current one, or the diff since then touches no UI file (the same staleness test the verify report's `media:unchanged-since` applies to a screenshot, `rules/flag-policy.md#going-stale`); a stale signal is read as absent, and the refusal names it and why.
+   The JSON gains `human_verified` (`null` when none was recorded, else `{by, sha, note, valid}` plus `stale` on a stale one).
 
 ```text
 ✗ src/components/Header.tsx changed, PR body has a contract with no "flag"   → merge

@@ -602,3 +602,4 @@ ATELIER RUN
 - **Top level only.** Never dispatch `/atelier` or its Build into a sub-agent; a nested run drops companions.
 - **Telemetry never decides.** The trace records stages; no stage reads it, and a failed export is never a `Degraded:` item.
 - **Only the user waives.** A skipped companion or a blocking preflight gap is overridden only by the user's `--accept-skip` or `--accept-gaps`, never by your judgment.
+- **Human-verified is explicit, never inferred.** Record it with `state.mjs --human-verified` only when a person says by name that they tested the change themselves; a review approval, a quiet thread, or your own read of the diff is never this signal ([`rules/flag-policy.md`](./rules/flag-policy.md)).

@@ -47,6 +47,13 @@ Skipping the flag does not skip the safety net: in a hosted repo the change stil
 That is why the flag is optional only where a deploy check stands in for it; with neither, the gate warns that nothing watches the change.
 The limits are defaults a repo overrides under `flag_policy` in `.agents/aw/merge.yml`, because only the repo knows which directories are routes and which are navigation; `require_flag: always` restores the old rule for a repo that wants it.
 
+A trigger, and `require_flag: always` with it, exist to catch one thing: a change nobody looked at before it shipped.
+Once a person explicitly has, by testing it themselves on a preview or local stack, that reason is gone, and the gate stops asking for a flag whatever the diff's size, naming it `human-verified` rather than treating the signal as another no-flag class — it is not the author's estimate of "small", it is a different kind of evidence the author's estimate never carries.
+It must be recorded, not inferred: `state.mjs --human-verified` is the only writer, on the PR's own atelier comment, so a bot's approval or a reviewer's `LGTM` never counts, and the gate keeps judging every PR it cannot see that comment on exactly as it always did.
+A hosted repo still gets its before/after contract on a no-flag change the signal let through: a human's review of the diff is not Deliver's watch over the live deploy, and the two stay separate checks for separate failures.
+The signal names the commit it was taken at, so a later push that touches a UI file makes it stale, read by `is-ui-diff.mjs` the same way a stale screenshot in the verify report is: the gate never trusts a verdict about pixels nobody has seen.
+Offering to remove a flag the signal makes unnecessary, rather than refusing to let one stand, keeps the call a human's: atelier never deletes a rollout control itself.
+
 The gate runs right after Build as well as before the merge.
 A contract is the author's, so the cheapest place to fix a missing one is while `aw` still holds the branch; one fix round bounds the cost, and a second refusal is a human's call.
 The early gate also asks for the verify report, because a report that was never written is otherwise found only at Ready, after the CI wait and `prepare`, and a run can spend hours reaching that refusal.

@@ -81,6 +81,52 @@ flag_policy:
 
 A value the gate cannot read (a negative limit, an unknown class, `require_flag` set to anything but `always`) stops it with exit 2, and it never merges on a policy it misread.
 
+## Human-verified
+
+A flag, a hard trigger, and `require_flag: always` all exist for the same reason: nobody looked at this change before it shipped.
+Once a person explicitly has, by testing it themselves on a preview or local stack, the gate's flag requirement does not apply, whatever the trigger: `merge-gate.mjs` reads the signal before it counts a single trigger, and a valid one short-circuits the whole table above, `require_flag: always` included.
+The signal is never inferred: a bot's approval, a reviewer's `LGTM`, an unresolved thread going quiet, or silence of any kind changes nothing.
+It exists only when a person records it by name, with `state.mjs --human-verified`, on the PR's own atelier state comment.
+
+```bash
+S="${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/state.mjs"
+node "$S" --human-verified --by "<your name>" --head <sha> [--note "<what you checked>"] --body-file state.md > next.md
+node "$S" --upsert --pr <pr-url> --body-file next.md
+```
+
+`--head` is the commit the person actually tested, almost always the PR's current head; `--note` is optional, free text ("tested the checkout flow on the preview deploy").
+The signal is recorded at the top level of the state, next to `preflight`, not under any one stage: it is a person's fact about the change, not a stage outcome, and it carries from Build through Merge until it is used or cleared.
+It shows in the PR's Run details as `**Human-verified at \`<sha>\`:** 🟢 by <name> — <note>`, so anyone reading the PR sees who looked and at which commit, the same way CI and review-thread evidence show there.
+
+| The diff | With a valid signal | Without one, or a stale one |
+| --- | --- | --- |
+| needs no rollout already (no contract) | passes, with the `no deploy verify runs here` warning | the normal flag rule above applies: trigger, marker, or `require_flag` decide it |
+| already carries a flag contract | passes, and the gate adds a warning offering to remove the flag (and its contract) now that a human verified the change directly | passes as it always did, no offer |
+| is in a hosted repo (`release.yml` detects production deploys) | needs the same before/after `deployment-verify:v1` contract a `atelier:no-flag` change carries — a human's review is not Deliver's post-deploy watch | the hosted-repo rule above applies |
+
+```text
+✗ a reviewer approves the PR → the gate reads that as human-verified and skips the flag        # an approval is not this signal
+✓ the reviewer tests it on the preview, then runs state.mjs --human-verified --by "<name>" --head <sha>
+```
+
+### Going stale
+
+The signal names the commit it was checked at.
+When the head moves and the diff since then touches a UI file (`is-ui-diff.mjs`, the same classifier and the same staleness test `media:unchanged-since` applies to a screenshot in the verify report), the gate reads it as stale: the normal flag rule applies again, and the refusal says so, naming the sha and why.
+A head that only moved over non-UI files (a rebase, a comment-only commit, a CI config fix) stays fresh — nothing a user could see changed since the person looked.
+
+```text
+✗ Mads verifies at a1b2c3d → a later push restyles the header → the flag is still skipped   # nobody looked at the new pixels
+✓ Mads verifies at a1b2c3d → a later push restyles the header → stale: re-verify at the new head, or ship behind a flag
+✓ Mads verifies at a1b2c3d → a later push only fixes a typo in a comment → still fresh
+```
+
+Clear a signal that no longer applies (the diff changed enough that the old note does not describe it, or it was recorded by mistake) with `--clear`:
+
+```bash
+node "$S" --human-verified --clear --body-file state.md > next.md && node "$S" --upsert --pr <pr-url> --body-file next.md
+```
+
 ## Never
 
 ```text

@@ -29,6 +29,13 @@
 //                                                          a live Ready record, and kept out of the run's telemetry
 //   --record … --no-ci                                     Ready `proceed` on ci-ran's "no checks reported" in a repo with no
 //                                                          CI workflow (preflight.mjs repoHasCi on cwd or --repo-dir); refused otherwise
+//   node state.mjs --human-verified --by "<who>" --head <sha> [--note "<what you checked>"] [--body-file <f>]
+//                                                          records that a person looked at this change directly (never an
+//                                                          agent, a bot approval, or an inferred "nobody objected"): prints
+//                                                          the re-rendered comment with the signal stored at the top level
+//                                                          of the state, so merge-gate.mjs can read it off the PR
+//                  --human-verified --clear                 removes a recorded signal (the diff moved on, or it was a mistake)
+//                                                          (rules/flag-policy.md § Human-verified)
 //   node state.mjs --parse  [--body-file <f>]               prints the state JSON, or null
 //   node state.mjs --fetch  --pr <url|n>                    prints the existing comment body via gh (empty when none)
 //   node state.mjs --upsert --pr <url|n> --body-file <f>    edits the sticky comment in place, or creates it (gh)
@@ -136,6 +143,25 @@ export function record(state, { stage, decision, head, reason = "", pr = null, c
 	return s;
 }
 
+// The human-verified signal (rules/flag-policy.md § Human-verified): a person's explicit word that they
+// looked at this change directly, so the merge gate's flag requirement does not apply. Stored at the top
+// level of the state, like `preflight`, since it is not a stage outcome and outlives any one of them —
+// recorded or cleared on its own, outside the stage machine `--record` drives.
+export function recordHumanVerified(state, { by, head, note = "", at = new Date().toISOString() } = {}) {
+	if (!by || !String(by).trim()) throw new Error("--human-verified needs --by \"<who verified this>\"");
+	if (!head) throw new Error("--human-verified needs --head <sha>");
+	const s = state ? structuredClone(state) : { v: 1, pr: null, stages: {} };
+	s.human_verified = { by: String(by).trim(), sha: head, note: String(note || "").trim(), at };
+	return s;
+}
+
+export function clearHumanVerified(state) {
+	if (!state?.human_verified) throw new Error("no human-verified signal recorded on this PR to clear");
+	const s = structuredClone(state);
+	delete s.human_verified;
+	return s;
+}
+
 const ICON = { proceed: "✅", skipped: "⏭️", hold: "⏸️", failed: "❌", refuse: "⛔" };
 const WORD = { proceed: "done", skipped: "skipped", hold: "held", failed: "failed", refuse: "refused" };
 const STOPPED = new Set(["hold", "failed", "refuse"]);
@@ -225,6 +251,8 @@ export function render(state, { assetBase = ASSET_BASE } = {}) {
 	const ciLine = ci && `**CI at \`${String(ci.head || "").slice(0, 7)}\`:** ${ci.state === "green" ? "🟢" : ci.no_ci ? "⚪ no CI in this repo —" : "🔴"} ${cell(ci.reason)}${ci.ran_checks?.length ? ` (${ci.ran_checks.map((c) => `\`${cell(c)}\``).join(", ")})` : ""}`;
 	const th = state.stages.ready?.threads;
 	const threadsLine = th && `**Review threads at \`${String(th.head || "").slice(0, 7)}\`:** ${th.state === "clear" ? "🟢" : "🔴"} ${cell(th.reason)}`;
+	const hv = state.human_verified;
+	const hvLine = hv && `**Human-verified at \`${String(hv.sha || "").slice(0, 7)}\`:** 🟢 by ${cell(hv.by)}${hv.note ? ` — ${cell(hv.note)}` : ""} (${when(hv.at)})`;
 	const v = verdict(o);
 	const meta = [last?.sha && `head <code>${last.sha.slice(0, 7)}</code>`, latest && `updated ${when(latest)}`].filter(Boolean);
 	const action = actionBlock(state);
@@ -247,8 +275,9 @@ export function render(state, { assetBase = ASSET_BASE } = {}) {
 		...(status ? [status, ""] : []),
 		...(ciLine ? [ciLine] : []),
 		...(threadsLine ? [threadsLine] : []),
+		...(hvLine ? [hvLine] : []),
 		...(preflight ? [`**Preflight:** \`${preflight}\``] : []),
-		...(ciLine || threadsLine || preflight ? [""] : []),
+		...(ciLine || threadsLine || hvLine || preflight ? [""] : []),
 		`Re-run \`${rerun(state)}\` to resume at the first incomplete stage.`,
 		"",
 		"</details>",
@@ -503,6 +532,23 @@ function selfTest() {
 	t("✗ Ready proceed on no checks reported without --no-ci is refused", throws(() => record(null, { stage: "ready", decision: "proceed", head: "a1", ci: none, threads: clear("a1") })));
 	t("✗ --no-ci never turns skipped checks into evidence", throws(() => record(null, { stage: "ready", decision: "proceed", head: "a1", ci: { ...none, reason: "CI not run at a1: every required check skipped (4)" }, noCi: true, threads: clear("a1") })));
 	t("docs review / ux skipped are not companion skips", companionDecision(block("docs review skipped (no drift), ux skipped (not a UI diff)"), { uiDiff: false }).decision === "proceed");
+	// Human-verified (rules/flag-policy.md § Human-verified): stored at the top level of the state, like
+	// preflight, so it survives on its own and merge-gate.mjs can read it off the PR without a stage record.
+	let hv = recordHumanVerified(null, { by: "Mads", head: "a1b2c3d", note: "tested on the preview deploy", at: "2026-02-01T00:00:00Z" });
+	t("recordHumanVerified stores by, sha, and note at the top level, not under a stage", JSON.stringify(hv.human_verified) === JSON.stringify({ by: "Mads", sha: "a1b2c3d", note: "tested on the preview deploy", at: "2026-02-01T00:00:00Z" }));
+	t("recordHumanVerified round-trips through render → parse", JSON.stringify(parse(render(hv)).human_verified) === JSON.stringify(hv.human_verified));
+	t("render shows the signal in Run details", render(hv).includes("**Human-verified at `a1b2c3d`:** 🟢 by Mads — tested on the preview deploy"));
+	t("render shows no human-verified line when none is recorded", !render(record(null, { stage: "build", decision: "proceed", head: "a1" })).includes("Human-verified"));
+	t("recordHumanVerified needs --by", throws(() => recordHumanVerified(null, { head: "a1" })) && throws(() => recordHumanVerified(null, { by: "  ", head: "a1" })));
+	t("recordHumanVerified needs --head", throws(() => recordHumanVerified(null, { by: "Mads" })));
+	t("recordHumanVerified trims whitespace off --by and --note", recordHumanVerified(null, { by: "  Mads  ", head: "a1" }).human_verified.by === "Mads" && recordHumanVerified(null, { by: "Mads", head: "a1", note: "  x  " }).human_verified.note === "x");
+	const hv2 = recordHumanVerified(hv, { by: "Ayla", head: "b2c3d4e" });
+	t("a second record replaces the prior signal rather than appending it", hv2.human_verified.by === "Ayla" && hv2.human_verified.sha === "b2c3d4e" && hv2.human_verified.note === "");
+	t("clearHumanVerified removes it", !("human_verified" in clearHumanVerified(hv)));
+	t("clearHumanVerified refuses when none was recorded, rather than silently doing nothing", throws(() => clearHumanVerified(record(null, { stage: "build", decision: "proceed", head: "a1" }))));
+	const withStages = record(null, { stage: "build", decision: "proceed", head: "a1" });
+	const hvOnStages = recordHumanVerified(withStages, { by: "Mads", head: "a1" });
+	t("recordHumanVerified preserves the stage machine already recorded on the PR", hvOnStages.stages.build.decision === "proceed" && next(hvOnStages, "a1") === "ready" && hvOnStages.human_verified.by === "Mads");
 	return done();
 }
 
@@ -557,7 +603,12 @@ async function main() {
 				stage: a.stage, decision: a.decision, reason: a.reason === true ? "" : a.reason || "", head: a.head || null,
 				pr: typeof a.pr === "string" ? a.pr : s.pr, memory: typeof a.memory === "string" ? parseMemory(a.memory) : null,
 			});
-		} else throw new Error("pass one of --next, --record, --companions, --checkpoint, --resume-step, --parse, --fetch, --upsert, --self-test");
+		}
+		else if (a["human-verified"]) {
+			const prior = parse(readBody(a));
+			const s = a.clear ? clearHumanVerified(prior) : recordHumanVerified(prior, { by: a.by, head: a.head, note: typeof a.note === "string" ? a.note : "" });
+			process.stdout.write(`${render(s)}\n`);
+		} else throw new Error("pass one of --next, --record, --companions, --checkpoint, --resume-step, --human-verified, --parse, --fetch, --upsert, --self-test");
 	} catch (e) {
 		console.error(`state: ${e.message}`);
 		process.exit(2);

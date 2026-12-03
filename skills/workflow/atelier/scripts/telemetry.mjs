@@ -770,6 +770,8 @@ export const markGate = guarded(async ({ result, contractOnly, early = false, pr
 		// The class the no-flag marker let through, and how many hard triggers hit (a count: the trigger text names files).
 		"gate.no_flag_class": typeof result.no_flag_class === "string" ? result.no_flag_class : null,
 		"gate.flag_triggers": Array.isArray(result.flag_triggers) && result.flag_triggers.length ? result.flag_triggers.length : null,
+		// Whether a recorded human-verified signal (rules/flag-policy.md § Human-verified) was still live at this head.
+		"gate.human_verified": result.human_verified ? (result.human_verified.valid ? "valid" : "stale") : null,
 	};
 	appendRecord(dir, { t: "attr", target: "stage", attrs: bag });
 	appendRecord(dir, { t: "attr", target: "run", attrs: bag });
@@ -1102,6 +1104,12 @@ async function selfTest() {
 		await markGate({ result: { decision: "pass", user_visible: true, has_flag_contract: false, no_flag_class: "bugfix", warning: "no deploy verify runs here: nothing watches this change after the merge" }, contractOnly: false });
 		const warnBag = readLedger(dir).filter((r) => r.t === "attr" && r.target === "stage" && r.attrs?.["gate.no_flag_class"] === "bugfix").at(-1)?.attrs;
 		t("a no-deploy-verify warning is its own attribute, not the no-provider one", warnBag?.["gate.no_deploy_verify_warning"] === true && warnBag?.["gate.no_provider_warning"] === null, JSON.stringify(warnBag));
+		await markGate({ result: { decision: "pass", user_visible: true, has_flag_contract: false, human_verified: { by: "Mads", sha: "abc1234", note: "", valid: true } }, contractOnly: false });
+		const hvBag = readLedger(dir).filter((r) => r.t === "attr" && r.target === "stage" && r.attrs?.["gate.human_verified"]).at(-1)?.attrs;
+		t("markGate records a live human-verified signal", hvBag?.["gate.human_verified"] === "valid", JSON.stringify(hvBag));
+		await markGate({ result: { decision: "refuse", user_visible: true, has_flag_contract: false, human_verified: { by: "Mads", sha: "abc1234", note: "", valid: false, stale: "the diff since `abc1234` touches a UI file" } }, contractOnly: false });
+		const staleBag = readLedger(dir).filter((r) => r.t === "attr" && r.target === "stage" && r.attrs?.["gate.human_verified"] === "stale").at(-1)?.attrs;
+		t("markGate tells a stale signal apart from a live one, and from none at all", staleBag?.["gate.human_verified"] === "stale" && gateBag?.["gate.human_verified"] === null, JSON.stringify(staleBag));
 		const out = await markDecision({ stage: "merge", decision: "proceed", reason: "merged deadbee", head: "abc1234", pr }, env);
 		t("a merge proceed finishes and exports traces then metrics", out?.exported === true && received.slice(base).map((r) => r.path).join() === "/v1/traces,/v1/metrics", JSON.stringify(out));
 		const done0 = gaugeOf(received.at(-1) ?? {});

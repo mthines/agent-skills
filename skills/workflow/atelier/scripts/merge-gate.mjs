@@ -303,6 +303,32 @@ export function flagTriggers({ files, matched, stats, policy = DEFAULT_FLAG_POLI
 	return hits;
 }
 
+// Is the human-verified signal (`findHumanVerified`) still good at `head`? Valid at the sha it names, or at any
+// later head the diff since then never touches a UI file — the exact staleness test `mediaFreshnessProblems`
+// (aw-verify's `verify-comment.mjs`) applies to a screenshot, reused here by path (`gitDiffFiles`, `userVisible`
+// wrapping `is-ui-diff.mjs`) so a stale signal is judged by the one UI-file definition this gate uses everywhere.
+// `null` in, `null` out (no signal recorded). With no `head` to compare (the early gate never calls this), the
+// signal is taken as still good: freshness is a question for the head it is actually judged against.
+export function humanVerifiedStatus(hv, { head = null, repoDir = null, surfaceJson, surfaceFile } = {}) {
+	if (!hv?.by || !hv?.sha) return null;
+	if (!head || sameSha(hv.sha, head)) return { ...hv, valid: true };
+	const diff = repoDir && gitDiffFiles(repoDir);
+	if (!diff) return { ...hv, valid: false, stale: `the head moved to \`${head.slice(0, 7)}\` since, with no checkout to confirm the UI is unchanged` };
+	let files;
+	try {
+		files = diff(hv.sha, head);
+	} catch (e) {
+		return { ...hv, valid: false, stale: `could not diff \`${hv.sha.slice(0, 7)}\`..\`${head.slice(0, 7)}\` to confirm the UI is unchanged: ${e.message}` };
+	}
+	if (!userVisible(files, { surfaceJson, surfaceFile }).isUI) return { ...hv, valid: true };
+	return { ...hv, valid: false, stale: `the diff since \`${hv.sha.slice(0, 7)}\` touches a UI file` };
+}
+
+// A human verified this change directly: the flag it ships behind was a safety net for the fact nobody had
+// looked, and that fact no longer holds. Offered, never forced — removing a flag already live for users is
+// its own call, so the gate only names it.
+export const flagRemovableWarning = (flag) => `a human verified this change directly; the flag ${flag} is no longer required for safety here — remove it, and its deployment-verify:v1 contract, if it adds no rollout you still want`;
+
 // `<!-- atelier:no-flag — <class>: <why> -->` (`already-flagged <flag>: <why>` names the flag): the author's word that
 // this small change needs no rollout. Returns the parts; whether they are acceptable is noFlagProblem()'s call.
 export const NO_FLAG_RE = /<!--\s*atelier:no-flag\b\s*[—–-]*\s*([\s\S]*?)\s*-->/;
@@ -363,8 +389,37 @@ function decideNoFlag({ marker, triggers, contract, hosted, policy, flagRefusal 
 	].join("\n"));
 }
 
-export function decide({ isUI, contract, hosted = false, optOut: opt = null, noFlag = null, triggers = null, policy = DEFAULT_FLAG_POLICY }) {
+// A person verified this change directly (rules/flag-policy.md § Human-verified): the flag, and every hard
+// trigger and `require_flag` policy that would otherwise force one, exist because nobody had looked — once
+// someone explicitly has, none of that applies. A hosted repo still needs deployment-verify's before/after
+// contract: a human reading the diff is not a post-deploy watch, so Deliver still needs something to watch,
+// the same requirement a classed `atelier:no-flag` marker carries.
+function decideHumanVerified({ humanVerified: hv, contract, hosted }) {
+	const label = `human-verified by ${hv.by} at \`${hv.sha.slice(0, 7)}\`${hv.note ? `: ${hv.note}` : ""}`;
+	if (contract.has) {
+		// A contract may already carry its own warning (no provider to step it): never drop it silently.
+		const warning = [contract.warning, flagRemovableWarning(contract.flag)].filter(Boolean).join("; ");
+		return { decision: "pass", reason: `user-visible, behind flag ${contract.flag}; ${label}; ${warning}`, warning };
+	}
+	if (!hosted) return { decision: "pass", reason: `user-visible, ${label}; ${NO_DEPLOY_VERIFY_WARNING}`, warning: NO_DEPLOY_VERIFY_WARNING };
+	if (contract.noFlag) return { decision: "pass", reason: `user-visible, ${label}; verified on the deploy` };
+	const why = contract.missing === "contract" ? "no deployment-verify:v1 contract in the PR body"
+		: `the deployment-verify:v1 contract is not valid (${contract.missing === "flag" ? contract.noFlagDetail || "a flag with no key" : contract.detail})`;
+	return {
+		decision: "refuse",
+		reason: `user-visible diff, ${label}; a human-verified signal does not replace the deploy-verify contract this hosted repo needs: ${why}`,
+		how: [
+			"A human verified this change directly, so no flag is required. Deliver still watches the deploy: add the before/after contract to the PR body:",
+			"node <deployment-verify>/scripts/tick.mjs --draft-contract --pr <n>   # prints a draft from the PR's criteria",
+			'fill "service" and "root_spans" (no "flag": it is measured before/after the deploy) and put the JSON between',
+			`<!-- deployment-verify:v1 --> and <!-- /deployment-verify:v1 --> (${CONTRACT_DOC}); or ship behind a flag instead.`,
+		].join("\n"),
+	};
+}
+
+export function decide({ isUI, contract, hosted = false, optOut: opt = null, noFlag = null, triggers = null, policy = DEFAULT_FLAG_POLICY, humanVerified = null }) {
 	if (!isUI) return hosted ? decideHosted(contract, opt) : { decision: "pass", reason: "not user-visible — no UI file in the diff" };
+	if (humanVerified?.valid) return decideHumanVerified({ humanVerified, contract, hosted });
 	if (contract.has) {
 		const reason = `user-visible, behind flag ${contract.flag}`;
 		return contract.warning ? { decision: "pass", reason: `${reason}; ${contract.warning}`, warning: contract.warning } : { decision: "pass", reason };
@@ -386,7 +441,10 @@ export function decide({ isUI, contract, hosted = false, optOut: opt = null, noF
 		flagLine,
 		`and put the JSON between <!-- deployment-verify:v1 --> and <!-- /deployment-verify:v1 --> (${CONTRACT_DOC}).`,
 	];
-	const flagRefusal = { decision: "refuse", reason: `user-visible diff, ${what}`, how: flagHow.join("\n") };
+	// A signal that went stale (the head moved since, over a UI file) is not read as absent: say so, so the
+	// fix is re-verifying at this head, not just that none was ever recorded.
+	const staleNote = humanVerified && !humanVerified.valid ? `; its human-verified signal from \`${humanVerified.sha.slice(0, 7)}\` went stale: ${humanVerified.stale}` : "";
+	const flagRefusal = { decision: "refuse", reason: `user-visible diff, ${what}${staleNote}`, how: flagHow.join("\n") };
 	if (policy.requireFlag) return flagRefusal;
 	if (noFlag) return decideNoFlag({ marker: noFlag, triggers, contract, hosted, policy, flagRefusal });
 	if (triggers?.length) return { ...flagRefusal, reason: `${flagRefusal.reason}; a flag is required: ${triggers.join("; ")}` };
@@ -432,6 +490,26 @@ export function readyRecordProblem(comments, head) {
 	return null;
 }
 
+// Two shas name the same commit when one is a short prefix of the other. Duplicated in every script that
+// needs it (state.mjs, prepare's ci-ran.mjs, approval-wait.mjs, ci-wait.mjs) rather than shared, so this
+// file keeps no sibling import into state.mjs, which already imports the other way (isNoCiEvidence above).
+function sameSha(a, b) {
+	return !!a && !!b && (a === b || (Math.min(a.length, b.length) >= 7 && (a.startsWith(b) || b.startsWith(a))));
+}
+
+// The human-verified signal (rules/flag-policy.md § Human-verified): a person's explicit word that they
+// looked at this change directly, recorded on the PR's atelier state comment by `state.mjs --human-verified`
+// — never a bot approval, a review state, or silence, which this reads nothing from. null when no signal
+// was recorded, or the comment names no `by`/`sha`.
+export function findHumanVerified(comments) {
+	if (!comments) return null;
+	const m = comments.map((b) => (b.startsWith("<!-- atelier:v1 -->") ? b.match(STATE_RE) : null)).find(Boolean);
+	if (!m) return null;
+	let hv;
+	try { hv = JSON.parse(m[1])?.human_verified; } catch { return null; }
+	return hv?.by && hv?.sha ? hv : null;
+}
+
 // `ci` is ci-ran.mjs's result for the head and `comments` the PR's comment bodies (newest first) the proof
 // half reads with the body; both `null` only for the contract-only early gate. `threads` is threads.mjs's result for the head,
 // `null` when not read. Halves decide in order: contract, CI, threads, proof, state.
@@ -444,7 +522,11 @@ export async function gate({ files, body, surfaceJson, surfaceFile, repoDir = pr
 	const policy = await loadFlagPolicy(repoDir);
 	const triggers = ui.isUI ? flagTriggers({ files, matched: ui.matched, stats, policy }) : null;
 	const noFlag = parseNoFlag(body);
-	let d = decide({ isUI: ui.isUI, contract, hosted, optOut: optOut(body), noFlag, triggers, policy });
+	// Only ever at the full gate, where a head to judge freshness against exists; the early gate (right after
+	// Build) runs before anyone could have verified anything by hand.
+	const humanVerifiedRaw = ui.isUI && !early ? findHumanVerified(comments) : null;
+	const humanVerified = humanVerifiedRaw ? humanVerifiedStatus(humanVerifiedRaw, { head: ci?.head ?? null, repoDir, surfaceJson, surfaceFile }) : null;
+	let d = decide({ isUI: ui.isUI, contract, hosted, optOut: optOut(body), noFlag, triggers, policy, humanVerified });
 	let refusedBy = d.decision === "refuse" ? "contract" : null;
 	// noCiRepoKnown: repoDir is the PR's repo (the CLI checks origin under --pr). Unknown → no-CI never passes.
 	const noCi = !!ci && noCiRepoKnown && isNoCiEvidence(ci) && !repoHasCi(repoDir);
@@ -468,7 +550,8 @@ export async function gate({ files, body, surfaceJson, surfaceFile, repoDir = pr
 	const { proof: _, ...rest } = d;
 	// no_flag_class is set only when the no-flag marker is what let the diff through.
 	const passedNoFlag = d.decision === "pass" && ui.isUI && !contract.has && !!noFlag;
-	return { ...rest, refused_by: refusedBy, user_visible: ui.isUI, hosted, has_flag_contract: contract.has, flag: contract.flag ?? null, no_flag_class: passedNoFlag ? noFlag.class : null, flag_triggers: triggers, warning: d.warning ?? null, ui_files: ui.matched, ci: ciOut, threads: threadsOut, proof: proofOut };
+	const humanVerifiedOut = humanVerified && { by: humanVerified.by, sha: humanVerified.sha, note: humanVerified.note || null, valid: humanVerified.valid, ...(humanVerified.valid ? {} : { stale: humanVerified.stale }) };
+	return { ...rest, refused_by: refusedBy, user_visible: ui.isUI, hosted, has_flag_contract: contract.has, flag: contract.flag ?? null, no_flag_class: passedNoFlag ? noFlag.class : null, human_verified: humanVerifiedOut ?? null, flag_triggers: triggers, warning: d.warning ?? null, ui_files: ui.matched, ci: ciOut, threads: threadsOut, proof: proofOut };
 }
 
 async function fromGh(pr, { contractOnly, early = false }) {
@@ -810,6 +893,75 @@ async function selfTest() {
 	writeFileSync(join(policyDir, ".agents", "aw", "merge.yml"), "version: 1\napproval:\n  wait_for: [x]\n");
 	t("policy: a merge.yml with no flag_policy gives the defaults", (await loadFlagPolicy(policyDir)) === DEFAULT_FLAG_POLICY && (await loadFlagPolicy(empty)) === DEFAULT_FLAG_POLICY);
 	t("diffStats reads gh's changeType", diffStats([{ path: "a", additions: 1, deletions: 2, changeType: "ADDED" }]).a.status === "added");
+
+	// Human-verified (rules/flag-policy.md § Human-verified): a person's explicit word, recorded on the PR's
+	// atelier state comment by state.mjs --human-verified, bypasses the flag requirement entirely — hard
+	// triggers and require_flag included — because both exist only for a change nobody had looked at. Never
+	// inferred: a plain approval comment, a bot's, or silence, is read as nothing.
+	t("findHumanVerified: no comments, and a state comment carrying none, are both null", findHumanVerified([]) === null && findHumanVerified([stateOf(greenCi.head)]) === null);
+	t("findHumanVerified: a comment that is not the atelier state comment is never read as one", findHumanVerified(["Approved, looks good to me!", "LGTM, ship it"]) === null);
+	const hvStateOf = (sha, by = "Mads", note = "") => `<!-- atelier:v1 -->\n<!-- atelier:v1:state ${JSON.stringify({ v: 1, stages: {}, human_verified: { by, sha, note, at: "2026-01-01T00:00:00Z" } })} -->`;
+	t("findHumanVerified reads by, sha, and note off the state comment", JSON.stringify(findHumanVerified([hvStateOf("abc1234", "Mads", "tested on preview")])) === JSON.stringify({ by: "Mads", sha: "abc1234", note: "tested on preview", at: "2026-01-01T00:00:00Z" }));
+	const malformedHv = `<!-- atelier:v1 -->\n<!-- atelier:v1:state ${JSON.stringify({ v: 1, stages: {}, human_verified: { note: "no by or sha" } })} -->`;
+	t("findHumanVerified refuses a signal missing by or sha, rather than guessing", findHumanVerified([malformedHv]) === null);
+	t("humanVerifiedStatus: no signal, or one missing by/sha, is null", humanVerifiedStatus(null) === null && humanVerifiedStatus({ by: "Mads" }) === null);
+	t("humanVerifiedStatus: with no head to compare against, a signal is taken as still good", humanVerifiedStatus({ by: "Mads", sha: "abc1234" }, {}).valid === true);
+	t("humanVerifiedStatus: the same head is fresh", humanVerifiedStatus({ by: "Mads", sha: "abc1234" }, { head: "abc1234" }).valid === true);
+	t("humanVerifiedStatus: a short sha matching a longer head is fresh", humanVerifiedStatus({ by: "Mads", sha: "abc1234" }, { head: "abc1234def0" }).valid === true);
+	const noCheckout = humanVerifiedStatus({ by: "Mads", sha: "aaa1111" }, { head: "bbb2222" });
+	t("humanVerifiedStatus: a moved head with no checkout to confirm the UI is unchanged goes stale", noCheckout.valid === false && /no checkout/.test(noCheckout.stale), JSON.stringify(noCheckout));
+
+	// A real repo, so staleness is judged on an actual diff — the same is-ui-diff.mjs classifier the gate
+	// uses everywhere else, the exact logic mediaFreshnessProblems applies to a stale screenshot.
+	const hvRepo = mkdtempSync(join(tmpdir(), "atelier-gate-hv-"));
+	const hvGit = (...a) => execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false", ...a], { cwd: hvRepo, encoding: "utf8" });
+	hvGit("init", "-q", "-b", "main");
+	writeFileSync(join(hvRepo, "README.md"), "x\n");
+	mkdirSync(join(hvRepo, "components", "ui"), { recursive: true });
+	writeFileSync(join(hvRepo, "components", "ui", "Header.tsx"), "export const Header = () => null;\n");
+	hvGit("add", "."); hvGit("commit", "-qm", "base");
+	const verifiedSha = hvGit("rev-parse", "HEAD").trim();
+	writeFileSync(join(hvRepo, "README.md"), "x\ny\n");
+	hvGit("add", "."); hvGit("commit", "-qm", "docs only");
+	const docsHead = hvGit("rev-parse", "HEAD").trim();
+	writeFileSync(join(hvRepo, "components", "ui", "Header.tsx"), "export const Header = () => <div />;\n");
+	hvGit("add", "."); hvGit("commit", "-qm", "restyle header");
+	const uiHead = hvGit("rev-parse", "HEAD").trim();
+	t("humanVerifiedStatus: a docs-only diff since the verified sha stays fresh", humanVerifiedStatus({ by: "Mads", sha: verifiedSha }, { head: docsHead, repoDir: hvRepo }).valid === true);
+	const staleStatus = humanVerifiedStatus({ by: "Mads", sha: verifiedSha }, { head: uiHead, repoDir: hvRepo });
+	t("humanVerifiedStatus: a diff touching a UI file since the verified sha goes stale", staleStatus.valid === false && /touches a UI file/.test(staleStatus.stale), JSON.stringify(staleStatus));
+
+	// gate()/decide(): a valid signal passes a user-visible diff with none of the usual ways through. These
+	// cases reach the proof half too (comments carry the signal, so proofCheck runs), so the body also
+	// carries a complete report and a ui-verify spec block: the point under test is the contract half alone.
+	// The verified sha is the one the proof fixture's own report names (greenCi.head), so the same evidence
+	// passes the proof half and ties the human-verified signal to the live head, the way a real run would.
+	const hvCi = (head) => ({ ...greenCi, head });
+	const hvHead = greenCi.head;
+	const hvProof = (contractText = "") => `${contractText}\n${PROOF_BODY}\n<!-- ui-verify:v2 -->\n<details><summary>spec</summary>\n</details>\n<!-- /ui-verify:v2 -->\n`;
+	r = await gate({ files: ["src/app/billing/page.tsx"], body: hvProof("no contract"), repoDir: empty, stats: route, ci: hvCi(hvHead), comments: [hvStateOf(hvHead, "Mads", "tested on the preview deploy")] });
+	t("human-verified: bypasses a hard trigger (new route) a no-flag marker alone could never clear", r.decision === "pass" && /human-verified by Mads/.test(r.reason) && /tested on the preview deploy/.test(r.reason) && r.human_verified?.valid === true, JSON.stringify(r));
+	setPolicy("  require_flag: always\n");
+	r = await gate({ files: [HDR], body: hvProof("no contract"), repoDir: policyDir, stats: small, ci: hvCi(hvHead), comments: [hvStateOf(hvHead, "Mads")] });
+	t("human-verified: bypasses require_flag: always too — the policy exists for work nobody looked at", r.decision === "pass", JSON.stringify(r));
+	r = await gate({ files: ["src/components/Header.tsx"], body: hvProof(FLAG_BODY), repoDir: empty, ci: hvCi(hvHead), comments: [hvStateOf(hvHead, "Mads", "double-checked the copy")] });
+	t("human-verified: with a flag contract already, passes and offers to remove it (keeping the no-provider warning too)", r.decision === "pass" && r.flag === "newHeader" && /human-verified by Mads/.test(r.reason) && r.warning === [NO_PROVIDER_WARNING, flagRemovableWarning("newHeader")].join("; "), JSON.stringify(r));
+	r = await gate({ files: ["src/components/Header.tsx"], body: hvProof("no contract"), repoDir: empty, ci: hvCi(hvHead), comments: [hvStateOf(hvHead, "Mads", "checked it myself")] });
+	t("human-verified: in a repo with no hosted service, passes with the no-deploy-verify warning", r.decision === "pass" && r.warning === NO_DEPLOY_VERIFY_WARNING, JSON.stringify(r));
+	r = await gate({ files: ["src/components/Header.tsx"], body: hvProof(BEFORE_AFTER), repoDir: hostedDir, ci: hvCi(hvHead), comments: [hvStateOf(hvHead, "Mads")] });
+	t("human-verified: in a hosted repo, a before/after contract passes — verified on the deploy", r.decision === "pass" && /verified on the deploy/.test(r.reason), JSON.stringify(r));
+	r = await gate({ files: ["src/components/Header.tsx"], body: "no contract", repoDir: hostedDir, ci: hvCi(hvHead), comments: [hvStateOf(hvHead, "Mads")] });
+	t("human-verified: in a hosted repo with no contract at all, still refuses — a human's review is not a deploy watch", r.decision === "refuse" && /does not replace the deploy-verify contract/.test(r.reason) && /before\/after contract/.test(r.how), JSON.stringify(r));
+	r = await gate({ files: ["components/ui/Header.tsx"], body: "no contract", repoDir: hvRepo, ci: hvCi(uiHead), comments: [hvStateOf(verifiedSha, "Mads", "tested the old header")], stats: stats({ "components/ui/Header.tsx": ["MODIFIED", 3, 2] }) });
+	t("human-verified: a stale signal (UI touched since) never bypasses the flag, and the refusal says why", r.decision === "refuse" && r.human_verified?.valid === false && /went stale/.test(r.reason) && /touches a UI file/.test(r.reason), JSON.stringify(r));
+	r = await gate({ files: ["src/app/billing/page.tsx"], body: "no contract", repoDir: empty, stats: route, ci: hvCi("cafe123"), comments: ["Approved by codereview-bot", "LGTM! ship it"] });
+	t("human-verified: a bot's or a human's plain approval is never read as this signal", r.human_verified === null && r.decision === "refuse" && /a flag is required: new route/.test(r.reason), JSON.stringify(r));
+	r = await gate({ files: ["src/app/billing/page.tsx"], body: "no contract", repoDir: empty, comments: [hvStateOf("whatever", "Mads")], early: true });
+	t("the early gate never reads the human-verified signal: nobody could have verified a report that does not exist yet", r.human_verified === null, JSON.stringify(r));
+	r = await gate({ files: ["docs/guide.md"], body: "x", repoDir: empty, ci: hvCi("cafe123"), comments: [hvStateOf("cafe123", "Mads")] });
+	t("a non-UI diff never looks at the human-verified signal — there is no flag requirement to bypass", r.human_verified === null && !r.user_visible, JSON.stringify(r));
+	rmSync(hvRepo, { recursive: true, force: true });
+
 	rmSync(policyDir, { recursive: true, force: true });
 	for (const d of [noProv, withProv, hostedDir]) rmSync(d, { recursive: true, force: true });
 	rmSync(empty, { recursive: true, force: true });
