@@ -109,6 +109,22 @@ jobs:
         with:
           node-version: "20"
 
+      - name: Diagnose the runner before installing anything
+        # The install step below has failed twice in well under 1 second with zero captured output —
+        # too fast for even a failed network round trip, which points at the shell/tooling itself
+        # rather than curl's target. This step isolates that: nothing here can fail the job (every
+        # line is diagnostic only), so its output survives even if the real install step dies instantly.
+        run: |
+          echo "bash: $(bash --version | head -1)"
+          echo "shell flags in effect: $-"
+          command -v curl && curl --version | head -1 || echo "curl: NOT FOUND"
+          command -v sudo && sudo -n true && echo "sudo -n: ok" || echo "sudo -n: FAILED ($?)"
+          command -v tar && tar --version | head -1 || echo "tar: NOT FOUND"
+          command -v ffmpeg && ffmpeg -version | head -1 || echo "ffmpeg: NOT FOUND"
+          echo "--- a real network call, allowed to fail without failing this step ---"
+          curl -v -fL -o /tmp/diag-vhs.tar.gz https://github.com/charmbracelet/vhs/releases/download/v0.12.1/vhs_0.12.1_Linux_x86_64.tar.gz 2>&1 | tail -40 || echo "diagnostic curl exit: $?"
+          ls -la /tmp/diag-vhs.tar.gz 2>&1 || true
+
       - name: Install vhs and ttyd
         # -f/-S so a redirect or HTTP error fails loudly with real output instead of piping an HTML
         # error page into tar, which failed silently and near-instantly the first time this ran.
@@ -116,13 +132,12 @@ jobs:
         # diagnostics (-v) before the job dies, rather than swallowing it in a `set -euo pipefail` pipe.
         run: |
           set -euo pipefail
-          curl -fsSL --retry 3 -o /tmp/vhs.tar.gz https://github.com/charmbracelet/vhs/releases/download/v0.12.1/vhs_0.12.1_Linux_x86_64.tar.gz \
-            || { echo "vhs download failed, retrying verbosely for diagnostics:"; curl -v -fL -o /tmp/vhs.tar.gz https://github.com/charmbracelet/vhs/releases/download/v0.12.1/vhs_0.12.1_Linux_x86_64.tar.gz; }
+          test -s /tmp/diag-vhs.tar.gz && cp /tmp/diag-vhs.tar.gz /tmp/vhs.tar.gz \
+            || curl -fsSL --retry 3 -o /tmp/vhs.tar.gz https://github.com/charmbracelet/vhs/releases/download/v0.12.1/vhs_0.12.1_Linux_x86_64.tar.gz
           tar xzf /tmp/vhs.tar.gz -C /tmp
           sudo install -m755 /tmp/vhs_0.12.1_Linux_x86_64/vhs /usr/local/bin/vhs
 
-          curl -fsSL --retry 3 -o /tmp/ttyd https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.x86_64 \
-            || { echo "ttyd download failed, retrying verbosely for diagnostics:"; curl -v -fL -o /tmp/ttyd https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.x86_64; }
+          curl -fsSL --retry 3 -o /tmp/ttyd https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.x86_64
           sudo install -m755 /tmp/ttyd /usr/local/bin/ttyd
 
           # ffmpeg ships preinstalled on the ubuntu-latest runner image; fail loudly if that ever changes
