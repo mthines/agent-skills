@@ -306,6 +306,16 @@ export function render(state, { assetBase = ASSET_BASE } = {}) {
 	const ciLine = ci && `**CI at \`${String(ci.head || "").slice(0, 7)}\`:** ${ci.state === "green" ? "🟢" : ci.no_ci ? "⚪ no CI in this repo —" : "🔴"} ${cell(ci.reason)}${ci.ran_checks?.length ? ` (${ci.ran_checks.map((c) => `\`${cell(c)}\``).join(", ")})` : ""}`;
 	const th = state.stages.ready?.threads;
 	const threadsLine = th && `**Review threads at \`${String(th.head || "").slice(0, 7)}\`:** ${th.state === "clear" ? "🟢" : "🔴"} ${cell(th.reason)}`;
+	const pf = state.stages.ready?.proof;
+	const proofLine =
+		pf &&
+		`**Proof at \`${String(pf.head || "").slice(0, 7)}\`:** ${
+			pf.state === "complete"
+				? "🟢 report complete"
+				: pf.state === "not_required"
+					? "⚪ not required (not configured for this repo)"
+					: `🔴 ${cell(pf.problems?.[0] || "incomplete")}`
+		}`;
 	const hv = state.human_verified;
 	const hvLine = hv && `**Human-verified at \`${String(hv.sha || "").slice(0, 7)}\`:** 🟢 by ${cell(hv.by)}${hv.note ? ` — ${cell(hv.note)}` : ""} (${when(hv.at)})`;
 	const v = verdict(o);
@@ -330,9 +340,10 @@ export function render(state, { assetBase = ASSET_BASE } = {}) {
 		...(status ? [status, ""] : []),
 		...(ciLine ? [ciLine] : []),
 		...(threadsLine ? [threadsLine] : []),
+		...(proofLine ? [proofLine] : []),
 		...(hvLine ? [hvLine] : []),
 		...(preflight ? [`**Preflight:** \`${preflight}\``] : []),
-		...(ciLine || threadsLine || hvLine || preflight ? [""] : []),
+		...(ciLine || threadsLine || proofLine || hvLine || preflight ? [""] : []),
 		`Re-run \`${rerun(state)}\` to resume at the first incomplete stage.`,
 		"",
 		"</details>",
@@ -512,6 +523,7 @@ function selfTest() {
 	t("✓ Ready hold with open threads records, so the run can stop and say Needs you:", record(s, { stage: "ready", decision: "hold", head: "a1", reason: "1 thread needs a human", ci: green("a1"), threads: openTh("a1") }).stages.ready.threads.state === "open");
 	s = record(s, { stage: "ready", decision: "proceed", head: "a1", ci: green("a1"), threads: clear("a1"), proof: { required: false } });
 	t("the threads evidence round-trips and shows in Run details", parse(render(s)).stages.ready.threads.state === "clear" && render(s).includes("**Review threads at `a1`:** 🟢"));
+	t("the proof evidence round-trips and shows in Run details, not just gates --next", parse(render(s)).stages.ready.proof.state === "not_required" && render(s).includes("**Proof at `a1`:** ⚪ not required"));
 	const noThreads = structuredClone(s);
 	delete noThreads.stages.ready.threads;
 	t("a Ready proceed recorded before threads evidence existed re-runs ready", next(noThreads, "a1") === "ready");
