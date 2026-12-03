@@ -19,8 +19,8 @@
     },
     {
       "name": "atelier-guard",
-      "description": "Hooks scoped to /atelier sessions: show the PR's review-thread and CI state, deny merging or recording Ready proceed while review threads are open, and block Stop once when threads open after Ready",
-      "version": "0.1.0",
+      "description": "Hooks scoped to /atelier sessions: show the PR's review-thread and CI state, deny merging or recording Ready proceed while review threads are open, block Stop once when threads open after Ready, and block Stop once when the session opened a PR but never recorded a stage. Also ships as an Amp plugin (plugins/atelier-guard/index.ts).",
+      "version": "0.2.0",
       "author": { "name": "mthines" },
       "license": "MIT",
       "source": {

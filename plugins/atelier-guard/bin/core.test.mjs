@@ -1,0 +1,139 @@
+#!/usr/bin/env node
+// core.test.mjs — self-test for the logic shared by guard.mjs (Claude Code) and index.ts (Amp).
+//
+//   node core.test.mjs
+
+import { existsSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { rmSync } from "node:fs";
+
+import {
+	DRIFT_MIN_TOOL_CALLS,
+	bashDecision,
+	buildContextLines,
+	classify,
+	driftDecision,
+	extractOutputText,
+	isAtelierPrompt,
+	isAtelierSkill,
+	isGhPrCreate,
+	markerPath,
+	noteBashCall,
+	noteBashResult,
+	prFrom,
+	readMarker,
+	stageOf,
+	startSession,
+	stopThreadsDecision,
+	writeMarker,
+} from "./core.mjs";
+
+let pass = 0;
+let fail = 0;
+const t = (name, ok, detail = "") => {
+	if (ok) pass++;
+	else {
+		fail++;
+		console.error(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
+	}
+};
+
+const U = "https://github.com/acme/web/pull/41";
+const OPEN = { state: "open", head: "a1", reason: "1 unresolved at a1: cursor card.tsx:45" };
+const CLEAR = { state: "clear", head: "a1", reason: "every review thread resolved at a1 (1)" };
+
+// classify / prFrom / stageOf / isGhPrCreate
+t("classify: gh pr merge", classify(`gh pr merge ${U} --squash`) === "merge");
+t("classify: the REST merge route", classify("gh api -X PUT repos/acme/web/pulls/41/merge") === "merge");
+t("classify: a Ready proceed record", classify(`node state.mjs --record --stage ready --decision proceed --head abc --pr ${U}`) === "ready-proceed");
+t("classify: a Merge proceed record is not blocked (written after the merge)", classify(`node state.mjs --record --stage merge --decision proceed --head abc --pr ${U}`) === null);
+t("classify: a Ready hold record is not blocked", classify(`node state.mjs --record --stage ready --decision hold --head abc`) === null);
+t("classify: gh pr view is not a merge", classify(`gh pr view ${U}`) === null);
+t("prFrom: REST path → pull URL", prFrom("gh api -X PUT repos/acme/web/pulls/41/merge") === U);
+t("stageOf: a Build record names build", stageOf(`node state.mjs --record --stage build --decision proceed --head a1`) === "build");
+t("stageOf: a quoted stage still parses", stageOf(`node state.mjs --record --stage "ready" --decision proceed`) === "ready");
+t("stageOf: a non-record command is not a stage", stageOf(`gh pr create --title x`) === null);
+t("isGhPrCreate: matches, gh pr view does not", isGhPrCreate(`gh pr create --title x`) && !isGhPrCreate(`gh pr view ${U}`));
+t("isAtelierPrompt: /atelier <pr> yes, /atelier setup no, other text no", isAtelierPrompt(`/atelier ${U}`) && !isAtelierPrompt("/atelier setup") && !isAtelierPrompt("fix the bug"));
+t("isAtelierSkill: atelier and ns:atelier yes, aw no", isAtelierSkill("atelier") && isAtelierSkill("agent-skills:atelier") && !isAtelierSkill("aw"));
+
+// extractOutputText
+t("extractOutputText: a bare string passes through", extractOutputText("hello") === "hello");
+t("extractOutputText: stdout/output/text shapes", extractOutputText({ stdout: "a" }) === "a" && extractOutputText({ output: "b" }) === "b" && extractOutputText({ text: "c" }) === "c");
+t("extractOutputText: an unknown shape stringifies rather than throwing", /exitCode/.test(extractOutputText({ exitCode: 0 })));
+t("extractOutputText: null/undefined is empty, never throws", extractOutputText(null) === "" && extractOutputText(undefined) === "");
+
+// buildContextLines
+{
+	const withPr = buildContextLines({ pr: U, th: OPEN, ci: { state: "green", reason: "1 check ran" } });
+	t("buildContextLines: with a PR, THREADS/CI lead and the rule is always present", /THREADS: open/.test(withPr.join("\n")) && /CI: green/.test(withPr.join("\n")) && /Atelier rule: Ready runs prepare/.test(withPr.join("\n")));
+	const noPr = buildContextLines({ pr: null });
+	t("buildContextLines: without a PR, only the rule", noPr.length === 1 && !/THREADS/.test(noPr[0]));
+}
+
+// bashDecision
+t("bashDecision: open threads deny a merge, naming them and the way back", /THREADS: open/.test(bashDecision({ command: `gh pr merge ${U}`, threads: OPEN })?.reason ?? "") && /resolve-all/.test(bashDecision({ command: `gh pr merge ${U}`, threads: OPEN })?.reason ?? ""));
+t("bashDecision: clear threads allow a merge", bashDecision({ command: `gh pr merge ${U}`, threads: CLEAR }) === null);
+t("bashDecision: a non-classified command is always allowed, even with open threads", bashDecision({ command: `gh pr view ${U}`, threads: OPEN }) === null);
+t("bashDecision: a lookup failure (no threads) allows (fails open)", bashDecision({ command: `gh pr merge ${U}`, threads: null }) === null);
+
+// noteBashCall / noteBashResult
+{
+	let m = { toolCalls: 0, recordedStages: [] };
+	m = noteBashCall(m, `gh pr create --title x`);
+	t("noteBashCall: counts every call, even a non-record one", m.toolCalls === 1 && m.recordedStages.length === 0);
+	m = noteBashCall(m, `node state.mjs --record --stage build --decision proceed --head a1`);
+	t("noteBashCall: a record call adds its stage once", m.toolCalls === 2 && m.recordedStages.join() === "build");
+	m = noteBashCall(m, `node state.mjs --record --stage build --decision proceed --head a1`);
+	t("noteBashCall: the same stage is not added twice", m.recordedStages.join() === "build");
+
+	let created = { pr: null };
+	created = noteBashResult(created, `gh pr create --title x`, `Creating pull request...\n${U}\n`);
+	t("noteBashResult: a gh pr create result sets the PR from its output", created.pr === U);
+	const unchanged = noteBashResult({ pr: U }, `gh pr create --title x`, "https://github.com/other/repo/pull/9");
+	t("noteBashResult: an already-known PR is never overwritten", unchanged.pr === U);
+	const notCreate = noteBashResult({ pr: null }, `gh pr view ${U}`, U);
+	t("noteBashResult: a non-create command never sets the PR", notCreate.pr === null);
+}
+
+// stopThreadsDecision
+t("stopThreadsDecision: no proceed, no block", stopThreadsDecision({ proceeded: false }, OPEN) === null);
+t("stopThreadsDecision: proceeded + open threads blocks, naming them", /THREADS: open/.test(stopThreadsDecision({ proceeded: true, pr: U }, OPEN)?.reason ?? ""));
+t("stopThreadsDecision: proceeded + clear threads, no block", stopThreadsDecision({ proceeded: true }, CLEAR) === null);
+t("stopThreadsDecision: already blocked once, no second block", stopThreadsDecision({ proceeded: true, stopBlocked: true }, OPEN) === null);
+
+// driftDecision
+t("driftDecision: no PR known, nothing to flag", driftDecision({ pr: null, toolCalls: 99, recordedStages: [] }) === null);
+t("driftDecision: a PR with a stage already recorded is not drift", driftDecision({ pr: U, toolCalls: 99, recordedStages: ["build"] }) === null);
+t("driftDecision: too little work yet, no premature nudge", driftDecision({ pr: U, toolCalls: DRIFT_MIN_TOOL_CALLS - 1, recordedStages: [] }) === null);
+{
+	const d = driftDecision({ pr: U, toolCalls: DRIFT_MIN_TOOL_CALLS, recordedStages: [] });
+	t("driftDecision: a PR, real work, and zero recorded stages flags it, naming the PR and the fix", d && d.reason.includes(U) && /resume with \/atelier/i.test(d.reason), JSON.stringify(d));
+}
+t("driftDecision: already blocked once, no second block", driftDecision({ pr: U, toolCalls: 99, recordedStages: [], driftBlocked: true }) === null);
+
+// Marker file round-trip + pruning (shared by both hosts' marker storage)
+{
+	const dir = join(tmpdir(), `atelier-guard-core-${process.pid}-${Date.now()}`);
+	let s = startSession(dir, "s1", U);
+	t("startSession: a fresh session carries the given PR and starts clean", s.pr === U && s.proceeded === false && s.recordedStages.length === 0 && s.toolCalls === 0);
+	t("startSession writes a marker readMarker can read back", readMarker(dir, "s1").pr === U);
+	s = { ...s, proceeded: true };
+	writeMarker(dir, "s1", s);
+	const resumed = startSession(dir, "s1", null);
+	t("startSession on a resumed id carries forward what was already recorded", resumed.pr === U && resumed.proceeded === true && resumed.stopBlocked === false);
+	t("readMarker on an unknown id is null, never throws", readMarker(dir, "nope") === null);
+
+	writeFileSync(join(dir, "old.json"), "{}");
+	const old = (Date.now() - 8 * 24 * 3600 * 1000) / 1000;
+	utimesSync(join(dir, "old.json"), old, old);
+	writeMarker(dir, "s2", {});
+	t("markers older than 7 days are pruned on write", !existsSync(join(dir, "old.json")) && existsSync(markerPath(dir, "s2")));
+	t("a hostile session id stays inside the marker dir", markerPath(dir, "../../etc/x").startsWith(dir) && !markerPath(dir, "../../etc/x").includes("/../"));
+
+	rmSync(dir, { recursive: true, force: true });
+}
+
+console.log(`atelier-guard core self-test: ${pass} passed, ${fail} failed`);
+process.exit(fail === 0 ? 0 : 1);

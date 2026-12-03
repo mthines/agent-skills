@@ -56,3 +56,10 @@ jobs:
         # fall back on either — --typeRoots makes the temp-prefix install explicit
         # rather than relying on directory-walk luck.
         run: /tmp/ts-prefix/node_modules/.bin/tsc -p agents/pr-reviewer/scripts/tsconfig.json --typeRoots /tmp/ts-prefix/node_modules/@types
+      - name: Install plugins/atelier-guard's own devDependencies (@ampcode/plugin + typescript)
+        # Its own package.json/tsconfig.json, not the temp prefix above: @ampcode/plugin
+        # resolves through normal node module resolution, which only walks up from the
+        # project directory, so it must sit in an ancestor node_modules of index.ts.
+        run: npm install --no-save --prefix plugins/atelier-guard
+      - name: tsc --noEmit (plugins/atelier-guard — the Amp plugin against @ampcode/plugin's real types)
+        run: plugins/atelier-guard/node_modules/.bin/tsc -p plugins/atelier-guard/tsconfig.json

@@ -1,0 +1,220 @@
+// core.mjs — the decisions behind atelier-guard, shared by the Claude Code hooks (guard.mjs) and
+// the Amp plugin (../index.ts). Each host wraps these functions in its own event shapes (Claude's
+// hookSpecificOutput, Amp's PluginAPI tool.call/agent.start/agent.end results); what a command
+// does, whether to deny it, what context to inject, and when to block a stop live here once.
+//
+// Env: ATELIER_GUARD_THREADS_FIXTURE=open|clear|error   stub the thread lookup (tests, both hosts)
+
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+
+const WEEK_MS = 7 * 24 * 3600 * 1000;
+
+export const RULE = "Atelier rule: Ready runs prepare, which applies and resolves review threads; never record Ready proceed with open threads — hold with Needs you: <thread links> for a thread only a human can answer. The merge gate refuses open threads too.";
+
+// The drift guard: a session that opens a PR and then stops (or keeps going on its own judgment)
+// without ever recording a stage has left the PR with no atelier state — Build, Ready, and Merge
+// are findable only in that recorded history, so a reviewer (or the next /atelier run) sees nothing.
+export const DRIFT_RULE = "Atelier rule: every stage (Build, Ready, Merge) is recorded with state.mjs --record before the run moves on or stops; a run that opens a PR and then stops without recording anything has left the PR with no atelier state.";
+export const DRIFT_MIN_TOOL_CALLS = 4;
+
+// ─────────────── Session markers: one JSON file per session/thread id ───────────────
+
+export const safeId = (id) => String(id || "").replace(/[^A-Za-z0-9_.-]/g, "_");
+export const markerPath = (dir, id) => join(dir, `${safeId(id)}.json`);
+
+export function readMarker(dir, id) {
+	if (!id) return null;
+	try {
+		return JSON.parse(readFileSync(markerPath(dir, id), "utf8"));
+	} catch {
+		return null;
+	}
+}
+
+export function writeMarker(dir, id, data) {
+	mkdirSync(dir, { recursive: true });
+	writeFileSync(markerPath(dir, id), JSON.stringify(data));
+	for (const f of readdirSync(dir)) {
+		const p = join(dir, f);
+		try {
+			if (f.endsWith(".json") && Date.now() - statSync(p).mtimeMs > WEEK_MS) rmSync(p, { force: true });
+		} catch {}
+	}
+}
+
+// Start (or refresh) a session's marker: called once a prompt or a Skill call shows /atelier runs
+// in this session/thread. Carries forward anything already recorded (a resumed thread).
+export function startSession(dir, id, pr) {
+	const prev = readMarker(dir, id) ?? {};
+	const marker = {
+		...prev,
+		pr: pr ?? prev.pr ?? null,
+		startedAt: prev.startedAt ?? new Date().toISOString(),
+		proceeded: !!prev.proceeded,
+		stopBlocked: false,
+		recordedStages: prev.recordedStages ?? [],
+		toolCalls: prev.toolCalls ?? 0,
+		driftBlocked: prev.driftBlocked ?? false,
+	};
+	writeMarker(dir, id, marker);
+	return marker;
+}
+
+// ─────────────── Reading a command / a prompt ───────────────
+
+// The PR a text names: a pull URL, a REST `repos/o/r/pulls/n` path, or null.
+export function prFrom(text) {
+	const s = String(text || "");
+	const url = s.match(/https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/);
+	if (url) return url[0];
+	const rest = s.match(/repos\/([\w.-]+)\/([\w.-]+)\/pulls\/(\d+)/);
+	return rest ? `https://github.com/${rest[1]}/${rest[2]}/pull/${rest[3]}` : null;
+}
+
+// What a Bash/shell command does that the guard denies: "merge", "ready-proceed", or null.
+// A Merge proceed record is written after the merge, so it is never classified.
+export function classify(command) {
+	const c = String(command || "");
+	if (/\bgh\s+pr\s+merge\b/.test(c)) return "merge";
+	if (/\bgh\s+api\b/.test(c) && /\/pulls\/\d+\/merge\b/.test(c) && /(-X|--method)[\s=]*PUT\b/i.test(c)) return "merge";
+	if (/state\.mjs\b/.test(c) && /--record\b/.test(c) && /--stage[\s=]+["']?ready\b/.test(c) && /--decision[\s=]+["']?proceed\b/.test(c)) return "ready-proceed";
+	return null;
+}
+
+// The stage a `state.mjs --record` command names (build|ready|merge|deliver), or null when the
+// command is not a record call. Feeds the drift guard below: a session that recorded nothing at
+// all, after opening a PR and doing real work, has drifted.
+export function stageOf(command) {
+	const c = String(command || "");
+	if (!/state\.mjs\b/.test(c) || !/--record\b/.test(c)) return null;
+	const m = c.match(/--stage[\s=]+["']?(\w+)/);
+	return m ? m[1] : null;
+}
+
+export const isGhPrCreate = (command) => /\bgh\s+pr\s+create\b/.test(String(command || ""));
+export const isAtelierPrompt = (p) => /^\s*\/atelier(?::atelier)?(\s|$)/.test(String(p || "")) && !/^\s*\/atelier\s+setup\s*$/.test(String(p || ""));
+export const isAtelierSkill = (k) => /^(?:[\w-]+:)?atelier$/.test(String(k || ""));
+
+// Best-effort plain text out of a tool result, whatever shape the host hands back: a bare string
+// (Amp's synthesize-style output), an object with stdout/output/text, or anything else stringified.
+export function extractOutputText(raw) {
+	if (raw == null) return "";
+	if (typeof raw === "string") return raw;
+	if (typeof raw === "object") {
+		for (const k of ["stdout", "output", "text"]) {
+			if (typeof raw[k] === "string") return raw[k];
+		}
+	}
+	try {
+		return JSON.stringify(raw);
+	} catch {
+		return "";
+	}
+}
+
+// ─────────────── Drift tracking: did this session ever record a stage? ───────────────
+
+// A Bash/shell command the guard observed running (PreToolUse / tool.call time): counts it, and
+// remembers the stage when it was a state.mjs --record call.
+export function noteBashCall(marker, command) {
+	const stage = stageOf(command);
+	const have = marker.recordedStages || [];
+	return { ...marker, toolCalls: (marker.toolCalls || 0) + 1, recordedStages: stage && !have.includes(stage) ? [...have, stage] : have };
+}
+
+// A Bash/shell command's result (PostToolUse / tool.result time): a `gh pr create` that printed a
+// PR URL sets the session's PR, so a hand-rolled PR still gets the drift guard below.
+export function noteBashResult(marker, command, outputText) {
+	if (!isGhPrCreate(command) || marker.pr) return marker;
+	const pr = prFrom(outputText);
+	return pr ? { ...marker, pr } : marker;
+}
+
+// ─────────────── Finding another skill's scripts (the prepare skill's threads.mjs / ci-ran.mjs) ───────────────
+
+function skillScriptsDir(name, envVar) {
+	const dirs = [process.env[envVar], join(homedir(), ".claude", "skills", name), join(homedir(), ".agents", "skills", name)].filter(Boolean);
+	const hit = dirs.map((d) => join(d, "scripts")).find((p) => existsSync(p));
+	return hit || null;
+}
+
+function scriptHref(name, envVar, file) {
+	const dir = skillScriptsDir(name, envVar);
+	if (!dir) return null;
+	const p = join(dir, file);
+	return existsSync(p) ? pathToFileURL(p).href : null;
+}
+
+export const FIXTURES = {
+	open: { state: "open", head: "abc1234def5678", count: 1, reason: "1 unresolved at abc1234: cursor[bot] card.tsx:45" },
+	clear: { state: "clear", head: "abc1234def5678", count: 0, reason: "every review thread resolved at abc1234 (1)" },
+};
+
+// threads.mjs's verdict for the PR, or null when it cannot be read (fail open).
+export async function lookupThreads(pr) {
+	const fx = process.env.ATELIER_GUARD_THREADS_FIXTURE;
+	if (fx) return FIXTURES[fx] ?? null;
+	if (!pr) return null;
+	try {
+		const href = scriptHref("prepare", "PREPARE_DIR", "threads.mjs");
+		if (!href) return null;
+		const { threadStatus } = await import(href);
+		return threadStatus(pr);
+	} catch {
+		return null;
+	}
+}
+
+export async function lookupCi(pr) {
+	if (process.env.ATELIER_GUARD_THREADS_FIXTURE || !pr) return null;
+	try {
+		const href = scriptHref("prepare", "PREPARE_DIR", "ci-ran.mjs");
+		if (!href) return null;
+		const { ciStatus } = await import(href);
+		return ciStatus(pr);
+	} catch {
+		return null;
+	}
+}
+
+// ─────────────── Decisions ───────────────
+
+export const threadsLine = (th) => `THREADS: ${th.state} — ${th.reason}`;
+
+// The lines a session start injects: the rule, plus review/CI state once a PR is known.
+export function buildContextLines({ pr, th, ci }) {
+	const lines = [RULE];
+	if (pr) lines.unshift(`Review state of ${pr} at session start:`, th ? threadsLine(th) : "THREADS: unknown — could not read the review threads", ci ? `CI: ${ci.state} — ${ci.reason}` : "CI: unknown");
+	return lines;
+}
+
+// A Bash/shell command the guard denies: merge or Ready-proceed while review threads are open.
+// Returns null to allow, or { what, reason } to deny.
+export function bashDecision({ command, threads }) {
+	const kind = classify(command);
+	if (!kind || !threads || threads.state !== "open") return null;
+	const what = kind === "merge" ? "Merging" : "Recording Ready proceed";
+	const reason = `${what} is blocked: ${threadsLine(threads)}. Record Ready failed and rerun Ready (prepare → implement-suggestion --resolve-all), or record Ready hold with Needs you: <thread links> for a thread only a human can answer.`;
+	return { what, reason };
+}
+
+// A stop/agent-end the guard blocks once: the session allowed a Ready proceed or a merge, but
+// review threads are open again right now.
+export function stopThreadsDecision(marker, threads) {
+	if (!marker?.proceeded || marker.stopBlocked) return null;
+	if (!threads || threads.state !== "open") return null;
+	return { reason: `This /atelier session recorded Ready proceed or merged, but ${marker.pr ?? "the PR"} has unresolved review threads now: ${threadsLine(threads)}. Record Ready failed and rerun Ready (prepare resolves them), or say under Needs you: which threads need a human.` };
+}
+
+// A stop/agent-end the guard blocks once: a PR is known (named in the prompt, or opened by a
+// command this session ran) but the session recorded no stage at all after real work — the run is
+// ending (or the agent is moving on) and the PR carries no atelier state to show for it.
+export function driftDecision(marker) {
+	if (!marker?.pr || marker.driftBlocked) return null;
+	if ((marker.recordedStages || []).length > 0) return null;
+	if ((marker.toolCalls || 0) < DRIFT_MIN_TOOL_CALLS) return null;
+	return { reason: `${DRIFT_RULE} This session has ${marker.pr}, but never recorded Build, Ready, or Merge. Resume with /atelier ${marker.pr} to record state and continue, or if the run should stop here, record the stopping stage's outcome (hold, refuse, or failed) with a reason so the PR's atelier comment shows why.` };
+}

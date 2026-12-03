@@ -1,161 +1,108 @@
 #!/usr/bin/env node
-// guard.mjs — Claude Code hooks that keep an /atelier session from moving past unresolved review threads.
+// guard.mjs — Claude Code hooks that keep an /atelier session from moving past unresolved review
+// threads, and flag a session that drifts: opens a PR by hand and never records a stage.
 //
-//   node guard.mjs --event UserPromptSubmit|PreToolUse|Stop   reads the hook input JSON on stdin
+//   node guard.mjs --event UserPromptSubmit|PreToolUse|PostToolUse|Stop   reads the hook input JSON on stdin
 //   node guard.mjs --self-test
 //
 // Every hook is silent in a session that never started /atelier: a marker file per session_id, written when the
 // prompt starts with /atelier or the Skill tool runs `atelier`, is what scopes them.
+// The decisions (what a command does, whether to deny it, when to block a stop) live in ./core.mjs,
+// shared with the Amp plugin (../index.ts) so the two hosts never disagree about what counts as drift.
 // Threads come from the prepare skill's scripts/threads.mjs (PREPARE_DIR, ~/.claude/skills/prepare, ~/.agents/skills/prepare).
 // Every failure (no prepare skill, gh down, a timeout, bad input) is silent: the scripts' own gates stay the hard stop.
 //
 // Env: ATELIER_GUARD_DIR      marker directory (default ~/.claude/state/atelier-guard)
 //      ATELIER_GUARD_THREADS_FIXTURE=open|clear|error   stub the thread lookup (tests)
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { homedir, tmpdir } from "node:os";
+import { rmSync, writeFileSync } from "node:fs";
 
-const WEEK_MS = 7 * 24 * 3600 * 1000;
-export const RULE = "Atelier rule: Ready runs prepare, which applies and resolves review threads; never record Ready proceed with open threads — hold with Needs you: <thread links> for a thread only a human can answer. The merge gate refuses open threads too.";
+import {
+	bashDecision,
+	buildContextLines,
+	classify,
+	driftDecision,
+	extractOutputText,
+	isAtelierPrompt,
+	isAtelierSkill,
+	isGhPrCreate,
+	lookupCi,
+	lookupThreads,
+	markerPath,
+	noteBashCall,
+	noteBashResult,
+	prFrom,
+	readMarker,
+	startSession,
+	stopThreadsDecision,
+	writeMarker,
+} from "./core.mjs";
 
 const markerDir = () => process.env.ATELIER_GUARD_DIR || join(homedir(), ".claude", "state", "atelier-guard");
-const safeId = (id) => String(id || "").replace(/[^A-Za-z0-9_.-]/g, "_");
-const markerPath = (dir, id) => join(dir, `${safeId(id)}.json`);
-
-export function readMarker(dir, id) {
-	if (!id) return null;
-	try {
-		return JSON.parse(readFileSync(markerPath(dir, id), "utf8"));
-	} catch {
-		return null;
-	}
-}
-
-export function writeMarker(dir, id, data) {
-	mkdirSync(dir, { recursive: true });
-	writeFileSync(markerPath(dir, id), JSON.stringify(data));
-	for (const f of readdirSync(dir)) {
-		const p = join(dir, f);
-		try {
-			if (f.endsWith(".json") && Date.now() - statSync(p).mtimeMs > WEEK_MS) rmSync(p, { force: true });
-		} catch {}
-	}
-}
-
-// The PR a text names: a pull URL, a REST `repos/o/r/pulls/n` path, or null.
-export function prFrom(text) {
-	const s = String(text || "");
-	const url = s.match(/https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/);
-	if (url) return url[0];
-	const rest = s.match(/repos\/([\w.-]+)\/([\w.-]+)\/pulls\/(\d+)/);
-	return rest ? `https://github.com/${rest[1]}/${rest[2]}/pull/${rest[3]}` : null;
-}
-
-// What a Bash command does that the guard cares about: "merge", "ready-proceed", or null.
-// A Merge proceed record is written after the merge, so it is never classified.
-export function classify(command) {
-	const c = String(command || "");
-	if (/\bgh\s+pr\s+merge\b/.test(c)) return "merge";
-	if (/\bgh\s+api\b/.test(c) && /\/pulls\/\d+\/merge\b/.test(c) && /(-X|--method)[\s=]*PUT\b/i.test(c)) return "merge";
-	if (/state\.mjs\b/.test(c) && /--record\b/.test(c) && /--stage[\s=]+["']?ready\b/.test(c) && /--decision[\s=]+["']?proceed\b/.test(c)) return "ready-proceed";
-	return null;
-}
-
-const isAtelierPrompt = (p) => /^\s*\/atelier(?::atelier)?(\s|$)/.test(String(p || "")) && !/^\s*\/atelier\s+setup\s*$/.test(String(p || ""));
-const isAtelierSkill = (k) => /^(?:[\w-]+:)?atelier$/.test(String(k || ""));
-
-function prepareScript(file) {
-	const dirs = [process.env.PREPARE_DIR, join(homedir(), ".claude", "skills", "prepare"), join(homedir(), ".agents", "skills", "prepare")].filter(Boolean);
-	const hit = dirs.map((d) => join(d, "scripts", file)).find((p) => existsSync(p));
-	return hit ? pathToFileURL(hit).href : null;
-}
-
-const FIXTURES = {
-	open: { state: "open", head: "abc1234def5678", count: 1, reason: "1 unresolved at abc1234: cursor[bot] card.tsx:45" },
-	clear: { state: "clear", head: "abc1234def5678", count: 0, reason: "every review thread resolved at abc1234 (1)" },
-};
-
-// threads.mjs's verdict for the PR, or null when it cannot be read (fail open).
-export async function lookupThreads(pr) {
-	const fx = process.env.ATELIER_GUARD_THREADS_FIXTURE;
-	if (fx) return FIXTURES[fx] ?? null;
-	if (!pr) return null;
-	try {
-		const href = prepareScript("threads.mjs");
-		if (!href) return null;
-		const { threadStatus } = await import(href);
-		return threadStatus(pr);
-	} catch {
-		return null;
-	}
-}
-
-async function lookupCi(pr) {
-	if (process.env.ATELIER_GUARD_THREADS_FIXTURE || !pr) return null;
-	try {
-		const href = prepareScript("ci-ran.mjs");
-		if (!href) return null;
-		const { ciStatus } = await import(href);
-		return ciStatus(pr);
-	} catch {
-		return null;
-	}
-}
-
-const threadsLine = (th) => `THREADS: ${th.state} — ${th.reason}`;
-
-function startSession(dir, id, pr) {
-	const prev = readMarker(dir, id) ?? {};
-	const marker = { ...prev, pr: pr ?? prev.pr ?? null, startedAt: prev.startedAt ?? new Date().toISOString(), proceeded: !!prev.proceeded, stopBlocked: false };
-	writeMarker(dir, id, marker);
-	return marker;
-}
 
 // One hook event → the JSON to print, or null for silence.
 export async function handle(event, input, { dir = markerDir(), threads = lookupThreads, ci = lookupCi } = {}) {
 	const id = input?.session_id;
 	if (!id) return null;
+
 	if (event === "UserPromptSubmit") {
 		if (!isAtelierPrompt(input.prompt)) return null;
 		const marker = startSession(dir, id, prFrom(input.prompt));
-		const lines = [RULE];
-		if (marker.pr) {
-			const [th, c] = await Promise.all([threads(marker.pr), ci(marker.pr)]);
-			lines.unshift(`Review state of ${marker.pr} at session start:`, th ? threadsLine(th) : "THREADS: unknown — could not read the review threads", c ? `CI: ${c.state} — ${c.reason}` : "CI: unknown");
-		}
+		const [th, c] = marker.pr ? await Promise.all([threads(marker.pr), ci(marker.pr)]) : [null, null];
+		const lines = buildContextLines({ pr: marker.pr, th, ci: c });
 		return { hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: lines.join("\n") } };
 	}
+
 	if (event === "PreToolUse") {
 		if (input.tool_name === "Skill") {
 			if (isAtelierSkill(input.tool_input?.skill)) startSession(dir, id, prFrom(input.tool_input?.args));
 			return null;
 		}
 		if (input.tool_name !== "Bash") return null;
+		let marker = readMarker(dir, id);
+		if (!marker) return null;
+		const command = input.tool_input?.command;
+		marker = noteBashCall(marker, command);
+		writeMarker(dir, id, marker);
+		const pr = prFrom(command) ?? marker.pr;
+		const th = classify(command) ? await threads(pr) : null;
+		const denied = bashDecision({ command, threads: th });
+		if (denied) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: denied.reason } };
+		if (classify(command)) writeMarker(dir, id, { ...marker, pr: pr ?? marker.pr, proceeded: true });
+		return null;
+	}
+
+	if (event === "PostToolUse") {
+		if (input.tool_name !== "Bash") return null;
 		const marker = readMarker(dir, id);
 		if (!marker) return null;
 		const command = input.tool_input?.command;
-		const kind = classify(command);
-		if (!kind) return null;
-		const pr = prFrom(command) ?? marker.pr;
-		const th = await threads(pr);
-		if (th && th.state === "open") {
-			const what = kind === "merge" ? "Merging" : "Recording Ready proceed";
-			return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: `${what} is blocked: ${threadsLine(th)}. Record Ready failed and rerun Ready (prepare → implement-suggestion --resolve-all), or record Ready hold with Needs you: <thread links> for a thread only a human can answer.` } };
-		}
-		writeMarker(dir, id, { ...marker, pr: pr ?? marker.pr, proceeded: true });
+		if (!isGhPrCreate(command)) return null;
+		const output = extractOutputText(input.tool_response);
+		writeMarker(dir, id, noteBashResult(marker, command, output));
 		return null;
 	}
+
 	if (event === "Stop") {
 		if (input.stop_hook_active) return null;
 		const marker = readMarker(dir, id);
-		if (!marker?.proceeded || marker.stopBlocked) return null;
-		const th = await threads(marker.pr);
-		if (!th || th.state !== "open") return null;
-		writeMarker(dir, id, { ...marker, stopBlocked: true });
-		return { decision: "block", reason: `This /atelier session recorded Ready proceed or merged, but ${marker.pr ?? "the PR"} has unresolved review threads now: ${threadsLine(th)}. Record Ready failed and rerun Ready (prepare resolves them), or say under Needs you: which threads need a human.` };
+		if (!marker) return null;
+		const th = marker.proceeded ? await threads(marker.pr) : null;
+		const stopped = stopThreadsDecision(marker, th);
+		if (stopped) {
+			writeMarker(dir, id, { ...marker, stopBlocked: true });
+			return { decision: "block", reason: stopped.reason };
+		}
+		const drifted = driftDecision(marker);
+		if (drifted) {
+			writeMarker(dir, id, { ...marker, driftBlocked: true });
+			return { decision: "block", reason: drifted.reason };
+		}
+		return null;
 	}
+
 	return null;
 }
 
@@ -171,19 +118,11 @@ async function selfTest() {
 	};
 	const dir = join(tmpdir(), `atelier-guard-${process.pid}-${Date.now()}`);
 	const U = "https://github.com/acme/web/pull/41";
-	let state = FIXTURES.open;
+	let state = { state: "open", head: "abc1234def5678", count: 1, reason: "1 unresolved at abc1234: cursor[bot] card.tsx:45" };
 	const opts = { dir, threads: async () => state, ci: async () => ({ state: "green", reason: "1 check ran" }) };
 	const bash = (s, command) => handle("PreToolUse", { session_id: s, tool_name: "Bash", tool_input: { command } }, opts);
+	const bashResult = (s, command, tool_response) => handle("PostToolUse", { session_id: s, tool_name: "Bash", tool_input: { command }, tool_response }, opts);
 	const denied = (r) => r?.hookSpecificOutput?.permissionDecision === "deny";
-
-	t("classify: gh pr merge", classify(`gh pr merge ${U} --squash`) === "merge");
-	t("classify: the REST merge route", classify("gh api -X PUT repos/acme/web/pulls/41/merge") === "merge");
-	t("classify: a Ready proceed record", classify(`node state.mjs --record --stage ready --decision proceed --head abc --pr ${U}`) === "ready-proceed");
-	t("classify: quoted Ready proceed values still count", classify(`node state.mjs --record --stage "ready" --decision 'proceed' --head abc`) === "ready-proceed");
-	t("classify: a Merge proceed record is not blocked (written after the merge)", classify(`node state.mjs --record --stage merge --decision proceed --head abc --pr ${U}`) === null);
-	t("classify: a Ready hold record is not blocked", classify(`node state.mjs --record --stage ready --decision hold --head abc`) === null);
-	t("classify: gh pr view is not a merge", classify(`gh pr view ${U}`) === null);
-	t("prFrom: REST path → pull URL", prFrom("gh api -X PUT repos/acme/web/pulls/41/merge") === U);
 
 	t("no marker: the Bash hook is silent", (await bash("s0", `gh pr merge ${U}`)) === null);
 	t("no marker: Stop is silent", (await handle("Stop", { session_id: "s0", stop_hook_active: false }, opts)) === null);
@@ -207,11 +146,11 @@ async function selfTest() {
 
 	state = null;
 	t("a lookup error fails open", (await bash("s1", `gh pr merge ${U}`)) === null);
-	state = FIXTURES.clear;
+	state = { state: "clear", head: "abc1234def5678", count: 0, reason: "every review thread resolved at abc1234 (1)" };
 	await handle("UserPromptSubmit", { session_id: "s6", prompt: `/atelier ${U}` }, opts);
 	t("clear threads: a Ready proceed record is allowed", (await bash("s6", `node state.mjs --record --stage ready --decision proceed --head abc --pr ${U}`)) === null && readMarker(dir, "s6").proceeded === true);
 	t("clear threads at Stop: no block", (await handle("Stop", { session_id: "s6", stop_hook_active: false }, opts)) === null);
-	state = FIXTURES.open;
+	state = { state: "open", head: "abc1234def5678", count: 1, reason: "1 unresolved at abc1234: cursor[bot] card.tsx:45" };
 	t("stop_hook_active: never blocks", (await handle("Stop", { session_id: "s6", stop_hook_active: true }, opts)) === null);
 	const stop = await handle("Stop", { session_id: "s6", stop_hook_active: false }, opts);
 	t("threads opened after a Ready proceed: Stop blocks", stop?.decision === "block" && /THREADS: open/.test(stop.reason), JSON.stringify(stop));
@@ -222,14 +161,24 @@ async function selfTest() {
 	const ctxNoPr = await handle("UserPromptSubmit", { session_id: "s9", prompt: "/atelier add a dark-mode toggle" }, opts);
 	t("/atelier <request> injects the rule without a PR", /never record Ready proceed/.test(ctxNoPr?.hookSpecificOutput?.additionalContext ?? "") && !/THREADS:/.test(ctxNoPr.hookSpecificOutput.additionalContext));
 
-	writeFileSync(join(dir, "old.json"), "{}");
-	const old = (Date.now() - 8 * 24 * 3600 * 1000) / 1000;
-	const { utimesSync } = await import("node:fs");
-	utimesSync(join(dir, "old.json"), old, old);
-	writeMarker(dir, "s10", {});
-	t("markers older than 7 days are pruned on write", !existsSync(join(dir, "old.json")) && existsSync(markerPath(dir, "s10")));
-	t("a hostile session id stays inside the marker dir", markerPath(dir, "../../etc/x").startsWith(dir) && !markerPath(dir, "../../etc/x").includes("/../"));
+	// Drift: a session that opens a PR by hand and never records a stage, then stops.
+	await handle("UserPromptSubmit", { session_id: "s10", prompt: "/atelier add SSO for admins" }, opts);
+	for (let i = 0; i < 3; i++) await bash("s10", `echo step ${i}`);
+	t("before any PR exists, Stop never blocks on drift", (await handle("Stop", { session_id: "s10", stop_hook_active: false }, opts)) === null);
+	await bashResult("s10", "gh pr create --title x --body y", `Creating pull request for feat-sso into main in acme/web\n${U}\n`);
+	t("a gh pr create result sets the session's PR", readMarker(dir, "s10")?.pr === U);
+	t("a PR now known, but too little work yet: Stop does not block", (await handle("Stop", { session_id: "s10", stop_hook_active: false }, opts)) === null);
+	await bash("s10", "echo one more");
+	const drifted = await handle("Stop", { session_id: "s10", stop_hook_active: false }, opts);
+	t("opened a PR by hand, never recorded a stage, enough work done: Stop blocks and names the PR", drifted?.decision === "block" && drifted.reason.includes(U) && /never recorded Build, Ready, or Merge/.test(drifted.reason), JSON.stringify(drifted));
+	t("drift blocks once", (await handle("Stop", { session_id: "s10", stop_hook_active: false }, opts)) === null);
 
+	await handle("UserPromptSubmit", { session_id: "s11", prompt: `/atelier ${U}` }, opts);
+	for (let i = 0; i < 6; i++) await bash("s11", `echo step ${i}`);
+	await bash("s11", `node state.mjs --record --stage build --decision proceed --head abc --pr ${U}`);
+	t("a recorded Build stage is not drift, even with nothing else recorded yet", (await handle("Stop", { session_id: "s11", stop_hook_active: false }, opts)) === null);
+
+	writeFileSync(join(dir, "old.json"), "{}");
 	rmSync(dir, { recursive: true, force: true });
 	console.log(`atelier-guard self-test: ${pass} passed, ${fail} failed`);
 	return fail === 0 ? 0 : 1;
