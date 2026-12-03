@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // guard.mjs — Claude Code hooks that keep an /atelier session from moving past unresolved review
-// threads, and flag a session that drifts: opens a PR by hand and never records a stage.
+// threads or a merge gate that has not itself passed, and flag a session that drifts: opens a PR
+// by hand and never records a stage.
 //
 //   node guard.mjs --event UserPromptSubmit|PreToolUse|PostToolUse|Stop   reads the hook input JSON on stdin
 //   node guard.mjs --self-test
@@ -14,6 +15,7 @@
 //
 // Env: ATELIER_GUARD_DIR      marker directory (default ~/.claude/state/atelier-guard)
 //      ATELIER_GUARD_THREADS_FIXTURE=open|clear|error   stub the thread lookup (tests)
+//      ATELIER_GUARD_CWD_REPO_FIXTURE=<owner/repo>|""   stub resolveCwdRepo, core.mjs's git-remote lookup (tests)
 
 import { join } from "node:path";
 import { homedir, tmpdir } from "node:os";
@@ -28,12 +30,15 @@ import {
 	isAtelierPrompt,
 	isAtelierSkill,
 	isGhPrCreate,
+	isRealGateCall,
 	lookupCi,
 	lookupThreads,
 	markerPath,
 	noteBashCall,
 	noteBashResult,
-	prFrom,
+	noteGateResult,
+	prFromPrompt,
+	prTarget,
 	readMarker,
 	startSession,
 	stopThreadsDecision,
@@ -49,7 +54,7 @@ export async function handle(event, input, { dir = markerDir(), threads = lookup
 
 	if (event === "UserPromptSubmit") {
 		if (!isAtelierPrompt(input.prompt)) return null;
-		const marker = startSession(dir, id, prFrom(input.prompt));
+		const marker = startSession(dir, id, prFromPrompt(input.prompt));
 		const [th, c] = marker.pr ? await Promise.all([threads(marker.pr), ci(marker.pr)]) : [null, null];
 		const lines = buildContextLines({ pr: marker.pr, th, ci: c });
 		return { hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: lines.join("\n") } };
@@ -57,7 +62,7 @@ export async function handle(event, input, { dir = markerDir(), threads = lookup
 
 	if (event === "PreToolUse") {
 		if (input.tool_name === "Skill") {
-			if (isAtelierSkill(input.tool_input?.skill)) startSession(dir, id, prFrom(input.tool_input?.args));
+			if (isAtelierSkill(input.tool_input?.skill)) startSession(dir, id, prFromPrompt(input.tool_input?.args));
 			return null;
 		}
 		if (input.tool_name !== "Bash") return null;
@@ -66,9 +71,9 @@ export async function handle(event, input, { dir = markerDir(), threads = lookup
 		const command = input.tool_input?.command;
 		marker = noteBashCall(marker, command);
 		writeMarker(dir, id, marker);
-		const pr = prFrom(command) ?? marker.pr;
+		const pr = prTarget(command) ?? marker.pr;
 		const th = classify(command) ? await threads(pr) : null;
-		const denied = bashDecision({ command, threads: th });
+		const denied = bashDecision({ command, threads: th, marker });
 		if (denied) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: denied.reason } };
 		if (classify(command)) writeMarker(dir, id, { ...marker, pr: pr ?? marker.pr, proceeded: true });
 		return null;
@@ -76,12 +81,13 @@ export async function handle(event, input, { dir = markerDir(), threads = lookup
 
 	if (event === "PostToolUse") {
 		if (input.tool_name !== "Bash") return null;
-		const marker = readMarker(dir, id);
+		let marker = readMarker(dir, id);
 		if (!marker) return null;
 		const command = input.tool_input?.command;
-		if (!isGhPrCreate(command)) return null;
 		const output = extractOutputText(input.tool_response);
-		writeMarker(dir, id, noteBashResult(marker, command, output));
+		if (isGhPrCreate(command)) marker = noteBashResult(marker, command, output);
+		if (isRealGateCall(command)) marker = noteGateResult(marker, command, output);
+		writeMarker(dir, id, marker);
 		return null;
 	}
 
@@ -107,6 +113,10 @@ export async function handle(event, input, { dir = markerDir(), threads = lookup
 }
 
 async function selfTest() {
+	// Unresolved: every test below assumes a bare PR number's repo cannot be learned from cwd (this
+	// process's own git checkout, not a fixture, would otherwise leak in and make a bare-number test
+	// depend on wherever the test happens to run from).
+	process.env.ATELIER_GUARD_CWD_REPO_FIXTURE = "";
 	let pass = 0;
 	let fail = 0;
 	const t = (name, ok, detail = "") => {
@@ -118,6 +128,7 @@ async function selfTest() {
 	};
 	const dir = join(tmpdir(), `atelier-guard-${process.pid}-${Date.now()}`);
 	const U = "https://github.com/acme/web/pull/41";
+	const U2 = "https://github.com/acme/web/pull/42";
 	let state = { state: "open", head: "abc1234def5678", count: 1, reason: "1 unresolved at abc1234: cursor[bot] card.tsx:45" };
 	const opts = { dir, threads: async () => state, ci: async () => ({ state: "green", reason: "1 check ran" }) };
 	const bash = (s, command) => handle("PreToolUse", { session_id: s, tool_name: "Bash", tool_input: { command } }, opts);
@@ -131,21 +142,61 @@ async function selfTest() {
 	const ctx = await handle("UserPromptSubmit", { session_id: "s1", prompt: `/atelier ${U}` }, opts);
 	const text = ctx?.hookSpecificOutput?.additionalContext ?? "";
 	t("/atelier <pr> injects the THREADS and CI lines and the rule", /THREADS: open/.test(text) && /CI: green/.test(text) && /never record Ready proceed with open threads/.test(text), text);
+	t("/atelier <pr> also injects the merge-gate rule", /nothing merges .* until .* merge-gate\.mjs/.test(text) && /Ship it.* never skips or overrides/.test(text), text);
 	t("/atelier <pr> writes the session marker with the PR", readMarker(dir, "s1")?.pr === U);
-	t("open threads: gh pr merge is denied", denied(await bash("s1", `gh pr merge ${U} --squash`)));
-	t("open threads: the REST merge is denied", denied(await bash("s1", "gh api -X PUT repos/acme/web/pulls/41/merge")));
-	t("open threads: a Ready proceed record is denied", denied(await bash("s1", `node state.mjs --record --stage ready --decision proceed --head abc --pr ${U}`)));
-	t("open threads: a Merge proceed record is allowed", (await bash("s1", `node state.mjs --record --stage merge --decision proceed --head abc --pr ${U}`)) === null);
-	t("the deny reason names the threads and the way back", /THREADS: open/.test((await bash("s1", `gh pr merge ${U}`)).hookSpecificOutput.permissionDecisionReason));
+	t("open threads, no gate call yet: gh pr merge is denied", denied(await bash("s1", `gh pr merge ${U} --squash`)));
+	t("open threads, no gate call yet: the REST merge is denied", denied(await bash("s1", "gh api -X PUT repos/acme/web/pulls/41/merge")));
+	t("open threads: a Ready proceed record is denied (not a merge, so threads alone decide it)", denied(await bash("s1", `node state.mjs --record --stage ready --decision proceed --head abc --pr ${U}`)));
+	t("open threads: a Merge proceed record is allowed (written after the merge, never classified)", (await bash("s1", `node state.mjs --record --stage merge --decision proceed --head abc --pr ${U}`)) === null);
+	t("no gate call yet: the deny reason names merge-gate.mjs, not the threads", /MERGE_GATE: pass/.test((await bash("s1", `gh pr merge ${U}`)).hookSpecificOutput.permissionDecisionReason));
 	t("a denied command does not count as proceeded", !readMarker(dir, "s1").proceeded);
+	t("--early and --contract-only gate calls never unlock merging, even on MERGE_GATE: pass", (await bashResult("s1", `node merge-gate.mjs --pr ${U} --early`, "MERGE_GATE: pass — contract and report shape ok\n")) === null && readMarker(dir, "s1").gatePassedFor !== U);
+	await bashResult("s1", `node merge-gate.mjs --pr ${U}`, "MERGE_GATE: pass — every check is green\n");
+	t("a real gate call's MERGE_GATE: pass unlocks the guard for that PR", readMarker(dir, "s1")?.gatePassedFor === U);
+	t("the gate passed, so a merge is now denied for the threads reason instead", /THREADS: open/.test((await bash("s1", `gh pr merge ${U}`)).hookSpecificOutput.permissionDecisionReason));
+	await bashResult("s1", `node merge-gate.mjs --pr ${U}`, "MERGE_GATE: refuse — no proof the criteria hold\n");
+	t("a later refusal re-locks the guard, even though an earlier call passed", readMarker(dir, "s1")?.gatePassedFor === null);
+	t("relocked: the merge is denied again for the gate reason", /MERGE_GATE: pass/.test((await bash("s1", `gh pr merge ${U}`)).hookSpecificOutput.permissionDecisionReason));
+	// A pass for one PR must never cover a merge of another — the pr-reviewer finding against this exact
+	// guard: a session that checked U and then moved on to U2 (a later /atelier <U2>) is still denied.
+	await bashResult("s1", `node merge-gate.mjs --pr ${U}`, "MERGE_GATE: pass — every check is green\n");
+	await handle("UserPromptSubmit", { session_id: "s1", prompt: `/atelier ${U2}` }, opts);
+	t("a session that moves to a second PR is still denied: the first PR's pass does not carry over", denied(await bash("s1", `gh pr merge ${U2}`)));
+	t("the deny reason names the new PR, not the one the gate actually checked", (await bash("s1", `gh pr merge ${U2}`)).hookSpecificOutput.permissionDecisionReason.includes(U2));
+
+	// The same leak, through handle() end to end with bare PR numbers (SKILL.md's own <pr-url|#n> form):
+	// pr-reviewer's finding on the first fix was that prFrom never read a bare number, so a session that
+	// switched via /atelier <bare-number> kept a stale marker.pr and a bare-number merge slipped through.
+	state = { state: "clear", head: "abc1234def5678", count: 0, reason: "every review thread resolved at abc1234 (1)" };
+	await handle("UserPromptSubmit", { session_id: "s12", prompt: "/atelier 41" }, opts);
+	await bashResult("s12", "node merge-gate.mjs --pr 41", "MERGE_GATE: pass — every check is green\n");
+	t("bare numbers: gh pr merge 41 is allowed once the gate passed for 41 by bare number", (await bash("s12", "gh pr merge 41 --squash")) === null);
+	await handle("UserPromptSubmit", { session_id: "s12", prompt: "/atelier 42" }, opts);
+	const bareLeak = await bash("s12", "gh pr merge 42 --squash");
+	t("bare numbers: moving to PR 42 and merging it bare (zero gate calls for 42) is still denied", denied(bareLeak) && /merge-gate\.mjs/.test(bareLeak.hookSpecificOutput.permissionDecisionReason));
+
+	// A third round: a bare number carries no repo at all, so once the cwd's real repo IS resolvable, a
+	// bare-number merge must still be held to the repo the gate pass was actually recorded for — not just
+	// the number. Without this, a gate pass for one repo's PR #41 would cover a bare "gh pr merge 41" in an
+	// entirely different repo sharing the same session.
+	process.env.ATELIER_GUARD_CWD_REPO_FIXTURE = "acme/web";
+	await handle("UserPromptSubmit", { session_id: "s13", prompt: `/atelier ${U}` }, opts);
+	await bashResult("s13", `node merge-gate.mjs --pr ${U}`, "MERGE_GATE: pass — every check is green\n");
+	t("cwd repo resolvable: a bare-number merge for the matching repo still passes", (await bash("s13", "gh pr merge 41 --squash")) === null);
+	const crossRepoLeak = await bash("s13", "gh pr merge https://github.com/other-org/other-repo/pull/41 --squash");
+	t("cwd repo resolvable: a full-URL merge for a DIFFERENT repo sharing the same number is denied", denied(crossRepoLeak) && /merge-gate\.mjs/.test(crossRepoLeak.hookSpecificOutput.permissionDecisionReason));
+	process.env.ATELIER_GUARD_CWD_REPO_FIXTURE = "";
 
 	await handle("PreToolUse", { session_id: "s4", tool_name: "Skill", tool_input: { skill: "atelier", args: U } }, opts);
 	await handle("PreToolUse", { session_id: "s5", tool_name: "Skill", tool_input: { skill: "aw", args: U } }, opts);
 	t("the Skill tool starting atelier marks the session", denied(await bash("s4", `gh pr merge ${U}`)));
 	t("another skill does not", (await bash("s5", `gh pr merge ${U}`)) === null);
 
+	// Once the gate has passed, a threads-lookup failure (not the gate, which is a local, recorded fact,
+	// never a live lookup) still fails open: the gate check is deterministic and never the thing retried here.
+	await bashResult("s1", `node merge-gate.mjs --pr ${U}`, "MERGE_GATE: pass — every check is green\n");
 	state = null;
-	t("a lookup error fails open", (await bash("s1", `gh pr merge ${U}`)) === null);
+	t("gate passed: a threads-lookup error still fails open", (await bash("s1", `gh pr merge ${U}`)) === null);
 	state = { state: "clear", head: "abc1234def5678", count: 0, reason: "every review thread resolved at abc1234 (1)" };
 	await handle("UserPromptSubmit", { session_id: "s6", prompt: `/atelier ${U}` }, opts);
 	t("clear threads: a Ready proceed record is allowed", (await bash("s6", `node state.mjs --record --stage ready --decision proceed --head abc --pr ${U}`)) === null && readMarker(dir, "s6").proceeded === true);

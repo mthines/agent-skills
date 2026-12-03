@@ -13,6 +13,9 @@ import { join } from "node:path";
 
 process.env.ATELIER_GUARD_DIR = mkdtempSync(join(tmpdir(), "atelier-guard-amp-"));
 process.env.ATELIER_GUARD_THREADS_FIXTURE = "open";
+// Unresolved by default: this process's own git checkout would otherwise leak into a bare-number test,
+// making it depend on wherever the test happens to run from. Toggled briefly where noted below.
+process.env.ATELIER_GUARD_CWD_REPO_FIXTURE = "";
 
 let pass = 0;
 let fail = 0;
@@ -50,6 +53,7 @@ function fakeAmp() {
 
 const ctx = (amp) => ({ logger: { log: (...a) => amp._logs.push(a.join(" ")) } });
 const U = "https://github.com/acme/web/pull/41";
+const U2 = "https://github.com/acme/web/pull/42";
 
 async function run() {
 	const amp = fakeAmp();
@@ -75,11 +79,62 @@ async function run() {
 	// reach this handler anyway since Amp's host does not fire tool.call for them).
 	t("tool.call on a non-shell tool allows", (await call("T-2", "skill", { name: "atelier" }))?.action === "allow");
 
-	// tool.call: open threads deny a merge, naming them and the fix.
-	const denied = await call("T-2", "shell_command", { command: `gh pr merge ${U} --squash` });
-	t("tool.call denies gh pr merge while threads are open", denied?.action === "reject-and-continue" && /THREADS: open/.test(denied.message), JSON.stringify(denied));
-	t("tool.call denies a Ready proceed record the same way", (await call("T-2", "shell_command", { command: `node state.mjs --record --stage ready --decision proceed --head a1 --pr ${U}` }))?.action === "reject-and-continue");
+	// tool.call: with no passing merge-gate.mjs call yet in this session, a merge is denied even before
+	// threads are considered — the dash0hq/dash0#31309 failure ran gh pr merge with no gate call at all.
+	const gateless = await call("T-2", "shell_command", { command: `gh pr merge ${U} --squash` });
+	t("tool.call denies gh pr merge with no passing gate call, naming merge-gate.mjs", gateless?.action === "reject-and-continue" && /merge-gate\.mjs/.test(gateless.message) && /MERGE_GATE: pass/.test(gateless.message), JSON.stringify(gateless));
+	t("tool.call denies a Ready proceed record for open threads (not gated — only a merge is)", (await call("T-2", "shell_command", { command: `node state.mjs --record --stage ready --decision proceed --head a1 --pr ${U}` }))?.action === "reject-and-continue");
 	t("tool.call allows an unrelated gh command", (await call("T-2", "shell_command", { command: `gh pr view ${U}` }))?.action === "allow");
+
+	// tool.result: an --early gate call's own MERGE_GATE: pass never unlocks the merge — it judges the
+	// contract and report shape only, right after Build, before CI or review threads are read.
+	await result("T-2", "shell_command", { command: `node merge-gate.mjs --pr ${U} --early` }, "MERGE_GATE: pass — contract and report shape ok\n");
+	const stillGated = await call("T-2", "shell_command", { command: `gh pr merge ${U}` });
+	t("tool.result: an --early pass does not unlock merging", stillGated?.action === "reject-and-continue" && /merge-gate\.mjs/.test(stillGated.message), JSON.stringify(stillGated));
+
+	// tool.result: a real gate call's own MERGE_GATE: pass unlocks the merge — then open threads deny it.
+	await result("T-2", "shell_command", { command: `node merge-gate.mjs --pr ${U}` }, "MERGE_GATE: pass — every check is green\n");
+	const denied = await call("T-2", "shell_command", { command: `gh pr merge ${U} --squash` });
+	t("tool.call: gated, open threads now deny the merge, naming them and the fix", denied?.action === "reject-and-continue" && /THREADS: open/.test(denied.message), JSON.stringify(denied));
+
+	// tool.result: a later refusal re-locks the merge, even though an earlier call passed.
+	await result("T-2", "shell_command", { command: `node merge-gate.mjs --pr ${U}` }, "MERGE_GATE: refuse — no proof the criteria hold\n");
+	const relocked = await call("T-2", "shell_command", { command: `gh pr merge ${U}` });
+	t("tool.call: a later gate refusal re-locks the merge", relocked?.action === "reject-and-continue" && /merge-gate\.mjs/.test(relocked.message), JSON.stringify(relocked));
+
+	// A pass for one PR must never cover a merge of another — the pr-reviewer finding against this exact
+	// guard: a session that checked U and then moved on to U2 (a later /atelier <U2>) is still denied.
+	await result("T-2", "shell_command", { command: `node merge-gate.mjs --pr ${U}` }, "MERGE_GATE: pass — every check is green\n");
+	await start("T-2", `/atelier ${U2}`);
+	const otherPr = await call("T-2", "shell_command", { command: `gh pr merge ${U2}` });
+	t("tool.call: a session that moves to a second PR is still denied: the first PR's pass does not carry over", otherPr?.action === "reject-and-continue" && otherPr.message.includes(U2), JSON.stringify(otherPr));
+
+	// Same leak, with bare PR numbers (SKILL.md's own <pr-url|#n> form) — the pr-reviewer finding that
+	// followed the first fix: prFrom never read a bare number, so a session switched via /atelier
+	// <bare-number> kept a stale marker.pr and a bare-number merge slipped through. Threads are the open
+	// fixture throughout this file, so even a passing gate still denies on threads next — the point here
+	// is which reason denies: the gate's, naming the PR, once no gate call was ever made for it.
+	await start("T-3b", "/atelier 41");
+	await result("T-3b", "shell_command", { command: "node merge-gate.mjs --pr 41" }, "MERGE_GATE: pass — every check is green\n");
+	const gatedBare = await call("T-3b", "shell_command", { command: "gh pr merge 41 --squash" });
+	t("tool.call: bare numbers — gh pr merge 41 denies on threads, not the gate, once the gate passed for 41 by bare number", gatedBare?.action === "reject-and-continue" && /THREADS: open/.test(gatedBare.message), JSON.stringify(gatedBare));
+	await start("T-3b", "/atelier 42");
+	const bareLeak = await call("T-3b", "shell_command", { command: "gh pr merge 42 --squash" });
+	t("tool.call: bare numbers — moving to PR 42 and merging it bare (zero gate calls for 42) denies on the gate", bareLeak?.action === "reject-and-continue" && /merge-gate\.mjs/.test(bareLeak.message), JSON.stringify(bareLeak));
+
+	// A third round: once the cwd's real repo is resolvable, a bare-number merge must still be held to the
+	// repo the gate pass was actually recorded for, not just the number — otherwise a gate pass for one
+	// repo's PR #41 covers a bare "gh pr merge 41" in an entirely different repo in the same session.
+	// Threads switch to clear here so the gate reason, not the threads reason, is what's under test.
+	process.env.ATELIER_GUARD_THREADS_FIXTURE = "clear";
+	process.env.ATELIER_GUARD_CWD_REPO_FIXTURE = "acme/web";
+	await start("T-3c", `/atelier ${U}`);
+	await result("T-3c", "shell_command", { command: `node merge-gate.mjs --pr ${U}` }, "MERGE_GATE: pass — every check is green\n");
+	t("tool.call: cwd repo resolvable — a bare-number merge for the matching repo still passes", (await call("T-3c", "shell_command", { command: "gh pr merge 41 --squash" }))?.action === "allow");
+	const crossRepoLeak = await call("T-3c", "shell_command", { command: "gh pr merge https://github.com/other-org/other-repo/pull/41 --squash" });
+	t("tool.call: cwd repo resolvable — a full-URL merge for a DIFFERENT repo sharing the same number is denied", crossRepoLeak?.action === "reject-and-continue" && /merge-gate\.mjs/.test(crossRepoLeak.message), JSON.stringify(crossRepoLeak));
+	process.env.ATELIER_GUARD_CWD_REPO_FIXTURE = "";
+	process.env.ATELIER_GUARD_THREADS_FIXTURE = "open";
 
 	// A thread that never started /atelier is untouched by tool.call.
 	t("tool.call on a thread with no atelier session allows and tracks nothing", (await call("T-9", "shell_command", { command: `gh pr merge ${U}` }))?.action === "allow");

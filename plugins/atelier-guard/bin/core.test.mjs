@@ -8,6 +8,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { rmSync } from "node:fs";
 
+// Unresolved by default: every existing test below assumes a bare PR number's repo cannot be learned
+// (the pre-cwd-resolution behavior), so this fixture is set once, here, before any test runs; only the
+// resolveCwdRepo/qualifyBareNumber tests toggle it briefly to a real value and restore it afterward.
+process.env.ATELIER_GUARD_CWD_REPO_FIXTURE = "";
+
 import {
 	DRIFT_MIN_TOOL_CALLS,
 	bashDecision,
@@ -15,14 +20,20 @@ import {
 	classify,
 	driftDecision,
 	extractOutputText,
+	gateVerdict,
 	isAtelierPrompt,
 	isAtelierSkill,
 	isGhPrCreate,
+	isRealGateCall,
 	markerPath,
 	noteBashCall,
 	noteBashResult,
+	noteGateResult,
 	prFrom,
+	prFromPrompt,
+	prTarget,
 	readMarker,
+	resolveCwdRepo,
 	stageOf,
 	startSession,
 	stopThreadsDecision,
@@ -40,6 +51,7 @@ const t = (name, ok, detail = "") => {
 };
 
 const U = "https://github.com/acme/web/pull/41";
+const U2 = "https://github.com/acme/web/pull/42";
 const OPEN = { state: "open", head: "a1", reason: "1 unresolved at a1: cursor card.tsx:45" };
 const CLEAR = { state: "clear", head: "a1", reason: "every review thread resolved at a1 (1)" };
 
@@ -68,15 +80,111 @@ t("extractOutputText: null/undefined is empty, never throws", extractOutputText(
 {
 	const withPr = buildContextLines({ pr: U, th: OPEN, ci: { state: "green", reason: "1 check ran" } });
 	t("buildContextLines: with a PR, THREADS/CI lead and the rule is always present", /THREADS: open/.test(withPr.join("\n")) && /CI: green/.test(withPr.join("\n")) && /Atelier rule: Ready runs prepare/.test(withPr.join("\n")));
+	t("buildContextLines: always carries the merge-gate rule too", /nothing merges .* until .* merge-gate\.mjs .* MERGE_GATE: pass/.test(withPr.join("\n")) && /Ship it.* never skips or overrides/.test(withPr.join("\n")), withPr.join("\n"));
 	const noPr = buildContextLines({ pr: null });
-	t("buildContextLines: without a PR, only the rule", noPr.length === 1 && !/THREADS/.test(noPr[0]));
+	t("buildContextLines: without a PR, no THREADS/CI, but both rules still present", noPr.length === 2 && !/THREADS/.test(noPr.join("\n")));
 }
 
+// prTarget / prFromPrompt — a bare PR number is as real a reference as a URL, but only where a known
+// command or prompt shape marks it as the PR argument, never inside free text (the pr-reviewer finding
+// that followed the first merge-gate fix: prFrom alone never recognized `gh pr merge 42` or `--pr 42`,
+// the exact forms this codebase's own commands document and use).
+t("prTarget: a full URL wins over any bare number in the same text", prTarget(`gh pr merge ${U} --squash`) === U);
+t("prTarget: --pr <n> is a real reference", prTarget("node merge-gate.mjs --pr 42") === "42");
+t("prTarget: gh pr merge/view's own bare number is a real reference", prTarget("gh pr merge 42 --squash") === "42" && prTarget("gh pr view 42") === "42");
+t("prTarget: a standalone #<n> is a real reference", prTarget("merge #42 please") === "42");
+t("prTarget: a command with no PR reference at all is null", prTarget("gh pr list") === null);
+t("prFromPrompt: a full URL in an /atelier prompt", prFromPrompt(`/atelier ${U}`) === U);
+t("prFromPrompt: a bare number is read only as the whole /atelier argument", prFromPrompt("/atelier 42") === "42" && prFromPrompt("/atelier #42") === "42");
+t("prFromPrompt: Skill args of just a bare number (no /atelier prefix) still count", prFromPrompt("42") === "42");
+t("prFromPrompt: a number anywhere inside a free-text request is never read as a PR", prFromPrompt("/atelier fix issue 42 in the login flow") === null);
+t("prFromPrompt: a free-text request with no PR reference is null", prFromPrompt("/atelier add a dark-mode toggle") === null);
+
+// isRealGateCall / gateVerdict / noteGateResult
+t("isRealGateCall: a plain --pr call is real; --early and --contract-only are not", isRealGateCall(`node merge-gate.mjs --pr ${U}`) && !isRealGateCall(`node merge-gate.mjs --pr ${U} --early`) && !isRealGateCall(`node merge-gate.mjs --pr ${U} --contract-only`));
+t("isRealGateCall: an unrelated command is never a gate call", !isRealGateCall(`gh pr merge ${U}`));
+t("gateVerdict: reads pass and refuse, and is null on neither", gateVerdict("...\nMERGE_GATE: pass — x\n") === true && gateVerdict("...\nMERGE_GATE: refuse — x\n") === false && gateVerdict("merge-gate: boom\n") === null && gateVerdict("") === null);
+t("noteGateResult: a real call's pass sets gatePassedFor to the PR it named", noteGateResult({}, `node merge-gate.mjs --pr ${U}`, "MERGE_GATE: pass — x\n").gatePassedFor === U);
+t("noteGateResult: a real call's refuse clears a prior pass, whatever PR it was for", noteGateResult({ gatePassedFor: U }, `node merge-gate.mjs --pr ${U}`, "MERGE_GATE: refuse — x\n").gatePassedFor === null);
+t("noteGateResult: a --pr <n> bare number is a real PR reference now too (prTarget), not just a full URL", noteGateResult({}, `node merge-gate.mjs --pr 400`, "MERGE_GATE: pass — x\n").gatePassedFor === "400");
+t("noteGateResult: a pass with no PR the command named at all grants nothing — there is no safe PR to credit it to", noteGateResult({}, `node merge-gate.mjs --self-test`, "MERGE_GATE: pass — x\n").gatePassedFor === undefined);
+t("noteGateResult: an --early call never sets gatePassedFor, even on MERGE_GATE: pass", noteGateResult({}, `node merge-gate.mjs --pr ${U} --early`, "MERGE_GATE: pass — x\n").gatePassedFor === undefined);
+t("noteGateResult: unreadable output leaves gatePassedFor as it was (never defaults to a pass)", noteGateResult({ gatePassedFor: U }, `node merge-gate.mjs --pr ${U}`, "merge-gate: crashed\n").gatePassedFor === U);
+
 // bashDecision
-t("bashDecision: open threads deny a merge, naming them and the way back", /THREADS: open/.test(bashDecision({ command: `gh pr merge ${U}`, threads: OPEN })?.reason ?? "") && /resolve-all/.test(bashDecision({ command: `gh pr merge ${U}`, threads: OPEN })?.reason ?? ""));
-t("bashDecision: clear threads allow a merge", bashDecision({ command: `gh pr merge ${U}`, threads: CLEAR }) === null);
-t("bashDecision: a non-classified command is always allowed, even with open threads", bashDecision({ command: `gh pr view ${U}`, threads: OPEN }) === null);
-t("bashDecision: a lookup failure (no threads) allows (fails open)", bashDecision({ command: `gh pr merge ${U}`, threads: null }) === null);
+const gated = { gatePassedFor: U };
+t("bashDecision: with no passing gate call, a merge is denied even with clear threads", /merge-gate\.mjs/.test(bashDecision({ command: `gh pr merge ${U}`, threads: CLEAR, marker: {} })?.reason ?? ""));
+t("bashDecision: \"ship it\" style text in the command changes nothing — the gate check is purely mechanical", /merge-gate\.mjs/.test(bashDecision({ command: `gh pr merge ${U} # ship it`, threads: CLEAR, marker: { gatePassedFor: null } })?.reason ?? ""));
+t("bashDecision: once gated, open threads deny a merge, naming them and the way back", /THREADS: open/.test(bashDecision({ command: `gh pr merge ${U}`, threads: OPEN, marker: gated })?.reason ?? "") && /resolve-all/.test(bashDecision({ command: `gh pr merge ${U}`, threads: OPEN, marker: gated })?.reason ?? ""));
+t("bashDecision: gated and clear threads allow a merge", bashDecision({ command: `gh pr merge ${U}`, threads: CLEAR, marker: gated }) === null);
+t("bashDecision: a non-classified command is always allowed, even with open threads and no gate", bashDecision({ command: `gh pr view ${U}`, threads: OPEN }) === null);
+t("bashDecision: gated, a threads-lookup failure (no threads) allows (fails open)", bashDecision({ command: `gh pr merge ${U}`, threads: null, marker: gated }) === null);
+t("bashDecision: Ready-proceed is never gated by the merge check, only by threads", bashDecision({ command: `node state.mjs --record --stage ready --decision proceed --head abc --pr ${U}`, threads: CLEAR, marker: {} }) === null);
+// A pass for PR A must never cover a merge of PR B — the pr-reviewer finding on this exact guard:
+// a session that checked PR A and then moved on to PR B (a later /atelier <PR-B>) must still be denied.
+t("bashDecision: a gate pass for a different PR never covers this merge, even naming it in the command", /merge-gate\.mjs/.test(bashDecision({ command: `gh pr merge ${U2}`, threads: CLEAR, marker: { pr: U2, gatePassedFor: U } })?.reason ?? U2) && new RegExp(U2.replace(/\//g, "\\/")).test(bashDecision({ command: `gh pr merge ${U2}`, threads: CLEAR, marker: { pr: U2, gatePassedFor: U } })?.reason ?? ""));
+t("bashDecision: a bare 'gh pr merge' with no PR in the command falls back to the session's current PR, not the gate's", /merge-gate\.mjs/.test(bashDecision({ command: `gh pr merge`, threads: CLEAR, marker: { pr: U2, gatePassedFor: U } })?.reason ?? ""));
+t("bashDecision: the matching PR, named explicitly in the merge command, passes even if marker.pr lags behind", bashDecision({ command: `gh pr merge ${U}`, threads: CLEAR, marker: { pr: U2, gatePassedFor: U } }) === null);
+// A gate pass recorded via a full URL and a merge command naming the bare number of the very same PR
+// must still match (and vice versa) — the identity is the PR, not which form named it.
+t("bashDecision: a full-URL gate pass covers a bare-number merge of the same PR", bashDecision({ command: `gh pr merge 41`, threads: CLEAR, marker: { gatePassedFor: U } }) === null);
+t("bashDecision: a bare-number gate pass covers a full-URL merge of the same PR", bashDecision({ command: `gh pr merge ${U}`, threads: CLEAR, marker: { gatePassedFor: "41" } }) === null);
+// The exact reproduction pr-reviewer gave: the real bug survived the first merge-gate fix because prFrom
+// never read a bare PR number, so switching sessions via /atelier <bare-number> left marker.pr stale and
+// a later bare-number merge command resolved to nothing comparable. Reproduce it end to end with
+// prFromPrompt (session start) and prTarget (the merge command), the exact functions the hosts now use.
+{
+	let marker = { pr: null, gatePassedFor: null };
+	marker = { ...marker, pr: prFromPrompt(`/atelier ${U}`) ?? marker.pr }; // session starts on PR 41 (URL)
+	marker = noteGateResult(marker, `node merge-gate.mjs --pr ${U}`, "MERGE_GATE: pass — every check is green\n"); // gate passes for 41
+	t("reproduction: gh pr merge 41 (bare) is allowed once the gate passed for 41", bashDecision({ command: "gh pr merge 41 --squash", threads: CLEAR, marker }) === null);
+	marker = { ...marker, pr: prFromPrompt("/atelier 42") ?? marker.pr }; // session moves to PR 42 (bare number)
+	t("reproduction: the session's current PR now tracks 42, not the stale URL for 41", marker.pr === "42");
+	t("reproduction: gh pr merge 42 (bare, zero gate calls for 42) is denied — the exact leak pr-reviewer found", /merge-gate\.mjs/.test(bashDecision({ command: "gh pr merge 42 --squash", threads: CLEAR, marker })?.reason ?? ""));
+}
+// Cross-repo collision (the pr-reviewer finding on the second fix): comparing bare PR numbers alone let a
+// gate pass for repo-a's PR #41 unlock merging repo-b's PR #41 in the same session, since both reduced to
+// the same number. Two full URLs for the same number in different repos must never match.
+const UOther = "https://github.com/other-org/other-repo/pull/41";
+t("bashDecision: a gate pass for one repo's PR never covers another repo's PR with the same number", /merge-gate\.mjs/.test(bashDecision({ command: `gh pr merge ${UOther}`, threads: CLEAR, marker: { gatePassedFor: U } })?.reason ?? ""));
+t("bashDecision: same repo, same number, still passes (the baseline this guards)", bashDecision({ command: `gh pr merge ${U}`, threads: CLEAR, marker: { gatePassedFor: U } }) === null);
+// A bare number on either side carries no repo at all — WITHOUT a resolvable cwd repo (the fixture unset
+// above), it is read as the session's own repo, the same assumption every bare gh pr merge <n> already
+// makes against cwd's origin; this is not a regression of the bare-number support, only a guard against
+// two *full URLs* disagreeing on repo.
+t("bashDecision: a bare-number merge still matches a full-URL pass for the matching number (no resolvable cwd repo)", bashDecision({ command: "gh pr merge 41", threads: CLEAR, marker: { gatePassedFor: U } }) === null);
+
+// resolveCwdRepo / qualifyBareNumber — the third-round finding: a bare number paired with a *different*
+// repo's full URL slipped past samePr's repo check entirely, because the bare side's repo was always null.
+// Once the cwd's real repo is resolvable, a bare number is promoted to a full identity before comparing,
+// so it is held to the same repo match as two full URLs — not just a number match.
+t("resolveCwdRepo: the fixture is read verbatim, empty string as null", resolveCwdRepo() === null);
+t("resolveCwdRepo: a real git lookup parses an SSH or HTTPS remote into owner/repo", (() => {
+	const save = process.env.ATELIER_GUARD_CWD_REPO_FIXTURE;
+	delete process.env.ATELIER_GUARD_CWD_REPO_FIXTURE;
+	const ssh = resolveCwdRepo(() => "git@github.com:acme/web.git\n") === "acme/web";
+	const https = resolveCwdRepo(() => "https://github.com/acme/web.git\n") === "acme/web";
+	const bad = resolveCwdRepo(() => {
+		throw new Error("not a repo");
+	}) === null;
+	process.env.ATELIER_GUARD_CWD_REPO_FIXTURE = save;
+	return ssh && https && bad;
+})());
+{
+	process.env.ATELIER_GUARD_CWD_REPO_FIXTURE = "acme/web";
+	t("bashDecision: with the cwd repo resolvable, a bare-number merge for a DIFFERENT repo's pass is denied — the gap pr-reviewer's third pass found", /merge-gate\.mjs/.test(bashDecision({ command: "gh pr merge 41", threads: CLEAR, marker: { gatePassedFor: UOther } })?.reason ?? ""));
+	t("bashDecision: with the cwd repo resolvable, a full URL for a DIFFERENT repo is still denied even when the gate pass was recorded bare", /merge-gate\.mjs/.test(bashDecision({ command: `gh pr merge ${UOther}`, threads: CLEAR, marker: { gatePassedFor: "41" } })?.reason ?? ""));
+	t("bashDecision: with the cwd repo resolvable, a bare-number merge for the MATCHING repo's pass still passes", bashDecision({ command: "gh pr merge 41", threads: CLEAR, marker: { gatePassedFor: U } }) === null);
+	process.env.ATELIER_GUARD_CWD_REPO_FIXTURE = "";
+}
+{
+	// noteGateResult now bakes the resolved repo into gatePassedFor at record time too, not only at
+	// comparison time, so a stored bare-number pass is itself repo-qualified once cwd resolves.
+	process.env.ATELIER_GUARD_CWD_REPO_FIXTURE = "acme/web";
+	const recorded = noteGateResult({}, "node merge-gate.mjs --pr 41", "MERGE_GATE: pass — x\n");
+	t("noteGateResult: with the cwd repo resolvable, a bare-number pass is stored repo-qualified", recorded.gatePassedFor === "https://github.com/acme/web/pull/41");
+	process.env.ATELIER_GUARD_CWD_REPO_FIXTURE = "";
+}
 
 // noteBashCall / noteBashResult
 {

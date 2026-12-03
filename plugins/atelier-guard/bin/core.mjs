@@ -4,7 +4,9 @@
 // does, whether to deny it, what context to inject, and when to block a stop live here once.
 //
 // Env: ATELIER_GUARD_THREADS_FIXTURE=open|clear|error   stub the thread lookup (tests, both hosts)
+//      ATELIER_GUARD_CWD_REPO_FIXTURE=<owner/repo>|""   stub resolveCwdRepo (tests, both hosts; "" means unresolved)
 
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -13,6 +15,13 @@ import { pathToFileURL } from "node:url";
 const WEEK_MS = 7 * 24 * 3600 * 1000;
 
 export const RULE = "Atelier rule: Ready runs prepare, which applies and resolves review threads; never record Ready proceed with open threads — hold with Needs you: <thread links> for a thread only a human can answer. The merge gate refuses open threads too.";
+
+// The merge-gate guard (dash0hq/dash0#31309: gh pr merge ran, enqueuing the PR, before merge-gate.mjs was
+// ever invoked; a later refusal was then overridden on the agent's own authority because the user had said
+// "ship it"). A merge is denied until a real (non-early, non-contract-only) merge-gate.mjs call has printed
+// MERGE_GATE: pass in this session; "ship it" and similar never substitute for that, and a refusal is never
+// a cue to merge anyway — it names what to run, which is never gh pr merge or the merge queue.
+export const GATE_RULE = "Atelier rule: nothing merges or enters the merge queue until node merge-gate.mjs --pr <pr> has printed MERGE_GATE: pass in this session, on the live head. \"Ship it\" never skips or overrides this gate or a refused Verify stage — run the stages the gate's how-to names first (often /aw-verify), then merge once it passes. A gate refusal is reported as blocked with its reason, never worked around with a manual check or merged anyway.";
 
 // The drift guard: a session that opens a PR and then stops (or keeps going on its own judgment)
 // without ever recording a stage has left the PR with no atelier state — Build, Ready, and Merge
@@ -58,6 +67,7 @@ export function startSession(dir, id, pr) {
 		recordedStages: prev.recordedStages ?? [],
 		toolCalls: prev.toolCalls ?? 0,
 		driftBlocked: prev.driftBlocked ?? false,
+		gatePassedFor: prev.gatePassedFor ?? null,
 	};
 	writeMarker(dir, id, marker);
 	return marker;
@@ -65,13 +75,105 @@ export function startSession(dir, id, pr) {
 
 // ─────────────── Reading a command / a prompt ───────────────
 
-// The PR a text names: a pull URL, a REST `repos/o/r/pulls/n` path, or null.
+// The PR a text names: a pull URL, a REST `repos/o/r/pulls/n` path, or null. Deliberately strict (never a
+// bare number): this also reads a `gh pr create` result's output and other free tool text, where a bare
+// number is just as likely to be unrelated (a line count, an issue number in a message) as a PR.
 export function prFrom(text) {
 	const s = String(text || "");
 	const url = s.match(/https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/);
 	if (url) return url[0];
 	const rest = s.match(/repos\/([\w.-]+)\/([\w.-]+)\/pulls\/(\d+)/);
 	return rest ? `https://github.com/${rest[1]}/${rest[2]}/pull/${rest[3]}` : null;
+}
+
+// A bare PR number, matched only where a known command shape marks it as the PR argument — never from
+// free text. This codebase's own documented commands take a bare number here just as often as a URL
+// (SKILL.md's `<pr-url|#n>`, merge-gate.mjs's `--pr <n|url>`, `gh pr merge <n>`), and prepare's own
+// ci-ran.mjs/threads.mjs already resolve a bare number against cwd's origin, so it is exactly as usable
+// as a URL for this guard's own lookups, which already assume cwd is the right checkout.
+function bareNumberFrom(text) {
+	const s = String(text || "");
+	let m = s.match(/--pr[\s=]+#?(\d+)\b/);
+	if (m) return m[1];
+	m = s.match(/\bgh\s+pr\s+(?:merge|view|ready|edit|close)\s+#?(\d+)\b/);
+	if (m) return m[1];
+	m = s.match(/(?:^|\s)#(\d+)\b/);
+	return m ? m[1] : null;
+}
+
+// The PR a shell command targets: a full URL/REST path (`prFrom`) when it names one, else the bare number
+// its own shape marks as the PR argument. Used wherever a command's own PR reference decides something —
+// never for parsing a tool's free-text output (that stays `prFrom` alone, strict).
+export function prTarget(text) {
+	return prFrom(text) ?? bareNumberFrom(text);
+}
+
+// The PR an /atelier prompt (or a Skill tool call's own args, which carry no "/atelier" prefix) names:
+// a full URL (`prFrom`), or a bare number only when it is the *whole* remaining text — `/atelier 42`,
+// `/atelier #42`, or args of just `42` — the exact `<pr-url|#n>` form SKILL.md documents, never a number
+// appearing anywhere inside a free-text request, which is not a PR reference at all.
+export function prFromPrompt(text) {
+	const s = String(text || "");
+	const full = prFrom(s);
+	if (full) return full;
+	const m = s.match(/^\s*(?:\/atelier(?::atelier)?\s+)?#?(\d+)\s*$/);
+	return m ? m[1] : null;
+}
+
+// The identity of either form `prTarget`/`gatePassedFor` can hold: a full URL carries its own owner/repo
+// and number, a bare number carries only a number (it names no repo — the same thing already true of a
+// bare `gh pr merge <n>` or `--pr <n>`, which only means something against the session's own checkout).
+// `{ repo, number }`, `repo` null when the ref carried none; `number` null when the ref is unparseable.
+function prIdentityOf(ref) {
+	const s = String(ref || "");
+	const url = s.match(/\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)$/);
+	if (url) return { repo: url[1], number: url[2] };
+	const bare = s.match(/^#?(\d+)$/);
+	return { repo: null, number: bare ? bare[1] : null };
+}
+
+// Two PR references name the same PR: never on a differing number, and never when both carry a repo and
+// the repos differ. A bare number on either side names no repo, so it is read as the session's own repo —
+// the reviewer's finding was that comparing numbers alone let PR #41 in one repo pass for PR #41 in
+// another; full URLs for two different repos must never be read as the same PR just because the numbers match.
+function samePr(a, b) {
+	const ia = prIdentityOf(a);
+	const ib = prIdentityOf(b);
+	if (!ia.number || !ib.number || ia.number !== ib.number) return false;
+	if (ia.repo && ib.repo && ia.repo !== ib.repo) return false;
+	return true;
+}
+
+// The repository this process's cwd is actually checked out from — the same source prepare's own
+// ci-ran.mjs/threads.mjs already use (their prRef) to resolve a bare PR number against. Best-effort: no
+// git, no origin, or a remote this doesn't parse as GitHub → null, which qualifyBareNumber below reads as
+// "cannot resolve it" and falls back to `samePr`'s existing no-repo-known behavior (the same fails-open
+// posture every other lookup in this guard already has).
+export function resolveCwdRepo(run = (args) => execFileSync("git", args, { encoding: "utf8" })) {
+	const fx = process.env.ATELIER_GUARD_CWD_REPO_FIXTURE;
+	if (fx !== undefined) return fx || null;
+	try {
+		const url = run(["remote", "get-url", "origin"]).trim();
+		const m = url.replace(/\.git$/, "").match(/[/:]([\w.-]+\/[\w.-]+)$/);
+		return m ? m[1] : null;
+	} catch {
+		return null;
+	}
+}
+
+// A bare PR number carries no repo of its own ([`prIdentityOf`](#) above), which let a gate pass recorded
+// for one repo's PR #41 still match a merge of a *different* repo's PR #41 whenever either reference was
+// bare — the review finding that followed the repo-aware `samePr` fix. This resolves the bare number
+// against the repo this process's cwd is actually checked out from (`resolveCwdRepo`) and promotes it to
+// the same full-URL shape a URL reference already carries, so `samePr` compares two real identities instead
+// of falling back to its no-repo-known rule. A reference that is not a bare number, or whose repo cannot be
+// resolved, is returned unchanged — the existing bare-number behavior, not a new gap.
+function qualifyBareNumber(ref) {
+	const s = String(ref || "");
+	if (!/^#?\d+$/.test(s)) return ref;
+	const repo = resolveCwdRepo();
+	if (!repo) return ref;
+	return `https://github.com/${repo}/pull/${s.replace(/^#/, "")}`;
 }
 
 // What a Bash/shell command does that the guard denies: "merge", "ready-proceed", or null.
@@ -82,6 +184,24 @@ export function classify(command) {
 	if (/\bgh\s+api\b/.test(c) && /\/pulls\/\d+\/merge\b/.test(c) && /(-X|--method)[\s=]*PUT\b/i.test(c)) return "merge";
 	if (/state\.mjs\b/.test(c) && /--record\b/.test(c) && /--stage[\s=]+["']?ready\b/.test(c) && /--decision[\s=]+["']?proceed\b/.test(c)) return "ready-proceed";
 	return null;
+}
+
+// The real merge gate: a merge-gate.mjs call whose decision actually governs a merge. `--early` (right
+// after Build, no CI read yet) and `--contract-only` (the decision log's fill) judge a different,
+// incomplete question, so only a plain `--pr <n>` call's own verdict can unlock the merge guard below —
+// the dash0hq/dash0#31309 failure ran `gh pr merge` with no real gate call at all in the session.
+export function isRealGateCall(command) {
+	const c = String(command || "");
+	if (!/merge-gate\.mjs\b/.test(c)) return false;
+	if (/--early\b/.test(c) || /--contract-only\b/.test(c)) return false;
+	return true;
+}
+
+// The gate's own printed verdict: true on `MERGE_GATE: pass`, false on `MERGE_GATE: refuse`, null when
+// neither line is there (a crash, truncated output, stderr only) — never read as a pass.
+export function gateVerdict(outputText) {
+	const m = String(outputText || "").match(/MERGE_GATE:\s*(pass|refuse)\b/);
+	return m ? m[1] === "pass" : null;
 }
 
 // The stage a `state.mjs --record` command names (build|ready|merge|deliver), or null when the
@@ -131,6 +251,24 @@ export function noteBashResult(marker, command, outputText) {
 	if (!isGhPrCreate(command) || marker.pr) return marker;
 	const pr = prFrom(outputText);
 	return pr ? { ...marker, pr } : marker;
+}
+
+// A merge-gate.mjs result (PostToolUse / tool.result time): only a real gate call's own verdict moves
+// the merge guard below, and a refusal re-locks it — so a later `gh pr merge` is still caught even after
+// an earlier pass went stale (a new commit, a second refusal the session then argued past, dash0hq/dash0#31309).
+// The pass is scoped to the exact PR the gate call named (`prFrom(command)`), never to the session as a
+// whole: a session that checked PR A and then moves to PR B (a later /atelier <PR-B>) must not let PR B's
+// merge ride on PR A's pass — a review of this guard caught exactly that gap before it shipped. A pass with
+// no PR the command named (bare `gh merge-gate.mjs --pr <n>` text this function cannot parse) grants
+// nothing, since there is no safe PR to credit it to; any refusal clears every prior pass outright, since a
+// refusal is evidence something is wrong and a stale pass for another PR should not survive it either.
+export function noteGateResult(marker, command, outputText) {
+	if (!isRealGateCall(command)) return marker;
+	const verdict = gateVerdict(outputText);
+	if (verdict === null) return marker; // unreadable output is never a pass
+	if (verdict === false) return { ...marker, gatePassedFor: null };
+	const pr = prTarget(command);
+	return pr ? { ...marker, gatePassedFor: qualifyBareNumber(pr) } : marker;
 }
 
 // ─────────────── Finding another skill's scripts (the prepare skill's threads.mjs / ci-ran.mjs) ───────────────
@@ -186,16 +324,37 @@ export const threadsLine = (th) => `THREADS: ${th.state} — ${th.reason}`;
 
 // The lines a session start injects: the rule, plus review/CI state once a PR is known.
 export function buildContextLines({ pr, th, ci }) {
-	const lines = [RULE];
+	const lines = [RULE, GATE_RULE];
 	if (pr) lines.unshift(`Review state of ${pr} at session start:`, th ? threadsLine(th) : "THREADS: unknown — could not read the review threads", ci ? `CI: ${ci.state} — ${ci.reason}` : "CI: unknown");
 	return lines;
 }
 
-// A Bash/shell command the guard denies: merge or Ready-proceed while review threads are open.
-// Returns null to allow, or { what, reason } to deny.
-export function bashDecision({ command, threads }) {
+// A Bash/shell command the guard denies: a merge with no passing gate call for *this exact PR* yet in this
+// session (first, before even reading threads — a merge with nothing behind it is wrong regardless of
+// their state), or a merge/Ready-proceed while review threads are open. Returns null to allow, or
+// { what, reason } to deny.
+// The merge's target PR is the command's own (`prFrom`), falling back to the session's current PR only
+// when the command names none — the same fallback the threads lookup already uses. A pass recorded for a
+// different PR (the session moved on, via a later /atelier <other-pr>) never covers this one: a passing
+// gate call is evidence about the PR it named, not a property of the session.
+export function bashDecision({ command, threads, marker = null }) {
 	const kind = classify(command);
-	if (!kind || !threads || threads.state !== "open") return null;
+	if (!kind) return null;
+	if (kind === "merge") {
+		const rawPr = prTarget(command) ?? marker?.pr ?? null;
+		const pr = rawPr ? qualifyBareNumber(rawPr) : null;
+		// gatePassedFor is normally already qualified at record time (noteGateResult), but qualify it again
+		// here too: a marker from before this fix, or one recorded while cwd resolution failed, should not
+		// get a free pass just because it is still bare when the cwd is resolvable right now.
+		const passedFor = marker?.gatePassedFor ? qualifyBareNumber(marker.gatePassedFor) : null;
+		if (!pr || !passedFor || !samePr(pr, passedFor)) {
+			return {
+				what: "Merging",
+				reason: `${GATE_RULE} This session has not seen a real merge-gate.mjs --pr <pr> call print MERGE_GATE: pass for ${rawPr ?? "this PR"} (or the last one for it refused, or it was a different PR). Run it on the live head of ${rawPr ?? "this PR"}, follow its how-to when it refuses — never \"ship it\" or a manual check in its place — and merge only once it passes for this exact PR.`,
+			};
+		}
+	}
+	if (!threads || threads.state !== "open") return null;
 	const what = kind === "merge" ? "Merging" : "Recording Ready proceed";
 	const reason = `${what} is blocked: ${threadsLine(threads)}. Record Ready failed and rerun Ready (prepare → implement-suggestion --resolve-all), or record Ready hold with Needs you: <thread links> for a thread only a human can answer.`;
 	return { what, reason };

@@ -1,7 +1,7 @@
 {
   "name": "atelier-guard",
-  "version": "0.2.0",
-  "description": "Hooks for /atelier sessions: inject the PR's review-thread and CI state, deny merging or recording Ready proceed while review threads are open, block Stop once when threads open after Ready, and block Stop once when the session opened a PR but never recorded a stage. Also ships as an Amp plugin (index.ts) — see README.md.",
+  "version": "0.3.0",
+  "description": "Hooks for /atelier sessions: inject the PR's review-thread, CI, and merge-gate state, deny merging with no passing merge-gate.mjs call or while review threads are open, deny recording Ready proceed while review threads are open, block Stop once when threads open after Ready, and block Stop once when the session opened a PR but never recorded a stage. Also ships as an Amp plugin (index.ts) — see README.md.",
   "author": { "name": "mthines" },
   "repository": "https://github.com/mthines/agent-skills",
   "license": "MIT",

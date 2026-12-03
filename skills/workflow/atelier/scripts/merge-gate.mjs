@@ -391,6 +391,27 @@ export async function loadFlagPolicy(repoDir) {
 	};
 }
 
+// Whether the proof half (acceptance criteria + a verify report, including a UI diff's ui-verify spec
+// block) is enforced for this repo at all. This is config-driven, not universal: a repo carries no
+// criteria format and no stack to verify against until it sets aw-verify up for itself (a missing
+// .agents/aw/environments.yml means, by aw-verify's own rules/config.md, "the suite is not set up"), so
+// the gate never invents the requirement for a repo that never configured it — it reports proof as not
+// required instead of refusing forever. An explicit .agents/aw/merge.yml stage_requirements.proof always
+// wins, in either direction, over the environments.yml default.
+export async function proofRequired(repoDir) {
+	const path = join(repoDir, ".agents", "aw", "merge.yml");
+	if (existsSync(path)) {
+		const { parseYaml } = await deploymentVerifyModule("yaml-lite.mjs");
+		const raw = (parseYaml(readFileSync(path, "utf8")) ?? {}).stage_requirements;
+		const explicit = raw?.proof;
+		if (explicit !== undefined) {
+			if (explicit !== "always" && explicit !== "never") throw new Error(`.agents/aw/merge.yml stage_requirements.proof must be "always" or "never", got ${explicit}`);
+			return explicit === "always";
+		}
+	}
+	return existsSync(join(repoDir, ".agents", "aw", "environments.yml"));
+}
+
 // `gh pr view --json files` ([{ path, additions, deletions, changeType }]) as { [path]: { status, additions, deletions } }.
 // `previousPath` (from `gh api .../pulls/<n>/files`'s `previous_filename`, or a caller's own `previousPath`) is
 // optional and powers the dynamic-segment-shape check in routeChangeTriggers() below; a caller with no source
@@ -1008,23 +1029,28 @@ export async function gate({ files, body, surfaceJson, surfaceFile, repoDir = pr
 	else if (noCi && d.decision === "pass") d = { ...d, reason: `${d.reason}; ${NO_CI_NOTE}` };
 	const threadsRefusal = d.decision === "pass" && threads && !early ? decideThreads(threads) : null;
 	if (threadsRefusal) [d, refusedBy] = [threadsRefusal, "threads"];
+	// Proof (acceptance criteria + a verify report, including a UI diff's ui-verify spec block) is enforced
+	// only when this repo has it configured (proofRequired): a repo that never set aw-verify up carries no
+	// criteria format and no stack to prove against, so it is never asked for proof it has no way to give.
 	// Tied to the head CI was read at: a report recorded before a later push is not proof of this head.
-	const proof = comments ? await proofCheck({ body, comments, ui: ui.isUI, head: ci?.head ?? null, proven: !early, repoDir, surfaceJson, surfaceFile }) : null;
-	const proofRefusal = d.decision === "pass" && proof ? decideProof(proof, { ui: ui.isUI, early }) : null;
+	const proofReq = await proofRequired(repoDir);
+	const proof = proofReq && comments ? await proofCheck({ body, comments, ui: ui.isUI, head: ci?.head ?? null, proven: !early, repoDir, surfaceJson, surfaceFile }) : null;
+	const proofRefusal = proofReq && d.decision === "pass" && proof ? decideProof(proof, { ui: ui.isUI, early }) : null;
 	if (proofRefusal) [d, refusedBy] = [proofRefusal, "proof"];
 	else if (proof && d.decision === "pass") d = { ...d, reason: `${d.reason}; ${early ? "verify report present (proven at Ready)" : "every criterion proven (verify report complete)"}` };
+	else if (!proofReq && d.decision === "pass") d = { ...d, reason: `${d.reason}; proof not required (not configured for this repo)` };
 	// The run's record: Ready `proceed` on this head, written live. A run that merges without one leaves the PR no history.
 	const stateProblem = requireState && !early && comments && ci && d.decision === "pass" ? readyRecordProblem(comments, ci.head) : null;
 	if (stateProblem) [d, refusedBy] = [{ decision: "refuse", reason: stateProblem, how: STATE_HOW }, "state"];
 	const skipped = early ? "not checked (--early)" : "not checked (--contract-only)";
 	const ciOut = ci ? { state: ci.state, head: ci.head, reason: noCi ? `${ci.reason}; ${NO_CI_NOTE}` : ci.reason, ...(noCi ? { no_ci: true } : {}) } : skipped;
 	const threadsOut = threads && !early ? { state: threads.state, head: threads.head, count: threads.count, reason: threads.reason } : ci && !early ? "not checked (no thread read)" : skipped;
-	const proofOut = proof ? (proof.length ? proof : "report complete") : skipped;
+	const proofOut = !proofReq ? "not required (not configured for this repo)" : proof ? (proof.length ? proof : "report complete") : skipped;
 	const { proof: _, ...rest } = d;
 	// no_flag_class is set only when the no-flag marker is what let the diff through.
 	const passedNoFlag = d.decision === "pass" && ui.isUI && !contract.has && !!noFlag;
 	const humanVerifiedOut = humanVerified && { by: humanVerified.by, sha: humanVerified.sha, note: humanVerified.note || null, valid: humanVerified.valid, ...(humanVerified.valid ? {} : { stale: humanVerified.stale }) };
-	return { ...rest, refused_by: refusedBy, user_visible: ui.isUI, hosted, has_flag_contract: contract.has, flag: contract.flag ?? null, no_flag_class: passedNoFlag ? noFlag.class : null, human_verified: humanVerifiedOut ?? null, flag_triggers: triggers, warning: d.warning ?? null, ui_files: ui.matched, ci: ciOut, threads: threadsOut, proof: proofOut, door };
+	return { ...rest, refused_by: refusedBy, user_visible: ui.isUI, hosted, has_flag_contract: contract.has, flag: contract.flag ?? null, no_flag_class: passedNoFlag ? noFlag.class : null, human_verified: humanVerifiedOut ?? null, flag_triggers: triggers, warning: d.warning ?? null, ui_files: ui.matched, ci: ciOut, threads: threadsOut, proof_required: proofReq, proof: proofOut, door };
 }
 
 async function fromGh(pr, { contractOnly, early = false }) {
@@ -1051,6 +1077,12 @@ const NOFLAG_BODY = FLAG_BODY.replace(/"flag": \{[^}]*\}, "cohort": \{[^}]*\}, /
 async function selfTest() {
 	const { t, done } = makeTester("merge-gate");
 	const empty = mkdtempSync(join(tmpdir(), "atelier-gate-"));
+	// Every proof-focused test below assumes this repo has aw-verify configured (proofRequired() default),
+	// so it carries an environments.yml: aw-verify's own rule is "a missing environments.yml means the
+	// suite is not set up" (rules/config.md). The "not required" default is exercised separately, below,
+	// against a repo with no .agents/aw/ directory at all.
+	mkdirSync(join(empty, ".agents", "aw"), { recursive: true });
+	writeFileSync(join(empty, ".agents", "aw", "environments.yml"), "version: 1\nenvironments:\n  local: { url: http://x }\n");
 	const run = (files, body) => gate({ files, body, repoDir: empty });
 	let r = await run(["src/components/Header.tsx"], "no contract");
 	t("UI diff without a contract refuses", r.decision === "refuse" && !r.has_flag_contract && r.user_visible);
@@ -1199,6 +1231,9 @@ async function selfTest() {
 		const mediaRepo = mkdtempSync(join(tmpdir(), "atelier-gate-media-"));
 		const git = (...a) => execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false", ...a], { cwd: mediaRepo, encoding: "utf8" });
 		git("init", "-q", "-b", "main");
+		// These tests exercise the proof half's media-freshness check, so this repo needs proof configured.
+		mkdirSync(join(mediaRepo, ".agents", "aw"), { recursive: true });
+		writeFileSync(join(mediaRepo, ".agents", "aw", "environments.yml"), "version: 1\nenvironments:\n  local: { url: http://x }\n");
 		writeFileSync(join(mediaRepo, "README.md"), "x\n");
 		git("add", "."); git("commit", "-qm", "base");
 		const staleSha = git("rev-parse", "HEAD").trim();
@@ -1224,6 +1259,45 @@ async function selfTest() {
 		r = await gate({ files: ["components/ui/Header.tsx"], body: mediaAgg(staleSha), repoDir: mediaRepo, ci: mediaCi, comments: [], early: true });
 		t("the early gate never checks media freshness (no verdict tied to a head yet)", r.decision === "pass", JSON.stringify(r));
 		rmSync(mediaRepo, { recursive: true, force: true });
+	}
+	// proofRequired (rules: a repo never gets a new requirement it did not configure). A repo with no
+	// .agents/aw/ at all has no criteria format and no stack to verify against, so proof is not required —
+	// never refused, never invented, reported as "not required" rather than "not run": the clarification
+	// behind dash0hq/dash0#31309's "/aw-verify is disproportionate" excuse is that proof is config-driven,
+	// not that an unconfigured repo should still be asked and then let off with an excuse.
+	{
+		const noConfig = mkdtempSync(join(tmpdir(), "atelier-gate-noconfig-"));
+		t("proofRequired: false by default with no .agents/aw/ at all", (await proofRequired(noConfig)) === false);
+		mkdirSync(join(noConfig, ".agents", "aw"), { recursive: true });
+		writeFileSync(join(noConfig, ".agents", "aw", "environments.yml"), "version: 1\nenvironments:\n  local: { url: http://x }\n");
+		t("proofRequired: true once environments.yml exists (aw-verify is set up)", (await proofRequired(noConfig)) === true);
+		writeFileSync(join(noConfig, ".agents", "aw", "merge.yml"), "version: 1\nstage_requirements:\n  proof: never\n");
+		t("proofRequired: an explicit stage_requirements.proof: never overrides environments.yml", (await proofRequired(noConfig)) === false);
+		writeFileSync(join(noConfig, ".agents", "aw", "merge.yml"), "version: 1\nstage_requirements:\n  proof: always\n");
+		rmSync(join(noConfig, ".agents", "aw", "environments.yml"), { force: true });
+		t("proofRequired: an explicit stage_requirements.proof: always overrides a missing environments.yml", (await proofRequired(noConfig)) === true);
+		writeFileSync(join(noConfig, ".agents", "aw", "merge.yml"), "version: 1\nstage_requirements:\n  proof: sometimes\n");
+		let threw = "";
+		try { await proofRequired(noConfig); } catch (e) { threw = e.message; }
+		t("proofRequired: an unknown value throws, never defaults to a guess", /must be "always" or "never"/.test(threw), threw);
+		rmSync(join(noConfig, ".agents", "aw", "merge.yml"), { force: true });
+		// gate(): with no config at all, a diff with no verify report still passes — proof is not required,
+		// not refused, and the field says so rather than reading as a generic "not checked".
+		r = await gate({ files: ["docs/guide.md"], body: "no report", repoDir: noConfig, ci: greenCi, comments: [] });
+		t("✓ an unconfigured repo's diff with no report passes: proof is not required, not refused", r.decision === "pass" && r.refused_by === null && r.proof_required === false && r.proof === "not required (not configured for this repo)" && /proof not required/.test(r.reason), JSON.stringify(r));
+		r = await gate({ files: ["src/components/Header.tsx"], body: FLAG_BODY, repoDir: noConfig, ci: greenCi, comments: [] });
+		t("✓ an unconfigured repo's UI diff with a flag contract but no ui-verify spec still passes — visual-test proof is part of the same unconfigured proof half", r.decision === "pass" && r.proof_required === false, JSON.stringify(r));
+		r = await gate({ files: ["docs/guide.md"], body: "no report", repoDir: noConfig, comments: [], early: true });
+		t("✓ the early gate on an unconfigured repo never refuses on proof either", r.decision === "pass" && r.proof_required === false, JSON.stringify(r));
+		// Opting in: a repo with no environments.yml can still require proof explicitly.
+		mkdirSync(join(noConfig, ".agents", "aw"), { recursive: true });
+		writeFileSync(join(noConfig, ".agents", "aw", "merge.yml"), "version: 1\nstage_requirements:\n  proof: always\n");
+		r = await gate({ files: ["docs/guide.md"], body: "no report", repoDir: noConfig, ci: greenCi, comments: [] });
+		t("✓ stage_requirements.proof: always refuses on proof even with no environments.yml", r.decision === "refuse" && r.refused_by === "proof" && r.proof_required === true, JSON.stringify(r));
+		rmSync(noConfig, { recursive: true, force: true });
+		// And the configured case (the repos above with environments.yml) names proof_required: true.
+		r = await gate({ files: ["docs/guide.md"], body: PROOF_BODY, repoDir: empty, ci: greenCi, comments: [] });
+		t("✓ a configured repo's complete report still passes, and says proof_required: true", r.decision === "pass" && r.proof_required === true && r.proof === "report complete", JSON.stringify(r));
 	}
 	r = await gate({ files: ["docs/guide.md"], body: "no report", repoDir: empty, ci: red, comments: [] });
 	t("red CI still refuses on ci before proof", r.refused_by === "ci", JSON.stringify(r));

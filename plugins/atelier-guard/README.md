@@ -1,12 +1,16 @@
 # atelier-guard
 
-Keeps an `/atelier` session from moving past unresolved review threads, and flags a session that
-drifts: opens a PR by hand and never records a stage with `state.mjs`.
+Keeps an `/atelier` session from moving past unresolved review threads or a merge gate that has
+not itself passed, and flags a session that drifts: opens a PR by hand and never records a stage
+with `state.mjs`.
 The hard gate lives in atelier's scripts (`state.mjs` refuses Ready `proceed` without clear thread
-evidence, `merge-gate.mjs` refuses open threads); this plugin steers the session, catches threads
-that open after Ready, and catches a session that stops without ever writing the PR's atelier
-state — the three failure modes a hard gate inside the scripts cannot see, because they only fire
-when the scripts are called at all.
+evidence or a real `aw` hand-back for Build `proceed`, `merge-gate.mjs` refuses open threads, no
+proof, or no contract); this plugin steers the session, catches a merge or merge-queue command run
+with no passing gate call in the session at all — the exact gap `gh pr merge` fell through on
+dash0hq/dash0#31309 — catches threads that open after Ready, and catches a session that stops
+without ever writing the PR's atelier state. These are the failure modes a hard gate inside the
+scripts cannot see, because the scripts only fire when they are called at all; this plugin is the
+mechanical backstop for the case where they were not.
 
 Ships for two hosts from one shared decision layer, [`bin/core.mjs`](./bin/core.mjs):
 
@@ -38,10 +42,10 @@ Markers older than 7 days are pruned.
 
 | Event | Does |
 | --- | --- |
-| `UserPromptSubmit` | `/atelier [<pr-url>]` → writes the marker and adds the PR's `THREADS:` and `CI:` lines plus the rule "never record Ready proceed with open threads" to context |
+| `UserPromptSubmit` | `/atelier [<pr-url>]` → writes the marker and adds the PR's `THREADS:`/`CI:` lines, the rule "never record Ready proceed with open threads", and the rule "nothing merges until merge-gate.mjs itself prints MERGE_GATE: pass" to context |
 | `PreToolUse` on `Skill` | `atelier` → writes the marker |
-| `PreToolUse` on `Bash` | `gh pr merge`, `gh api -X PUT …/pulls/<n>/merge`, or `state.mjs --record --stage ready --decision proceed` while threads are open → denied with the threads named; allowed ones are remembered. A Merge `proceed` record is never denied: it is written after the merge |
-| `PostToolUse` on `Bash` | `gh pr create` → reads the new PR's URL from the command's output, so a session that opens a PR by hand (not through `state.mjs`) is still tracked for the drift check below |
+| `PreToolUse` on `Bash` | `gh pr merge` or the REST merge route with no real (non-`--early`, non-`--contract-only`) `merge-gate.mjs --pr <pr>` call having printed `MERGE_GATE: pass` **for the exact PR this command targets** yet in this session → denied, naming the gate and the PR; a merge while threads are open (gate already passed for this PR) → denied with the threads named; `state.mjs --record --stage ready --decision proceed` while threads are open → denied the same way. A pass recorded for a different PR (the session moved on with a later `/atelier <other-pr>`) never covers this one, whichever form named the PR — a full URL or the bare number SKILL.md's own `<pr-url|#n>` documents (`gh pr merge 41`, `--pr 41`, `#41`) compare equal to each other **only when both sides' repos match**; two full URLs for the same number in different repos are never the same PR. A bare number carries no repo of its own, so it is resolved against the repo this process's cwd is actually checked out from (`resolveCwdRepo`, `git remote get-url origin` — the same source `prepare`'s own `ci-ran.mjs`/`threads.mjs` use for a bare number) before it is compared or stored, closing the gap where a gate pass for one repo's PR #41 would otherwise cover a bare `gh pr merge 41` in a different repo sharing the same session; when that resolution fails (no git, no origin), a bare number falls back to matching by number alone, the same fails-open posture every other lookup here already has. Allowed commands are remembered. A Merge `proceed` record is never denied: it is written after the merge |
+| `PostToolUse` on `Bash` | `gh pr create` → reads the new PR's URL from the command's output, so a session that opens a PR by hand (not through `state.mjs`) is still tracked for the drift check below. A real `merge-gate.mjs --pr <pr>` call → reads its own `MERGE_GATE: pass`/`refuse` line, scoped to the PR the command itself named (a URL or a bare number alike): a pass sets the merge guard's unlock to that exact PR, a refusal clears it outright (whichever PR it was for), and a pass with no PR the command named at all unlocks nothing; `--early` and `--contract-only` calls are never read as unlocking it |
 | `Stop` | the session allowed a Ready `proceed` or a merge and threads are open now → blocks once; or the session has a known PR and never recorded any stage after real work → blocks once, naming the PR and `/atelier <pr>` as the way to resume |
 
 A lookup that fails (GitHub down, a timeout, no `prepare` skill) allows the action and prints
@@ -82,7 +86,7 @@ Claude side.
 | `UserPromptSubmit` | `agent.start` | Same `/atelier [<pr-url>]` match on the message text. Returns `message: { content, display: false }` — the rule and THREADS/CI lines reach the model but are not shown to the user, matching Claude's `additionalContext`. |
 | `PreToolUse` on `Skill` running `atelier` | **none — see below** | Amp never fires `tool.call`/`tool.result` for the `skill` tool (it runs on Amp's servers, like `Task` and `code_exec`), so this plugin cannot see an atelier run start any way other than the message text matching `/atelier` at `agent.start`. |
 | `PreToolUse` on `Bash` | `tool.call` | Uses `amp.helpers.shellCommandFromToolCall(event)` instead of checking a tool name, so it works whether the host's shell tool is called `Bash` or `shell_command`. Denial returns `{ action: 'reject-and-continue', message }`. |
-| *(new)* | `tool.result` | Mirrors the new Claude `PostToolUse` hook: reads a `gh pr create` result's output for the PR URL, same `core.mjs` function (`noteBashResult`). |
+| *(new)* | `tool.result` | Mirrors the Claude `PostToolUse` hook: reads a `gh pr create` result's output for the PR URL (`noteBashResult`), and a real `merge-gate.mjs --pr <pr>` call's own `MERGE_GATE: pass`/`refuse` line to unlock or re-lock the merge guard (`noteGateResult`), same `core.mjs` functions. |
 | `Stop` | `agent.end` | A block is `{ action: 'continue', userMessage }` — Amp's way to keep the agent working instead of ending the turn, the same effect as Claude's `decision: "block"`. Both the threads-reopened check and the new drift check (below) use this. |
 
 **Gap: no equivalent for `PreToolUse` on the `Skill` tool.** The Claude plugin treats the Skill

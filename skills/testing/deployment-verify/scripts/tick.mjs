@@ -232,11 +232,21 @@ async function planCriteriaOf(planMd) {
 	return planCriteria(planMd).acs;
 }
 
+// A draftContract() placeholder left unfilled: `<service.name>`, `<METHOD /route>`, `<span attribute>`,
+// `<release.yml flags.providers[].name>`. Written into the real contract, it refuses the same as a
+// missing field — a draft is a thing to fill from real data, never to ship as-is.
+export const PLACEHOLDER_RE = /^<.*>$/;
+const isPlaceholder = (v) => typeof v === "string" && PLACEHOLDER_RE.test(v);
+
 export function validateContract(contract, config) {
 	// A cohort only exists when a flag splits traffic; a no-flag contract, and a flag a follow-up PR flips
 	// (`rollout: pr`), are measured before/after a deploy.
 	const split = contract.flag && providerFor(contract, config)?.rollout !== "pr";
 	for (const k of split ? ["service", "root_spans", "cohort"] : ["service", "root_spans"]) if (!contract[k]) return `contract is missing "${k}"`;
+	if (isPlaceholder(contract.service)) return `contract's "service" is still the draft placeholder ${contract.service} — fill it from the repo's real service.name, never guessed`;
+	if ((contract.root_spans || []).some(isPlaceholder)) return `contract's "root_spans" still holds the draft placeholder — name a real span this change's requests hit, drawn from the PR's api: criteria or a telemetry query, never invented`;
+	if (contract.cohort && isPlaceholder(contract.cohort.attribute)) return `contract's "cohort.attribute" is still the draft placeholder — name the real span attribute the flag provider sets`;
+	if (contract.flag?.provider && isPlaceholder(contract.flag.provider)) return `contract's "flag.provider" is still the draft placeholder — name a provider release.yml declares`;
 	if (contract.flag && !providerFor(contract, config)) return `unknown provider ${contract.flag.provider}`;
 	for (const [k, v] of Object.entries(contract.thresholds || {})) {
 		const base = config.thresholds[k];
@@ -1303,6 +1313,24 @@ async function selfTest() {
 		if (!ok) failed++;
 		console.log(`${ok ? "ok  " : "FAIL"} contract requires cohort only with a flag`);
 	}
+	// A draftContract() placeholder left in the real contract refuses the same as a missing field: the
+	// dash0hq/dash0#31309 failure guessed a plausible-sounding span name rather than leaving the draft's
+	// placeholder for a human (or a real telemetry query) to fill; this is the mechanical half of that —
+	// catching the literal placeholder text, so at least that shape of shortcut cannot pass.
+	{
+		const filled = { service: "ui", root_spans: ["GET /agent0"] };
+		const svcPlaceholder = { service: "<service.name>", root_spans: ["GET /x"] };
+		const spanPlaceholder = { service: "api", root_spans: ["<METHOD /route>"] };
+		const cohortPlaceholder = { service: "api", root_spans: ["GET /x"], flag: { key: "f", provider: "sim" }, cohort: { attribute: "<span attribute>", test: "true", control: "false", on: "root" } };
+		const providerPlaceholder = { service: "api", root_spans: ["GET /x"], flag: { key: "f", provider: "<release.yml flags.providers[].name>" }, cohort: { attribute: "feature_flag.result.variant", test: "true", control: "false", on: "root" } };
+		const ok = validateContract(filled, base) === null
+			&& /service.*placeholder/.test(validateContract(svcPlaceholder, base) || "")
+			&& /root_spans.*placeholder/.test(validateContract(spanPlaceholder, base) || "")
+			&& /cohort\.attribute.*placeholder/.test(validateContract(cohortPlaceholder, base) || "")
+			&& /flag\.provider.*placeholder/.test(validateContract(providerPlaceholder, base) || "");
+		if (!ok) failed++;
+		console.log(`${ok ? "ok  " : "FAIL"} a draft placeholder left in service, root_spans, cohort.attribute, or flag.provider refuses, naming which`);
+	}
 	// rollout: pr — a follow-up PR flips the flag: no cohort, one step, never set; the feature PR stops before step 1.
 	{
 		const prConfig = { ...base, flags: { providers: [...base.flags.providers, { name: "registry", rollout: "pr", flip: "src/flags.ts" }] } };
@@ -1637,7 +1665,7 @@ async function selfTest() {
 		const relabel = finishArgs([{ name: LABEL }], 7).join(" ") === "pr edit 7 --remove-label deployment-verify --add-label deployment-verify:done" && finishArgs([], 7).join(" ") === "pr edit 7 --add-label deployment-verify:done";
 		line("the relabel removes the label only when the PR carries it", relabel, null);
 	}
-	const total = 69;
+	const total = 70;
 	console.log(failed ? `${failed}/${total} failed` : `${total}/${total} passed`);
 	process.exit(failed ? 1 : 0);
 }

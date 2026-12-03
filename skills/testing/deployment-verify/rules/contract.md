@@ -46,6 +46,26 @@ Zero or several such keys → no `flag`, and stderr says which; a prefilled flag
 ✓ tick.mjs --draft-contract --from-plan .agent/feat-x/plan.md   # before the criteria are published
 ```
 
+## Every value is real, or the stage blocks
+
+`root_spans`, `service`, and `cohort.attribute` name things the repo's own telemetry or code actually has: a real route an `api:` criterion targets, the repo's real `service.name`, the exact span attribute the flag provider sets.
+None of the three is ever a plausible-sounding guess written to satisfy the gate — not "the one route that seems closest," not a span name invented because the change looked purely client-side, not a cohort attribute copied from another PR's contract.
+`tick.mjs --draft-contract` leaves every field it cannot derive as a bracketed placeholder (`<service.name>`, `<METHOD /route>`, `<span attribute>`); `validateContract` refuses a contract that still carries one, so the mechanical floor is: fill every placeholder from one of these sources, or stop.
+
+| What you need | Where it comes from |
+| --- | --- |
+| `root_spans` | The PR's own `api:` acceptance criteria (`tick.mjs --draft-contract` already reads these), or a telemetry query against the repo's real dataset for a server span this change's requests actually hit |
+| `service` | `.agents/aw/release.yml`'s `production` environment, or the repo's own `service.name` resource attribute in its telemetry |
+| `cohort.attribute` | The flag provider's own documented span attribute (`config.md` § Flag providers), never guessed |
+
+No `api:` criteria exist yet (a purely client-side change, or Build ran before `/aw-verify`) and no telemetry session can answer the question → that is not permission to invent a value.
+Run `/aw-verify` first so real criteria (and a real target) exist, or record the stage `hold`/`failed` naming the gap (`no root span to watch — run /aw-verify, or ask the repo which server span covers this change`) and stop; never write a filled-looking field you cannot trace back to one of the rows above.
+
+```text
+✗ no server span obviously covers a client-only fix → write the page's SSR route as a "plausible proxy signal"
+✓ no server span obviously covers it → record hold: "no root span to watch for this change" — a human names one, or the change ships with a human-verified signal instead (atelier rules/flag-policy.md § Human-verified)
+```
+
 ## Shape
 
 One fenced JSON block between the markers, anywhere in the PR body, inside the `<details>` above; JSON because the controller reads it with no dependencies:

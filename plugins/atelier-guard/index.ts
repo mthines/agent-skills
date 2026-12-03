@@ -1,15 +1,16 @@
 // atelier-guard — Amp port.
 //
 // Same job as the Claude Code hooks (bin/guard.mjs): keep an /atelier session from moving past
-// unresolved review threads, and flag a session that drifts — opens a PR by hand and never
-// records a stage with state.mjs. The decisions live in ./bin/core.mjs, shared with guard.mjs, so
-// the two hosts never disagree about what counts as drift or what to deny.
+// unresolved review threads or a merge gate that has not itself passed, and flag a session that
+// drifts — opens a PR by hand and never records a stage with state.mjs. The decisions live in
+// ./bin/core.mjs, shared with guard.mjs, so the two hosts never disagree about what counts as
+// drift or what to deny.
 //
 // Event mapping (Claude hook → Amp event), see README.md § Amp port for the full table and the
 // one Claude hook with no Amp equivalent (PreToolUse on the Skill tool):
-//   UserPromptSubmit → agent.start   (inject the rule, and THREADS:/CI: once a PR is named)
-//   PreToolUse (Bash) → tool.call    (deny a merge or a Ready proceed while threads are open)
-//   PostToolUse (new) → tool.result  (read a hand-rolled `gh pr create`'s PR URL, for drift)
+//   UserPromptSubmit → agent.start   (inject the threads/gate rules, and THREADS:/CI: once a PR is named)
+//   PreToolUse (Bash) → tool.call    (deny a merge with no passing gate call yet, or while threads are open; deny a Ready proceed while threads are open)
+//   PostToolUse (new) → tool.result  (read a hand-rolled `gh pr create`'s PR URL, for drift; read a real merge-gate.mjs call's own MERGE_GATE: pass/refuse, to unlock or re-lock the merge guard)
 //   Stop → agent.end                 (block once: threads reopened, or the session drifted)
 //
 // Amp never fires tool.call/tool.result for the `skill` tool (it runs on Amp's servers), so unlike
@@ -32,11 +33,14 @@ import {
 	extractOutputText,
 	isAtelierPrompt,
 	isGhPrCreate,
+	isRealGateCall,
 	lookupCi,
 	lookupThreads,
 	noteBashCall,
 	noteBashResult,
-	prFrom,
+	noteGateResult,
+	prFromPrompt,
+	prTarget,
 	readMarker,
 	startSession,
 	stopThreadsDecision,
@@ -44,7 +48,7 @@ import {
 } from './bin/core.mjs'
 
 export const description =
-	"Keeps an /atelier session from merging or recording Ready while review threads are open, and flags a session that opens a PR and drifts without recording a stage."
+	"Keeps an /atelier session from merging with no passing merge-gate.mjs call, merging or recording Ready while review threads are open, and flags a session that opens a PR and drifts without recording a stage."
 
 export default function (amp: PluginAPI) {
 	const markerDir = () => process.env.ATELIER_GUARD_DIR || join(amp.system.cacheDirectory, 'markers')
@@ -53,7 +57,7 @@ export default function (amp: PluginAPI) {
 		if (!isAtelierPrompt(event.message)) return {}
 		const id = event.thread.id
 		const dir = markerDir()
-		const marker = startSession(dir, id, prFrom(event.message))
+		const marker = startSession(dir, id, prFromPrompt(event.message))
 		const [th, c] = marker.pr ? await Promise.all([lookupThreads(marker.pr), lookupCi(marker.pr)]) : [null, null]
 		const lines = buildContextLines({ pr: marker.pr, th, ci: c })
 		ctx.logger.log(`atelier-guard: session ${id} started${marker.pr ? ` for ${marker.pr}` : ''}`)
@@ -72,9 +76,9 @@ export default function (amp: PluginAPI) {
 		writeMarker(dir, id, marker)
 		const kind = classify(sh.command)
 		if (!kind) return { action: 'allow' }
-		const pr = prFrom(sh.command) ?? marker.pr
+		const pr = prTarget(sh.command) ?? marker.pr
 		const threads = await lookupThreads(pr)
-		const denied = bashDecision({ command: sh.command, threads })
+		const denied = bashDecision({ command: sh.command, threads, marker })
 		if (denied) return { action: 'reject-and-continue', message: denied.reason }
 		writeMarker(dir, id, { ...marker, pr: pr ?? marker.pr, proceeded: true })
 		return { action: 'allow' }
@@ -82,13 +86,14 @@ export default function (amp: PluginAPI) {
 
 	amp.on('tool.result', async (event) => {
 		const sh = amp.helpers.shellCommandFromToolCall(event)
-		if (!sh || !isGhPrCreate(sh.command)) return
+		if (!sh) return
 		const id = event.thread.id
 		const dir = markerDir()
-		const marker = readMarker(dir, id)
+		let marker = readMarker(dir, id)
 		if (!marker) return
-		const output = extractOutputText(event.output)
-		writeMarker(dir, id, noteBashResult(marker, sh.command, output))
+		if (isGhPrCreate(sh.command)) marker = noteBashResult(marker, sh.command, extractOutputText(event.output))
+		if (isRealGateCall(sh.command)) marker = noteGateResult(marker, sh.command, extractOutputText(event.output))
+		writeMarker(dir, id, marker)
 	})
 
 	amp.on('agent.end', async (event, ctx): Promise<AgentEndResult> => {
