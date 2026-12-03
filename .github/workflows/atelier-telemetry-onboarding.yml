@@ -110,13 +110,21 @@ jobs:
           node-version: "20"
 
       - name: Install vhs and ttyd
+        # -f/-S so a redirect or HTTP error fails loudly with real output instead of piping an HTML
+        # error page into tar, which failed silently and near-instantly the first time this ran.
+        # Each download is its own step so a failure names which binary and prints curl's own
+        # diagnostics (-v) before the job dies, rather than swallowing it in a `set -euo pipefail` pipe.
         run: |
           set -euo pipefail
-          curl -sL https://github.com/charmbracelet/vhs/releases/download/v0.12.1/vhs_0.12.1_Linux_x86_64.tar.gz \
-            | tar xz -C /tmp
+          curl -fsSL --retry 3 -o /tmp/vhs.tar.gz https://github.com/charmbracelet/vhs/releases/download/v0.12.1/vhs_0.12.1_Linux_x86_64.tar.gz \
+            || { echo "vhs download failed, retrying verbosely for diagnostics:"; curl -v -fL -o /tmp/vhs.tar.gz https://github.com/charmbracelet/vhs/releases/download/v0.12.1/vhs_0.12.1_Linux_x86_64.tar.gz; }
+          tar xzf /tmp/vhs.tar.gz -C /tmp
           sudo install -m755 /tmp/vhs_0.12.1_Linux_x86_64/vhs /usr/local/bin/vhs
-          curl -sL https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.x86_64 -o /tmp/ttyd
+
+          curl -fsSL --retry 3 -o /tmp/ttyd https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.x86_64 \
+            || { echo "ttyd download failed, retrying verbosely for diagnostics:"; curl -v -fL -o /tmp/ttyd https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.x86_64; }
           sudo install -m755 /tmp/ttyd /usr/local/bin/ttyd
+
           # ffmpeg ships preinstalled on the ubuntu-latest runner image; fail loudly if that ever changes
           # rather than silently installing a different version than the one this job was validated on.
           command -v ffmpeg >/dev/null
