@@ -4,6 +4,7 @@
   "description": "Dev-only package.json so CI can type-check index.ts against @ampcode/plugin's real types. Not published; the plugin itself has no runtime dependencies.",
   "devDependencies": {
     "@ampcode/plugin": "0.0.0-20261203001628-g93e7914",
+    "@types/node": "20.19.9",
     "typescript": "5.9.2"
   }
 }
