@@ -107,6 +107,13 @@ Before `rollout: pr`, setup offered only that command or `providers: []`, and th
 A PR that only flips the flag is a deploy like any other, so the no-flag before/after loop measures it without new machinery; stepping (1 → 100 %) is lost, which a compiled flag cannot do anyway.
 No script opens that PR: turning a feature on for everyone is the decision `hold_after` exists to give a human, and the flip PR keeps it with a reviewer.
 
+## A smoke probe for traffic that never arrives
+
+A no-flag probe's reference design assumes real traffic eventually fills `min_test_requests` on every route; a low-traffic route, or one freshly added, never does, and the run ends `INCONCLUSIVE` forever, which is indistinguishable from a change nobody checked.
+The fix is not a lower threshold (a lower threshold just moves where the same problem recurs) but a second kind of evidence: a replay that is known-good because it already ran clean, once, against the preview.
+Compiling it at PR time — instead of composing clicks fresh at deploy time — keeps the deploy itself a script with no model in the loop; the one place a model looks is the PR, where a human is already reading the diff.
+A stale selector is reported apart from a real failure for the same reason a probe's 401 is reported apart from an error: both are evidence about the *check*, not the *change*, and folding either into the verdict teaches the rule to roll back things that never broke.
+
 ## Not covered
 
 - A soak window after 100 %: the rollout ends at 100 % PASS and says so.

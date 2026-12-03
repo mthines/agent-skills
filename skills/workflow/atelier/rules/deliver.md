@@ -39,6 +39,7 @@ A repo with no `pipeline:` block reads every run of the merge commit and require
 
 A green pipeline proves the release built, not that the deployed change keeps working.
 In a repo with a hosted production service, every merged PR carries a `deployment-verify:v1` contract or a `deployment-verify:none` opt-out ([`merge-gate.md`](./merge-gate.md#contract-half)); Deliver runs `deployment-verify`'s controller for a contract with **no flag**, which compares before and after the deploy and rolls back by itself only through a `release.yml` platform rollback.
+When the PR's `run preview` also compiled and committed a smoke script (`aw-verify`'s `rules/smoke-compile.md`) and the repo opted a production identity into `environments.yml` (`deployment-verify`'s `rules/probes.md` § Identity — a browser session), that replay stands in for the volume real traffic has not sent yet, so a low-traffic route can still `PASS — verified by synthetic run` instead of `INCONCLUSIVE`; Deliver reads this from `tick.mjs`'s status line the same as any other verdict and adds nothing itself. Neither opt-in present → the controller falls back to the service-wide before/after comparison alone, and the report says plainly that is all it checked — never implying a per-route or smoke-backed check that did not run.
 `scripts/verify-deploy.mjs` decides whether to run, runs `tick.mjs`, and maps its status line; it owns no verdict.
 
 ```bash

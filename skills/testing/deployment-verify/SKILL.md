@@ -13,9 +13,9 @@ argument-hint: '[run|tick|approve|override|setup] [<pr-url|pr-number>|--all] [--
 license: MIT
 metadata:
   author: mthines
-  version: '0.6.0'
+  version: '0.7.0'
   workflow_type: orchestrator
-  tags: [deployment, rollout, feature-flags, rollback, telemetry, verification, production, automation, notify]
+  tags: [deployment, rollout, feature-flags, rollback, telemetry, verification, production, automation, notify, smoke-probes]
 ---
 
 # deployment-verify
@@ -131,5 +131,7 @@ not watched: <e.g. no soak window — run ended at <time>>
 | Sleep through a rollout inside one automation run | Tick and exit; the schedule brings the next tick |
 | Ask a question in an unattended run | Apply the automation answer |
 | Count a probe's 401 or 403 as errors | `STOPPED — probe auth failed`; refresh the identity, start again ([`rules/probes.md`](./rules/probes.md#auth--a-bearer-identity)) |
+| Roll back on a stale smoke selector | `INCONCLUSIVE — smoke script stale`; a drifted locator proves nothing about the deploy ([`rules/probes.md § Smoke probes`](./rules/probes.md#smoke-probes)) |
+| Hold a smoke route for `min_test_requests` | Judge it on its own clean replay — `PASS — verified by synthetic run`; that volume was never coming ([`rules/probes.md § A smoke route needs no volume`](./rules/probes.md#a-smoke-route-needs-no-volume)) |
 | Advance a hold because the recommendation says `AUTO` | Wait for a human `approve`; the recommendation is advisory |
 | Drop a failed notification | Record it in the PR comment |
