@@ -16,6 +16,7 @@ Per stage (`build`, `ready`, `merge`, and display-only `deliver`): `decision` (`
 A Ready `proceed` also carries `ci`: the `prepare` helper `ci-ran.mjs`'s verdict (`state`, `ran`, `head`, `reason`), passed as `--record … --ci-file ci.json`, and `threads`: `prepare`'s `threads.mjs` verdict (`state`, `head`, `count`, `reason`), passed as `--threads-file threads.json`, which must be `clear` at the recorded head.
 `--record` refuses Ready `proceed` (exit 2) unless that verdict is `green` with `ran: true` at `--head`.
 The preflight line is stored at the top level of the state by the first `--record … --preflight "<line>"` and kept by every later record.
+A `human_verified` object (`by`, `sha`, `note`, `at`) is stored at the top level too, the same way: `state.mjs --human-verified --by "<who>" --head <sha> [--note "<text>"]` writes it (`--clear` removes it), independently of any stage, and `merge-gate.mjs` reads it to decide whether a user-visible diff still needs a flag (`rules/flag-policy.md` § Human-verified).
 A Build `hold` for companions that did not run carries reason `skipped: <names>`, which `state.mjs --companions` prints.
 A Ready `proceed` recorded with `--no-ci` stores `ci.no_ci: true` on `no checks reported` evidence; `--record` exits 2 when the repo (cwd, or `--repo-dir`) has a workflow on pull_request or push, or, with `--pr`, when that directory's `origin` is not the PR's repo, and `--next` accepts the entry as Ready evidence only with that flag.
 
@@ -46,7 +47,7 @@ A stage entry written with `--backfill` carries `backfilled: true`: Run details 
    A stop leads with a bold `<Stage> <outcome>: <reason>.`, or `<Stage> <outcome>: fix N things, then re-run.` and one numbered line per problem when the reason holds several, then the re-run command on its own fenced line with the PR's URL.
    Preflight never shows above the footer: a gap that caused the stop is already a problem in the reason (Step 0's preflight table puts it there), and any other gap is in Run details.
 4. A footer: the head and `<relative-time>`, which GitHub shows as "2 minutes ago".
-5. `Run details`, collapsed: one row per stage with `<relative-time>`, the `**Next:**` or `**Done:**` line, the CI evidence, the preflight line, and the re-run command.
+5. `Run details`, collapsed: one row per stage with `<relative-time>`, the `**Next:**` or `**Done:**` line, the CI evidence, the review-threads evidence, the human-verified line (when one is recorded), the preflight line, and the re-run command.
 
 ### Reasons
 
