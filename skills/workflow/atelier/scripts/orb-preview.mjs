@@ -111,7 +111,10 @@ function portalUrlFor(name) {
 
 function serviceIsKnown(name) {
 	try {
-		return execFileSync("amp", ["orb", "service", "list"], { encoding: "utf8" }).includes(name);
+		const unit = `amp-svc-${name}.service`;
+		return execFileSync("amp", ["orb", "service", "list"], { encoding: "utf8" })
+			.split("\n")
+			.some((line) => line.trim().split(/\s+/)[0] === unit);
 	} catch {
 		return false;
 	}
