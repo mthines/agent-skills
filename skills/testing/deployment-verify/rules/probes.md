@@ -174,7 +174,7 @@ Take the first that exists:
 2. **History.** With `history: issue`, an after-probe that passed, or the first one recorded with no before side, is recorded as one comment on the repo's `deployment-verify baselines` issue, keyed by environment and version. A run that starts after the deploy uses the latest record on another version in the same environment. Report: `probe: before history <version>`.
 3. **Neither.** The after-probe is recorded and the run ends `INCONCLUSIVE — no before-side probe … baseline recorded for <version>`. The next deploy has a before side.
 
-Never end `PASS` with no before side: an after window alone proves nothing changed for the better or the worse.
+Never end `PASS` with no before side: an after window alone proves nothing changed for the better or the worse — except a `smoke: true` route, which has no before side by design and is judged on its own clean replay instead ([§ A smoke route needs no volume](#a-smoke-route-needs-no-volume)).
 Never record a regressed window: the next deploy would be judged against it, and a fix that is still slow would pass.
 
 ## Control arm — the previous release in the same window

@@ -88,7 +88,7 @@ A reviewer commits it (and the `environments.yml` identity, if not already there
 
 ## Skip lines
 
-Report compile.mjs's outcome exactly once, in the PR's verify report, never silently:
+Report this step's outcome exactly once, in the PR's verify report, never silently — Steps 1–5 above are a model-run procedure, not a script:
 
 | Condition | Report line |
 | --- | --- |

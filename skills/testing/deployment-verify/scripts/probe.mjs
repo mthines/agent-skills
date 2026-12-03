@@ -626,7 +626,7 @@ async function selfTest() {
 	// identity) so it reaches every probe's requests the same way, whether that probe's identity is
 	// bearer, storage-state, or none at all — the refactor that let each probe name its own identity
 	// moved this off the identity object (identityFor no longer returns a `bypass` field at all).
-	process.env.PROBE_ROUNDS_TEST_BYPASS_TOKEN = "skip-waf-secret";
+	process.env.PROBE_ROUNDS_TEST_BYPASS_TOKEN = "bypass-test-marker";
 	const bypassDir = mkdtempSync(join(tmpdir(), "probe-bypass-"));
 	mkdirSync(join(bypassDir, ".agents", "aw"), { recursive: true });
 	writeFileSync(join(bypassDir, ".agents", "aw", "probes.yml"), [
@@ -656,7 +656,7 @@ async function selfTest() {
 	await bypassRunner.run();
 	check(
 		"AC-7 auth.bypass_header reaches an http request's headers regardless of which probe's identity sent it",
-		bypassSeen.httpHeader === "skip-waf-secret",
+		bypassSeen.httpHeader === "bypass-test-marker",
 		JSON.stringify(bypassSeen),
 	);
 	check(
