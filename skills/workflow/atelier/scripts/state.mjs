@@ -662,7 +662,11 @@ function selfTest() {
 // `merge.yml` override) is never asked for proof it has no way to give.
 async function fetchReadyProof({ pr, head, repoDir }) {
 	if (!(await proofRequired(repoDir))) return { required: false };
-	const gh = (args) => execFileSync("gh", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+	// A bare PR number (as opposed to a full URL) has `gh` resolve its repo from the current directory's
+	// git remote, same as `repoMatchesPr`'s own --no-ci check two call sites up resolves it from `repoDir`
+	// rather than `process.cwd()`. Without `cwd: repoDir` here, a caller whose cwd differs from `--repo-dir`
+	// would have this live check silently read a different repo's PR of the same number.
+	const gh = (args) => execFileSync("gh", args, { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 	const files = gh(["pr", "diff", String(pr), "--name-only"]).split("\n").filter(Boolean);
 	const view = JSON.parse(gh(["pr", "view", String(pr), "--json", "body,comments"]));
 	const body = view.body || "";
