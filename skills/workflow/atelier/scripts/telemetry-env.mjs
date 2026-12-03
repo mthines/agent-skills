@@ -106,7 +106,9 @@ async function doCheck(repo) {
 	// from the run's actual export, so re-prompting here would ask for something already answered.
 	const { source } = exportTarget(process.env);
 	if (source !== "none") {
-		console.log(`TELEMETRY_ENV: env ${ENV_SOURCE_LABEL[source]}`);
+		// Falls back to the raw source string so an unmapped value (telemetry.mjs adding a new one) still
+		// prints something readable instead of "undefined" — stale, but never broken.
+		console.log(`TELEMETRY_ENV: env ${ENV_SOURCE_LABEL[source] ?? source}`);
 		return;
 	}
 	console.log(`TELEMETRY_ENV: missing ${path}`);
