@@ -50,7 +50,7 @@ export default function (amp: PluginAPI) {
 	const markerDir = () => process.env.ATELIER_GUARD_DIR || join(amp.system.cacheDirectory, 'markers')
 
 	amp.on('agent.start', async (event, ctx) => {
-		if (!isAtelierPrompt(event.message)) return undefined
+		if (!isAtelierPrompt(event.message)) return {}
 		const id = event.thread.id
 		const dir = markerDir()
 		const marker = startSession(dir, id, prFrom(event.message))

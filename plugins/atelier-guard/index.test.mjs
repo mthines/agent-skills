@@ -64,7 +64,7 @@ async function run() {
 	const end = (thread, message, status = "done") => amp._handlers["agent.end"]({ thread: { id: thread }, message, id: "m1", status, messages: [] }, ctx(amp));
 
 	// agent.start: not an /atelier message → no reaction.
-	t("a plain message does not start a session", (await start("T-1", "fix the bug")) === undefined);
+	t("a plain message does not start a session", JSON.stringify(await start("T-1", "fix the bug")) === "{}");
 
 	// agent.start: /atelier <pr> injects THREADS/CI and the rule, same as UserPromptSubmit.
 	const started = await start("T-2", `/atelier ${U}`);
