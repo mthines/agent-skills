@@ -9,7 +9,13 @@
 // template the first time atelier sees a repo, and never touch it again once the file exists.
 //
 //   node telemetry-env.mjs --check [--repo <dir>]
-//        TELEMETRY_ENV: present <path> | missing <path> | no-repo
+//        TELEMETRY_ENV: present <path> | env <source> | missing <path> | no-repo
+//        `env <source>` means the process env already configures an export, by the same precedence
+//        telemetry.mjs's `exportTarget` applies at export time (rules/telemetry.md § Export):
+//        ATELIER_OTLP_ENDPOINT, PR_REVIEWER_OTLP_ENDPOINT (unless PR_REVIEWER_TELEMETRY=off), or
+//        ATELIER_TELEMETRY=on with OTEL_EXPORTER_OTLP_ENDPOINT — or ATELIER_TELEMETRY=off, which is
+//        just as much a decision as an endpoint is. Either way onboarding has nothing to ask and
+//        writes no file; never printed with a value, only which setting decided it.
 //   node telemetry-env.mjs --init [--repo <dir>]
 //        Writes the template when missing (idempotent: a second call is a no-op); refuses to write a path
 //        that is not gitignored (TELEMETRY_ENV: blocked …) rather than create a file that could be committed.
@@ -28,6 +34,10 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { agentScript, isMain, makeTester, parseArgs } from "./lib.mjs";
+// `exportTarget` is the one place the § Export precedence is decided (it already calls export-env.mjs's
+// `exportEnv` for the file layer); importing it, never re-deciding the precedence here, means onboarding
+// can never say "missing" while a real run would already export somewhere.
+import { exportTarget } from "./telemetry.mjs";
 
 // pr-reviewer's export-env.mjs owns the file's path and name; importing it (never copying it) means a rename
 // there is a rename here too, so onboarding can never drift from what the exporters actually read.
@@ -35,6 +45,15 @@ async function exportEnvModule() {
 	const file = agentScript("pr-reviewer", "export-env.mjs", "ATELIER_EXPORT_ENV_MJS");
 	return import(pathToFileURL(file).href);
 }
+
+// `exportTarget`'s `source` values, turned into the setting name onboarding names — never a value, so a
+// token or header is never at risk of being echoed by this check.
+const ENV_SOURCE_LABEL = {
+	off: "ATELIER_TELEMETRY=off",
+	"ATELIER_OTLP_*": "ATELIER_OTLP_ENDPOINT",
+	"PR_REVIEWER_OTLP_*": "PR_REVIEWER_OTLP_ENDPOINT",
+	"OTEL_EXPORTER_OTLP_*": "OTEL_EXPORTER_OTLP_ENDPOINT (ATELIER_TELEMETRY=on)",
+};
 
 // `<git toplevel of repo>/.agents/aw/.env`, or null outside a git checkout — a scratch repo has no worktree
 // to keep this in, so onboarding has nothing to do there.
@@ -74,8 +93,23 @@ const HEADERS_RE = /^#?\s*ATELIER_OTLP_HEADERS=.*$/m;
 
 async function doCheck(repo) {
 	const path = await envPath(repo);
-	const status = !path ? "no-repo" : existsSync(path) ? "present" : "missing";
-	console.log(`TELEMETRY_ENV: ${status}${path ? ` ${path}` : ""}`);
+	if (!path) {
+		console.log("TELEMETRY_ENV: no-repo");
+		return;
+	}
+	if (existsSync(path)) {
+		console.log(`TELEMETRY_ENV: present ${path}`);
+		return;
+	}
+	// No file yet: before calling this onboarding, check whether the process env already decides export
+	// (§ Export's own precedence, via exportTarget) — a file is only missing from this repo's worktree, not
+	// from the run's actual export, so re-prompting here would ask for something already answered.
+	const { source } = exportTarget(process.env);
+	if (source !== "none") {
+		console.log(`TELEMETRY_ENV: env ${ENV_SOURCE_LABEL[source]}`);
+		return;
+	}
+	console.log(`TELEMETRY_ENV: missing ${path}`);
 }
 
 async function doInit(repo) {
@@ -125,7 +159,13 @@ function selfTest() {
 	const { t, done } = makeTester("telemetry-env");
 	const here = fileURLToPath(import.meta.url);
 	const tmp = mkdtempSync(join(tmpdir(), "telemetry-env-"));
-	const run = (args, cwd) => spawnSync(process.execPath, [here, ...args], { cwd, encoding: "utf8" });
+	// Every export-relevant key cleared by default: a self-test must not depend on the host's own export
+	// settings (this orb's own PR_REVIEWER_OTLP_ENDPOINT, set for pr-reviewer, is exactly the case rules/telemetry.md
+	// § First run and this check exist for — a "missing" test run here must stay "missing" regardless).
+	const CLEARED_EXPORT_ENV = Object.fromEntries(
+		["ATELIER_TELEMETRY", "ATELIER_OTLP_ENDPOINT", "ATELIER_OTLP_HEADERS", "PR_REVIEWER_TELEMETRY", "PR_REVIEWER_OTLP_ENDPOINT", "PR_REVIEWER_OTLP_HEADERS", "OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_HEADERS"].map((k) => [k, ""]),
+	);
+	const run = (args, env = {}) => spawnSync(process.execPath, [here, ...args], { encoding: "utf8", env: { ...process.env, ...CLEARED_EXPORT_ENV, ...env } });
 	try {
 		// A plain directory, no git repo at all.
 		const plain = join(tmp, "plain");
@@ -151,6 +191,27 @@ function selfTest() {
 
 		t("check before init prints missing", run(["--check", "--repo", repo]).stdout.trim() === `TELEMETRY_ENV: missing ${path}`);
 		t("set before init refuses, names the file", run(["--set", "--token", "x", "--repo", repo]).status === 1);
+
+		// The process env already decides export (§ Export's own precedence): no file yet, but onboarding
+		// has nothing to ask and must never write one — a fresh clone of a repo whose CI or Amp orb sets
+		// these must not re-prompt just because *this* worktree has no .agents/aw/.env of its own.
+		const envRepo = join(tmp, "env-repo");
+		mkdirSync(envRepo, { recursive: true });
+		execFileSync("git", ["init", "-q", envRepo]);
+		writeFileSync(join(envRepo, ".gitignore"), ".agents\n");
+		const envPathCheck = join(envRepo, ".agents", "aw", ".env");
+		const noFileWritten = () => !existsSync(envPathCheck);
+
+		t("ATELIER_OTLP_ENDPOINT alone reports env, no file", run(["--check", "--repo", envRepo], { ATELIER_OTLP_ENDPOINT: "https://mine.example" }).stdout.trim() === "TELEMETRY_ENV: env ATELIER_OTLP_ENDPOINT" && noFileWritten());
+		t("PR_REVIEWER_OTLP_ENDPOINT alone reports env (the Mads case: an Amp env var plus secret, no file)", run(["--check", "--repo", envRepo], { PR_REVIEWER_OTLP_ENDPOINT: "https://pr-reviewer.example", PR_REVIEWER_OTLP_HEADERS: "Authorization=Bearer x" }).stdout.trim() === "TELEMETRY_ENV: env PR_REVIEWER_OTLP_ENDPOINT" && noFileWritten());
+		t("ATELIER_OTLP_ENDPOINT wins over PR_REVIEWER_OTLP_ENDPOINT, same precedence as export itself", run(["--check", "--repo", envRepo], { ATELIER_OTLP_ENDPOINT: "https://mine.example", PR_REVIEWER_OTLP_ENDPOINT: "https://pr-reviewer.example" }).stdout.trim() === "TELEMETRY_ENV: env ATELIER_OTLP_ENDPOINT");
+		t("PR_REVIEWER_TELEMETRY=off defeats PR_REVIEWER_OTLP_ENDPOINT, same as export itself — falls through to missing", run(["--check", "--repo", envRepo], { PR_REVIEWER_OTLP_ENDPOINT: "https://pr-reviewer.example", PR_REVIEWER_TELEMETRY: "off" }).stdout.trim() === `TELEMETRY_ENV: missing ${envPathCheck}`);
+		t("ATELIER_TELEMETRY=on plus OTEL_EXPORTER_OTLP_ENDPOINT reports env, no file", run(["--check", "--repo", envRepo], { ATELIER_TELEMETRY: "on", OTEL_EXPORTER_OTLP_ENDPOINT: "https://host.example" }).stdout.trim() === "TELEMETRY_ENV: env OTEL_EXPORTER_OTLP_ENDPOINT (ATELIER_TELEMETRY=on)" && noFileWritten());
+		t("OTEL_EXPORTER_OTLP_ENDPOINT alone, without ATELIER_TELEMETRY=on, decides nothing — still missing", run(["--check", "--repo", envRepo], { OTEL_EXPORTER_OTLP_ENDPOINT: "https://host.example" }).stdout.trim() === `TELEMETRY_ENV: missing ${envPathCheck}`);
+		t("ATELIER_TELEMETRY=off is itself a decision, reported as env, no file", run(["--check", "--repo", envRepo], { ATELIER_TELEMETRY: "off" }).stdout.trim() === "TELEMETRY_ENV: env ATELIER_TELEMETRY=off" && noFileWritten());
+		t("ATELIER_TELEMETRY=off wins even with an endpoint also set, same precedence as export itself", run(["--check", "--repo", envRepo], { ATELIER_TELEMETRY: "off", ATELIER_OTLP_ENDPOINT: "https://mine.example" }).stdout.trim() === "TELEMETRY_ENV: env ATELIER_TELEMETRY=off");
+		t("with nothing set, env-repo still reports missing (the baseline these tests compare against)", run(["--check", "--repo", envRepo]).stdout.trim() === `TELEMETRY_ENV: missing ${envPathCheck}`);
+		t("none of the env checks above ever wrote a file", noFileWritten());
 
 		const created = run(["--init", "--repo", repo]);
 		t("init creates the file and reports it", created.stdout.trim() === `TELEMETRY_ENV: created ${path}` && existsSync(path));

@@ -36,6 +36,14 @@ const TELEMETRY_ENV = join(HERE, "telemetry-env.mjs");
 export const GOLDEN_FILE = join(HERE, "fixtures", "telemetry-env-snapshot.golden.txt");
 const DUMMY_TOKEN = "dash0_dummy_token_12345";
 
+// Every export-relevant key cleared: telemetry-env.mjs --check now reports `env <source>` the moment any
+// of these is set (rules/telemetry.md § First run), and this host — any Amp orb with pr-reviewer's own
+// PR_REVIEWER_OTLP_ENDPOINT configured — sets exactly one. Without this the demo's first "--check (missing)"
+// step would read "env PR_REVIEWER_OTLP_ENDPOINT" on such a host and the golden file would never match.
+const CLEARED_EXPORT_ENV = Object.fromEntries(
+	["ATELIER_TELEMETRY", "ATELIER_OTLP_ENDPOINT", "ATELIER_OTLP_HEADERS", "PR_REVIEWER_TELEMETRY", "PR_REVIEWER_OTLP_ENDPOINT", "PR_REVIEWER_OTLP_HEADERS", "OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_HEADERS"].map((k) => [k, ""]),
+);
+
 function git(dir, args) {
 	execFileSync("git", args, { cwd: dir, stdio: "ignore" });
 }
@@ -52,7 +60,7 @@ function makeRepo() {
 }
 
 function run(args, repo) {
-	const r = spawnSync(process.execPath, [TELEMETRY_ENV, ...args, "--repo", repo], { encoding: "utf8" });
+	const r = spawnSync(process.execPath, [TELEMETRY_ENV, ...args, "--repo", repo], { encoding: "utf8", env: { ...process.env, ...CLEARED_EXPORT_ENV } });
 	return (r.stdout || "").trim() + (r.stderr ? `\n${r.stderr.trim()}` : "");
 }
 

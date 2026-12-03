@@ -33,7 +33,15 @@ echo ".agents" > "$DEMO_REPO/.gitignore"
 git -C "$DEMO_REPO" add .gitignore
 git -C "$DEMO_REPO" -c user.email=demo@example.com -c user.name=demo commit -q -m init
 
-(cd "$ASSETS" && PATH="$BIN_DIR:$PATH" vhs telemetry-onboarding.tape)
+# Cleared so the demo's first "--check" reliably shows "missing": a CI or orb that already has, say,
+# pr-reviewer's own PR_REVIEWER_OTLP_ENDPOINT set would otherwise make telemetry-env --check report
+# "env PR_REVIEWER_OTLP_ENDPOINT" instead (rules/telemetry.md § First run), a true but off-script answer
+# for a demo meant to show the missing-file path.
+(cd "$ASSETS" && PATH="$BIN_DIR:$PATH" \
+  ATELIER_TELEMETRY= ATELIER_OTLP_ENDPOINT= ATELIER_OTLP_HEADERS= \
+  PR_REVIEWER_TELEMETRY= PR_REVIEWER_OTLP_ENDPOINT= PR_REVIEWER_OTLP_HEADERS= \
+  OTEL_EXPORTER_OTLP_ENDPOINT= OTEL_EXPORTER_OTLP_HEADERS= \
+  vhs telemetry-onboarding.tape)
 
 rm -rf "$DEMO_REPO"
 echo "rendered $ASSETS/telemetry-onboarding.gif"
