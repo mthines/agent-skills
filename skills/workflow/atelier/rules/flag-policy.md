@@ -1,43 +1,70 @@
 ---
-title: Flag policy — which user-visible changes need a feature flag, and which may ship without one
+title: Flag policy — reversibility decides which changes need a feature flag, and which may ship without one
 impact: HIGH
-tags: [atelier, merge, gate, flag, deployment-verify, ui]
+tags: [atelier, merge, gate, flag, deployment-verify, ui, reversibility]
 ---
 
 # Flag policy
 
 A flag is a rollout tool.
 A change that has nothing to roll out does not need one, and a registry full of flags nobody will ever flip is its own cost.
-The merge gate ([`merge-gate.md`](./merge-gate.md)) therefore asks two questions of a user-visible diff that has no flag contract: does a hard trigger hit, and did the author class the change as one that needs no rollout.
+Whether a change needs one comes down to one question: can a plain `git revert` fully undo it, with nothing left over?
 **Why:** [`../references/design.md` § The merge gate](../references/design.md#the-merge-gate).
+
+## Two-way and one-way doors
+
+A **two-way door** is undone by a plain revert with nothing left over: a dropdown's items go back to their old order, a label goes back to its old text, a refactor's output is unchanged either way.
+It ships autonomously once tests and visual/UI verification pass, with no flag: the author marks it with the no-flag marker below.
+
+A **one-way door** is hard to reverse, or has consequences on revert, whatever a plain `git revert` does to the source: the rows a migration already wrote stay written; a contract another service already read stays read; data already deleted, or an email, webhook, or other externally persisted effect already sent, cannot be called back by reverting a commit.
+It ships only conditionally: behind a feature flag and/or with a human's recorded approval, never on the author's word alone.
+
+The gate decides the door with two checks, and either one landing on "one-way" is final — an author's word can only add caution, never remove it:
+
+1. **The author's marker.** The no-flag marker below is the author's claim that this is a two-way door; a flag or before/after contract is the claim (or the fact) that it is a one-way one.
+2. **Mechanical signals.** The gate counts these itself, from the PR's file list, and the author cannot override them (below). A migration, a schema or contract file, an always-flag path, or a removed route is a one-way door whether or not the author's marker says otherwise, and whether or not the diff touches a UI file at all — a backend-only migration is not "user-visible" by `is-ui-diff.mjs`'s pixel test, but it is still a one-way door by this one.
+
+```text
+✗ a migration file, marked <!-- atelier:no-flag — refactor: … --> → the marker passes it            # the label is not the proof
+✓ a migration file, marked <!-- atelier:no-flag — refactor: … --> → the mechanical signal still refuses it
+✗ a dropdown reorder refused because "reorder" is not one of the six example classes                 # dash0hq/dash0#31239
+✓ a dropdown reorder passes: the class documents a two-way door, it is not a closed enum
+```
+
+Reversibility, not file type, decides the door: most everyday two-way-door changes happen to be UI (copy, style, a reorder), and most everyday one-way-door changes happen to touch a database or a contract file, but either kind can show up anywhere in the diff.
 
 ## Hard triggers
 
-The gate counts these itself, from the PR's file list (`gh pr view --json files`), and the author cannot override them.
-When one hits, the change needs a flag and a flag contract, and a marker is ignored.
+The gate counts these itself, from the PR's file list (`gh pr view --json files`), on **every** diff — UI or not — and the author cannot override them.
+When one hits, the change needs a flag and a flag contract (or a human's recorded approval), and a no-flag marker is ignored.
 
 | Trigger | Hits when | Default | `merge.yml` key |
 | --- | --- | --- | --- |
 | New route | a file the PR adds, renames, or copies into a route glob (a moved page is a new URL) | `**/app/**/page.{tsx,ts,jsx,js}`, `**/pages/**` | `route_globs` (replaces the list) |
+| Removed route | a file the PR deletes that matches a route glob | (same list as above) | `route_globs` |
 | Always-flag path | any changed file matches a glob | none | `always_flag` |
+| One-way-door path | any changed file matches a migration, schema, or API-contract glob | `**/migrations/**`, `**/migrate/**`, `**/*.sql`, `**/schema.prisma`, `**/*.proto`, `**/openapi*.yaml`, `**/openapi*.yml`, `**/openapi*.json`, `**/*.graphql`, `**/*.gql` | `one_way_globs` (replaces the list) |
 | Large diff | added plus deleted lines in the diff's UI files exceed the limit | 150 | `max_unflagged_lines` |
 | Many new files | the PR adds more UI files than the limit | 2 | `max_new_ui_files` |
 
-The UI files are the ones `is-ui-diff.mjs` matches, so tests and the `exclude` globs in `.agents/aw/ui.yml` never count.
-When the gate cannot count (no file list, a UI file missing from it, or a file with no change type) it refuses a marker instead of guessing: an unknown size is never a small one.
+A removed route is its own one-way door: the page is gone for whoever already followed its last link, bookmark, or search result, which a revert of the source does not undo for them.
+The size triggers are the blast-radius check: a change this large still needs the flag path (or a human's recorded approval) even when it is honestly a two-way door, because at that size "a plain revert undoes it" deserves more scrutiny than the author's word alone.
+The UI files the size triggers count are the ones `is-ui-diff.mjs` matches, so tests and the `exclude` globs in `.agents/aw/ui.yml` never count; the route, always-flag, and one-way-door globs look at every changed file, UI or not.
+When the gate cannot count (no file list, a file missing from it, or a file with no change type) it refuses a marker instead of guessing: an unknown size is never a small one.
 A rename adds no code, so it does not count toward the new-file limit; a copy does.
 
 ## The no-flag marker
 
-Below the triggers, the author may ship without a flag by putting this in the PR body:
+Below the triggers, the author may ship a two-way door without a flag by putting this in the PR body:
 
 ```text
 <!-- atelier:no-flag — <class>: <why> -->
 <!-- atelier:no-flag — already-flagged <flag>: <why> -->
 ```
 
-The reason is required, one line, and says why nothing needs rolling out.
-The class is a closed list, so a reviewer can check it at a glance.
+The reason is required, one line, and says why this is a two-way door: a plain revert undoes it completely, with nothing left over.
+The class is **open, not a closed list** — it documents the reason, it does not grant the pass: the mechanical signals above are what actually catch a change that is not what its class claims.
+These six are the everyday examples, not an enum to match:
 
 | Class | Use it when | Not when |
 | --- | --- | --- |
@@ -49,11 +76,15 @@ The class is a closed list, so a reviewer can check it at a glance.
 | `internal` | a surface only staff or tests see | customers can reach it |
 | `already-flagged <flag>` | the change sits inside a flag that already exists and is off for users | the flag is already on for users |
 
+A class outside these six — `reorder`, `ordering`, `wording`, `docs`, anything else — passes exactly the same way, as long as the reason shows a plain revert undoes it completely.
+A repo that wants the old closed-list discipline back narrows it with `flag_policy.classes` in `.agents/aw/merge.yml` (below); without that key, the class is open by default.
+
 ```text
 ✗ <!-- atelier:no-flag — bugfix: new empty state for the dashboards list -->   # a new state is a new surface
 ✓ <!-- atelier:no-flag — bugfix: the dashboards list lost its sort order after the last refactor -->
 ✗ <!-- atelier:no-flag — copy -->                                                # no reason
 ✓ <!-- atelier:no-flag — copy: "Dataset" is now "Data set" in the settings page title -->
+✓ <!-- atelier:no-flag — reorder: reorder and reword the settings dropdown's items, a plain revert undoes it -->
 ```
 
 ## What a no-flag change still needs
@@ -75,7 +106,8 @@ flag_policy:
   max_new_ui_files: 2
   route_globs: ["components/ui/src/app/**/page.tsx"]   # replaces the default list
   always_flag: ["components/ui/src/**/navigation/**", "components/ui/src/**/onboarding/**"]
-  classes: [bugfix, copy, style, a11y, refactor, internal, already-flagged]   # narrow the list; never add one
+  one_way_globs: ["db/migrations/**", "**/*.sql", "schemas/**"]   # replaces the default migration/schema/contract list
+  classes: [bugfix, copy, style, a11y, refactor, internal, already-flagged]   # restores the closed list; omit this key to leave the class open
   require_flag: always                                  # every user-visible diff needs a flag, as before this policy
 ```
 
@@ -85,6 +117,7 @@ A value the gate cannot read (a negative limit, an unknown class, `require_flag`
 
 A flag, a hard trigger, and `require_flag: always` all exist for the same reason: nobody looked at this change before it shipped.
 Once a person explicitly has, by testing it themselves on a preview or local stack, the gate's flag requirement does not apply, whatever the trigger: `merge-gate.mjs` reads the signal before it counts a single trigger, and a valid one short-circuits the whole table above, `require_flag: always` included.
+This is the "and/or" in a one-way door's rule: a one-way-door diff ships behind a flag, or with this signal, or both — a migration a human reviewed and ran on staging clears the same one-way-door trigger a flag contract would, even though the diff never touches a UI file.
 The signal is never inferred: a bot's approval, a reviewer's `LGTM`, an unresolved thread going quiet, or silence of any kind changes nothing.
 It exists only when a person records it by name, with `state.mjs --human-verified`, on the PR's own atelier state comment.
 
@@ -132,5 +165,7 @@ node "$S" --human-verified --clear --body-file state.md > next.md && node "$S" -
 ```text
 ✗ pick a class so a flag is not needed, on a diff the triggers already flagged   # the gate ignores the marker; the author's word never lowers a trigger
 ✗ edit the PR body to add a marker after the gate refused on a trigger          # same refusal, and a second one is a human's call
+✗ assume a non-UI diff is free of scrutiny — a migration or always-flag path is a one-way door whether or not it touches a pixel
 ✓ trigger hit → add the flag and the flag contract, or ask a human to change flag_policy
+✓ not sure which door a diff is → say so and ask a human, rather than guessing two-way to avoid the flag path
 ```

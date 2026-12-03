@@ -235,16 +235,29 @@ export function optOut(body) {
 	return m ? { reason: m[1].trim() } : null;
 }
 
-// A small user-visible change may ship without a flag; a big or structural one may not (rules/flag-policy.md).
-// The triggers are the gate's to check and the author cannot override them; the class is the author's word, so it is
-// a closed list. A repo overrides any default under `flag_policy` in .agents/aw/merge.yml.
+// Reversibility decides whether a diff needs a flag (rules/flag-policy.md § Two-way and one-way doors).
+// A two-way door is undone by a plain revert with nothing left over, so it ships with no flag: the author
+// names it with the no-flag marker, and the class is illustrative, not a closed list — any word plus a real
+// reason passes by default (a repo that wants the old closed-list discipline sets `flag_policy.classes`).
+// A one-way door is hard to reverse or has consequences on revert, so it ships only behind a flag and/or with
+// a human's `--human-verified` approval, whatever class the author gave it: the gate's own mechanical signals
+// (below) decide this half, because an author's word that a change is "just a reorder" is the very thing a
+// migration hiding under that label would also say. These six are the everyday two-way-door examples, kept as
+// the default illustration in docs and error messages; they are not the enum the gate checks.
 export const NO_FLAG_CLASSES = ["bugfix", "copy", "style", "a11y", "refactor", "internal", "already-flagged"];
+// Path globs that are a one-way door on their own, whatever the diff's class or size: a migration or a
+// schema/contract file changes something a plain revert cannot fully undo (the rows a migration already ran
+// stay changed; a contract another service already read stays read). Checked against every changed file, not
+// only the UI-matched ones, because most of these never match is-ui-diff.mjs's surface at all.
+export const DEFAULT_ONE_WAY_GLOBS = ["**/migrations/**", "**/migrate/**", "**/*.sql", "**/schema.prisma", "**/*.proto", "**/openapi*.yaml", "**/openapi*.yml", "**/openapi*.json", "**/*.graphql", "**/*.gql"];
 export const DEFAULT_FLAG_POLICY = {
 	maxUnflaggedLines: 150,
 	maxNewUiFiles: 2,
 	routeGlobs: ["**/app/**/page.tsx", "**/app/**/page.ts", "**/app/**/page.jsx", "**/app/**/page.js", "**/pages/**"],
 	alwaysFlag: [],
+	oneWayGlobs: DEFAULT_ONE_WAY_GLOBS,
 	classes: NO_FLAG_CLASSES,
+	classesRestricted: false,
 	requireFlag: false,
 };
 export const NO_DEPLOY_VERIFY_WARNING = "no deploy verify runs here: nothing watches this change after the merge";
@@ -264,6 +277,8 @@ export async function loadFlagPolicy(repoDir) {
 		if (!Number.isFinite(n) || n < 0) throw new Error(`.agents/aw/merge.yml flag_policy.${label} must be a non-negative number, got ${v}`);
 		return n;
 	};
+	// Narrowing `classes:` restores the old closed-list discipline for a repo that wants it; leaving it unset
+	// keeps the class open (any word plus a reason), because the mechanical one-way signals are the real guard.
 	const classes = list(raw.classes);
 	const unknown = (classes ?? []).filter((c) => !NO_FLAG_CLASSES.includes(c));
 	if (unknown.length) throw new Error(`.agents/aw/merge.yml flag_policy.classes has unknown ${unknown.join(", ")} (one of ${NO_FLAG_CLASSES.join(", ")})`);
@@ -273,7 +288,9 @@ export async function loadFlagPolicy(repoDir) {
 		maxNewUiFiles: number(raw.max_new_ui_files, "max_new_ui_files") ?? DEFAULT_FLAG_POLICY.maxNewUiFiles,
 		routeGlobs: list(raw.route_globs) ?? DEFAULT_FLAG_POLICY.routeGlobs,
 		alwaysFlag: list(raw.always_flag) ?? DEFAULT_FLAG_POLICY.alwaysFlag,
+		oneWayGlobs: list(raw.one_way_globs) ?? DEFAULT_FLAG_POLICY.oneWayGlobs,
 		classes: classes ?? DEFAULT_FLAG_POLICY.classes,
+		classesRestricted: classes !== undefined,
 		requireFlag: raw.require_flag === "always",
 	};
 }
@@ -284,18 +301,38 @@ export function diffStats(input) {
 	return Object.fromEntries((files || []).map((f) => [f.path, { status: String(f.changeType || f.status || "").toLowerCase(), additions: Number(f.additions) || 0, deletions: Number(f.deletions) || 0 }]));
 }
 
-// The hard triggers: why this user-visible diff needs a flag whatever the author says. [] = none hit.
-// `null` = unknown (no stats, a UI file missing from them, or a file with no change type): the caller fails closed.
-// `matched` are the diff's UI files (is-ui-diff already leaves tests out); routes and the always-flag list look at every changed file.
+// The hard triggers: why this diff needs a flag (or a human's --human-verified) whatever the author says. [] = none hit.
+// `null` = unknown (no stats, a file missing from them, or a file with no change type): the caller fails closed.
+// Unlike the old UI-only reading, these run on every diff, UI or not: a migration or an always-flag path is a
+// one-way door whether or not it also happens to touch a pixel, so it must not pass just because is-ui-diff.mjs
+// (which was built to answer "is there a pixel to see", not "is this reversible") says the diff is not user-visible.
+// `matched` are the diff's UI files (is-ui-diff already leaves tests out) — only the size/new-file counts stay
+// scoped to them, because those two measure a *user-visible* diff's blast radius; routes, always-flag, and the
+// one-way-door globs look at every changed file.
 // A route that is renamed or copied into a route glob is a new URL, so it counts as new; a rename adds no code, so it is not a new file.
+// A route *removed* is a one-way door of its own: the page nobody can reach after the merge is not "reverted" by
+// reverting the commit, because every user who already followed its last link, bookmark, or search result meets
+// a 404 in between — the same reversibility test the two-way/one-way framing applies everywhere else.
 export function flagTriggers({ files, matched, stats, policy = DEFAULT_FLAG_POLICY }) {
-	if (!stats || matched.some((p) => !stats[p]) || Object.values(stats).some((f) => !f.status)) return null;
 	const any = (p, globs) => globs.map(globToRegExp).some((re) => re.test(p));
 	const hits = [];
-	const routes = files.filter((p) => ["added", "renamed", "copied"].includes(stats[p]?.status) && any(p, policy.routeGlobs));
-	if (routes.length) hits.push(`new route ${routes[0]}${routes.length > 1 ? ` (+${routes.length - 1} more)` : ""}`);
+	// These two need only the file list — a path, never a change type or a line count — so they are checked
+	// whether or not `stats` is available below. A migration file is a one-way door regardless of how large
+	// the diff is, and an unknown size must never make a path match it already found disappear: the offline
+	// CLI (`--files` with no `--files-json`) runs with no stats at all, and a one-way-door file must still
+	// refuse there, not silently pass because the gate could not also check the diff's size.
 	const always = files.filter((p) => any(p, policy.alwaysFlag));
 	if (always.length) hits.push(`${always[0]} is on the repo's always-flag list${always.length > 1 ? ` (+${always.length - 1} more)` : ""}`);
+	const oneWay = files.filter((p) => any(p, policy.oneWayGlobs));
+	if (oneWay.length) hits.push(`${oneWay[0]} is a one-way-door path (migration, schema, or API contract)${oneWay.length > 1 ? ` (+${oneWay.length - 1} more)` : ""}`);
+	// Routes (added or removed) and size need the diff's change type and line counts; an unknown one here
+	// fails the rest of the check closed, same as always — but only the rest: a path-only hit above already
+	// stands, whether or not the diff's size is also known.
+	if (!stats || files.some((p) => !stats[p]?.status)) return hits.length ? hits : null;
+	const routes = files.filter((p) => ["added", "renamed", "copied"].includes(stats[p]?.status) && any(p, policy.routeGlobs));
+	if (routes.length) hits.push(`new route ${routes[0]}${routes.length > 1 ? ` (+${routes.length - 1} more)` : ""}`);
+	const removedRoutes = files.filter((p) => stats[p]?.status === "removed" && any(p, policy.routeGlobs));
+	if (removedRoutes.length) hits.push(`removed route ${removedRoutes[0]}${removedRoutes.length > 1 ? ` (+${removedRoutes.length - 1} more)` : ""}, a one-way door on its own`);
 	const lines = matched.reduce((n, p) => n + stats[p].additions + stats[p].deletions, 0);
 	if (lines > policy.maxUnflaggedLines) hits.push(`${lines} changed UI lines, over the limit of ${policy.maxUnflaggedLines}`);
 	const added = matched.filter((p) => ["added", "copied"].includes(stats[p].status)).length;
@@ -341,7 +378,10 @@ export function parseNoFlag(body) {
 
 export function noFlagProblem(marker, policy = DEFAULT_FLAG_POLICY) {
 	if (!marker.class) return "the atelier:no-flag marker names no class";
-	if (!policy.classes.includes(marker.class)) return `the atelier:no-flag class "${marker.class}" is not allowed (one of ${policy.classes.join(", ")})`;
+	// The class is open by default — it documents why the author believes this is a two-way door, it does not
+	// grant the pass itself (the mechanical one-way-door signals in flagTriggers() do that). Only a repo that
+	// narrowed `flag_policy.classes` in .agents/aw/merge.yml gets the old closed-list check back.
+	if (policy.classesRestricted && !policy.classes.includes(marker.class)) return `the atelier:no-flag class "${marker.class}" is not allowed (one of ${policy.classes.join(", ")})`;
 	if (marker.class === "already-flagged" && !marker.flag) return "already-flagged needs the flag key: <!-- atelier:no-flag — already-flagged <flag>: <why> -->";
 	if (!marker.reason) return "the atelier:no-flag marker gives no reason";
 	return null;
@@ -394,20 +434,23 @@ function decideNoFlag({ marker, triggers, contract, hosted, policy, flagRefusal 
 // someone explicitly has, none of that applies. A hosted repo still needs deployment-verify's before/after
 // contract: a human reading the diff is not a post-deploy watch, so Deliver still needs something to watch,
 // the same requirement a classed `atelier:no-flag` marker carries.
-function decideHumanVerified({ humanVerified: hv, contract, hosted }) {
+// `visible` is the phrase the reason opens with — "user-visible" for the normal UI path, "not user-visible"
+// when a non-UI diff reaches here because a one-way-door trigger hit (decideNonUI below): the wording still
+// names what the gate actually saw, whichever path called it.
+function decideHumanVerified({ humanVerified: hv, contract, hosted, visible = "user-visible" }) {
 	const label = `human-verified by ${hv.by} at \`${hv.sha.slice(0, 7)}\`${hv.note ? `: ${hv.note}` : ""}`;
 	if (contract.has) {
 		// A contract may already carry its own warning (no provider to step it): never drop it silently.
 		const warning = [contract.warning, flagRemovableWarning(contract.flag)].filter(Boolean).join("; ");
-		return { decision: "pass", reason: `user-visible, behind flag ${contract.flag}; ${label}; ${warning}`, warning };
+		return { decision: "pass", reason: `${visible}, behind flag ${contract.flag}; ${label}; ${warning}`, warning };
 	}
-	if (!hosted) return { decision: "pass", reason: `user-visible, ${label}; ${NO_DEPLOY_VERIFY_WARNING}`, warning: NO_DEPLOY_VERIFY_WARNING };
-	if (contract.noFlag) return { decision: "pass", reason: `user-visible, ${label}; verified on the deploy` };
+	if (!hosted) return { decision: "pass", reason: `${visible}, ${label}; ${NO_DEPLOY_VERIFY_WARNING}`, warning: NO_DEPLOY_VERIFY_WARNING };
+	if (contract.noFlag) return { decision: "pass", reason: `${visible}, ${label}; verified on the deploy` };
 	const why = contract.missing === "contract" ? "no deployment-verify:v1 contract in the PR body"
 		: `the deployment-verify:v1 contract is not valid (${contract.missing === "flag" ? contract.noFlagDetail || "a flag with no key" : contract.detail})`;
 	return {
 		decision: "refuse",
-		reason: `user-visible diff, ${label}; a human-verified signal does not replace the deploy-verify contract this hosted repo needs: ${why}`,
+		reason: `${visible} diff, ${label}; a human-verified signal does not replace the deploy-verify contract this hosted repo needs: ${why}`,
 		how: [
 			"A human verified this change directly, so no flag is required. Deliver still watches the deploy: add the before/after contract to the PR body:",
 			"node <deployment-verify>/scripts/tick.mjs --draft-contract --pr <n>   # prints a draft from the PR's criteria",
@@ -417,8 +460,36 @@ function decideHumanVerified({ humanVerified: hv, contract, hosted }) {
 	};
 }
 
+// A non-UI diff (is-ui-diff.mjs counts no pixel) with no hard trigger is exactly as free as it always was: a
+// docs fix, a backend refactor, a test. But a trigger — most often now the one-way-door globs, since routes and
+// always-flag paths are rarely non-UI — is a one-way door whether or not anyone can see it, so it needs the
+// same way through a UI one-way door needs: a flag contract, or a human's recorded approval. There is no
+// no-flag marker here: the old rule already let a non-UI diff through for free, and a trigger hit is the proof
+// that was wrong for this one.
+function decideNonUI({ contract, hosted, opt, triggers, humanVerified }) {
+	if (!triggers?.length) return hosted ? decideHosted(contract, opt) : { decision: "pass", reason: "not user-visible — no UI file in the diff" };
+	if (humanVerified?.valid) return decideHumanVerified({ humanVerified, contract, hosted, visible: "not user-visible" });
+	if (contract.has) {
+		const reason = `not user-visible, behind flag ${contract.flag}`;
+		return contract.warning ? { decision: "pass", reason: `${reason}; ${contract.warning}`, warning: contract.warning } : { decision: "pass", reason };
+	}
+	const staleNote = humanVerified && !humanVerified.valid ? `; its human-verified signal from \`${humanVerified.sha.slice(0, 7)}\` went stale: ${humanVerified.stale}` : "";
+	return {
+		decision: "refuse",
+		reason: `not user-visible, but a one-way door: ${triggers.join("; ")}${staleNote}`,
+		how: [
+			"No UI file changed, but this is a one-way door the gate counts whether or not it is user-visible (rules/flag-policy.md § One-way doors).",
+			"Ship it behind a flag, then add the contract to the PR body before the merge:",
+			"node <deployment-verify>/scripts/tick.mjs --draft-contract --pr <n>   # prints a draft from the PR's criteria",
+			'fill "service" and "root_spans", add "flag": {"key": "<flag>"},',
+			`and put the JSON between <!-- deployment-verify:v1 --> and <!-- /deployment-verify:v1 --> (${CONTRACT_DOC}).`,
+			'Or, once a person has tested it directly, record it: node state.mjs --human-verified --by "<name>" --head <sha> (rules/flag-policy.md § Human-verified).',
+		].join("\n"),
+	};
+}
+
 export function decide({ isUI, contract, hosted = false, optOut: opt = null, noFlag = null, triggers = null, policy = DEFAULT_FLAG_POLICY, humanVerified = null }) {
-	if (!isUI) return hosted ? decideHosted(contract, opt) : { decision: "pass", reason: "not user-visible — no UI file in the diff" };
+	if (!isUI) return decideNonUI({ contract, hosted, opt, triggers, humanVerified });
 	if (humanVerified?.valid) return decideHumanVerified({ humanVerified, contract, hosted });
 	if (contract.has) {
 		const reason = `user-visible, behind flag ${contract.flag}`;
@@ -448,9 +519,10 @@ export function decide({ isUI, contract, hosted = false, optOut: opt = null, noF
 	if (policy.requireFlag) return flagRefusal;
 	if (noFlag) return decideNoFlag({ marker: noFlag, triggers, contract, hosted, policy, flagRefusal });
 	if (triggers?.length) return { ...flagRefusal, reason: `${flagRefusal.reason}; a flag is required: ${triggers.join("; ")}` };
-	// A change that needs no rollout has a second way through; a hard trigger (above) never does.
+	// A two-way door has a second way through; a hard trigger (above) never does, because a trigger is itself
+	// a mechanical one-way-door signal the author's word cannot override.
 	flagHow.push(
-		`Or, for a small change that needs no rollout (${policy.classes.join(", ")}), add <!-- atelier:no-flag — <class>: <why> --> to the PR body${hosted ? " and the same contract with no \"flag\"" : ""} (rules/flag-policy.md).`,
+		`Or, if this is a two-way door a plain revert fully undoes (${policy.classesRestricted ? policy.classes.join(", ") : `e.g. ${policy.classes.join(", ")}, or any other reason that shows it`}), add <!-- atelier:no-flag — <class>: <why> --> to the PR body${hosted ? " and the same contract with no \"flag\"" : ""} (rules/flag-policy.md).`,
 	);
 	return { ...flagRefusal, how: flagHow.join("\n") };
 }
@@ -520,11 +592,14 @@ export async function gate({ files, body, surfaceJson, surfaceFile, repoDir = pr
 	const contract = await flagContract(body, repoDir);
 	const hosted = await hostedRepo(repoDir);
 	const policy = await loadFlagPolicy(repoDir);
-	const triggers = ui.isUI ? flagTriggers({ files, matched: ui.matched, stats, policy }) : null;
+	// Computed for every diff, not only a user-visible one: a migration or an always-flag path is a one-way
+	// door whether or not it also touches a pixel (flagTriggers' own comment; rules/flag-policy.md § One-way doors).
+	const triggers = flagTriggers({ files, matched: ui.matched, stats, policy });
 	const noFlag = parseNoFlag(body);
 	// Only ever at the full gate, where a head to judge freshness against exists; the early gate (right after
-	// Build) runs before anyone could have verified anything by hand.
-	const humanVerifiedRaw = ui.isUI && !early ? findHumanVerified(comments) : null;
+	// Build) runs before anyone could have verified anything by hand. Read for a non-UI diff too, now that a
+	// one-way-door trigger on one can also be cleared by a human's recorded approval.
+	const humanVerifiedRaw = (ui.isUI || triggers?.length) && !early ? findHumanVerified(comments) : null;
 	const humanVerified = humanVerifiedRaw ? humanVerifiedStatus(humanVerifiedRaw, { head: ci?.head ?? null, repoDir, surfaceJson, surfaceFile }) : null;
 	let d = decide({ isUI: ui.isUI, contract, hosted, optOut: optOut(body), noFlag, triggers, policy, humanVerified });
 	let refusedBy = d.decision === "refuse" ? "contract" : null;
@@ -809,7 +884,7 @@ async function selfTest() {
 	t("parseNoFlag: class, flag and reason", JSON.stringify(parseNoFlag(mark("already-flagged newHeader: behind the live flag"))) === JSON.stringify({ class: "already-flagged", flag: "newHeader", reason: "behind the live flag" }) && parseNoFlag(mark("copy: fix a typo")).reason === "fix a typo" && parseNoFlag("no marker") === null);
 	t("parseNoFlag: a class with a digit (a11y) parses and passes its class check", parseNoFlag(mark("a11y: add an aria-label")).class === "a11y" && noFlagProblem(parseNoFlag(mark("a11y: add an aria-label"))) === null);
 	t("diffStats: takes the gh object form and the bare array alike", JSON.stringify(diffStats({ files: [{ path: "a.tsx", additions: 1, deletions: 0, changeType: "MODIFIED" }] })) === JSON.stringify(diffStats([{ path: "a.tsx", additions: 1, deletions: 0, changeType: "MODIFIED" }])));
-	t("noFlagProblem: unknown class, missing reason, and already-flagged with no flag", /not allowed/.test(noFlagProblem(parseNoFlag(mark("tweak: x")))) && /no reason/.test(noFlagProblem(parseNoFlag(mark("copy")))) && /needs the flag key/.test(noFlagProblem(parseNoFlag(mark("already-flagged: x")))) && noFlagProblem(parseNoFlag(mark("bugfix: x"))) === null);
+	t("noFlagProblem: an unlisted class is open by default (reversibility, not an enum), missing reason, and already-flagged with no flag", noFlagProblem(parseNoFlag(mark("tweak: x"))) === null && /no reason/.test(noFlagProblem(parseNoFlag(mark("copy")))) && /needs the flag key/.test(noFlagProblem(parseNoFlag(mark("already-flagged: x")))) && noFlagProblem(parseNoFlag(mark("bugfix: x"))) === null);
 	r = await gate({ files: [HDR], body: mark("copy: fix a typo in the header"), repoDir: empty, stats: small });
 	t("no flag: a classed small change in a repo that is not hosted passes, saying nothing watches it", r.decision === "pass" && r.no_flag_class === "copy" && r.warning === NO_DEPLOY_VERIFY_WARNING && !r.has_flag_contract && r.flag_triggers.length === 0, JSON.stringify(r));
 	r = await gate({ files: [HDR], body: `${BEFORE_AFTER}\n${mark("bugfix: restore the sort order")}`, repoDir: hostedDir, stats: small });
@@ -842,8 +917,8 @@ async function selfTest() {
 	t("renamed components add no code, so they are not counted as new UI files", r.decision === "pass" && r.no_flag_class === "refactor", JSON.stringify(r));
 	r = await gate({ files: ["src/app/billing/page.tsx"], body: "no contract", repoDir: empty, stats: route });
 	t("a trigger with no marker refuses on the flag, naming the trigger and offering no no-flag way", r.decision === "refuse" && /no <!-- deployment-verify:v1 -->.*a flag is required: new route/.test(r.reason) && !/atelier:no-flag/.test(r.how), r.reason);
-	r = await gate({ files: [HDR], body: mark("tweak: x"), repoDir: empty, stats: small });
-	t("an unknown class refuses", r.decision === "refuse" && /class "tweak" is not allowed/.test(r.reason), r.reason);
+	r = await gate({ files: [HDR], body: mark("tweak: x, with a real reason"), repoDir: empty, stats: small });
+	t("an unlisted class passes by default: the class documents the reason, the gate no longer enforces an enum", r.decision === "pass" && r.no_flag_class === "tweak", JSON.stringify(r));
 	r = await gate({ files: [HDR], body: mark("copy"), repoDir: empty, stats: small });
 	t("a marker with no reason refuses", r.decision === "refuse" && /no reason/.test(r.reason), r.reason);
 	r = await gate({ files: [HDR], body: mark("copy: fix a typo"), repoDir: empty });
@@ -959,10 +1034,56 @@ async function selfTest() {
 	r = await gate({ files: ["src/app/billing/page.tsx"], body: "no contract", repoDir: empty, comments: [hvStateOf("whatever", "Mads")], early: true });
 	t("the early gate never reads the human-verified signal: nobody could have verified a report that does not exist yet", r.human_verified === null, JSON.stringify(r));
 	r = await gate({ files: ["docs/guide.md"], body: "x", repoDir: empty, ci: hvCi("cafe123"), comments: [hvStateOf("cafe123", "Mads")] });
-	t("a non-UI diff never looks at the human-verified signal — there is no flag requirement to bypass", r.human_verified === null && !r.user_visible, JSON.stringify(r));
+	t("a non-UI diff with no one-way-door trigger never looks at the human-verified signal — nothing there needs bypassing", r.human_verified === null && !r.user_visible, JSON.stringify(r));
+	r = await gate({ files: ["db/migrations/0005_add_orders.sql"], body: hvProof("no contract"), repoDir: empty, stats: stats({ "db/migrations/0005_add_orders.sql": ["ADDED", 40, 0] }), ci: hvCi(hvHead), comments: [hvStateOf(hvHead, "Mads", "reviewed the migration and ran it on staging")] });
+	t("human-verified also clears a one-way-door trigger on a non-UI diff (a migration), naming it as not-user-visible", r.decision === "pass" && !r.user_visible && /not user-visible, human-verified by Mads/.test(r.reason) && r.human_verified?.valid === true, JSON.stringify(r));
 	rmSync(hvRepo, { recursive: true, force: true });
 
 	rmSync(policyDir, { recursive: true, force: true });
+
+	// Reversibility (rules/flag-policy.md § Two-way and one-way doors; dash0hq/dash0#31239): the door the
+	// diff is, not the vocabulary the author used for it, decides the gate. A two-way door (undone by a plain
+	// revert) ships on any honest class and reason; a one-way door (a migration, a schema/contract file, an
+	// always-flag path, a removed route — the gate's own mechanical signals) needs a flag or a human's
+	// approval whatever class the author gave it, because the author's word is exactly what a mislabeled
+	// one-way change would also say.
+	const migrationStats = stats({ "db/migrations/0007_drop_legacy_column.sql": ["ADDED", 12, 0] });
+	r = await gate({ files: ["src/components/MenuDropdown.tsx"], body: mark("reorder: reorder and reword the dropdown's menu items to match the sidebar order"), repoDir: empty, stats: stats({ "src/components/MenuDropdown.tsx": ["MODIFIED", 8, 8] }) });
+	t("dash0hq/dash0#31239: a reorder/reword two-way door passes with no flag, though its class is not one of the six examples", r.decision === "pass" && r.no_flag_class === "reorder" && r.warning === NO_DEPLOY_VERIFY_WARNING, JSON.stringify(r));
+	for (const cls of ["bugfix", "copy", "style", "a11y", "refactor", "internal"]) {
+		r = await gate({ files: [HDR], body: mark(`${cls}: a real reason for ${cls}`), repoDir: empty, stats: small });
+		t(`regression: the ${cls} two-way-door example still passes by default`, r.decision === "pass" && r.no_flag_class === cls, JSON.stringify(r));
+	}
+	r = await gate({ files: ["db/migrations/0007_drop_legacy_column.sql"], body: "no contract", repoDir: empty, stats: migrationStats });
+	t("a migration file is a one-way-door signal even though it is not a UI diff at all", r.decision === "refuse" && !r.user_visible && /one-way door/.test(r.reason) && /one-way-door path \(migration, schema, or API contract\)/.test(r.reason), JSON.stringify(r));
+	// Path-only signals (always_flag, one-way-door globs) need no stats at all, so an unknown size must
+	// never make them disappear: the offline CLI (`--files` with no `--files-json`) runs with no stats, the
+	// exact shape the real gate takes with `--contract-only` and no `--files-json` (SKILL.md's early gate).
+	// A migration passing there for lack of line counts would reopen the whole gap this PR exists to close.
+	r = await gate({ files: ["db/migrations/0007_drop_legacy_column.sql"], body: "no contract", repoDir: empty });
+	t("a one-way-door path refuses even with no stats at all — an unknown size never erases a path match", r.decision === "refuse" && r.flag_triggers?.length === 1 && /one-way-door path/.test(r.flag_triggers[0]), JSON.stringify(r));
+	r = await gate({ files: ["docs/guide.md"], body: "", repoDir: empty });
+	t("…while a diff with no path-only hit and no stats stays exactly as free as before (flag_triggers null, not refused)", r.decision === "pass" && r.flag_triggers === null, JSON.stringify(r));
+	r = await gate({ files: ["db/migrations/0007_drop_legacy_column.sql"], body: mark("refactor: tidy the migration, output unchanged"), repoDir: empty, stats: migrationStats });
+	const bareMigrationRefusal = await gate({ files: ["db/migrations/0007_drop_legacy_column.sql"], body: "no contract", repoDir: empty, stats: migrationStats });
+	t("a one-way-door signal overrides a two-way class the author gave it — the mechanical check, not the label, decides, and the marker's class is never even read", r.decision === "refuse" && r.reason === bareMigrationRefusal.reason, JSON.stringify(r));
+	r = await gate({ files: ["db/migrations/0007_drop_legacy_column.sql"], body: FLAG_BODY, repoDir: empty, stats: migrationStats });
+	t("a migration passes behind a flag contract, even though it never touches a UI file", r.decision === "pass" && r.flag === "newHeader" && !r.user_visible, JSON.stringify(r));
+	const removedRoute = stats({ "src/app/legacy-reports/page.tsx": ["REMOVED", 0, 40] });
+	r = await gate({ files: ["src/app/legacy-reports/page.tsx"], body: mark("internal: dead page, nobody links to it"), repoDir: empty, stats: removedRoute });
+	t("removing a route is its own one-way door: the page is gone for whoever already has the link, not just reverted", r.decision === "refuse" && /removed route src\/app\/legacy-reports\/page\.tsx/.test(r.reason), r.reason);
+	r = await gate({ files: [HDR], body: mark("reorder: large reorder of the settings page"), repoDir: empty, stats: stats({ [HDR]: ["MODIFIED", 120, 60] }) });
+	t("size/blast-radius: even a two-way-door reorder past the line limit still needs a flag or a human, the same escalation a UI diff already had", r.decision === "refuse" && /180 changed UI lines, over the limit of 150/.test(r.reason), r.reason);
+	const oneWayPolicyDir = mkdtempSync(join(tmpdir(), "atelier-gate-"));
+	mkdirSync(join(oneWayPolicyDir, ".agents", "aw"), { recursive: true });
+	writeFileSync(join(oneWayPolicyDir, ".agents", "aw", "merge.yml"), "version: 1\nflag_policy:\n  always_flag:\n    - src/billing/**\n");
+	const billingStats = stats({ "src/billing/charge.ts": ["MODIFIED", 5, 2] });
+	r = await gate({ files: ["src/billing/charge.ts"], body: "no contract", repoDir: oneWayPolicyDir, stats: billingStats });
+	t("always_flag now reaches a backend-only diff too, not only a UI one: billing is a one-way door whether or not it paints a pixel", r.decision === "refuse" && !r.user_visible && /billing\/charge\.ts is on the repo's always-flag list/.test(r.reason), r.reason);
+	writeFileSync(join(oneWayPolicyDir, ".agents", "aw", "merge.yml"), "version: 1\nflag_policy:\n  one_way_globs:\n    - src/billing/**\n");
+	r = await gate({ files: ["src/billing/charge.ts"], body: mark("internal: tidy the charge path"), repoDir: oneWayPolicyDir, stats: billingStats });
+	t("a repo can widen one_way_globs in merge.yml to name its own one-way-door paths", r.decision === "refuse" && /billing\/charge\.ts is a one-way-door path/.test(r.reason), r.reason);
+	rmSync(oneWayPolicyDir, { recursive: true, force: true });
 	for (const d of [noProv, withProv, hostedDir]) rmSync(d, { recursive: true, force: true });
 	rmSync(empty, { recursive: true, force: true });
 	rmSync(withSurface, { recursive: true, force: true });

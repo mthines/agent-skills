@@ -1,7 +1,7 @@
 ---
-title: Merge gate — green CI, proven criteria, a flag contract (or a classed no-flag marker for a small change) for a user-visible diff, and a contract or opt-out for every diff to a hosted service
+title: Merge gate — green CI, proven criteria, a flag (or a classed no-flag marker) for a one-way door, and a contract or opt-out for every diff to a hosted service
 impact: HIGH
-tags: [atelier, merge, gate, deployment-verify, ui]
+tags: [atelier, merge, gate, deployment-verify, ui, reversibility]
 ---
 
 # Merge gate
@@ -41,7 +41,9 @@ A repo is **hosted** when `.agents/aw/release.yml` loads a `production` environm
 
 | Diff | PR body | Exit | Decision |
 | --- | --- | --- | --- |
-| not user-visible (docs, tooling, tests), repo not hosted (`detect: manual`, no `release.yml`) | anything | 0 | `pass` |
+| not user-visible, no one-way-door trigger, repo not hosted (`detect: manual`, no `release.yml`) | anything | 0 | `pass` |
+| not user-visible, a one-way-door trigger hits (a migration, a schema/contract file, an always-flag path, a removed route) | a valid flag contract, or a live human-verified signal | 0 | `pass`, `not user-visible, behind flag <flag>` or `not user-visible, human-verified by <name> …` |
+| not user-visible, a one-way-door trigger hits | neither | 1 | `refuse`, `not user-visible, but a one-way door: <trigger>`, naming the flag and human-verified ways through |
 | not user-visible, hosted | a valid `deployment-verify:v1` contract, with a `flag` or without one (measured before/after the deploy) | 0 | `pass` |
 | not user-visible, hosted | no contract and `<!-- deployment-verify:none — <reason> -->` with a non-empty reason | 0 | `pass`, the reason quoted |
 | not user-visible, hosted | neither, an opt-out with no reason, or a contract `deployment-verify` would refuse | 1 | `refuse`, naming both fixes |
@@ -55,12 +57,15 @@ A repo is **hosted** when `.agents/aw/release.yml` loads a `production` environm
 | user-visible, no trigger, hosted | a valid `atelier:no-flag` marker and a valid `deployment-verify:v1` contract with no `flag` | 0 | `pass`, `no flag (<class>): <why>; verified on the deploy` |
 | user-visible, no trigger, not hosted | a valid `atelier:no-flag` marker | 0 | `pass` + `warning: no deploy verify runs here: nothing watches this change after the merge` |
 | user-visible, no trigger, hosted | a valid marker and no valid before/after contract | 1 | `refuse`, asking for the before/after contract |
-| user-visible, no trigger | a marker with an unknown or dropped class, no reason, or `already-flagged` with no flag; or a diff whose size is unknown (no file list) | 1 | `refuse` |
+| user-visible, no trigger | a marker with no class, a class `flag_policy.classes` narrowed out (only when that key is set), no reason, or `already-flagged` with no flag; or a diff whose size is unknown (no file list) | 1 | `refuse` |
 | — | — | 2 | error: record `failed`, never merge |
 
 1. **User-visible** is `ui-verify`'s `scripts/is-ui-diff.mjs` answer, run by path, with the `surface` from the repo's `.agents/aw/ui.yml` when it has one (the gate reads it; run the gate from the repo root or pass `--repo-dir`).
-   A diff with no flag contract gets the [flag policy](./flag-policy.md): the gate counts the hard triggers from the PR's file list (`gh pr view --json files`; offline `--files-json`) and reads the marker; its limits come from `flag_policy` in `.agents/aw/merge.yml`.
-   The JSON gains `flag_triggers` (`[]` none, `null` unknown) and `no_flag_class` (set only when the marker let the diff through).
+   Reversibility, not user-visibility, decides the door ([flag policy](./flag-policy.md) § Two-way and one-way doors): the gate counts the hard triggers from the PR's file list (`gh pr view --json files`; offline `--files-json`) on **every** diff, UI or not, because a migration or an always-flag path is a one-way door whether or not it also touches a pixel.
+   On a user-visible diff with no flag contract, a trigger refuses whatever the marker says; with none, the gate reads the no-flag marker, whose class is open (any word plus a reason, unless `flag_policy.classes` narrows it).
+   On a diff that is not user-visible, a trigger still needs a flag contract or a live human-verified signal — there is no no-flag marker for a non-UI diff, since the old free pass already covered every non-UI diff with no trigger.
+   The limits and globs come from `flag_policy` in `.agents/aw/merge.yml`.
+   The JSON gains `flag_triggers` (`[]` none, `null` unknown) and `no_flag_class` (set only when a user-visible diff's marker let it through).
 2. **The contract** is the block `deployment-verify` reads, parsed by its own `parseContract()` and checked by its own `validateContract()`, against `.agents/aw/release.yml` when it exists; its format is `deployment-verify`'s `rules/contract.md`.
    With no matching provider, `cohort` is not required: only a provider splits traffic on it.
 3. On a refusal, print the gate's how-to lines verbatim under `Needs you:`; they name a provider only when `release.yml` declares one.
