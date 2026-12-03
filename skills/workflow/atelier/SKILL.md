@@ -14,7 +14,7 @@ license: MIT
 disable-model-invocation: true
 metadata:
   author: mthines
-  version: '0.9.0'
+  version: '0.9.1'
   workflow_type: orchestrator
   tags: [workflow, orchestrator, merge, gate, deployment-verify, lorekit, resumable, telemetry]
 ---

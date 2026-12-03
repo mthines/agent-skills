@@ -29,7 +29,7 @@ import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { decide, DEFAULT_THRESHOLDS } from "./decide.mjs";
-import { ProbeAuthError, draftProbes, probeRunner, runProbe } from "./probe.mjs";
+import { ProbeAuthError, draftProbes, probeRunner, runProbe, smokeStats } from "./probe.mjs";
 import { recommend, riskClass, RISK_CLASSES } from "./promote.mjs";
 import { emitRollout } from "./rollout-state.mjs";
 import { readEvidence, updateSignal } from "./signal.mjs";
@@ -420,30 +420,38 @@ const NO_CONTROL = { n: 0, errors: 0, avg_ms: 0 };
 
 // Probe mode: each route probed on both sides is judged by decide.mjs against its own before side, and the
 // worst route is the verdict (ROLLBACK > HOLD > PASS). A route probed on one side only is not compared.
-export function compareRoutes(before, after, thresholds) {
-	return Object.keys(after || {}).filter((r) => before?.[r]).map((route) => ({ route, before: before[route], after: after[route], ...decide({ test: after[route], control: NO_CONTROL, baseline: before[route] }, thresholds) }));
+// `smokeRoutes` names routes a `smoke: true` request produced (rules/probes.md § Smoke probes): their
+// stats stand in for real traffic decide.mjs would otherwise hold for want of volume.
+export function compareRoutes(before, after, thresholds, smokeRoutes = new Set()) {
+	return Object.keys(after || {}).filter((r) => before?.[r]).map((route) => ({ route, before: before[route], after: after[route], ...decide({ test: after[route], control: NO_CONTROL, baseline: before[route], smoke: smokeRoutes.has(route) ? smokeStats(after[route]) : undefined }, thresholds) }));
 }
 
 // `<route>@baseline` is the in-window control arm of `<route>`: the previous release, sent in the same window,
 // so backend drift and cold starts land on both arms and the verdict needs no before side.
 export const CONTROL_ARM = "@baseline";
-export function compareControlArms(routes, thresholds) {
+export function compareControlArms(routes, thresholds, smokeRoutes = new Set()) {
 	return Object.keys(routes || {})
 		.filter((r) => !r.endsWith(CONTROL_ARM) && routes[r + CONTROL_ARM])
-		.map((route) => ({ route, before: routes[route + CONTROL_ARM], after: routes[route], ...decide({ test: routes[route], control: routes[route + CONTROL_ARM] }, thresholds) }));
+		.map((route) => ({ route, before: routes[route + CONTROL_ARM], after: routes[route], ...decide({ test: routes[route], control: routes[route + CONTROL_ARM], smoke: smokeRoutes.has(route) ? smokeStats(routes[route]) : undefined }, thresholds) }));
 }
 
 const testArms = (routes) => Object.fromEntries(Object.entries(routes || {}).filter(([r]) => !r.endsWith(CONTROL_ARM)));
 
-// Each test route is judged by its own reference: its control arm when the window has one, else its before side.
-// `unjudged` lists routes with neither, so a probe file that pairs only some routes cannot pass the others unseen.
-export function judgeProbeRoutes(beforeRoutes, routes, thresholds) {
-	const paired = compareControlArms(routes, thresholds);
+// Each test route is judged by its own reference: its control arm when the window has one, else its before side,
+// else — for a `smoke: true` route alone — its own clean replay, which needs neither (decide.mjs § smoke).
+// `unjudged` lists routes with none of the three, so a probe file that pairs only some routes cannot pass the others unseen.
+export function judgeProbeRoutes(beforeRoutes, routes, thresholds, smokeRoutes = new Set()) {
+	const paired = compareControlArms(routes, thresholds, smokeRoutes);
 	const pairedNames = new Set(paired.map((x) => x.route));
 	const rest = Object.fromEntries(Object.entries(testArms(routes)).filter(([r]) => !pairedNames.has(r)));
-	const unpaired = beforeRoutes ? compareRoutes(beforeRoutes, rest, thresholds) : [];
-	const unjudged = Object.keys(rest).filter((r) => !beforeRoutes?.[r]);
-	return { routes: [...paired, ...unpaired], paired, unjudged };
+	const withBefore = beforeRoutes ? compareRoutes(beforeRoutes, rest, thresholds, smokeRoutes) : [];
+	const withBeforeNames = new Set(withBefore.map((x) => x.route));
+	const smoke = Object.keys(rest)
+		.filter((r) => smokeRoutes.has(r) && !withBeforeNames.has(r))
+		.map((route) => ({ route, before: null, after: rest[route], ...decide({ test: NO_CONTROL, control: NO_CONTROL, smoke: smokeStats(rest[route]) }, thresholds) }));
+	const smokeNames = new Set(smoke.map((x) => x.route));
+	const unjudged = Object.keys(rest).filter((r) => !withBeforeNames.has(r) && !smokeNames.has(r));
+	return { routes: [...paired, ...withBefore, ...smoke], paired, smoke, unjudged };
 }
 
 export function sumRoutes(routes) {
@@ -599,9 +607,11 @@ export async function tick(state, { contract, config, sha, mergedAt, deployedAt,
 					io.log(`probe history not written: ${e.message}`);
 				}
 			};
-			const judged = judgeProbeRoutes(s.probe_before?.routes, r.routes, t);
+			const smokeRoutes = io.probe.smokeRoutes || new Set();
+			const judged = judgeProbeRoutes(s.probe_before?.routes, r.routes, t, smokeRoutes);
 			const paired = judged.paired;
-			if (!paired.length && !s.probe_before) {
+			const smokeJudged = judged.smoke;
+			if (!paired.length && !s.probe_before && !smokeJudged.length) {
 				await remember();
 				return end("INCONCLUSIVE", `no before-side probe (deploy already live, no history) — baseline recorded for ${version.slice(0, 12)}`);
 			}
@@ -616,10 +626,16 @@ export async function tick(state, { contract, config, sha, mergedAt, deployedAt,
 			io.log(`probe after (${version.slice(0, 12)}): ${verdict.verdict} — ${verdict.reason}`);
 			if (verdict.verdict === "PASS") {
 				await remember();
+				// No real traffic anywhere in this window: the smoke replay is the whole reason this is PASS, not INCONCLUSIVE.
+				if (smokeJudged.length > 0 && !paired.length && !s.probe_before) return end("PASS", "verified by synthetic run");
 				const against = { all: "the previous release in the same window", mixed: `its control arm or its own before side (${s.probe_before?.source})` }[s.probe_paired] || `its own before side (${s.probe_before.source})`;
 				return end("PASS", `every probed route held against ${against}`);
 			}
-			if (verdict.verdict === "HOLD") return end("INCONCLUSIVE", `probe window too small: ${verdict.reason} — raise rounds in probes.yml`);
+			if (verdict.verdict === "HOLD") {
+				// A stale smoke selector proves nothing about the deploy; "raise rounds" is the wrong fix for it.
+				if (/smoke script stale/.test(verdict.reason)) return end("INCONCLUSIVE", verdict.reason);
+				return end("INCONCLUSIVE", `probe window too small: ${verdict.reason} — raise rounds in probes.yml`);
+			}
 			s.rollback_verdict = verdict.reason;
 			s.rollback_at = iso(io.now());
 			if ((config.policies?.rollback || "ask") === "never") return end("ESCALATE", `ROLLBACK verdict (${verdict.reason}); rollback policy is never`);
@@ -1464,7 +1480,7 @@ async function selfTest() {
 		const T0 = Date.parse("2026-11-11T10:00:00Z");
 		const BEFORE = { "/mcp": { n: 60, errors: 0, avg_ms: 10, p95: 14 }, "/memories": { n: 20, errors: 0, avg_ms: 900, p95: 1200 } };
 		const MIX = { "/mcp": { n: 20, errors: 0, avg_ms: 10, p95: 14 }, "/memories": { n: 60, errors: 0, avg_ms: 950, p95: 1250 } };
-		function probeWorld({ liveAt = T0 + 120_000, before = BEFORE, after = MIX, history = null, run = null, spanFilter = null, stale = [], canRollback = false, historyThrows = false } = {}) {
+		function probeWorld({ liveAt = T0 + 120_000, before = BEFORE, after = MIX, history = null, run = null, spanFilter = null, stale = [], canRollback = false, historyThrows = false, smokeRoutes = null } = {}) {
 			let clock = T0;
 			let rolledBack = false;
 			const queries = [], logs = [], recorded = [];
@@ -1481,7 +1497,7 @@ async function selfTest() {
 					if (/AS stale/.test(query)) return [{ fresh: 40, stale: stale.shift() ?? 0 }];
 					return [{ n: 200, errors: 0, avg_ms: 5 }];
 				},
-				probe: { spanFilter, run: run || (async () => ({ routes: structuredClone(clock < liveAt || rolledBack ? before : after) })) },
+				probe: { spanFilter, smokeRoutes: smokeRoutes ? new Set(smokeRoutes) : undefined, run: run || (async () => ({ routes: structuredClone(clock < liveAt || rolledBack ? before : after) })) },
 				history: {
 					previous: async (v) => {
 						if (historyThrows) throw new Error("gh: HTTP 403");
@@ -1583,6 +1599,20 @@ async function selfTest() {
 		s = await drive(wl);
 		line("probe before: a window the new version may have answered is discarded, never used", !s.probe_before && s.outcome === "INCONCLUSIVE" && wl.logs.some((m) => /discarded/.test(m)), s);
 
+		// Smoke probes (rules/probes.md § Smoke probes): little or no real traffic still gets a verdict.
+		const SMOKE_ROUTE = "/dashboards";
+		s = await drive(probeWorld({ liveAt: T0, after: { [SMOKE_ROUTE]: { n: 1, errors: 0, avg_ms: 40, p95: 40 } }, smokeRoutes: [SMOKE_ROUTE] }));
+		line("smoke: no real traffic anywhere, a clean replay alone is PASS", s.outcome === "PASS" && s.reason === "verified by synthetic run" && s.routes.length === 1 && s.routes[0].reference === "smoke", s);
+
+		s = await drive(probeWorld({ liveAt: T0, after: { [SMOKE_ROUTE]: { n: 1, errors: 0, stale: 1, avg_ms: 40, detail: '{role: "button", name: "Rename"} not found' } }, smokeRoutes: [SMOKE_ROUTE] }));
+		line("smoke: a stale selector is INCONCLUSIVE naming it, never a rollback", s.outcome === "INCONCLUSIVE" && /smoke script stale/.test(s.reason) && /Rename/.test(s.reason), s);
+
+		s = await drive(probeWorld({ liveAt: T0, after: { [SMOKE_ROUTE]: { n: 1, errors: 1, avg_ms: 40, detail: "locator click timed out" } }, smokeRoutes: [SMOKE_ROUTE] }));
+		line("smoke: a real replay failure escalates like any other route regression", s.outcome === "ESCALATE" && /smoke probe failed/.test(s.reason) && /timed out/.test(s.reason), s);
+
+		s = await drive(probeWorld({ after: { ...MIX, [SMOKE_ROUTE]: { n: 1, errors: 0, avg_ms: 40, p95: 40 } }, smokeRoutes: [SMOKE_ROUTE] }));
+		line("smoke: real traffic present elsewhere still decides on its own; smoke adds a route, not a verdict", s.outcome === "PASS" && /own before side/.test(s.reason) && s.routes.some((r) => r.route === SMOKE_ROUTE && r.verdict === "PASS"), s);
+
 		const st = statusLine({ phase: "done", outcome: "ROLLED_BACK", reason: "/memories: latency x5.6 (+4100 ms) vs baseline; RECOVERED in 60 s" }, { number: 758 });
 		const running = statusLine({ phase: "deploy" }, null);
 		line("AC-7 every tick prints a status line to stdout", st.startsWith("deployment-verify #758: ROLLED_BACK — /memories: latency") && running === "deployment-verify local: IN PROGRESS (deploy) — waiting for the deploy", null);
@@ -1607,7 +1637,7 @@ async function selfTest() {
 		const relabel = finishArgs([{ name: LABEL }], 7).join(" ") === "pr edit 7 --remove-label deployment-verify --add-label deployment-verify:done" && finishArgs([], 7).join(" ") === "pr edit 7 --add-label deployment-verify:done";
 		line("the relabel removes the label only when the PR carries it", relabel, null);
 	}
-	const total = 65;
+	const total = 69;
 	console.log(failed ? `${failed}/${total} failed` : `${total}/${total} passed`);
 	process.exit(failed ? 1 : 0);
 }

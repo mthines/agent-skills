@@ -99,6 +99,73 @@ headers: { Authorization: "Bearer lk_ro_9f2c…" }
 token: { env: EXAMPLE_PROBE_TOKEN }
 ```
 
+## Smoke probes
+
+A no-flag deploy with little or no real traffic has nothing to pool or compare, so an ordinary probe window ends `INCONCLUSIVE` (too few requests) long before it ever regresses. A smoke probe closes that gap with a single recorded replay of the path `aw-verify` already proved against the preview, so the deploy still gets tagged, judged traffic on the changed route.
+
+**Compiled once, at PR time.** `aw-verify` picks the `[smoke]`-tagged spec (`ui-verify`'s `rules/spec-format.md` § Smoke path), compiles its already-passing route into a plain Playwright script, and commits it with the PR (`aw-verify`'s `rules/smoke-compile.md`). This file never writes or generates that script; it only replays it.
+
+```yaml
+probes:
+  smoke:
+    covers: [dashboards.open]                       # the contract's root_spans this spec exercises
+    identity: smoke                                 # environments.yml → auth.identities.smoke (below)
+    requests:
+      - name: open-dashboard
+        route: /dashboards/{dashboardId}
+        smoke: true
+        command: { run: "node .agents/aw/scripts/smoke/open-dashboard.spec.mjs" }
+```
+
+| Field | Rule |
+| --- | --- |
+| `smoke: true` | Marks this `command` request's exit code with the contract below, instead of the plain "exit 0 is ok" rule every other `command` probe uses. At most one per probe block |
+| `identity` | Optional, overrides `defaults.identity` for this probe's requests only — a smoke probe needs a browser session, so it rarely shares a bearer probe's identity |
+| `rounds` | `1` is normal: a smoke probe proves the path once per deploy, not a traffic volume. Override `defaults.rounds` per probe when one probe needs more than another |
+
+**The exit-code contract.** `probe.mjs` reads a `smoke: true` command's exit code and its last stderr line; the compiled script (`aw-verify`'s `templates/scripts/smoke.spec.mjs.template`) writes both:
+
+| Exit | Meaning | Counted as |
+| --- | --- | --- |
+| `0` | Every step passed | a clean sample — `smoke.ok` |
+| `2` | A locator did not match (the UI drifted since the script was compiled) | `smoke.stale` — never an error, never a rollback |
+| `3` | The stored session is signed out | an auth failure, same as an HTTP 401/403: the whole run stops, nothing is sampled |
+| anything else | A real failure in the replayed path | `smoke.ok === false` (not stale), its message in `smoke.detail` |
+
+## Identity — a browser session
+
+A smoke probe's identity reuses `aw-verify`'s own browser sign-in (`rules/auth.md`) instead of a bearer token, under `strategy: storage-state` in `environments.yml` — the same fields that skill's `storage-state` and `sso-click-through` strategies already write, read here by `probe.mjs` instead of `aw-tester`:
+
+```yaml
+environments:
+  production:
+    url: https://example.com
+    auth:
+      identities:
+        smoke:
+          strategy: storage-state
+          storage_state: .auth/production-smoke.json     # gitignored; a stored session, refreshed on a schedule
+          authed_check: '{role: "button", name: "Account menu"}'
+          refresh:
+            when: always
+            command: AUTH_STORAGE_STATE=.auth/production-smoke.json node .agents/aw/scripts/auth/refresh-smoke.mjs
+          scope: { org: smoke-test, account: smoke@example.com }   # required — the test org/account this identity is confined to
+```
+
+1. **`scope` is required**, not optional: it is the one field that proves this identity is a dedicated test account, confined to a test org or scope, never a real customer's session. `probe.mjs --check` refuses a `storage-state` identity with no `scope`.
+2. **Least privilege**, as for a bearer identity: a read-only test account, never an admin or a real person's.
+3. **No secret in the file**, same rule as `bearer`: `storage_state` names a path, never a session value; `refresh.command` mints or refreshes it the way `aw-verify`'s login scripts already do, and the file it writes is gitignored like any other `storage_state`.
+4. **Stop on session invalid, same as stop on 401.** A signed-out replay (exit `3`, [above](#smoke-probes)) is never a sample; the run stops the same way a bearer probe's 401 does, named by its own cause instead of a generic auth failure: `STOPPED — smoke session signed out (<identity.role>)`.
+5. **The compiled script owns the browser**, not `probe.mjs`: `probe.mjs` only resolves `storage_state` to an absolute path and passes it, `authed_check`, and `refresh.command` to the command as environment variables (`AW_PROBE_STORAGE_STATE`, `AW_PROBE_AUTHED_CHECK`, `AW_PROBE_REFRESH_COMMAND`) — never as a header, never read by `probe.mjs` itself.
+6. **Only the first `tag.header` entry reaches a command**, as `AW_PROBE_TAG_HEADER_NAME`/`AW_PROBE_TAG_HEADER_VALUE`: an http/mcp request can carry every entry under `defaults.tag.header` as real headers, but a command has no header to set several on, so `tag.header` should name exactly one pair when a probe block has a `smoke: true` request.
+
+```yaml
+# ✗ Wrong — no scope: nothing proves this is a dedicated test account
+smoke: { strategy: storage-state, storage_state: .auth/prod.json }
+# ✓ Right — scope names the test org this identity is confined to
+smoke: { strategy: storage-state, storage_state: .auth/prod.json, scope: { org: smoke-test } }
+```
+
 ## The before side
 
 Take the first that exists:
@@ -107,7 +174,7 @@ Take the first that exists:
 2. **History.** With `history: issue`, an after-probe that passed, or the first one recorded with no before side, is recorded as one comment on the repo's `deployment-verify baselines` issue, keyed by environment and version. A run that starts after the deploy uses the latest record on another version in the same environment. Report: `probe: before history <version>`.
 3. **Neither.** The after-probe is recorded and the run ends `INCONCLUSIVE — no before-side probe … baseline recorded for <version>`. The next deploy has a before side.
 
-Never end `PASS` with no before side: an after window alone proves nothing changed for the better or the worse.
+Never end `PASS` with no before side: an after window alone proves nothing changed for the better or the worse — except a `smoke: true` route, which has no before side by design and is judged on its own clean replay instead ([§ A smoke route needs no volume](#a-smoke-route-needs-no-volume)).
 Never record a regressed window: the next deploy would be judged against it, and a fix that is still slow would pass.
 
 ## Control arm — the previous release in the same window
@@ -170,6 +237,23 @@ No route judged against a reference → `INCONCLUSIVE`. The report adds one row 
 ```text
 ✗ Wrong — pooled: before 60 × /mcp at 10 ms + 20 × /memories at 900 ms; after the mix flips → x3.1 → ROLLBACK
 ✓ Right — per route: /mcp 10 → 10 ms PASS, /memories 900 → 950 ms PASS → PASS
+```
+
+### A smoke route needs no volume
+
+A `smoke: true` route is judged on its own clean replay, not a request count: `decide.mjs` never holds it for `min_test_requests`, the way a thin traffic cohort is held.
+
+| Smoke replay | Verdict | Reason |
+| --- | --- | --- |
+| Exit `0`, and no other route has enough real traffic to decide | `PASS` | `verified by synthetic run` — real traffic still decides whenever a route has enough of it; the synthetic run only covers a route real traffic cannot yet |
+| Exit `2` (stale) | `HOLD` → `INCONCLUSIVE` | `smoke script stale — <locator> not found`, never `raise rounds` (rounds were never the problem) and never `ROLLBACK` — a drifted selector proves nothing about the deploy |
+| Any other non-zero exit | `ROLLBACK` | `smoke probe failed — <message>` — a real exception in the replayed path, judged the same as a route with a real error-rate regression |
+
+A smoke route with enough real traffic to judge on its own is judged on that traffic as usual; the smoke replay still runs (cheap, and it confirms the version tag), but a clean real-traffic verdict is never overridden by it, and real traffic's own regression is never hidden behind a passing replay.
+
+```text
+✗ Wrong — a smoke route held INCONCLUSIVE because its "n=1" is below min_test_requests: the whole reason smoke probes exist is that this traffic never arrives
+✓ Right — a smoke route's single clean replay, with the version tag confirmed, is PASS on its own: "verified by synthetic run"
 ```
 
 ## Budget and side effects

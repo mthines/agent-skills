@@ -1,0 +1,130 @@
+#!/usr/bin/env node
+// smoke.spec.mjs.template — a compiled production smoke replay.
+// Written by aw-verify (rules/smoke-compile.md), never by hand: it is the [smoke]-tagged
+// spec's own steps, with the exact locators aw-verify resolved against the preview, replayed
+// headless against production. Not run directly — deployment-verify's probe.mjs spawns it as a
+// `command` probe (rules/probes.md § Smoke probes) after a no-flag deploy, and judges it with
+// no model tokens; an agent is woken only on the exceptions below.
+//
+// CONTRACT — probe.mjs's one() reads exit code and the last stderr line; never change either
+// without updating probe.mjs to match:
+//   exit 0  SMOKE: ok — <n> step(s)              every step passed
+//   exit 2  SMOKE: stale — <locator> not found    a locator drifted; INCONCLUSIVE, never a rollback
+//   exit 3  SMOKE: signed-out                     the stored session is invalid; treated like a
+//                                                  probe 401 — STOPPED, never counted as a sample
+//   exit 1  SMOKE: error — <message>              any other failure; counted as a real probe error
+//
+// ENVIRONMENT — set by probe.mjs from environments.yml (rules/config.md § storage-state identity):
+//   AW_PROBE_BASE_URL                  environments.<env>.url
+//   AW_PROBE_STORAGE_STATE             absolute path to the identity's stored session (gitignored)
+//   AW_PROBE_AUTHED_CHECK              the identity's authed_check, "{role: \"...\", name: \"...\"}"
+//   AW_PROBE_REFRESH_COMMAND           the identity's refresh.command, or "" when none configured
+//   AW_PROBE_TAG_HEADER_NAME / _VALUE  the probe tag header, sent on every request so this traffic
+//                                      is identifiable and excluded from dashboards and SLOs
+
+import { chromium } from "playwright";
+import { spawnSync } from "node:child_process";
+
+const BASE_URL = process.env.AW_PROBE_BASE_URL;
+const STORAGE_STATE = process.env.AW_PROBE_STORAGE_STATE;
+const AUTHED_CHECK = parseLocator(process.env.AW_PROBE_AUTHED_CHECK);
+const REFRESH_COMMAND = process.env.AW_PROBE_REFRESH_COMMAND || "";
+const TAG_NAME = process.env.AW_PROBE_TAG_HEADER_NAME;
+const TAG_VALUE = process.env.AW_PROBE_TAG_HEADER_VALUE;
+
+// CUSTOMIZE — aw-verify fills START and STEPS from the [smoke] spec's own run against the
+// preview: the same Start path, the same must-follow actions, the same locators it actually
+// resolved (role + accessible name only — never a CSS selector, nth-child, or XPath).
+
+const START = "/dashboards"; // the spec's Start, with every {placeholder} already resolved to a value safe in production
+const STEPS = [
+  // One entry per [must-follow] step, in order. action: "click" | "fill" | "expect-visible".
+  { action: "click", role: "link", name: "Dashboards" },
+  { action: "expect-visible", role: "heading", name: "Dashboards" }, // the Expected outcome the spec names
+];
+
+function parseLocator(raw) {
+  if (!raw) return null;
+  const m = /role:\s*"([^"]+)"\s*,\s*name:\s*"([^"]+)"/.exec(raw);
+  if (!m) throw new Error(`locator not in {role, name} form: ${raw}`);
+  return { role: m[1], name: m[2] };
+}
+
+function locatorFor(page, { role, name, exact }) {
+  return page.getByRole(role, { name, exact: exact ?? false });
+}
+
+async function signedIn(page) {
+  if (!AUTHED_CHECK) return true; // no authed_check configured — the environment has no login wall
+  return locatorFor(page, AUTHED_CHECK).isVisible({ timeout: 5_000 }).catch(() => false);
+}
+
+async function run() {
+  const browser = await chromium.launch({ headless: true });
+  const context = await browser.newContext({ storageState: STORAGE_STATE });
+  if (TAG_NAME) await context.setExtraHTTPHeaders({ [TAG_NAME]: TAG_VALUE });
+  const page = await context.newPage();
+  await page.goto(new URL(START, BASE_URL).toString(), { waitUntil: "domcontentloaded" });
+
+  if (!(await signedIn(page))) {
+    await browser.close();
+    return { outcome: "signed-out" };
+  }
+
+  let done = 0;
+  for (const step of STEPS) {
+    const locator = locatorFor(page, step);
+    try {
+      if (step.action === "click") await locator.click({ timeout: 10_000 });
+      else if (step.action === "fill") await locator.fill(step.value, { timeout: 10_000 });
+      else if (step.action === "expect-visible") await locator.waitFor({ state: "visible", timeout: 10_000 });
+      else throw new Error(`unknown step action: ${step.action}`);
+      done++;
+    } catch (err) {
+      await browser.close();
+      if (/Timeout|exceeded|not found/i.test(err.message)) return { outcome: "stale", detail: `${step.role} "${step.name}" not found` };
+      throw err;
+    }
+  }
+  await browser.close();
+  return { outcome: "ok", done };
+}
+
+async function main() {
+  if (!BASE_URL || !STORAGE_STATE) {
+    console.error("SMOKE: error — AW_PROBE_BASE_URL and AW_PROBE_STORAGE_STATE must be set");
+    process.exit(1);
+  }
+  let result;
+  try {
+    result = await run();
+  } catch (err) {
+    console.error(`SMOKE: error — ${err.message}`);
+    process.exit(1);
+  }
+  if (result.outcome === "signed-out" && REFRESH_COMMAND) {
+    // Mint a fresh session once, the same way aw-verify's own refresh.command does — never typed,
+    // never read by this script; the command writes AW_PROBE_STORAGE_STATE itself.
+    const r = spawnSync("sh", ["-c", REFRESH_COMMAND], { stdio: "ignore" });
+    if (r.status === 0) {
+      try {
+        result = await run();
+      } catch (err) {
+        console.error(`SMOKE: error — ${err.message}`);
+        process.exit(1);
+      }
+    }
+  }
+  if (result.outcome === "signed-out") {
+    console.error("SMOKE: signed-out");
+    process.exit(3);
+  }
+  if (result.outcome === "stale") {
+    console.error(`SMOKE: stale — ${result.detail}`);
+    process.exit(2);
+  }
+  console.error(`SMOKE: ok — ${result.done} step(s)`);
+  process.exit(0);
+}
+
+main();

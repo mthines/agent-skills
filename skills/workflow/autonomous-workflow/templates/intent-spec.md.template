@@ -50,6 +50,14 @@ Format: intent                     # Markdown intent spec — Steps guide the ru
 # Never put CSS selectors, nth-child, or XPath anywhere in a spec. A hint names
 # a locator in the single-braces form of specs.md.template ({role: …, name: …}).
 # Never put a credential in a spec — auth lives in the aw-target.
+#
+# SMOKE PATH (ui-verify's rules/spec-format.md § Smoke path is the authority;
+# restated here because it is a title-line tag, not a field):
+#
+#   `## Spec N: <title> [smoke]` marks the one spec deployment-verify replays
+#   in production after a no-flag deploy. Mark exactly one spec: read-only in
+#   production, exercising the changed code, the most important path. Unmarked
+#   → the default is spec 1's first [must-follow] step.
 # ---
 
 ## Spec 1: A user renames a dashboard from its header

@@ -11,7 +11,7 @@
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync, chmodSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, chmodSync, realpathSync, mkdtempSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -65,7 +65,14 @@ export function validateProbes(cfg) {
 			if (kind === "http" && !r.http.path) problems.push(`${at}.http.path: required`);
 			if (kind === "mcp" && !r.mcp.tool) problems.push(`${at}.mcp.tool: required`);
 			if (kind === "command" && !r.command.run) problems.push(`${at}.command.run: required`);
+			if (r?.smoke !== undefined && typeof r.smoke !== "boolean") problems.push(`${at}.smoke: must be true or false`);
+			if (r?.smoke && kind !== "command") problems.push(`${at}.smoke: only a command request can be a smoke probe`);
 		}
+		if (p?.identity !== undefined && typeof p.identity !== "string") problems.push(`probes.${name}.identity: must name an environments.yml identity`);
+		if (p?.rounds !== undefined && !(Number.isInteger(Number(p.rounds)) && Number(p.rounds) > 0)) problems.push(`probes.${name}.rounds: must be a positive integer`);
+		if (p?.warmup !== undefined && (typeof p.warmup !== "object" || p.warmup === null)) problems.push(`probes.${name}.warmup: must be a map, e.g. { requests: 0 }`);
+		const smokeCount = (p?.requests || []).filter((r) => r?.smoke).length;
+		if (smokeCount > 1) problems.push(`probes.${name}: at most one smoke: true request per probe — found ${smokeCount}`);
 	}
 	const d = cfg.defaults || {};
 	if (d.budget?.max_rpm !== undefined && !(Number(d.budget.max_rpm) > 0)) problems.push("defaults.budget.max_rpm: must be a positive number");
@@ -77,15 +84,34 @@ export function validateProbes(cfg) {
 	return problems;
 }
 
-// The identity a probe sends as: environments.yml → environments.<env>.auth.identities.<role>, strategy bearer.
+// The identity a probe sends as: environments.yml → environments.<env>.auth.identities.<role>.
+// `bearer` sends a token on http/mcp requests; `storage-state` (rules/probes.md § Identity — a
+// browser session) hands a smoke `command` probe a stored session path instead — never a token.
+// `bypass_header` is a property of the environment, not of any one identity (probeRunner reads it
+// once from `environments.<env>.auth.bypass_header`, below), so it is not carried on this object.
 export function identityFor(environments, env, role) {
 	const auth = environments?.environments?.[env]?.auth;
 	const id = auth?.identities?.[role];
 	if (!id) throw new Error(`environments.yml has no environments.${env}.auth.identities.${role}`);
-	if (id.strategy !== "bearer") throw new Error(`identity ${role}: strategy must be bearer for a probe`);
+	if (id.strategy === "storage-state") {
+		if (!id.storage_state) throw new Error(`identity ${role}: storage_state is required (a path, gitignored)`);
+		if (!id.scope || typeof id.scope !== "object") throw new Error(`identity ${role}: scope is required — name the test org/account this identity is confined to`);
+		if (SECRET_RE.test(JSON.stringify({ storage_state: id.storage_state, authed_check: id.authed_check, refresh: id.refresh?.command }))) throw new Error(`identity ${role}: looks like it holds a credential value — name an env var or a command instead`);
+		return { role, strategy: "storage-state", storage_state: id.storage_state, authed_check: id.authed_check || null, refresh: id.refresh || null, scope: id.scope };
+	}
+	if (id.strategy !== "bearer") throw new Error(`identity ${role}: strategy must be bearer or storage-state for a probe`);
 	if (!id.token?.env && !id.token?.command) throw new Error(`identity ${role}: token needs env or command`);
 	if (typeof id.token === "string" || SECRET_RE.test(JSON.stringify(id.token))) throw new Error(`identity ${role}: token must name an env var or a command, never a value`);
-	return { role, header: id.header || "Authorization", token: id.token, check: id.check || null, bypass: auth.bypass_header || null };
+	return { role, strategy: "bearer", header: id.header || "Authorization", token: id.token, check: id.check || null };
+}
+
+// Env vars a storage-state identity hands to a smoke command — never a header, never read here.
+export function storageStateEnv(identity, cwd = process.cwd()) {
+	return {
+		AW_PROBE_STORAGE_STATE: join(cwd, identity.storage_state),
+		AW_PROBE_AUTHED_CHECK: identity.authed_check || "",
+		AW_PROBE_REFRESH_COMMAND: identity.refresh?.command || "",
+	};
 }
 
 // The probes whose `covers` names one of the contract's root spans.
@@ -154,25 +180,53 @@ function jsonPathHas(obj, path) {
 	return cur !== undefined;
 }
 
-// One request → { ok, auth, ms }. `send` does the I/O and returns { status, ms, json, exit }.
-async function one(req, { send, headers, vars, base }) {
+// Exit codes a `smoke: true` command uses instead of the plain "exit 0 is ok" rule (rules/probes.md
+// § Smoke probes): 2 a locator drifted (never an error, never a sample), 3 the session is signed
+// out (treated like an http 401 — the whole run stops, nothing is sampled).
+const SMOKE_EXIT = { OK: 0, STALE: 2, SIGNED_OUT: 3 };
+
+// The compiled smoke script's last stderr line always reads "SMOKE: <ok|stale|error|signed-out> —
+// <message>" (templates/scripts/smoke.spec.mjs.template, rules/probes.md § Smoke probes); decide.mjs
+// and tick.mjs each add their own "smoke script stale —" / "smoke probe failed —" prefix when
+// reporting it, so this strips the script's own prefix once, here, where the contract is decoded —
+// without it a HOLD/ROLLBACK reason doubles it: "smoke script stale — SMOKE: stale — <message>".
+function stripSmokePrefix(detail) {
+	return typeof detail === "string" ? detail.replace(/^SMOKE:\s*\S+\s*—\s*/, "") : detail;
+}
+
+// One attempt → { ok, auth, stale, ms, detail }. `send` does the I/O and returns { status, ms, json, exit, detail }.
+async function attempt(req, { send, headers, vars, base, identityEnv }) {
 	const kind = KINDS.find((k) => req[k]);
 	const spec = fill(req[kind], vars);
 	// A refused, reset or timed-out request is an error sample: a deploy that takes the service down must read as errors.
 	const t0 = performance.now();
 	let res;
 	try {
-		res = await send({ kind, spec, headers, base });
+		res = await send({ kind, spec, headers, base, identityEnv });
 	} catch {
-		return { ok: false, auth: false, ms: performance.now() - t0 };
+		return { ok: false, auth: false, stale: false, ms: performance.now() - t0 };
 	}
-	if (kind !== "command" && (res.status === 401 || res.status === 403)) return { ok: false, auth: true, ms: res.ms };
+	if (kind !== "command" && (res.status === 401 || res.status === 403)) return { ok: false, auth: true, stale: false, ms: res.ms };
+	if (kind === "command" && req.smoke && res.exit === SMOKE_EXIT.SIGNED_OUT) return { ok: false, auth: true, stale: false, ms: res.ms, detail: stripSmokePrefix(res.detail) };
+	if (kind === "command" && req.smoke && res.exit === SMOKE_EXIT.STALE) return { ok: false, auth: false, stale: true, ms: res.ms, detail: stripSmokePrefix(res.detail) };
 	const e = req.expect || {};
 	let ok;
 	if (kind === "command") ok = res.exit === 0;
 	else if (kind === "mcp") ok = res.status >= 200 && res.status < 300 && Boolean(res.json?.result) && Boolean(res.json.result.isError) === Boolean(e.isError);
 	else ok = (e.status !== undefined ? res.status === Number(e.status) : res.status >= 200 && res.status < 300) && jsonPathHas(res.json, e.json);
-	return { ok, auth: false, ms: res.ms };
+	const detail = ok ? undefined : req.smoke ? stripSmokePrefix(res.detail) : res.detail;
+	return { ok, auth: false, stale: false, ms: res.ms, detail };
+}
+
+// One request, with one retry for a smoke probe's "plain error" only (not stale, not signed-out,
+// not ok): a single click-through has no volume to average a flake away, so a transient browser
+// crash or navigation timeout — evidence about the replay, not the deploy — gets one re-run before
+// it is trusted as a real finding. A bearer or plain command request is never retried here; its
+// volume (rounds) already absorbs one bad sample the way a smoke probe's rounds: 1 cannot.
+async function one(req, ctx) {
+	const r = await attempt(req, ctx);
+	if (req.smoke && !r.ok && !r.auth && !r.stale) return attempt(req, ctx);
+	return r;
 }
 
 export function percentile(sorted, p) {
@@ -186,25 +240,44 @@ export function summarize(samples) {
 	return Object.fromEntries(Object.entries(by).map(([route, xs]) => {
 		const ms = xs.map((x) => x.ms).sort((a, b) => a - b);
 		const avg = ms.reduce((a, b) => a + b, 0) / ms.length;
-		return [route, { n: xs.length, errors: xs.filter((x) => !x.ok).length, p50: Math.round(percentile(ms, 50)), p95: Math.round(percentile(ms, 95)), avg_ms: Math.round(avg * 10) / 10 }];
+		const stale = xs.filter((x) => x.stale).length;
+		const detail = xs.map((x) => x.detail).filter(Boolean).pop();
+		return [route, { n: xs.length, errors: xs.filter((x) => !x.ok && !x.stale).length, stale, detail, p50: Math.round(percentile(ms, 50)), p95: Math.round(percentile(ms, 95)), avg_ms: Math.round(avg * 10) / 10 }];
 	}));
+}
+
+// A route's stats → decide.mjs's `smoke` input (rules/probes.md § Smoke probes). Only meaningful
+// for a route a `smoke: true` request produced; the caller decides which routes those are.
+export function smokeStats(routeStats) {
+	if (!routeStats || !routeStats.n) return { ran: false };
+	const stale = (routeStats.stale || 0) > 0;
+	return { ran: true, ok: !stale && routeStats.errors === 0, stale, detail: routeStats.detail, n: routeStats.n };
 }
 
 // Run one window of one probe: preflight, warm-up (discarded), then `rounds` passes over its requests,
 // paced under budget.max_rpm. Returns { routes, sent, discarded }. An auth failure throws ProbeAuthError,
 // never a sample: a 401 is not the change's error, and must never become a ROLLBACK.
-export async function runProbe({ probe, defaults = {}, identity = null, tokens = null, send, sleep, vars = {}, base = {} }) {
+export async function runProbe({ probe, defaults = {}, identity = null, tokens = null, send, sleep, vars = {}, base = {}, cwd = process.cwd() }) {
 	const d = { ...DEFAULTS, ...defaults, warmup: { ...DEFAULTS.warmup, ...(defaults.warmup || {}) }, budget: { ...DEFAULTS.budget, ...(defaults.budget || {}) } };
 	const gap = 60_000 / Number(d.budget.max_rpm);
 	const tagHeaders = d.tag?.header || {};
-	let token = identity && tokens ? await tokens.get() : null;
-	const headersFor = () => ({ ...tagHeaders, ...(identity && token ? { [identity.header]: identity.header.toLowerCase() === "authorization" ? `Bearer ${token}` : token } : {}), ...(base.bypass || {}) });
+	const isBearer = identity && identity.strategy !== "storage-state"; // untyped identities (built by hand) default to bearer, as before
+	let token = isBearer && tokens ? await tokens.get() : null;
+	const headersFor = () => ({ ...tagHeaders, ...(isBearer && token ? { [identity.header]: identity.header.toLowerCase() === "authorization" ? `Bearer ${token}` : token } : {}), ...(base.bypass || {}) });
+	// A command request gets no header (realSend never forwards one), so a storage-state identity's
+	// session path, and the tag, reach it as environment variables instead (rules/probes.md § Identity).
+	const tagEntry = Object.entries(tagHeaders)[0];
+	const commandEnv = {
+		...(identity?.strategy === "storage-state" ? storageStateEnv(identity, cwd) : {}),
+		AW_PROBE_BASE_URL: base.url || "",
+		...(tagEntry ? { AW_PROBE_TAG_HEADER_NAME: tagEntry[0], AW_PROBE_TAG_HEADER_VALUE: String(tagEntry[1]) } : {}),
+	};
 
-	if (identity?.check) {
-		let r = await one({ ...identity.check, route: "check" }, { send, headers: headersFor(), vars, base });
+	if (isBearer && identity?.check) {
+		let r = await one({ ...identity.check, route: "check" }, { send, headers: headersFor(), vars, base, identityEnv: commandEnv });
 		if (r.auth && tokens.canRefresh) {
 			token = await tokens.get({ fresh: true });
-			r = await one({ ...identity.check, route: "check" }, { send, headers: headersFor(), vars, base });
+			r = await one({ ...identity.check, route: "check" }, { send, headers: headersFor(), vars, base, identityEnv: commandEnv });
 		}
 		if (r.auth) throw new ProbeAuthError(`identity ${identity.role}: preflight check refused (401/403) after ${tokens.canRefresh ? "one refresh" : "no refresh possible"}`);
 	}
@@ -214,10 +287,12 @@ export async function runProbe({ probe, defaults = {}, identity = null, tokens =
 	let sent = 0;
 	const pass = async (keep) => {
 		for (const req of probe.requests) {
-			const r = await one(req, { send, headers: headersFor(), vars, base });
+			const r = await one(req, { send, headers: headersFor(), vars, base, identityEnv: commandEnv });
 			sent++;
-			if (r.auth) throw new ProbeAuthError(`identity ${identity?.role || "none"}: request ${req.name} refused (401/403)`);
-			if (keep) samples.push({ route: req.route, ok: r.ok, ms: r.ms });
+			if (r.auth) {
+				throw new ProbeAuthError(req.smoke ? `smoke session signed out (${identity?.role || "none"})` : `identity ${identity?.role || "none"}: request ${req.name} refused (401/403)`);
+			}
+			if (keep) samples.push({ route: req.route, ok: r.ok, ms: r.ms, stale: r.stale, detail: r.detail });
 			else discarded++;
 			await sleep(gap);
 		}
@@ -235,11 +310,14 @@ function shOut(cmd) {
 	return r.stdout;
 }
 
-export async function realSend({ kind, spec, headers, base }) {
+export async function realSend({ kind, spec, headers, base, identityEnv }) {
 	const t0 = performance.now();
 	if (kind === "command") {
-		const r = spawnSync("sh", ["-c", spec.run], { encoding: "utf8", stdio: ["ignore", "ignore", "ignore"] });
-		return { exit: r.status, ms: performance.now() - t0 };
+		const r = spawnSync("sh", ["-c", spec.run], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...identityEnv } });
+		const ms = performance.now() - t0;
+		// Only a non-zero exit pays for reading the tail: a passing route's output is never kept.
+		const detail = r.status !== 0 ? String(`${r.stdout || ""}${r.stderr || ""}`).trim().split("\n").filter(Boolean).pop()?.slice(0, 300) : undefined;
+		return { exit: r.status, ms, detail };
 	}
 	const isMcp = kind === "mcp";
 	const url = isMcp ? base.mcp_url : `${base.url.replace(/\/$/, "")}${spec.path}`;
@@ -284,21 +362,30 @@ export function probeRunner({ env, rootSpans, only = null, cwd = process.cwd(), 
 	const e = environments?.environments?.[env];
 	if (!e?.url) throw new Error(`environments.yml has no environments.${env}.url for the probes`);
 	const defaults = cfg.defaults || {};
-	const identity = defaults.identity ? identityFor(environments, env, defaults.identity) : null;
-	const tokens = identity ? makeTokenSource(identity, { cwd }) : null;
-	const bypass = identity?.bypass?.env && process.env[identity.bypass.env] ? { [identity.bypass.name]: process.env[identity.bypass.env] } : {};
+	// Each probe may name its own identity (a smoke probe's browser session differs from a bearer
+	// probe's token); default to defaults.identity when it does not.
+	const identityRole = (probe) => probe.identity || defaults.identity;
+	const bypass = e.auth?.bypass_header?.env && process.env[e.auth.bypass_header.env] ? { [e.auth.bypass_header.name]: process.env[e.auth.bypass_header.env] } : {};
 	const base = { url: e.url, mcp_url: e.mcp_url || `${e.url.replace(/\/$/, "")}${defaults.mcp_path || DEFAULTS.mcp_path}`, bypass, timeout_ms: defaults.timeout_ms };
+	const smokeRoutes = new Set(picked.flatMap(({ probe }) => (probe.requests || []).filter((r) => r.smoke).map((r) => r.route)));
 	return {
 		names: picked.map((p) => p.name),
 		spanFilter: defaults.tag?.span_filter || null,
 		history: defaults.history || null,
+		smokeRoutes,
 		async run() {
 			// Pool every probe's samples, then summarize once: two probes on one route are one route.
 			const samples = [];
 			let sent = 0;
 			for (const { probe } of picked) {
+				const role = identityRole(probe);
+				const identity = role ? identityFor(environments, env, role) : null;
+				const tokens = identity && identity.strategy !== "storage-state" ? makeTokenSource(identity, { cwd }) : null;
 				const vars = runFixtures(probe);
-				const r = await runProbe({ probe, defaults, identity, tokens, send, sleep, vars, base });
+				// A probe's own rounds/warmup (a smoke probe's rounds: 1 beside a bearer probe's rounds: 20
+				// in the same file) override defaults for its requests only.
+				const probeDefaults = { ...defaults, ...(probe.rounds !== undefined ? { rounds: probe.rounds } : {}), ...(probe.warmup !== undefined ? { warmup: probe.warmup } : {}) };
+				const r = await runProbe({ probe, defaults: probeDefaults, identity, tokens, send, sleep, vars, base, cwd });
 				samples.push(...r.samples);
 				sent += r.sent;
 			}
@@ -419,6 +506,171 @@ async function selfTest() {
 	const parsedDraft = parseYaml(draft);
 	check("setup draft: valid once an identity exists, one request per api: criterion", validateProbes(parsedDraft).length === 0 && parsedDraft.probes.main.requests.length === 1 && parsedDraft.probes.main.requests[0].route === "/memories", validateProbes(parsedDraft).join("; "));
 
+	// Smoke: validation, identity strategy, exit-code classification, and summarize's stale count.
+	const smokeValid = bad((c) => (c.probes.read.requests[0].smoke = true));
+	check("AC-7 a smoke: true request on an http kind is rejected", smokeValid.some((p) => /requests\[0\]\.smoke: only a command request can be a smoke probe/.test(p)), smokeValid.join("; "));
+	const smokeType = bad((c) => (c.probes.read.requests[0].smoke = "yes"));
+	check("AC-7 a non-boolean smoke is rejected", smokeType.some((p) => /requests\[0\]\.smoke: must be true or false/.test(p)), smokeType.join("; "));
+
+	const storageStateEnvs = { environments: { production: { auth: { identities: { smoke: { strategy: "storage-state", storage_state: ".auth/prod-smoke.json", authed_check: '{role: "button", name: "Account menu"}', scope: { org: "smoke-test" } } } } } } };
+	const smokeId = identityFor(storageStateEnvs, "production", "smoke");
+	check("AC-7 a storage-state identity resolves with its scope and authed_check", smokeId.strategy === "storage-state" && smokeId.scope.org === "smoke-test" && smokeId.authed_check.includes("Account menu"), JSON.stringify(smokeId));
+	let noScope = null;
+	try {
+		identityFor({ environments: { production: { auth: { identities: { smoke: { strategy: "storage-state", storage_state: ".auth/x.json" } } } } } }, "production", "smoke");
+	} catch (e) {
+		noScope = e.message;
+	}
+	check("AC-7 a storage-state identity with no scope is refused, naming scope", /scope is required/.test(noScope || ""), noScope || "accepted");
+	const env = storageStateEnv(smokeId, "/repo");
+	check("AC-7 storageStateEnv resolves an absolute path and never the session itself", env.AW_PROBE_STORAGE_STATE === "/repo/.auth/prod-smoke.json" && env.AW_PROBE_AUTHED_CHECK.includes("Account menu") && !("storage_state" in env), JSON.stringify(env));
+
+	const smokeReq = { name: "open", route: "/dashboards/:id", smoke: true, command: { run: "node smoke.mjs" } };
+	const okRes = await one(smokeReq, { send: async () => ({ exit: 0, ms: 5 }), headers: {}, vars: {}, base: {} });
+	check("AC-7 exit 0 is a clean smoke sample", okRes.ok && !okRes.auth && !okRes.stale, JSON.stringify(okRes));
+	const staleRes = await one(smokeReq, { send: async () => ({ exit: 2, ms: 5, detail: 'button "Rename" not found' }), headers: {}, vars: {}, base: {} });
+	check("AC-7 exit 2 is stale, never an auth failure or a plain error", staleRes.stale && !staleRes.ok && !staleRes.auth && staleRes.detail.includes("Rename"), JSON.stringify(staleRes));
+	// realSend's last-stderr-line extraction keeps the compiled script's own "SMOKE: stale — " /
+	// "SMOKE: error — " prefix verbatim (templates/scripts/smoke.spec.mjs.template); decide.mjs adds
+	// "smoke script stale — " / "smoke probe failed — " on top of that, so this script's own prefix
+	// must be stripped here, once, or a HOLD/ROLLBACK reason doubles it.
+	const wireStale = await one(smokeReq, { send: async () => ({ exit: 2, ms: 5, detail: 'SMOKE: stale — button "Rename" not found' }), headers: {}, vars: {}, base: {} });
+	check("AC-7 the compiled script's own 'SMOKE: stale — ' wire prefix is stripped, not doubled", wireStale.detail === 'button "Rename" not found', JSON.stringify(wireStale));
+	const wireError = await one(smokeReq, { send: async () => ({ exit: 1, ms: 5, detail: "SMOKE: error — locator click timed out" }), headers: {}, vars: {}, base: {} });
+	check("AC-7 the compiled script's own 'SMOKE: error — ' wire prefix is stripped, not doubled", wireError.detail === "locator click timed out", JSON.stringify(wireError));
+	const signedOutRes = await one(smokeReq, { send: async () => ({ exit: 3, ms: 5 }), headers: {}, vars: {}, base: {} });
+	check("AC-7 exit 3 is treated as an auth failure, never a sample", signedOutRes.auth && !signedOutRes.ok && !signedOutRes.stale, JSON.stringify(signedOutRes));
+	const errRes = await one(smokeReq, { send: async () => ({ exit: 1, ms: 5, detail: "click timed out" }), headers: {}, vars: {}, base: {} });
+	check("AC-7 any other exit is a plain error, not stale", !errRes.ok && !errRes.stale && !errRes.auth && errRes.detail === "click timed out", JSON.stringify(errRes));
+
+	// A single smoke run has no volume to average a flake away, so one plain error is retried once.
+	let attempts = 0;
+	const retriedOk = await one(smokeReq, { send: async () => (++attempts === 1 ? { exit: 1, ms: 5, detail: "browser crashed" } : { exit: 0, ms: 5 }), headers: {}, vars: {}, base: {} });
+	check("AC-7 a smoke command's plain error is retried once, and a clean retry is ok", retriedOk.ok && attempts === 2, JSON.stringify(retriedOk));
+	attempts = 0;
+	const retriedFail = await one(smokeReq, { send: async () => (attempts++, { exit: 1, ms: 5, detail: `attempt ${attempts}` }), headers: {}, vars: {}, base: {} });
+	check("AC-7 a smoke command failing twice in a row is a real error, not retried a third time", !retriedFail.ok && attempts === 2 && retriedFail.detail === "attempt 2", JSON.stringify(retriedFail));
+	attempts = 0;
+	const staleNotRetried = await one(smokeReq, { send: async () => (attempts++, { exit: 2, ms: 5, detail: "x not found" }), headers: {}, vars: {}, base: {} });
+	check("AC-7 a stale replay is never retried (retrying would not change a drifted locator)", staleNotRetried.stale && attempts === 1, JSON.stringify(staleNotRetried));
+	attempts = 0;
+	await one({ name: "x", route: "/x", command: { run: "x" } }, { send: async () => (attempts++, { exit: 1, ms: 5 }), headers: {}, vars: {}, base: {} });
+	check("AC-7 a non-smoke command's error is never retried (its own rounds already absorb one flake)", attempts === 1, `attempts=${attempts}`);
+	// A non-smoke command keeps the old binary rule: any non-zero exit is just an error, never stale.
+	const plainCmd = await one({ name: "x", route: "/x", command: { run: "x" } }, { send: async () => ({ exit: 2, ms: 5 }), headers: {}, vars: {}, base: {} });
+	check("AC-7 exit 2 on a non-smoke command is a plain error, not stale", !plainCmd.ok && !plainCmd.stale, JSON.stringify(plainCmd));
+
+	const stalesummary = summarize([{ route: "/open", ok: true, ms: 40 }, { route: "/open", ok: false, stale: true, ms: 10, detail: "x not found" }]);
+	check("AC-7 summarize keeps stale apart from errors", stalesummary["/open"].n === 2 && stalesummary["/open"].errors === 0 && stalesummary["/open"].stale === 1 && stalesummary["/open"].detail === "x not found", JSON.stringify(stalesummary));
+	check("AC-7 smokeStats: a clean route", JSON.stringify(smokeStats({ n: 1, errors: 0, stale: 0 })) === JSON.stringify({ ran: true, ok: true, stale: false, detail: undefined, n: 1 }));
+	check("AC-7 smokeStats: a stale route is not ok", smokeStats({ n: 1, errors: 0, stale: 1, detail: "d" }).ok === false && smokeStats({ n: 1, errors: 0, stale: 1, detail: "d" }).stale === true);
+	check("AC-7 smokeStats: never ran", smokeStats(undefined).ran === false && smokeStats({ n: 0 }).ran === false);
+
+	// runProbe threads the storage-state identity's env vars, and the tag, to a command — never a header.
+	let seenEnv = null;
+	await runProbe({
+		probe: { requests: [smokeReq] },
+		defaults: { rounds: 1, warmup: { requests: 0 }, tag: { header: { "X-Deployment-Verify": "probe" } } },
+		identity: smokeId,
+		tokens: null,
+		send: async ({ headers, identityEnv }) => {
+			seenEnv = identityEnv;
+			return { exit: 0, ms: 1 };
+		},
+		sleep: async () => {},
+		base: { url: "https://example.com" },
+		cwd: "/repo",
+	});
+	check("AC-7 a storage-state identity reaches the command as env vars, and never as a header", seenEnv.AW_PROBE_STORAGE_STATE === "/repo/.auth/prod-smoke.json" && seenEnv.AW_PROBE_TAG_HEADER_NAME === "X-Deployment-Verify" && seenEnv.AW_PROBE_BASE_URL === "https://example.com", JSON.stringify(seenEnv));
+
+	// A probe's own rounds/warmup override defaults.rounds for its own requests only — a smoke
+	// probe's rounds: 1 beside a bearer probe's rounds: 20 in the same probes.yml.
+	const twoProbes = {
+		version: 1,
+		defaults: { rounds: 20, warmup: { requests: 3 } },
+		probes: {
+			reads: { covers: ["api.root"], requests: [{ name: "list", http: { method: "GET", path: "/list" }, route: "/list" }] },
+			smoke: { covers: ["api.root"], rounds: 1, warmup: { requests: 0 }, requests: [{ name: "open", route: "/open", smoke: true, command: { run: "node smoke.mjs" } }] },
+		},
+	};
+	check("AC-7 a probe's rounds/warmup is valid alongside defaults", validateProbes(twoProbes).length === 0, validateProbes(twoProbes).join("; "));
+	const roundsSeen = {};
+	const dir = mkdtempSync(join(tmpdir(), "probe-rounds-"));
+	mkdirSync(join(dir, ".agents", "aw"), { recursive: true });
+	writeFileSync(join(dir, ".agents", "aw", "probes.yml"), [
+		"version: 1",
+		"defaults: { rounds: 20, warmup: { requests: 3 } }",
+		"probes:",
+		"  reads: { covers: [api.root], requests: [{ name: list, http: { method: GET, path: /list }, route: /list }] }",
+		"  smoke: { covers: [api.root], rounds: 1, warmup: { requests: 0 }, requests: [{ name: open, route: /open, smoke: true, command: { run: \"node smoke.mjs\" } }] }",
+	].join("\n"));
+	writeFileSync(join(dir, ".agents", "aw", "environments.yml"), "environments:\n  production: { url: https://example.com }\n");
+	const countingSend = async ({ kind, spec }) => {
+		const key = kind === "command" ? spec.run : spec.path;
+		roundsSeen[key] = (roundsSeen[key] || 0) + 1;
+		return kind === "command" ? { exit: 0, ms: 1 } : { status: 200, ms: 1, json: {} };
+	};
+	const runner = probeRunner({ env: "production", rootSpans: ["api.root"], cwd: dir, send: countingSend, sleep: async () => {} });
+	await runner.run();
+	// reads keeps defaults.warmup.requests: 3 (discarded) + defaults.rounds: 20 = 23 sends; smoke overrides both to 0 + 1.
+	check("AC-7 the smoke probe's rounds: 1 ran once; the bearer probe's rounds: 20 (+ 3 warm-up) ran unaffected", roundsSeen["node smoke.mjs"] === 1 && roundsSeen["/list"] === 23, JSON.stringify(roundsSeen));
+	rmSync(dir, { recursive: true, force: true });
+
+	const tooManySmoke = bad((c) => {
+		c.probes.read.requests[0] = { name: "first", route: "/list", smoke: true, command: { run: "a" } };
+		c.probes.read.requests.push({ name: "second", route: "/list2", smoke: true, command: { run: "b" } });
+	});
+	check("AC-7 more than one smoke: true request per probe is rejected, naming the count", tooManySmoke.some((p) => /probes\.read: at most one smoke: true request per probe — found 2/.test(p)), tooManySmoke.join("; "));
+
+	// environments.<env>.auth.bypass_header is read once at the probeRunner level (not through any one
+	// identity) so it reaches every probe's requests the same way, whether that probe's identity is
+	// bearer, storage-state, or none at all — the refactor that let each probe name its own identity
+	// moved this off the identity object (identityFor no longer returns a `bypass` field at all).
+	process.env.PROBE_ROUNDS_TEST_BYPASS_TOKEN = "bypass-test-marker";
+	const bypassDir = mkdtempSync(join(tmpdir(), "probe-bypass-"));
+	mkdirSync(join(bypassDir, ".agents", "aw"), { recursive: true });
+	writeFileSync(join(bypassDir, ".agents", "aw", "probes.yml"), [
+		"version: 1",
+		"defaults: { identity: reader, rounds: 1, warmup: { requests: 0 } }",
+		"probes:",
+		"  reads: { covers: [api.root], requests: [{ name: list, http: { method: GET, path: /list }, route: /list }] }",
+		"  smoke: { covers: [api.root], identity: smoke, requests: [{ name: open, route: /open, smoke: true, command: { run: \"node smoke.mjs\" } }] }",
+	].join("\n"));
+	writeFileSync(join(bypassDir, ".agents", "aw", "environments.yml"), [
+		"environments:",
+		"  production:",
+		"    url: https://example.com",
+		"    auth:",
+		"      bypass_header: { name: X-Probe-Bypass, env: PROBE_ROUNDS_TEST_BYPASS_TOKEN }",
+		"      identities:",
+		"        reader: { strategy: bearer, token: { env: PROBE_ROUNDS_TEST_BYPASS_TOKEN } }",
+		"        smoke: { strategy: storage-state, storage_state: .auth/smoke.json, scope: { org: smoke-test } }",
+	].join("\n"));
+	const bypassSeen = {};
+	const bypassSend = async ({ kind, spec, headers, identityEnv }) => {
+		if (kind === "command") { bypassSeen.commandEnvHasBypass = "X-Probe-Bypass" in (identityEnv || {}); return { exit: 0, ms: 1 }; }
+		bypassSeen.httpHeader = headers?.["X-Probe-Bypass"];
+		return { status: 200, ms: 1, json: {} };
+	};
+	const bypassRunner = probeRunner({ env: "production", rootSpans: ["api.root"], cwd: bypassDir, send: bypassSend, sleep: async () => {} });
+	await bypassRunner.run();
+	check(
+		"AC-7 auth.bypass_header reaches an http request's headers regardless of which probe's identity sent it",
+		bypassSeen.httpHeader === "bypass-test-marker",
+		JSON.stringify(bypassSeen),
+	);
+	check(
+		// headers is still computed and passed to send() for a command (the same headersFor() every
+		// kind gets): it is realSend's contract, not probeRunner's, to never forward it to spawnSync —
+		// a command only ever reads identityEnv (rules/probes.md § Identity, point 5). This checks the
+		// env-var side of that contract; realSend's own code ignores `headers` for kind === "command".
+		"AC-7 a smoke command never receives the bypass header as an env var — a command only reads identityEnv, never headers",
+		bypassSeen.commandEnvHasBypass === false,
+		JSON.stringify(bypassSeen),
+	);
+	rmSync(bypassDir, { recursive: true, force: true });
+	delete process.env.PROBE_ROUNDS_TEST_BYPASS_TOKEN;
+
 	console.log(failed ? `${failed}/${total} failed` : `${total}/${total} passed`);
 	process.exit(failed ? 1 : 0);
 }
@@ -444,9 +696,10 @@ async function main() {
 	const problems = validateProbes(cfg);
 	if (a.check) {
 		const environments = loadEnvironments();
-		if (cfg.defaults?.identity) {
+		const roles = new Set([cfg.defaults?.identity, ...Object.values(cfg.probes || {}).map((p) => p.identity)].filter(Boolean));
+		for (const role of roles) {
 			try {
-				identityFor(environments, env, cfg.defaults.identity);
+				identityFor(environments, env, role);
 			} catch (e) {
 				problems.push(e.message);
 			}

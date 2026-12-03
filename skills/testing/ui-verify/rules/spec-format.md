@@ -19,6 +19,7 @@ The markers make the block **machine-findable** — the runner and `review-loop`
 - [The marker contract](#the-marker-contract)
 - [Which format to write](#which-format-to-write)
 - [Writing an intent spec (v2)](#writing-an-intent-spec-v2)
+- [Smoke path](#smoke-path)
 - [Two host-contract rules](#two-host-contract-rules)
 - [Good and bad](#good-and-bad)
 - [Weak criteria and their rewrites](#weak-criteria-and-their-rewrites)
@@ -134,6 +135,29 @@ It uses the same fields as any intent spec — no new syntax — with four conve
 - After the reload, the question card shows the same state it showed before the reload.
 - The thread continues with an agent reply, and no error message appears.
 ```
+
+## Smoke path
+
+One spec per PR may carry a `[smoke]` tag on its title line — `## Spec N: <title> [smoke]` — naming the path `deployment-verify` replays in production after a no-flag deploy, so a deploy with little or no real traffic still gets tagged, judged traffic on the changed route instead of ending `INCONCLUSIVE` on too few requests (`aw-verify`'s `rules/smoke-compile.md`, `deployment-verify`'s `rules/probes.md` § Smoke probes).
+`author` picks it at spec-authoring time — before any preview run — because it has the full diff and brief in view; nobody re-picks it later.
+
+1. **Mark exactly one spec**, never more: `deployment-verify` replays one path per deploy, and the compiled script is the whole production rehearsal.
+2. **Read-only, or safe to repeat.** The marked spec must leave no state a second, unattended run could not repeat without harm — a read, a search, a view; never a step that creates, deletes, or charges anything, even idempotently. A spec with no safe candidate stays unmarked; the default below still applies, and `smoke-compile.md` then declines to compile it.
+3. **Exercise the changed code.** Pick the spec whose `Changed` target is this diff's own addition or change, not a spec that only passes through an unrelated screen to reach it.
+4. **The most important path**, when more than one spec qualifies: the one a user hits most, or whose failure would hurt most.
+5. **Default when unmarked:** the first spec's first `[must-follow]` step. `aw-verify` applies this default at compile time (its `rules/smoke-compile.md`); `author` tagging one spec explicitly is always preferred, since it alone knows which path is safe in production.
+
+```markdown
+✗ ## Spec 1: A user renames a dashboard from its header [smoke]
+  **Steps:**
+  1. [must-follow] Click **Rename**, type a new name, and save.     <!-- writes; never safe to replay unattended in prod -->
+
+✓ ## Spec 2: A user opens a dashboard from the list [smoke]
+  **Steps:**
+  1. [must-follow] Click a dashboard row and confirm it opens.      <!-- read-only, exercises the changed route -->
+```
+
+Never mark an out-of-bounds spec (its interruption step is rarely safe to repeat) or a spec whose `Start` needs seeded fixture state a production account does not have.
 
 ## Two host-contract rules
 
