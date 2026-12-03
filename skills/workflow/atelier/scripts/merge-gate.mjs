@@ -308,7 +308,7 @@ export const DEFAULT_API_ROUTE_GLOBS = ["**/api/**/route.{ts,js,mjs,jsx,tsx}", "
 // it is contained the same way an additive migration is — the flag-off merge itself does nothing irreversible.
 // Never downgraded, whatever the flag says, because nothing mechanical tells them apart from a code path that
 // merely touches these directories: a migration or raw-data file under one of these globs (also matched by
-// `migrationGlobs`, or whose extension is not an ordinary source-code one — DATA_EXT_RE below), and anything
+// `migrationGlobs`, or whose extension is not an ordinary source-code one — CODE_EXT_RE below), and anything
 // matched with no declared flag at all — "signals only upgrade, never downgrade" (rules/flag-policy.md § The
 // one-way tiers) means the glob match's default stays the strictest reading, not a guess that a non-code file
 // is safe to contain.
