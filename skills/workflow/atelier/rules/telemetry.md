@@ -15,6 +15,7 @@ The scripts record it; [`scripts/telemetry.mjs`](../scripts/telemetry.mjs) is th
 - [What records it](#what-records-it)
 - [What you add](#what-you-add)
 - [Export](#export)
+- [First run](#first-run)
 - [Schema](#schema)
 - [Abandoned runs](#abandoned-runs)
 - [Reading it back](#reading-it-back)
@@ -98,6 +99,39 @@ A run is marked `atelier.smoke=true`, and every dashboard panel drops it, in exa
 ```
 
 A repo with an `origin` remote is never marked smoke by the scripts: a real run in any repo counts.
+
+## First run
+
+A repo with no `.agents/aw/.env` and no process env set exports nothing — silently, which buries telemetry behind a setup step nobody is told about.
+SKILL.md Step 0 item 8 runs [`scripts/telemetry-env.mjs`](../scripts/telemetry-env.mjs) once per repo to fix that, before preflight starts the run's trace:
+
+| Step | What it does |
+| --- | --- |
+| `--check` | Resolves `<git toplevel>/.agents/aw/.env` through pr-reviewer's `export-env.mjs` (the same file [Export](#export) reads) and reports `present`, `missing`, or `no-repo` — never writes anything. |
+| `--init` | Only on `missing`: writes the template below, every key present but commented out. Refuses (`blocked`) and writes nothing when the path is not gitignored, so a repo cannot accidentally commit a token by onboarding. A second `--init` on a file that already exists is a no-op: it never overwrites a file someone hand-edited. |
+| `--set --token <t> [--region r] [--dataset d] [--endpoint url]` | Only after `--init`: uncomments and fills `ATELIER_OTLP_ENDPOINT` and `ATELIER_OTLP_HEADERS` in the existing file. Region defaults to `eu-west-1`, dataset to `default`; `--endpoint` overrides the region-derived Dash0 ingress URL for a self-hosted or non-AWS region. Never prints the token or the headers it builds. |
+
+The file this writes is exactly the one [Export](#export) already documents: `.agents/aw/.env`, gitignored by the repo's `.agents` entry, one copy per worktree.
+A repo that already has the file — from an earlier atelier run, or hand-written for pr-reviewer — is left alone: `--check` prints `present` and SKILL.md's Step 0 does nothing further, so a run never re-prompts once onboarding has happened once.
+
+Template `--init` writes:
+
+```sh
+# .agents/aw/.env — this worktree's export destination for atelier's own run telemetry.
+# Gitignored; each worktree keeps its own copy. See § Export above.
+#
+# Uncomment and fill these two lines to send it to Dash0 (telemetry-env.mjs --set does this for you):
+# ATELIER_OTLP_ENDPOINT=https://ingress.eu-west-1.aws.dash0.com
+# ATELIER_OTLP_HEADERS=Authorization=Bearer <dash0-auth-token>,Dash0-Dataset=default
+```
+
+**Enabling it later by hand**, with no script: uncomment those two lines in `.agents/aw/.env` and fill in a real token (find it in the Dash0 UI under *Organization Settings → Auth Tokens*; the endpoint is your org's ingress host, usually `https://ingress.<region>.aws.dash0.com`).
+**Disabling it again** without losing the lines: set `ATELIER_TELEMETRY=off` in the same file, or delete the file outright — a deleted file is `missing` again, so the next run's Step 0 recreates the commented template rather than re-asking into a vacuum.
+
+```text
+✗ preflight.mjs writes .agents/aw/telemetry.yml itself when the OTLP env is unset   # that file is the *application's* telemetry config (telemetry-verify), a different concern entirely
+✓ telemetry-env.mjs only ever touches .agents/aw/.env, the OTLP export settings    # never conflated with telemetry.yml
+```
 
 ## Schema
 
