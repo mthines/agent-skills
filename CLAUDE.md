@@ -69,7 +69,7 @@ All three stay model-invocable via `Skill()` when `disable-model-invocation: fal
 - `github-actions-author` (`/`) — author / review GHA workflows
 - `prepare` (`/`) — gets a PR or its stack green (conflicts → CI → review threads) without new work; `--merge` squash-merges bottom to top behind explicit gates
 - `resolve-conflicts` (`/`) — analyze and resolve merge / rebase conflicts
-- `ticket` (`auto` + `Skill()`) — per-repo tracker (Linear, GitHub issues, none) from `.agents/aw/tracker.yml`; `ticket.mjs --decide` links, asks, creates, or skips; `create` can hand off to a configured skill; `move` follows atelier's stages
+- `ticket` (`auto` + `Skill()`) — per-repo tracker (Linear, GitHub issues, none) from `.agents/aw/tracker.yml`; `ticket.mjs --decide` links, searches Linear for a fit, asks, creates, or skips; `create` can hand off to a configured skill; `move` follows atelier's stages
 
 ### `testing/` — E2E and fixture tooling
 
