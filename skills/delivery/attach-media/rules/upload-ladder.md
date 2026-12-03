@@ -134,6 +134,22 @@ A missing config key, an exit code other than 0, or no URL on stdout all mean "n
 ✓ Right — configure media.upload_command once, pointing at infrastructure this host can actually reach
 ```
 
+### A ready-made command for an Amp orb
+
+Every Amp orb hits this rung — `uploads.github.com` returns `404` from inside one, on every run, with no way to clear it from that side.
+An orb is already an authenticated Amp session, so its own CLI can publish a file to a public URL with no extra secret: [`scripts/amp-publish.sh`](../scripts/amp-publish.sh) wraps `amp -x` calling the `thread_file_url` tool with `public: true`, and prints the one URL it returns.
+Pair it with `amp files delete`, the CLI's own unpublish command, as `media.delete_command`:
+
+```yaml
+# ~/.agents/aw/config.yml — personal, never committed (config.md § Personal keys)
+media:
+  upload_command: 'bash "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/attach-media}/scripts/amp-publish.sh" "{file}"'
+  delete_command: 'amp files delete "{url}"'
+```
+
+`amp-publish.sh` ignores `{content_type}` (`thread_file_url` reads the file's own bytes and infers its type), checks the file exists and is non-empty, and exits non-zero with a reason on stderr instead of ever printing a made-up URL.
+The published URL is public and has no expiry on its own; `media.delete_command` is what actually removes it once a region drops it (`aw-verify`'s `unpublishOrphaned`, `rules/config.md` § Personal keys).
+
 ## `--to urls`
 
 `gh --attach` uploads only as part of a body or comment write, so `--to urls` starts at rung 2.
