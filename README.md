@@ -282,7 +282,7 @@ When you read a file they fetch its `codebase-knowledge` records from LoreKit in
 They need a LoreKit connection and do nothing without one; details in [`docs/development.md`](./docs/development.md#root-plugin-hooks).
 
 **Review threads stay resolved through an `/atelier` run.**
-The `atelier-guard` plugin (`/plugin install atelier-guard@agent-skills-plugins`) adds hooks that act only in a session that started `/atelier`: it shows the PR's open threads and CI when the run starts, denies a merge or a Ready `proceed` record while a thread is open, and stops the session once when threads open after Ready.
+The `atelier-guard` plugin (`/plugin install atelier-guard@agent-skills-plugins`, or as an Amp plugin — see its README) adds hooks that act only in a session that started `/atelier`: it shows the PR's open threads and CI when the run starts, denies a merge or a Ready `proceed` record while a thread is open, stops the session once when threads open after Ready, and stops it once when the session opened a PR but never recorded a stage.
 It fails open when GitHub is unreachable; the merge gate stays the hard stop. Details: [`plugins/atelier-guard/README.md`](./plugins/atelier-guard/README.md).
 
 ## Contributing

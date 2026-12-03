@@ -8,7 +8,8 @@ The root [`CLAUDE.md`](../CLAUDE.md) keeps only the one-line rules; this file ho
 ```
 skills/                   48 skills, each with SKILL.md (some with rules/, references/, templates/, scripts/)
 agents/                   3 agents (pr-reviewer, branch-reviewer, feature-pr-verifier)
-plugins/                  4 Claude Code plugins (agent-tasks-hooks, atelier-guard, pr-relevance-memory, pr-reviewer-shape-guard)
+plugins/                  4 Claude Code plugins (agent-tasks-hooks, atelier-guard, pr-relevance-memory, pr-reviewer-shape-guard);
+                          atelier-guard also ships an Amp plugin (index.ts)
 packages/                 VS Code extension (vscode-agent-tasks)
 .claude-plugin/           marketplace.json — plugin distribution manifest
 scripts/                  Local symlink sync (scripts/sync-symlinks.sh)
@@ -119,11 +120,13 @@ Claude Code lifecycle hook plugin for the Agent Tasks VS Code extension; details
 
 ### `atelier-guard`
 
-Hooks that keep an `/atelier` session from moving past unresolved review threads; details in [`plugins/atelier-guard/README.md`](../plugins/atelier-guard/README.md).
+Hooks that keep an `/atelier` session from moving past unresolved review threads, and flag a session that drifts (opens a PR by hand and never records a stage); details in [`plugins/atelier-guard/README.md`](../plugins/atelier-guard/README.md).
 
-- One script, `bin/guard.mjs --event <UserPromptSubmit|PreToolUse|Stop>`, silent unless the session's marker exists under `${ATELIER_GUARD_DIR:-~/.claude/state/atelier-guard}`.
-- Reads threads through the installed `prepare` skill's `scripts/threads.mjs`; exits 0 with no output on every error.
-- Test with `node plugins/atelier-guard/bin/guard.mjs --self-test`; validate with `claude plugin validate plugins/atelier-guard`.
+- `bin/core.mjs` holds every decision (what a command does, whether to deny it, what context to inject, when to block a stop); both hosts below call it, so the rule is defined once.
+- **Claude Code:** `bin/guard.mjs --event <UserPromptSubmit|PreToolUse|PostToolUse|Stop>`, silent unless the session's marker exists under `${ATELIER_GUARD_DIR:-~/.claude/state/atelier-guard}`.
+- **Amp:** `index.ts`, an Amp plugin (directory plugin — copy the whole `plugins/atelier-guard` directory into `.amp/plugins/` or `~/.config/amp/plugins/`) mapping the same hooks onto `agent.start`/`tool.call`/`tool.result`/`agent.end`; see its README for the event-mapping table and the one Claude hook (`PreToolUse` on the `Skill` tool) that has no Amp equivalent.
+- Reads threads through the installed `prepare` skill's `scripts/threads.mjs`; exits 0 (Claude) / allows and injects nothing (Amp) on every error.
+- Test with `node plugins/atelier-guard/bin/core.test.mjs`, `node plugins/atelier-guard/bin/guard.mjs --self-test`, and `node --experimental-strip-types plugins/atelier-guard/index.test.mjs`; validate the Claude side with `claude plugin validate plugins/atelier-guard`.
 
 ### `pr-reviewer-shape-guard`
 

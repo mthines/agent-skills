@@ -1,0 +1,111 @@
+#!/usr/bin/env node
+// index.test.mjs — exercises the Amp plugin (index.ts) against a fake PluginAPI, the way
+// bin/guard.mjs --self-test exercises the Claude Code hooks against fake hook input. Both drive
+// the same ./bin/core.mjs decisions through their own host's event shapes.
+//
+//   node --experimental-strip-types index.test.mjs
+//
+// Env: ATELIER_GUARD_THREADS_FIXTURE=open|clear   stubs ./bin/core.mjs's thread lookup (see core.mjs)
+
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+process.env.ATELIER_GUARD_DIR = mkdtempSync(join(tmpdir(), "atelier-guard-amp-"));
+process.env.ATELIER_GUARD_THREADS_FIXTURE = "open";
+
+let pass = 0;
+let fail = 0;
+const t = (name, ok, detail = "") => {
+	if (ok) pass++;
+	else {
+		fail++;
+		console.error(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
+	}
+};
+
+// A minimal fake PluginAPI: amp.on registers a handler per event name (one handler per event in
+// this plugin, so overwriting is fine); amp.helpers mirrors the real shellCommandFromToolCall,
+// which recognizes both Claude's Bash tool and Amp's shell_command tool.
+function fakeAmp() {
+	const handlers = {};
+	const logs = [];
+	return {
+		system: { cacheDirectory: process.env.ATELIER_GUARD_DIR },
+		helpers: {
+			shellCommandFromToolCall(event) {
+				if (event.tool !== "shell_command" && event.tool !== "Bash") return null;
+				const command = event.input?.command;
+				return typeof command === "string" ? { command } : null;
+			},
+		},
+		on(event, handler) {
+			handlers[event] = handler;
+			return { unsubscribe() {} };
+		},
+		_handlers: handlers,
+		_logs: logs,
+	};
+}
+
+const ctx = (amp) => ({ logger: { log: (...a) => amp._logs.push(a.join(" ")) } });
+const U = "https://github.com/acme/web/pull/41";
+
+async function run() {
+	const amp = fakeAmp();
+	const mod = await import("./index.ts");
+	mod.default(amp);
+	t("the plugin registers agent.start, tool.call, tool.result, and agent.end", ["agent.start", "tool.call", "tool.result", "agent.end"].every((e) => typeof amp._handlers[e] === "function"));
+	t("description is a short static string", typeof mod.description === "string" && mod.description.length > 0 && mod.description.length <= 300);
+
+	const start = (thread, message) => amp._handlers["agent.start"]({ thread: { id: thread }, message, id: "m1" }, ctx(amp));
+	const call = (thread, tool, input) => amp._handlers["tool.call"]({ thread: { id: thread }, toolUseID: "t1", tool, input });
+	const result = (thread, tool, input, output) => amp._handlers["tool.result"]({ thread: { id: thread }, toolUseID: "t1", tool, input, status: "done", output });
+	const end = (thread, message, status = "done") => amp._handlers["agent.end"]({ thread: { id: thread }, message, id: "m1", status, messages: [] }, ctx(amp));
+
+	// agent.start: not an /atelier message → no reaction.
+	t("a plain message does not start a session", (await start("T-1", "fix the bug")) === undefined);
+
+	// agent.start: /atelier <pr> injects THREADS/CI and the rule, same as UserPromptSubmit.
+	const started = await start("T-2", `/atelier ${U}`);
+	const injected = started?.message?.content ?? "";
+	t("agent.start on /atelier <pr> injects THREADS, CI, and the rule, hidden from the user", /THREADS: open/.test(injected) && /never record Ready proceed with open threads/.test(injected) && started.message.display === false, injected);
+
+	// tool.call: a non-shell tool is always allowed (covers Amp's skill/code_exec/etc., which never
+	// reach this handler anyway since Amp's host does not fire tool.call for them).
+	t("tool.call on a non-shell tool allows", (await call("T-2", "skill", { name: "atelier" }))?.action === "allow");
+
+	// tool.call: open threads deny a merge, naming them and the fix.
+	const denied = await call("T-2", "shell_command", { command: `gh pr merge ${U} --squash` });
+	t("tool.call denies gh pr merge while threads are open", denied?.action === "reject-and-continue" && /THREADS: open/.test(denied.message), JSON.stringify(denied));
+	t("tool.call denies a Ready proceed record the same way", (await call("T-2", "shell_command", { command: `node state.mjs --record --stage ready --decision proceed --head a1 --pr ${U}` }))?.action === "reject-and-continue");
+	t("tool.call allows an unrelated gh command", (await call("T-2", "shell_command", { command: `gh pr view ${U}` }))?.action === "allow");
+
+	// A thread that never started /atelier is untouched by tool.call.
+	t("tool.call on a thread with no atelier session allows and tracks nothing", (await call("T-9", "shell_command", { command: `gh pr merge ${U}` }))?.action === "allow");
+	t("agent.end on that same untouched thread does not block", (await end("T-9", "done")) === undefined);
+
+	// Drift: a plain message (no /atelier) opens a PR by hand via a shell command, the plugin
+	// records nothing, and the thread's turn ends — agent.end should flag it, the same gap the
+	// mthines/mainline PR #94 thread hit.
+	await start("T-3", "/atelier add SSO for admins");
+	for (let i = 0; i < 3; i++) await call("T-3", "shell_command", { command: `echo step ${i}` });
+	t("before a PR exists, agent.end never flags drift", (await end("T-3", "working on it")) === undefined);
+	await result("T-3", "shell_command", { command: "gh pr create --title x --body y" }, `Creating pull request for feat-sso into main in acme/web\n${U}\n`);
+	await call("T-3", "shell_command", { command: "echo one more" });
+	const drifted = await end("T-3", "I opened the PR; stopping here");
+	t("agent.end flags a session that opened a PR and recorded no stage: continue, naming the PR", drifted?.action === "continue" && drifted.userMessage.includes(U) && /never recorded Build, Ready, or Merge/.test(drifted.userMessage), JSON.stringify(drifted));
+	t("agent.end flags drift only once", (await end("T-3", "still here")) === undefined);
+
+	// A session that did record a stage is never flagged as drift.
+	await start("T-4", `/atelier ${U}`);
+	for (let i = 0; i < 4; i++) await call("T-4", "shell_command", { command: `echo step ${i}` });
+	await call("T-4", "shell_command", { command: `node state.mjs --record --stage build --decision proceed --head abc --pr ${U}` });
+	t("a recorded Build stage is never drift", (await end("T-4", "built it")) === undefined);
+
+	rmSync(process.env.ATELIER_GUARD_DIR, { recursive: true, force: true });
+	console.log(`atelier-guard amp plugin self-test: ${pass} passed, ${fail} failed`);
+	process.exit(fail === 0 ? 0 : 1);
+}
+
+run();

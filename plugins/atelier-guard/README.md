@@ -1,21 +1,39 @@
 # atelier-guard
 
-Claude Code hooks that keep an `/atelier` session from moving past unresolved review threads.
-The hard gate lives in atelier's scripts (`state.mjs` refuses Ready `proceed` without clear thread evidence, `merge-gate.mjs` refuses open threads); these hooks steer the session and catch threads that open after Ready.
+Keeps an `/atelier` session from moving past unresolved review threads, and flags a session that
+drifts: opens a PR by hand and never records a stage with `state.mjs`.
+The hard gate lives in atelier's scripts (`state.mjs` refuses Ready `proceed` without clear thread
+evidence, `merge-gate.mjs` refuses open threads); this plugin steers the session, catches threads
+that open after Ready, and catches a session that stops without ever writing the PR's atelier
+state — the three failure modes a hard gate inside the scripts cannot see, because they only fire
+when the scripts are called at all.
 
-## Install
+Ships for two hosts from one shared decision layer, [`bin/core.mjs`](./bin/core.mjs):
+
+- **Claude Code** — hooks (`hooks/hooks.json` → [`bin/guard.mjs`](./bin/guard.mjs)).
+- **Amp** — a plugin ([`index.ts`](./index.ts)), see [§ Amp install](#amp-install) and
+  [§ Event mapping](#event-mapping) below.
+
+Both hosts call the same `core.mjs` functions for every decision (what a command does, whether to
+deny it, what to inject, when to block a stop), so a change to the rule only needs one file, and
+the two hosts cannot drift apart on what counts as a violation.
+
+## Claude Code install
 
 ```bash
 claude plugin marketplace add mthines/agent-skills
 claude plugin install atelier-guard@agent-skills-plugins
 ```
 
-It needs the `prepare` skill installed (`PREPARE_DIR`, `~/.claude/skills/prepare`, or `~/.agents/skills/prepare`) with `scripts/threads.mjs`, and an authenticated `gh`.
-Without either, every hook stays silent.
+It needs the `prepare` skill installed (`PREPARE_DIR`, `~/.claude/skills/prepare`, or
+`~/.agents/skills/prepare`) with `scripts/threads.mjs`, and an authenticated `gh`.
+Without either, every hook stays silent (fails open).
 
-## Hooks
+### Claude hooks
 
-Every hook acts only in a session that started `/atelier`: a prompt that starts with `/atelier` (not `/atelier setup`), or the Skill tool running `atelier`, writes a marker at `${ATELIER_GUARD_DIR:-~/.claude/state/atelier-guard}/<session_id>.json`.
+Every hook acts only in a session that started `/atelier`: a prompt that starts with `/atelier`
+(not `/atelier setup`), or the Skill tool running `atelier`, writes a marker at
+`${ATELIER_GUARD_DIR:-~/.claude/state/atelier-guard}/<session_id>.json`.
 Markers older than 7 days are pruned.
 
 | Event | Does |
@@ -23,13 +41,97 @@ Markers older than 7 days are pruned.
 | `UserPromptSubmit` | `/atelier [<pr-url>]` → writes the marker and adds the PR's `THREADS:` and `CI:` lines plus the rule "never record Ready proceed with open threads" to context |
 | `PreToolUse` on `Skill` | `atelier` → writes the marker |
 | `PreToolUse` on `Bash` | `gh pr merge`, `gh api -X PUT …/pulls/<n>/merge`, or `state.mjs --record --stage ready --decision proceed` while threads are open → denied with the threads named; allowed ones are remembered. A Merge `proceed` record is never denied: it is written after the merge |
-| `Stop` | the session allowed a Ready `proceed` or a merge and threads are open now → blocks once; never when `stop_hook_active` |
+| `PostToolUse` on `Bash` | `gh pr create` → reads the new PR's URL from the command's output, so a session that opens a PR by hand (not through `state.mjs`) is still tracked for the drift check below |
+| `Stop` | the session allowed a Ready `proceed` or a merge and threads are open now → blocks once; or the session has a known PR and never recorded any stage after real work → blocks once, naming the PR and `/atelier <pr>` as the way to resume |
 
-A lookup that fails (GitHub down, a timeout, no `prepare` skill) allows the action and prints nothing.
+A lookup that fails (GitHub down, a timeout, no `prepare` skill) allows the action and prints
+nothing.
+
+## Amp install
+
+Amp plugins are files or directories, not a package registry entry, so there is no marketplace
+install command. Put the whole `plugins/atelier-guard` directory where Amp looks for plugins:
+
+```bash
+# Project plugin — applies when you run Amp in this project:
+git clone https://github.com/mthines/agent-skills /tmp/agent-skills
+mkdir -p .amp/plugins
+cp -r /tmp/agent-skills/plugins/atelier-guard .amp/plugins/atelier-guard
+
+# Or a system plugin — applies to every project on this machine:
+cp -r /tmp/agent-skills/plugins/atelier-guard ~/.config/amp/plugins/atelier-guard
+```
+
+Then reload it (command palette → `plugins: reload`, or ask Amp to reload plugins). The plugin's
+entry point is `index.ts`; it imports `./bin/core.mjs` with a relative path, so keep the directory
+intact — do not copy `index.ts` alone.
+
+It needs the same two things the Claude hooks need: the `prepare` skill's `scripts/threads.mjs`
+(and `ci-ran.mjs`) reachable through `PREPARE_DIR`, `~/.claude/skills/prepare`, or
+`~/.agents/skills/prepare`, and an authenticated `gh`. Without either, the plugin allows every
+action and injects no context (fails open), the same as the Claude hooks.
+
+Its marker directory defaults to this plugin's own cache directory
+(`amp.system.cacheDirectory`); override with `ATELIER_GUARD_DIR` for the same effect as on the
+Claude side.
+
+### Event mapping
+
+| Claude hook | Amp event | Notes |
+| --- | --- | --- |
+| `UserPromptSubmit` | `agent.start` | Same `/atelier [<pr-url>]` match on the message text. Returns `message: { content, display: false }` — the rule and THREADS/CI lines reach the model but are not shown to the user, matching Claude's `additionalContext`. |
+| `PreToolUse` on `Skill` running `atelier` | **none — see below** | Amp never fires `tool.call`/`tool.result` for the `skill` tool (it runs on Amp's servers, like `Task` and `code_exec`), so this plugin cannot see an atelier run start any way other than the message text matching `/atelier` at `agent.start`. |
+| `PreToolUse` on `Bash` | `tool.call` | Uses `amp.helpers.shellCommandFromToolCall(event)` instead of checking a tool name, so it works whether the host's shell tool is called `Bash` or `shell_command`. Denial returns `{ action: 'reject-and-continue', message }`. |
+| *(new)* | `tool.result` | Mirrors the new Claude `PostToolUse` hook: reads a `gh pr create` result's output for the PR URL, same `core.mjs` function (`noteBashResult`). |
+| `Stop` | `agent.end` | A block is `{ action: 'continue', userMessage }` — Amp's way to keep the agent working instead of ending the turn, the same effect as Claude's `decision: "block"`. Both the threads-reopened check and the new drift check (below) use this. |
+
+**Gap: no equivalent for `PreToolUse` on the `Skill` tool.** The Claude plugin treats the Skill
+tool running `atelier` as a second way a session can start (in case a prompt reads differently
+from a literal `/atelier …`, or the skill loads mid-conversation). Amp's `tool.call` and
+`tool.result` events are explicitly documented to never fire for `skill`, `Task`, `code_exec`,
+`tool_search`, `read_thread`, `create_thread`, and other tools that run on Amp's servers — so there
+is no event this plugin can hook to detect that the `atelier` skill loaded. In Amp, this guard
+only engages when the user's (or a plugin's) message text itself starts with `/atelier`, same
+regex as `UserPromptSubmit`. The `atelier` skill's own `disable-model-invocation: true` means it
+never self-triggers from a vaguer description either, so a session that never types the literal
+`/atelier …` text runs with no guard on either host — write the message that way to get the
+protection.
+
+## The drift guard (new, both hosts)
+
+The background for this guard: an Amp thread ran `/atelier` on a PR, opened it with `gh pr create`
+by hand instead of through `aw`'s normal path, never called `state.mjs --record` for any stage,
+skipped Ready and Merge, and stopped on its own judgment with no gate refusal anywhere. The PR's
+atelier comment never existed, so nothing — not a human reviewer, not a resumed `/atelier <pr>`
+run — could tell the run had happened.
+
+Both hosts now track, per session/thread:
+
+- whether a PR is known (named in the `/atelier <pr-url>` prompt, or read back from a `gh pr
+  create` result);
+- how many Bash/shell commands ran (`DRIFT_MIN_TOOL_CALLS` in `core.mjs`, currently 4 — enough
+  that a session that is still only reading code is never flagged);
+- which stages (`build`, `ready`, `merge`, `deliver`) the session actually recorded with
+  `state.mjs --record`.
+
+At `Stop` (Claude) / `agent.end` (Amp), when the session has a PR, did enough work to plausibly
+have reached a decision, and recorded zero stages, the hook blocks once: `decision: "block"` /
+`{ action: "continue" }`, naming the PR and telling the agent to resume with `/atelier <pr-url>` to
+record state and continue, or to record the stopping stage's outcome with a reason if the run
+should actually stop there. This does not replace `state.mjs`'s own refusals (open threads, red
+CI, missing evidence) — it catches the one failure those checks cannot see: a run that never
+called them at all.
 
 ## Test
 
 ```bash
+# The shared decision layer (both hosts read this):
+node plugins/atelier-guard/bin/core.test.mjs
+
+# Claude Code hooks:
 node plugins/atelier-guard/bin/guard.mjs --self-test
 ATELIER_GUARD_THREADS_FIXTURE=open node plugins/atelier-guard/bin/guard.mjs --event UserPromptSubmit <<< '{"session_id":"s","prompt":"/atelier https://github.com/o/r/pull/1"}'
+
+# Amp plugin (against a fake PluginAPI):
+node --experimental-strip-types plugins/atelier-guard/index.test.mjs
 ```

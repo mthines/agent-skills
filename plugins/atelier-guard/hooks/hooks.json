@@ -23,6 +23,18 @@
         ]
       }
     ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/guard.mjs\" --event PostToolUse",
+            "timeout": 45
+          }
+        ]
+      }
+    ],
     "Stop": [
       {
         "hooks": [

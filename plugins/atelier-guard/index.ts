@@ -1,0 +1,117 @@
+// atelier-guard — Amp port.
+//
+// Same job as the Claude Code hooks (bin/guard.mjs): keep an /atelier session from moving past
+// unresolved review threads, and flag a session that drifts — opens a PR by hand and never
+// records a stage with state.mjs. The decisions live in ./bin/core.mjs, shared with guard.mjs, so
+// the two hosts never disagree about what counts as drift or what to deny.
+//
+// Event mapping (Claude hook → Amp event), see README.md § Amp port for the full table and the
+// one Claude hook with no Amp equivalent (PreToolUse on the Skill tool):
+//   UserPromptSubmit → agent.start   (inject the rule, and THREADS:/CI: once a PR is named)
+//   PreToolUse (Bash) → tool.call    (deny a merge or a Ready proceed while threads are open)
+//   PostToolUse (new) → tool.result  (read a hand-rolled `gh pr create`'s PR URL, for drift)
+//   Stop → agent.end                 (block once: threads reopened, or the session drifted)
+//
+// Amp never fires tool.call/tool.result for the `skill` tool (it runs on Amp's servers), so unlike
+// the Claude plugin's PreToolUse-on-Skill handler, this plugin cannot see an atelier run started
+// any other way than a message whose text begins with /atelier — the same text UserPromptSubmit
+// matches on the Claude side. See README.md for this gap.
+//
+// Env: ATELIER_GUARD_DIR      marker directory (default: this plugin's cache directory)
+//      ATELIER_GUARD_THREADS_FIXTURE=open|clear|error   stub the thread lookup (tests)
+
+import { join } from 'node:path'
+
+import type { AgentEndResult, AgentStartResult, PluginAPI, ToolCallResult } from '@ampcode/plugin'
+
+import {
+	bashDecision,
+	buildContextLines,
+	classify,
+	driftDecision,
+	extractOutputText,
+	isAtelierPrompt,
+	isGhPrCreate,
+	lookupCi,
+	lookupThreads,
+	noteBashCall,
+	noteBashResult,
+	prFrom,
+	readMarker,
+	startSession,
+	stopThreadsDecision,
+	writeMarker,
+} from './bin/core.mjs'
+
+export const description =
+	"Keeps an /atelier session from merging or recording Ready while review threads are open, and flags a session that opens a PR and drifts without recording a stage."
+
+export default function (amp: PluginAPI) {
+	const markerDir = () => process.env.ATELIER_GUARD_DIR || join(amp.system.cacheDirectory, 'markers')
+
+	amp.on('agent.start', async (event, ctx) => {
+		if (!isAtelierPrompt(event.message)) return undefined
+		const id = event.thread.id
+		const dir = markerDir()
+		const marker = startSession(dir, id, prFrom(event.message))
+		const [th, c] = marker.pr ? await Promise.all([lookupThreads(marker.pr), lookupCi(marker.pr)]) : [null, null]
+		const lines = buildContextLines({ pr: marker.pr, th, ci: c })
+		ctx.logger.log(`atelier-guard: session ${id} started${marker.pr ? ` for ${marker.pr}` : ''}`)
+		const result: AgentStartResult = { message: { content: lines.join('\n'), display: false } }
+		return result
+	})
+
+	amp.on('tool.call', async (event): Promise<ToolCallResult> => {
+		const sh = amp.helpers.shellCommandFromToolCall(event)
+		if (!sh) return { action: 'allow' }
+		const id = event.thread.id
+		const dir = markerDir()
+		let marker = readMarker(dir, id)
+		if (!marker) return { action: 'allow' }
+		marker = noteBashCall(marker, sh.command)
+		writeMarker(dir, id, marker)
+		const kind = classify(sh.command)
+		if (!kind) return { action: 'allow' }
+		const pr = prFrom(sh.command) ?? marker.pr
+		const threads = await lookupThreads(pr)
+		const denied = bashDecision({ command: sh.command, threads })
+		if (denied) return { action: 'reject-and-continue', message: denied.reason }
+		writeMarker(dir, id, { ...marker, pr: pr ?? marker.pr, proceeded: true })
+		return { action: 'allow' }
+	})
+
+	amp.on('tool.result', async (event) => {
+		const sh = amp.helpers.shellCommandFromToolCall(event)
+		if (!sh || !isGhPrCreate(sh.command)) return
+		const id = event.thread.id
+		const dir = markerDir()
+		const marker = readMarker(dir, id)
+		if (!marker) return
+		const output = extractOutputText(event.output)
+		writeMarker(dir, id, noteBashResult(marker, sh.command, output))
+	})
+
+	amp.on('agent.end', async (event, ctx): Promise<AgentEndResult> => {
+		const id = event.thread.id
+		const dir = markerDir()
+		const marker = readMarker(dir, id)
+		if (!marker) return undefined
+
+		const threads = marker.proceeded ? await lookupThreads(marker.pr) : null
+		const reopened = stopThreadsDecision(marker, threads)
+		if (reopened) {
+			writeMarker(dir, id, { ...marker, stopBlocked: true })
+			ctx.logger.log(`atelier-guard: blocking — threads reopened on ${marker.pr}`)
+			return { action: 'continue', userMessage: reopened.reason }
+		}
+
+		const drifted = driftDecision(marker)
+		if (drifted) {
+			writeMarker(dir, id, { ...marker, driftBlocked: true })
+			ctx.logger.log(`atelier-guard: blocking — drift on ${marker.pr}`)
+			return { action: 'continue', userMessage: drifted.reason }
+		}
+
+		return undefined
+	})
+}
