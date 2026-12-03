@@ -66,6 +66,8 @@ Full procedure: [`rules/upload-ladder.md`](./rules/upload-ladder.md).
 | 2.5 | Rungs 1 and 2 both fail (a `404` on some hosts), and `media.upload_command` is configured ([`rules/upload-ladder.md § Rung 2.5`](./rules/upload-ladder.md#rung-25--a-configured-fallback-upload-command)) | Run the configured command, host-agnostic and never built in here, substituting `{file}`/`{content_type}`; its one printed URL replaces the path |
 | 3 | No rung can run (no token, GitHub Enterprise Server, MCP-only host, no write access, no fallback configured) | Upload nothing; report `not attached (<reason>)` with the local paths |
 
+Every Amp orb hits rung 2's `404` on every run; `${CLAUDE_SKILL_DIR}/scripts/amp-publish.sh` is a ready-made `media.upload_command` for that host, needing no extra secret ([`rules/upload-ladder.md § A ready-made command for an Amp orb`](./rules/upload-ladder.md#a-ready-made-command-for-an-amp-orb)).
+
 ## Step 3: Write the owned region
 
 Under `--to urls`, skip this step and print the lines from [`rules/upload-ladder.md § --to urls`](./rules/upload-ladder.md#--to-urls).
