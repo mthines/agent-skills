@@ -33,7 +33,7 @@ skills:
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `provider` | `none` | Which tracker holds the tickets |
-| `require` | `ask` | `always`: every request gets a ticket, unattended too · `ask`: ask a human, skip unattended · `never`: only link a named one |
+| `require` | `ask` | `always`: every request gets a ticket · `ask`: ask a human before creating one, skip unattended · `never`: only link a named one. For `provider: linear`, both `always` and `ask` search for a fitting ticket first ([`search`](../SKILL.md#search)) instead of asking or creating outright |
 | `linear.team` | — | Required when `provider: linear` |
 | `states.<stage>` | per provider | The state a ticket moves to when that stage proceeds |
 | `skills.create` | — | A skill name passed to `Skill()` to create the ticket |

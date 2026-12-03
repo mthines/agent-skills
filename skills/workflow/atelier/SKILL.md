@@ -138,6 +138,7 @@ Run `/atelier` at the top level of a session, never inside a dispatched sub-agen
    | Prints | Do |
    | --- | --- |
    | `TICKET: link <id>` | `TICKET=<id>` |
+   | `TICKET: search` | `Skill("ticket", "search \"<request>\"")`, adding `--unattended` to that text under `--unattended`: `match <id> — <why>` → `TICKET=<id>`, say which ticket was used and why; `none` → `Skill("ticket", "create \"<request>\"")`, `TICKET=` its id; `ambiguous — <why>` → ask the user once which ticket to use or whether to create one — under `--unattended` there is no one to ask, so `TICKET=none`; goes under `Needs you:` (`no ticket — <why>`), same as a `require: ask` skip |
    | `TICKET: ask` | Ask once: "Create a ticket for this?" — yes → `Skill("ticket", "create \"<request>\"")`, `TICKET=` its id; no → `TICKET=none` |
    | `TICKET: create` | `Skill("ticket", "create \"<request>\"")`, `TICKET=` its id |
    | `TICKET: skip — <why>` | `TICKET=none`; a `require: ask` skip goes under `Needs you:` (`no ticket — <why>`) |

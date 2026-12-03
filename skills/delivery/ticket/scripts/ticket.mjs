@@ -2,7 +2,9 @@
 // ticket.mjs — the deterministic half of the ticket skill: read the repo's tracker config and decide.
 //
 //   node ticket.mjs --decide --request "<text>" [--ticket <id|url>] [--unattended] [--repo <dir>]
-//        prints one line: `TICKET: link <id>` | `TICKET: ask` | `TICKET: create` | `TICKET: skip — <reason>`
+//        prints one line: `TICKET: link <id>` | `TICKET: search` | `TICKET: ask` | `TICKET: create` | `TICKET: skip — <reason>`
+//        `search` (provider: linear, no named ticket, require: ask or always) asks the caller to look for a fitting
+//        ticket before asking or creating one; see the ticket skill's `search` mode
 //   node ticket.mjs --state --stage build|ready|merge [--repo <dir>]     the tracker state for that stage, or `none`
 //   node ticket.mjs --pr-line --ticket <id> [--repo <dir>]               the PR-body line that links it (`Closes AI-12`)
 //   node ticket.mjs --check [--repo <dir>]                               `tracker.yml ok: …`, exit 1 when it does not load
@@ -166,6 +168,9 @@ export function decide({ request = "", ticket = null, unattended = false, config
 	if (!config) return "TICKET: skip — no .agents/aw/tracker.yml; /atelier setup configures a tracker";
 	if (config.provider === "none") return "TICKET: skip — tracker.yml provider: none";
 	if (config.require === "never") return "TICKET: skip — tracker.yml require: never";
+	// Linear is searchable: look for a fitting ticket before asking a human or creating a new one
+	// (require: ask or always both want a ticket; search decides which one, not this script).
+	if (config.provider === "linear") return "TICKET: search";
 	if (config.require === "always") return "TICKET: create";
 	return unattended ? "TICKET: skip — require: ask and no human present; create one and link it" : "TICKET: ask";
 }
@@ -188,7 +193,7 @@ function selfTest() {
 		}
 	};
 	t("a key under linear.team in the request links", decide({ request: "fix AI-3112 crash", config: { provider: "linear", require: "ask", linear: { team: "AI" } } }) === "TICKET: link AI-3112");
-	t("✗ SHA-256, UTF-8, ES-2022 are not tickets", ["add SHA-256 checksums", "fix UTF-8 decoding", "target ES-2022"].every((r) => /^TICKET: skip/.test(decide({ request: r }))) && decide({ request: "add SHA-256", config: { provider: "linear", require: "ask", linear: { team: "AI" } } }) === "TICKET: ask");
+	t("✗ SHA-256, UTF-8, ES-2022 are not tickets", ["add SHA-256 checksums", "fix UTF-8 decoding", "target ES-2022"].every((r) => /^TICKET: skip/.test(decide({ request: r }))) && decide({ request: "add SHA-256", config: { provider: "linear", require: "ask", linear: { team: "AI" } } }) === "TICKET: search");
 	t("--ticket links a bare key with no tracker.yml", decide({ request: "x", ticket: "ENG-5" }) === "TICKET: link ENG-5");
 	t("a comment on a map-key line keeps its children", parseYaml("states:   # stage to state\n  merge: Shipped\n").states?.merge === "Shipped");
 	t("a Linear URL links its key", findTicket("see https://linear.app/dash0/issue/AI-42/some-title") === "AI-42");
@@ -197,10 +202,14 @@ function selfTest() {
 	t("#12 is a ticket only when the provider is github", findTicket("fix #12") === null && findTicket("fix #12", "github") === "#12");
 	t("✗ no tracker.yml never asks or creates", /^TICKET: skip — no \.agents\/aw\/tracker\.yml/.test(decide({ request: "add a button" })));
 	const cfg = (o) => ({ provider: "linear", require: "ask", linear: { team: "AI" }, ...o });
-	t("require: ask asks a human", decide({ request: "x", config: cfg() }) === "TICKET: ask");
-	t("✓ require: ask never creates unattended", /^TICKET: skip — require: ask and no human/.test(decide({ request: "x", unattended: true, config: cfg() })));
-	t("require: always creates, attended or not", decide({ request: "x", config: cfg({ require: "always" }) }) === "TICKET: create" && decide({ request: "x", unattended: true, config: cfg({ require: "always" }) }) === "TICKET: create");
+	t("linear with no named ticket searches before asking or creating", decide({ request: "x", config: cfg() }) === "TICKET: search");
+	t("linear require: always still searches first", decide({ request: "x", config: cfg({ require: "always" }) }) === "TICKET: search");
+	t("linear search ignores --unattended (the search mode itself decides ask vs. skip)", decide({ request: "x", unattended: true, config: cfg() }) === "TICKET: search");
 	t("require: never and provider: none skip", /require: never/.test(decide({ request: "x", config: cfg({ require: "never" }) })) && /provider: none/.test(decide({ request: "x", config: cfg({ provider: "none" }) })));
+	const ghCfg = (o) => ({ provider: "github", require: "ask", ...o });
+	t("github still asks a human (not searchable here)", decide({ request: "x", config: ghCfg() }) === "TICKET: ask");
+	t("✓ github require: ask never creates unattended", /^TICKET: skip — require: ask and no human/.test(decide({ request: "x", unattended: true, config: ghCfg() })));
+	t("github require: always creates, attended or not", decide({ request: "x", config: ghCfg({ require: "always" }) }) === "TICKET: create" && decide({ request: "x", unattended: true, config: ghCfg({ require: "always" }) }) === "TICKET: create");
 	t("a named ticket links even under require: never", decide({ request: "AI-9", config: cfg({ require: "never" }) }) === "TICKET: link AI-9");
 	t("--ticket wins over the request text", decide({ request: "AI-1", ticket: "AI-2", config: cfg() }) === "TICKET: link AI-2");
 	t("PR lines per provider", prLine("AI-3112") === "Closes AI-3112" && prLine("12") === "Closes #12" && prLine("#12", "github") === "Closes #12" && prLine("acme/web#7") === "Closes acme/web#7");
