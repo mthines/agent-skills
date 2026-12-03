@@ -50,6 +50,7 @@ function fakeAmp() {
 
 const ctx = (amp) => ({ logger: { log: (...a) => amp._logs.push(a.join(" ")) } });
 const U = "https://github.com/acme/web/pull/41";
+const U2 = "https://github.com/acme/web/pull/42";
 
 async function run() {
 	const amp = fakeAmp();
@@ -97,6 +98,13 @@ async function run() {
 	await result("T-2", "shell_command", { command: `node merge-gate.mjs --pr ${U}` }, "MERGE_GATE: refuse — no proof the criteria hold\n");
 	const relocked = await call("T-2", "shell_command", { command: `gh pr merge ${U}` });
 	t("tool.call: a later gate refusal re-locks the merge", relocked?.action === "reject-and-continue" && /merge-gate\.mjs/.test(relocked.message), JSON.stringify(relocked));
+
+	// A pass for one PR must never cover a merge of another — the pr-reviewer finding against this exact
+	// guard: a session that checked U and then moved on to U2 (a later /atelier <U2>) is still denied.
+	await result("T-2", "shell_command", { command: `node merge-gate.mjs --pr ${U}` }, "MERGE_GATE: pass — every check is green\n");
+	await start("T-2", `/atelier ${U2}`);
+	const otherPr = await call("T-2", "shell_command", { command: `gh pr merge ${U2}` });
+	t("tool.call: a session that moves to a second PR is still denied: the first PR's pass does not carry over", otherPr?.action === "reject-and-continue" && otherPr.message.includes(U2), JSON.stringify(otherPr));
 
 	// A thread that never started /atelier is untouched by tool.call.
 	t("tool.call on a thread with no atelier session allows and tracks nothing", (await call("T-9", "shell_command", { command: `gh pr merge ${U}` }))?.action === "allow");

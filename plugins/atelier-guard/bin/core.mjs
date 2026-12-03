@@ -65,7 +65,7 @@ export function startSession(dir, id, pr) {
 		recordedStages: prev.recordedStages ?? [],
 		toolCalls: prev.toolCalls ?? 0,
 		driftBlocked: prev.driftBlocked ?? false,
-		gatePassed: prev.gatePassed ?? false,
+		gatePassedFor: prev.gatePassedFor ?? null,
 	};
 	writeMarker(dir, id, marker);
 	return marker;
@@ -162,11 +162,19 @@ export function noteBashResult(marker, command, outputText) {
 // A merge-gate.mjs result (PostToolUse / tool.result time): only a real gate call's own verdict moves
 // the merge guard below, and a refusal re-locks it — so a later `gh pr merge` is still caught even after
 // an earlier pass went stale (a new commit, a second refusal the session then argued past, dash0hq/dash0#31309).
+// The pass is scoped to the exact PR the gate call named (`prFrom(command)`), never to the session as a
+// whole: a session that checked PR A and then moves to PR B (a later /atelier <PR-B>) must not let PR B's
+// merge ride on PR A's pass — a review of this guard caught exactly that gap before it shipped. A pass with
+// no PR the command named (bare `gh merge-gate.mjs --pr <n>` text this function cannot parse) grants
+// nothing, since there is no safe PR to credit it to; any refusal clears every prior pass outright, since a
+// refusal is evidence something is wrong and a stale pass for another PR should not survive it either.
 export function noteGateResult(marker, command, outputText) {
 	if (!isRealGateCall(command)) return marker;
 	const verdict = gateVerdict(outputText);
 	if (verdict === null) return marker; // unreadable output is never a pass
-	return { ...marker, gatePassed: verdict };
+	if (verdict === false) return { ...marker, gatePassedFor: null };
+	const pr = prFrom(command);
+	return pr ? { ...marker, gatePassedFor: pr } : marker;
 }
 
 // ─────────────── Finding another skill's scripts (the prepare skill's threads.mjs / ci-ran.mjs) ───────────────
@@ -227,17 +235,26 @@ export function buildContextLines({ pr, th, ci }) {
 	return lines;
 }
 
-// A Bash/shell command the guard denies: a merge with no passing gate call yet in this session (first,
-// before even reading threads — a merge with nothing behind it is wrong regardless of their state), or a
-// merge/Ready-proceed while review threads are open. Returns null to allow, or { what, reason } to deny.
+// A Bash/shell command the guard denies: a merge with no passing gate call for *this exact PR* yet in this
+// session (first, before even reading threads — a merge with nothing behind it is wrong regardless of
+// their state), or a merge/Ready-proceed while review threads are open. Returns null to allow, or
+// { what, reason } to deny.
+// The merge's target PR is the command's own (`prFrom`), falling back to the session's current PR only
+// when the command names none — the same fallback the threads lookup already uses. A pass recorded for a
+// different PR (the session moved on, via a later /atelier <other-pr>) never covers this one: a passing
+// gate call is evidence about the PR it named, not a property of the session.
 export function bashDecision({ command, threads, marker = null }) {
 	const kind = classify(command);
 	if (!kind) return null;
-	if (kind === "merge" && !marker?.gatePassed) {
-		return {
-			what: "Merging",
-			reason: `${GATE_RULE} This session has not seen a real merge-gate.mjs --pr <pr> call print MERGE_GATE: pass (or the last one refused). Run it on the live head, follow its how-to when it refuses — never \"ship it\" or a manual check in its place — and merge only once it passes.`,
-		};
+	if (kind === "merge") {
+		const pr = prFrom(command) ?? marker?.pr ?? null;
+		const passedFor = marker?.gatePassedFor ?? null;
+		if (!pr || !passedFor || pr !== passedFor) {
+			return {
+				what: "Merging",
+				reason: `${GATE_RULE} This session has not seen a real merge-gate.mjs --pr <pr> call print MERGE_GATE: pass for ${pr ?? "this PR"} (or the last one for it refused, or it was a different PR). Run it on the live head of ${pr ?? "this PR"}, follow its how-to when it refuses — never \"ship it\" or a manual check in its place — and merge only once it passes for this exact PR.`,
+			};
+		}
 	}
 	if (!threads || threads.state !== "open") return null;
 	const what = kind === "merge" ? "Merging" : "Recording Ready proceed";

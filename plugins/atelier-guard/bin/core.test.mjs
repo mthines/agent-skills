@@ -43,6 +43,7 @@ const t = (name, ok, detail = "") => {
 };
 
 const U = "https://github.com/acme/web/pull/41";
+const U2 = "https://github.com/acme/web/pull/42";
 const OPEN = { state: "open", head: "a1", reason: "1 unresolved at a1: cursor card.tsx:45" };
 const CLEAR = { state: "clear", head: "a1", reason: "every review thread resolved at a1 (1)" };
 
@@ -80,20 +81,26 @@ t("extractOutputText: null/undefined is empty, never throws", extractOutputText(
 t("isRealGateCall: a plain --pr call is real; --early and --contract-only are not", isRealGateCall(`node merge-gate.mjs --pr ${U}`) && !isRealGateCall(`node merge-gate.mjs --pr ${U} --early`) && !isRealGateCall(`node merge-gate.mjs --pr ${U} --contract-only`));
 t("isRealGateCall: an unrelated command is never a gate call", !isRealGateCall(`gh pr merge ${U}`));
 t("gateVerdict: reads pass and refuse, and is null on neither", gateVerdict("...\nMERGE_GATE: pass — x\n") === true && gateVerdict("...\nMERGE_GATE: refuse — x\n") === false && gateVerdict("merge-gate: boom\n") === null && gateVerdict("") === null);
-t("noteGateResult: a real call's pass sets gatePassed", noteGateResult({}, `node merge-gate.mjs --pr ${U}`, "MERGE_GATE: pass — x\n").gatePassed === true);
-t("noteGateResult: a real call's refuse clears a prior pass", noteGateResult({ gatePassed: true }, `node merge-gate.mjs --pr ${U}`, "MERGE_GATE: refuse — x\n").gatePassed === false);
-t("noteGateResult: an --early call never sets gatePassed, even on MERGE_GATE: pass", noteGateResult({}, `node merge-gate.mjs --pr ${U} --early`, "MERGE_GATE: pass — x\n").gatePassed === undefined);
-t("noteGateResult: unreadable output leaves gatePassed as it was (never defaults to a pass)", noteGateResult({ gatePassed: true }, `node merge-gate.mjs --pr ${U}`, "merge-gate: crashed\n").gatePassed === true);
+t("noteGateResult: a real call's pass sets gatePassedFor to the PR it named", noteGateResult({}, `node merge-gate.mjs --pr ${U}`, "MERGE_GATE: pass — x\n").gatePassedFor === U);
+t("noteGateResult: a real call's refuse clears a prior pass, whatever PR it was for", noteGateResult({ gatePassedFor: U }, `node merge-gate.mjs --pr ${U}`, "MERGE_GATE: refuse — x\n").gatePassedFor === null);
+t("noteGateResult: a pass with no PR the command named grants nothing — there is no safe PR to credit it to", noteGateResult({}, `node merge-gate.mjs --pr 400`, "MERGE_GATE: pass — x\n").gatePassedFor === undefined);
+t("noteGateResult: an --early call never sets gatePassedFor, even on MERGE_GATE: pass", noteGateResult({}, `node merge-gate.mjs --pr ${U} --early`, "MERGE_GATE: pass — x\n").gatePassedFor === undefined);
+t("noteGateResult: unreadable output leaves gatePassedFor as it was (never defaults to a pass)", noteGateResult({ gatePassedFor: U }, `node merge-gate.mjs --pr ${U}`, "merge-gate: crashed\n").gatePassedFor === U);
 
 // bashDecision
-const gated = { gatePassed: true };
+const gated = { gatePassedFor: U };
 t("bashDecision: with no passing gate call, a merge is denied even with clear threads", /merge-gate\.mjs/.test(bashDecision({ command: `gh pr merge ${U}`, threads: CLEAR, marker: {} })?.reason ?? ""));
-t("bashDecision: \"ship it\" style text in the command changes nothing — the gate check is purely mechanical", /merge-gate\.mjs/.test(bashDecision({ command: `gh pr merge ${U} # ship it`, threads: CLEAR, marker: { gatePassed: false } })?.reason ?? ""));
+t("bashDecision: \"ship it\" style text in the command changes nothing — the gate check is purely mechanical", /merge-gate\.mjs/.test(bashDecision({ command: `gh pr merge ${U} # ship it`, threads: CLEAR, marker: { gatePassedFor: null } })?.reason ?? ""));
 t("bashDecision: once gated, open threads deny a merge, naming them and the way back", /THREADS: open/.test(bashDecision({ command: `gh pr merge ${U}`, threads: OPEN, marker: gated })?.reason ?? "") && /resolve-all/.test(bashDecision({ command: `gh pr merge ${U}`, threads: OPEN, marker: gated })?.reason ?? ""));
 t("bashDecision: gated and clear threads allow a merge", bashDecision({ command: `gh pr merge ${U}`, threads: CLEAR, marker: gated }) === null);
 t("bashDecision: a non-classified command is always allowed, even with open threads and no gate", bashDecision({ command: `gh pr view ${U}`, threads: OPEN }) === null);
 t("bashDecision: gated, a threads-lookup failure (no threads) allows (fails open)", bashDecision({ command: `gh pr merge ${U}`, threads: null, marker: gated }) === null);
 t("bashDecision: Ready-proceed is never gated by the merge check, only by threads", bashDecision({ command: `node state.mjs --record --stage ready --decision proceed --head abc --pr ${U}`, threads: CLEAR, marker: {} }) === null);
+// A pass for PR A must never cover a merge of PR B — the pr-reviewer finding on this exact guard:
+// a session that checked PR A and then moved on to PR B (a later /atelier <PR-B>) must still be denied.
+t("bashDecision: a gate pass for a different PR never covers this merge, even naming it in the command", /merge-gate\.mjs/.test(bashDecision({ command: `gh pr merge ${U2}`, threads: CLEAR, marker: { pr: U2, gatePassedFor: U } })?.reason ?? U2) && new RegExp(U2.replace(/\//g, "\\/")).test(bashDecision({ command: `gh pr merge ${U2}`, threads: CLEAR, marker: { pr: U2, gatePassedFor: U } })?.reason ?? ""));
+t("bashDecision: a bare 'gh pr merge' with no PR in the command falls back to the session's current PR, not the gate's", /merge-gate\.mjs/.test(bashDecision({ command: `gh pr merge`, threads: CLEAR, marker: { pr: U2, gatePassedFor: U } })?.reason ?? ""));
+t("bashDecision: the matching PR, named explicitly in the merge command, passes even if marker.pr lags behind", bashDecision({ command: `gh pr merge ${U}`, threads: CLEAR, marker: { pr: U2, gatePassedFor: U } }) === null);
 
 // noteBashCall / noteBashResult
 {

@@ -122,6 +122,7 @@ async function selfTest() {
 	};
 	const dir = join(tmpdir(), `atelier-guard-${process.pid}-${Date.now()}`);
 	const U = "https://github.com/acme/web/pull/41";
+	const U2 = "https://github.com/acme/web/pull/42";
 	let state = { state: "open", head: "abc1234def5678", count: 1, reason: "1 unresolved at abc1234: cursor[bot] card.tsx:45" };
 	const opts = { dir, threads: async () => state, ci: async () => ({ state: "green", reason: "1 check ran" }) };
 	const bash = (s, command) => handle("PreToolUse", { session_id: s, tool_name: "Bash", tool_input: { command } }, opts);
@@ -143,13 +144,19 @@ async function selfTest() {
 	t("open threads: a Merge proceed record is allowed (written after the merge, never classified)", (await bash("s1", `node state.mjs --record --stage merge --decision proceed --head abc --pr ${U}`)) === null);
 	t("no gate call yet: the deny reason names merge-gate.mjs, not the threads", /MERGE_GATE: pass/.test((await bash("s1", `gh pr merge ${U}`)).hookSpecificOutput.permissionDecisionReason));
 	t("a denied command does not count as proceeded", !readMarker(dir, "s1").proceeded);
-	t("--early and --contract-only gate calls never unlock merging, even on MERGE_GATE: pass", (await bashResult("s1", `node merge-gate.mjs --pr ${U} --early`, "MERGE_GATE: pass — contract and report shape ok\n")) === null && readMarker(dir, "s1").gatePassed !== true);
+	t("--early and --contract-only gate calls never unlock merging, even on MERGE_GATE: pass", (await bashResult("s1", `node merge-gate.mjs --pr ${U} --early`, "MERGE_GATE: pass — contract and report shape ok\n")) === null && readMarker(dir, "s1").gatePassedFor !== U);
 	await bashResult("s1", `node merge-gate.mjs --pr ${U}`, "MERGE_GATE: pass — every check is green\n");
-	t("a real gate call's MERGE_GATE: pass unlocks the guard", readMarker(dir, "s1")?.gatePassed === true);
+	t("a real gate call's MERGE_GATE: pass unlocks the guard for that PR", readMarker(dir, "s1")?.gatePassedFor === U);
 	t("the gate passed, so a merge is now denied for the threads reason instead", /THREADS: open/.test((await bash("s1", `gh pr merge ${U}`)).hookSpecificOutput.permissionDecisionReason));
 	await bashResult("s1", `node merge-gate.mjs --pr ${U}`, "MERGE_GATE: refuse — no proof the criteria hold\n");
-	t("a later refusal re-locks the guard, even though an earlier call passed", readMarker(dir, "s1")?.gatePassed === false);
+	t("a later refusal re-locks the guard, even though an earlier call passed", readMarker(dir, "s1")?.gatePassedFor === null);
 	t("relocked: the merge is denied again for the gate reason", /MERGE_GATE: pass/.test((await bash("s1", `gh pr merge ${U}`)).hookSpecificOutput.permissionDecisionReason));
+	// A pass for one PR must never cover a merge of another — the pr-reviewer finding against this exact
+	// guard: a session that checked U and then moved on to U2 (a later /atelier <U2>) is still denied.
+	await bashResult("s1", `node merge-gate.mjs --pr ${U}`, "MERGE_GATE: pass — every check is green\n");
+	await handle("UserPromptSubmit", { session_id: "s1", prompt: `/atelier ${U2}` }, opts);
+	t("a session that moves to a second PR is still denied: the first PR's pass does not carry over", denied(await bash("s1", `gh pr merge ${U2}`)));
+	t("the deny reason names the new PR, not the one the gate actually checked", (await bash("s1", `gh pr merge ${U2}`)).hookSpecificOutput.permissionDecisionReason.includes(U2));
 
 	await handle("PreToolUse", { session_id: "s4", tool_name: "Skill", tool_input: { skill: "atelier", args: U } }, opts);
 	await handle("PreToolUse", { session_id: "s5", tool_name: "Skill", tool_input: { skill: "aw", args: U } }, opts);
