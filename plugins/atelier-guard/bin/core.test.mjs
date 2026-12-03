@@ -25,6 +25,8 @@ import {
 	noteBashResult,
 	noteGateResult,
 	prFrom,
+	prFromPrompt,
+	prTarget,
 	readMarker,
 	stageOf,
 	startSession,
@@ -77,13 +79,29 @@ t("extractOutputText: null/undefined is empty, never throws", extractOutputText(
 	t("buildContextLines: without a PR, no THREADS/CI, but both rules still present", noPr.length === 2 && !/THREADS/.test(noPr.join("\n")));
 }
 
+// prTarget / prFromPrompt — a bare PR number is as real a reference as a URL, but only where a known
+// command or prompt shape marks it as the PR argument, never inside free text (the pr-reviewer finding
+// that followed the first merge-gate fix: prFrom alone never recognized `gh pr merge 42` or `--pr 42`,
+// the exact forms this codebase's own commands document and use).
+t("prTarget: a full URL wins over any bare number in the same text", prTarget(`gh pr merge ${U} --squash`) === U);
+t("prTarget: --pr <n> is a real reference", prTarget("node merge-gate.mjs --pr 42") === "42");
+t("prTarget: gh pr merge/view's own bare number is a real reference", prTarget("gh pr merge 42 --squash") === "42" && prTarget("gh pr view 42") === "42");
+t("prTarget: a standalone #<n> is a real reference", prTarget("merge #42 please") === "42");
+t("prTarget: a command with no PR reference at all is null", prTarget("gh pr list") === null);
+t("prFromPrompt: a full URL in an /atelier prompt", prFromPrompt(`/atelier ${U}`) === U);
+t("prFromPrompt: a bare number is read only as the whole /atelier argument", prFromPrompt("/atelier 42") === "42" && prFromPrompt("/atelier #42") === "42");
+t("prFromPrompt: Skill args of just a bare number (no /atelier prefix) still count", prFromPrompt("42") === "42");
+t("prFromPrompt: a number anywhere inside a free-text request is never read as a PR", prFromPrompt("/atelier fix issue 42 in the login flow") === null);
+t("prFromPrompt: a free-text request with no PR reference is null", prFromPrompt("/atelier add a dark-mode toggle") === null);
+
 // isRealGateCall / gateVerdict / noteGateResult
 t("isRealGateCall: a plain --pr call is real; --early and --contract-only are not", isRealGateCall(`node merge-gate.mjs --pr ${U}`) && !isRealGateCall(`node merge-gate.mjs --pr ${U} --early`) && !isRealGateCall(`node merge-gate.mjs --pr ${U} --contract-only`));
 t("isRealGateCall: an unrelated command is never a gate call", !isRealGateCall(`gh pr merge ${U}`));
 t("gateVerdict: reads pass and refuse, and is null on neither", gateVerdict("...\nMERGE_GATE: pass — x\n") === true && gateVerdict("...\nMERGE_GATE: refuse — x\n") === false && gateVerdict("merge-gate: boom\n") === null && gateVerdict("") === null);
 t("noteGateResult: a real call's pass sets gatePassedFor to the PR it named", noteGateResult({}, `node merge-gate.mjs --pr ${U}`, "MERGE_GATE: pass — x\n").gatePassedFor === U);
 t("noteGateResult: a real call's refuse clears a prior pass, whatever PR it was for", noteGateResult({ gatePassedFor: U }, `node merge-gate.mjs --pr ${U}`, "MERGE_GATE: refuse — x\n").gatePassedFor === null);
-t("noteGateResult: a pass with no PR the command named grants nothing — there is no safe PR to credit it to", noteGateResult({}, `node merge-gate.mjs --pr 400`, "MERGE_GATE: pass — x\n").gatePassedFor === undefined);
+t("noteGateResult: a --pr <n> bare number is a real PR reference now too (prTarget), not just a full URL", noteGateResult({}, `node merge-gate.mjs --pr 400`, "MERGE_GATE: pass — x\n").gatePassedFor === "400");
+t("noteGateResult: a pass with no PR the command named at all grants nothing — there is no safe PR to credit it to", noteGateResult({}, `node merge-gate.mjs --self-test`, "MERGE_GATE: pass — x\n").gatePassedFor === undefined);
 t("noteGateResult: an --early call never sets gatePassedFor, even on MERGE_GATE: pass", noteGateResult({}, `node merge-gate.mjs --pr ${U} --early`, "MERGE_GATE: pass — x\n").gatePassedFor === undefined);
 t("noteGateResult: unreadable output leaves gatePassedFor as it was (never defaults to a pass)", noteGateResult({ gatePassedFor: U }, `node merge-gate.mjs --pr ${U}`, "merge-gate: crashed\n").gatePassedFor === U);
 
@@ -101,6 +119,23 @@ t("bashDecision: Ready-proceed is never gated by the merge check, only by thread
 t("bashDecision: a gate pass for a different PR never covers this merge, even naming it in the command", /merge-gate\.mjs/.test(bashDecision({ command: `gh pr merge ${U2}`, threads: CLEAR, marker: { pr: U2, gatePassedFor: U } })?.reason ?? U2) && new RegExp(U2.replace(/\//g, "\\/")).test(bashDecision({ command: `gh pr merge ${U2}`, threads: CLEAR, marker: { pr: U2, gatePassedFor: U } })?.reason ?? ""));
 t("bashDecision: a bare 'gh pr merge' with no PR in the command falls back to the session's current PR, not the gate's", /merge-gate\.mjs/.test(bashDecision({ command: `gh pr merge`, threads: CLEAR, marker: { pr: U2, gatePassedFor: U } })?.reason ?? ""));
 t("bashDecision: the matching PR, named explicitly in the merge command, passes even if marker.pr lags behind", bashDecision({ command: `gh pr merge ${U}`, threads: CLEAR, marker: { pr: U2, gatePassedFor: U } }) === null);
+// A gate pass recorded via a full URL and a merge command naming the bare number of the very same PR
+// must still match (and vice versa) — the identity is the PR, not which form named it.
+t("bashDecision: a full-URL gate pass covers a bare-number merge of the same PR", bashDecision({ command: `gh pr merge 41`, threads: CLEAR, marker: { gatePassedFor: U } }) === null);
+t("bashDecision: a bare-number gate pass covers a full-URL merge of the same PR", bashDecision({ command: `gh pr merge ${U}`, threads: CLEAR, marker: { gatePassedFor: "41" } }) === null);
+// The exact reproduction pr-reviewer gave: the real bug survived the first merge-gate fix because prFrom
+// never read a bare PR number, so switching sessions via /atelier <bare-number> left marker.pr stale and
+// a later bare-number merge command resolved to nothing comparable. Reproduce it end to end with
+// prFromPrompt (session start) and prTarget (the merge command), the exact functions the hosts now use.
+{
+	let marker = { pr: null, gatePassedFor: null };
+	marker = { ...marker, pr: prFromPrompt(`/atelier ${U}`) ?? marker.pr }; // session starts on PR 41 (URL)
+	marker = noteGateResult(marker, `node merge-gate.mjs --pr ${U}`, "MERGE_GATE: pass — every check is green\n"); // gate passes for 41
+	t("reproduction: gh pr merge 41 (bare) is allowed once the gate passed for 41", bashDecision({ command: "gh pr merge 41 --squash", threads: CLEAR, marker }) === null);
+	marker = { ...marker, pr: prFromPrompt("/atelier 42") ?? marker.pr }; // session moves to PR 42 (bare number)
+	t("reproduction: the session's current PR now tracks 42, not the stale URL for 41", marker.pr === "42");
+	t("reproduction: gh pr merge 42 (bare, zero gate calls for 42) is denied — the exact leak pr-reviewer found", /merge-gate\.mjs/.test(bashDecision({ command: "gh pr merge 42 --squash", threads: CLEAR, marker })?.reason ?? ""));
+}
 
 // noteBashCall / noteBashResult
 {

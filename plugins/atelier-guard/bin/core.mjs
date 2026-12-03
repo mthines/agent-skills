@@ -73,13 +73,58 @@ export function startSession(dir, id, pr) {
 
 // ─────────────── Reading a command / a prompt ───────────────
 
-// The PR a text names: a pull URL, a REST `repos/o/r/pulls/n` path, or null.
+// The PR a text names: a pull URL, a REST `repos/o/r/pulls/n` path, or null. Deliberately strict (never a
+// bare number): this also reads a `gh pr create` result's output and other free tool text, where a bare
+// number is just as likely to be unrelated (a line count, an issue number in a message) as a PR.
 export function prFrom(text) {
 	const s = String(text || "");
 	const url = s.match(/https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/);
 	if (url) return url[0];
 	const rest = s.match(/repos\/([\w.-]+)\/([\w.-]+)\/pulls\/(\d+)/);
 	return rest ? `https://github.com/${rest[1]}/${rest[2]}/pull/${rest[3]}` : null;
+}
+
+// A bare PR number, matched only where a known command shape marks it as the PR argument — never from
+// free text. This codebase's own documented commands take a bare number here just as often as a URL
+// (SKILL.md's `<pr-url|#n>`, merge-gate.mjs's `--pr <n|url>`, `gh pr merge <n>`), and prepare's own
+// ci-ran.mjs/threads.mjs already resolve a bare number against cwd's origin, so it is exactly as usable
+// as a URL for this guard's own lookups, which already assume cwd is the right checkout.
+function bareNumberFrom(text) {
+	const s = String(text || "");
+	let m = s.match(/--pr[\s=]+#?(\d+)\b/);
+	if (m) return m[1];
+	m = s.match(/\bgh\s+pr\s+(?:merge|view|ready|edit|close)\s+#?(\d+)\b/);
+	if (m) return m[1];
+	m = s.match(/(?:^|\s)#(\d+)\b/);
+	return m ? m[1] : null;
+}
+
+// The PR a shell command targets: a full URL/REST path (`prFrom`) when it names one, else the bare number
+// its own shape marks as the PR argument. Used wherever a command's own PR reference decides something —
+// never for parsing a tool's free-text output (that stays `prFrom` alone, strict).
+export function prTarget(text) {
+	return prFrom(text) ?? bareNumberFrom(text);
+}
+
+// The PR an /atelier prompt (or a Skill tool call's own args, which carry no "/atelier" prefix) names:
+// a full URL (`prFrom`), or a bare number only when it is the *whole* remaining text — `/atelier 42`,
+// `/atelier #42`, or args of just `42` — the exact `<pr-url|#n>` form SKILL.md documents, never a number
+// appearing anywhere inside a free-text request, which is not a PR reference at all.
+export function prFromPrompt(text) {
+	const s = String(text || "");
+	const full = prFrom(s);
+	if (full) return full;
+	const m = s.match(/^\s*(?:\/atelier(?::atelier)?\s+)?#?(\d+)\s*$/);
+	return m ? m[1] : null;
+}
+
+// The PR number alone, from either form `prTarget`/`gatePassedFor` can hold (a full URL or a bare number),
+// so a gate call that named one form and a merge command that named the other still compare equal — the
+// identity that matters here is the PR, not which way it was spelled. `null` for anything else (unset).
+function prNumberOf(ref) {
+	const s = String(ref || "");
+	const m = s.match(/\/pull\/(\d+)$/) || s.match(/^#?(\d+)$/);
+	return m ? m[1] : null;
 }
 
 // What a Bash/shell command does that the guard denies: "merge", "ready-proceed", or null.
@@ -173,7 +218,7 @@ export function noteGateResult(marker, command, outputText) {
 	const verdict = gateVerdict(outputText);
 	if (verdict === null) return marker; // unreadable output is never a pass
 	if (verdict === false) return { ...marker, gatePassedFor: null };
-	const pr = prFrom(command);
+	const pr = prTarget(command);
 	return pr ? { ...marker, gatePassedFor: pr } : marker;
 }
 
@@ -247,9 +292,11 @@ export function bashDecision({ command, threads, marker = null }) {
 	const kind = classify(command);
 	if (!kind) return null;
 	if (kind === "merge") {
-		const pr = prFrom(command) ?? marker?.pr ?? null;
+		const pr = prTarget(command) ?? marker?.pr ?? null;
 		const passedFor = marker?.gatePassedFor ?? null;
-		if (!pr || !passedFor || pr !== passedFor) {
+		const prNum = prNumberOf(pr);
+		const passedNum = prNumberOf(passedFor);
+		if (!prNum || !passedNum || prNum !== passedNum) {
 			return {
 				what: "Merging",
 				reason: `${GATE_RULE} This session has not seen a real merge-gate.mjs --pr <pr> call print MERGE_GATE: pass for ${pr ?? "this PR"} (or the last one for it refused, or it was a different PR). Run it on the live head of ${pr ?? "this PR"}, follow its how-to when it refuses — never \"ship it\" or a manual check in its place — and merge only once it passes for this exact PR.`,

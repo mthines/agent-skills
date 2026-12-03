@@ -39,7 +39,8 @@ import {
 	noteBashCall,
 	noteBashResult,
 	noteGateResult,
-	prFrom,
+	prFromPrompt,
+	prTarget,
 	readMarker,
 	startSession,
 	stopThreadsDecision,
@@ -56,7 +57,7 @@ export default function (amp: PluginAPI) {
 		if (!isAtelierPrompt(event.message)) return {}
 		const id = event.thread.id
 		const dir = markerDir()
-		const marker = startSession(dir, id, prFrom(event.message))
+		const marker = startSession(dir, id, prFromPrompt(event.message))
 		const [th, c] = marker.pr ? await Promise.all([lookupThreads(marker.pr), lookupCi(marker.pr)]) : [null, null]
 		const lines = buildContextLines({ pr: marker.pr, th, ci: c })
 		ctx.logger.log(`atelier-guard: session ${id} started${marker.pr ? ` for ${marker.pr}` : ''}`)
@@ -75,7 +76,7 @@ export default function (amp: PluginAPI) {
 		writeMarker(dir, id, marker)
 		const kind = classify(sh.command)
 		if (!kind) return { action: 'allow' }
-		const pr = prFrom(sh.command) ?? marker.pr
+		const pr = prTarget(sh.command) ?? marker.pr
 		const threads = await lookupThreads(pr)
 		const denied = bashDecision({ command: sh.command, threads, marker })
 		if (denied) return { action: 'reject-and-continue', message: denied.reason }

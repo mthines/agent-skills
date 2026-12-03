@@ -106,6 +106,19 @@ async function run() {
 	const otherPr = await call("T-2", "shell_command", { command: `gh pr merge ${U2}` });
 	t("tool.call: a session that moves to a second PR is still denied: the first PR's pass does not carry over", otherPr?.action === "reject-and-continue" && otherPr.message.includes(U2), JSON.stringify(otherPr));
 
+	// Same leak, with bare PR numbers (SKILL.md's own <pr-url|#n> form) — the pr-reviewer finding that
+	// followed the first fix: prFrom never read a bare number, so a session switched via /atelier
+	// <bare-number> kept a stale marker.pr and a bare-number merge slipped through. Threads are the open
+	// fixture throughout this file, so even a passing gate still denies on threads next — the point here
+	// is which reason denies: the gate's, naming the PR, once no gate call was ever made for it.
+	await start("T-3b", "/atelier 41");
+	await result("T-3b", "shell_command", { command: "node merge-gate.mjs --pr 41" }, "MERGE_GATE: pass — every check is green\n");
+	const gatedBare = await call("T-3b", "shell_command", { command: "gh pr merge 41 --squash" });
+	t("tool.call: bare numbers — gh pr merge 41 denies on threads, not the gate, once the gate passed for 41 by bare number", gatedBare?.action === "reject-and-continue" && /THREADS: open/.test(gatedBare.message), JSON.stringify(gatedBare));
+	await start("T-3b", "/atelier 42");
+	const bareLeak = await call("T-3b", "shell_command", { command: "gh pr merge 42 --squash" });
+	t("tool.call: bare numbers — moving to PR 42 and merging it bare (zero gate calls for 42) denies on the gate", bareLeak?.action === "reject-and-continue" && /merge-gate\.mjs/.test(bareLeak.message), JSON.stringify(bareLeak));
+
 	// A thread that never started /atelier is untouched by tool.call.
 	t("tool.call on a thread with no atelier session allows and tracks nothing", (await call("T-9", "shell_command", { command: `gh pr merge ${U}` }))?.action === "allow");
 	t("agent.end on that same untouched thread does not block", (await end("T-9", "done")) === undefined);

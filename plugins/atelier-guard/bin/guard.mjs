@@ -36,7 +36,8 @@ import {
 	noteBashCall,
 	noteBashResult,
 	noteGateResult,
-	prFrom,
+	prFromPrompt,
+	prTarget,
 	readMarker,
 	startSession,
 	stopThreadsDecision,
@@ -52,7 +53,7 @@ export async function handle(event, input, { dir = markerDir(), threads = lookup
 
 	if (event === "UserPromptSubmit") {
 		if (!isAtelierPrompt(input.prompt)) return null;
-		const marker = startSession(dir, id, prFrom(input.prompt));
+		const marker = startSession(dir, id, prFromPrompt(input.prompt));
 		const [th, c] = marker.pr ? await Promise.all([threads(marker.pr), ci(marker.pr)]) : [null, null];
 		const lines = buildContextLines({ pr: marker.pr, th, ci: c });
 		return { hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: lines.join("\n") } };
@@ -60,7 +61,7 @@ export async function handle(event, input, { dir = markerDir(), threads = lookup
 
 	if (event === "PreToolUse") {
 		if (input.tool_name === "Skill") {
-			if (isAtelierSkill(input.tool_input?.skill)) startSession(dir, id, prFrom(input.tool_input?.args));
+			if (isAtelierSkill(input.tool_input?.skill)) startSession(dir, id, prFromPrompt(input.tool_input?.args));
 			return null;
 		}
 		if (input.tool_name !== "Bash") return null;
@@ -69,7 +70,7 @@ export async function handle(event, input, { dir = markerDir(), threads = lookup
 		const command = input.tool_input?.command;
 		marker = noteBashCall(marker, command);
 		writeMarker(dir, id, marker);
-		const pr = prFrom(command) ?? marker.pr;
+		const pr = prTarget(command) ?? marker.pr;
 		const th = classify(command) ? await threads(pr) : null;
 		const denied = bashDecision({ command, threads: th, marker });
 		if (denied) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: denied.reason } };
@@ -157,6 +158,17 @@ async function selfTest() {
 	await handle("UserPromptSubmit", { session_id: "s1", prompt: `/atelier ${U2}` }, opts);
 	t("a session that moves to a second PR is still denied: the first PR's pass does not carry over", denied(await bash("s1", `gh pr merge ${U2}`)));
 	t("the deny reason names the new PR, not the one the gate actually checked", (await bash("s1", `gh pr merge ${U2}`)).hookSpecificOutput.permissionDecisionReason.includes(U2));
+
+	// The same leak, through handle() end to end with bare PR numbers (SKILL.md's own <pr-url|#n> form):
+	// pr-reviewer's finding on the first fix was that prFrom never read a bare number, so a session that
+	// switched via /atelier <bare-number> kept a stale marker.pr and a bare-number merge slipped through.
+	state = { state: "clear", head: "abc1234def5678", count: 0, reason: "every review thread resolved at abc1234 (1)" };
+	await handle("UserPromptSubmit", { session_id: "s12", prompt: "/atelier 41" }, opts);
+	await bashResult("s12", "node merge-gate.mjs --pr 41", "MERGE_GATE: pass — every check is green\n");
+	t("bare numbers: gh pr merge 41 is allowed once the gate passed for 41 by bare number", (await bash("s12", "gh pr merge 41 --squash")) === null);
+	await handle("UserPromptSubmit", { session_id: "s12", prompt: "/atelier 42" }, opts);
+	const bareLeak = await bash("s12", "gh pr merge 42 --squash");
+	t("bare numbers: moving to PR 42 and merging it bare (zero gate calls for 42) is still denied", denied(bareLeak) && /merge-gate\.mjs/.test(bareLeak.hookSpecificOutput.permissionDecisionReason));
 
 	await handle("PreToolUse", { session_id: "s4", tool_name: "Skill", tool_input: { skill: "atelier", args: U } }, opts);
 	await handle("PreToolUse", { session_id: "s5", tool_name: "Skill", tool_input: { skill: "aw", args: U } }, opts);
