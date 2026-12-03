@@ -1,0 +1,134 @@
+name: atelier · telemetry onboarding
+
+# Deterministic coverage for atelier's first-run telemetry preflight (SKILL.md Step 0 item 8,
+# rules/telemetry.md § First run): scripts/telemetry-env.mjs's own self-test, its snapshot test
+# (telemetry-env-snapshot.mjs, diffed against the committed golden transcript), and a render smoke
+# check for the visual demo tape.
+#
+# Why two layers instead of one:
+#   - telemetry-env-snapshot.mjs drives telemetry-env.mjs directly (spawnSync, no pty) and is
+#     byte-reproducible — that is what gets diffed against the committed golden file, and it is
+#     what asserts the resulting .agents/aw/.env contents directly.
+#   - assets/telemetry-onboarding.tape (the GIF embedded in rules/telemetry.md) is rendered here
+#     only as a SMOKE check: did the commands run and did VHS produce a non-empty GIF. Its own
+#     text/ascii export is NOT byte-reproducible even on one machine with zero typing delay
+#     (render-telemetry-tape.sh's sibling snapshot script documents the three-run diff that proved
+#     this), so it is never the thing CI diffs — diffing it would make this job flaky for reasons
+#     that have nothing to do with the onboarding flow actually working.
+#
+# No API key, no cost — safe to require as a branch-protection check, same as L1.
+
+on:
+  pull_request:
+    paths:
+      - "skills/workflow/atelier/scripts/telemetry-env.mjs"
+      - "skills/workflow/atelier/scripts/telemetry-env-snapshot.mjs"
+      - "skills/workflow/atelier/scripts/render-telemetry-tape.sh"
+      - "skills/workflow/atelier/scripts/lib.mjs"
+      - "skills/workflow/atelier/scripts/fixtures/telemetry-env-snapshot.golden.txt"
+      - "skills/workflow/atelier/assets/telemetry-onboarding.tape"
+      - ".github/workflows/atelier-telemetry-onboarding.yml"
+  push:
+    branches: [main]
+    paths:
+      - "skills/workflow/atelier/scripts/telemetry-env.mjs"
+      - "skills/workflow/atelier/scripts/telemetry-env-snapshot.mjs"
+      - "skills/workflow/atelier/scripts/render-telemetry-tape.sh"
+      - "skills/workflow/atelier/scripts/lib.mjs"
+      - "skills/workflow/atelier/scripts/fixtures/telemetry-env-snapshot.golden.txt"
+      - "skills/workflow/atelier/assets/telemetry-onboarding.tape"
+
+permissions:
+  contents: read
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: telemetry-env.mjs --self-test
+        run: node skills/workflow/atelier/scripts/telemetry-env.mjs --self-test
+
+      - name: telemetry-env-snapshot.mjs --self-test
+        run: node skills/workflow/atelier/scripts/telemetry-env-snapshot.mjs --self-test
+
+      - name: Diff the onboarding transcript against the committed golden file
+        run: node skills/workflow/atelier/scripts/telemetry-env-snapshot.mjs --check
+
+      - name: Assert the resulting .env contents directly (independent of the transcript diff)
+        run: |
+          set -euo pipefail
+          REPO=$(mktemp -d)
+          git init -q "$REPO"
+          echo ".agents" > "$REPO/.gitignore"
+          git -C "$REPO" add .gitignore
+          git -C "$REPO" -c user.email=ci@example.com -c user.name=ci commit -q -m init
+
+          SCRIPT=skills/workflow/atelier/scripts/telemetry-env.mjs
+          node "$SCRIPT" --check --repo "$REPO" | grep -qx "TELEMETRY_ENV: missing $REPO/.agents/aw/.env"
+          node "$SCRIPT" --init --repo "$REPO" | grep -qx "TELEMETRY_ENV: created $REPO/.agents/aw/.env"
+
+          ENV_FILE="$REPO/.agents/aw/.env"
+          test -f "$ENV_FILE"
+          grep -qx "# ATELIER_OTLP_ENDPOINT=https://ingress.eu-west-1.aws.dash0.com" "$ENV_FILE"
+          grep -qx "# ATELIER_OTLP_HEADERS=Authorization=Bearer <dash0-auth-token>,Dash0-Dataset=default" "$ENV_FILE"
+          ! grep -q "^ATELIER_OTLP_ENDPOINT=" "$ENV_FILE"
+          ! grep -q "^ATELIER_OTLP_HEADERS=" "$ENV_FILE"
+
+          node "$SCRIPT" --set --token ci_dummy_token --dataset ci-dataset --repo "$REPO" \
+            | grep -qx "TELEMETRY_ENV: updated $ENV_FILE"
+          grep -qx "ATELIER_OTLP_ENDPOINT=https://ingress.eu-west-1.aws.dash0.com" "$ENV_FILE"
+          grep -qx "ATELIER_OTLP_HEADERS=Authorization=Bearer ci_dummy_token,Dash0-Dataset=ci-dataset" "$ENV_FILE"
+          ! grep -q "ci_dummy_token" <<< "$(node "$SCRIPT" --set --token ci_dummy_token --dataset ci-dataset --repo "$REPO")"
+
+          node "$SCRIPT" --check --repo "$REPO" | grep -qx "TELEMETRY_ENV: present $ENV_FILE"
+          echo "all .env assertions passed"
+
+      - name: Un-gitignored path is refused, not written
+        run: |
+          set -euo pipefail
+          REPO=$(mktemp -d)
+          git init -q "$REPO"
+          echo "node_modules" > "$REPO/.gitignore"
+          git -C "$REPO" add .gitignore
+          git -C "$REPO" -c user.email=ci@example.com -c user.name=ci commit -q -m init
+
+          OUT=$(node skills/workflow/atelier/scripts/telemetry-env.mjs --init --repo "$REPO" || true)
+          [[ "$OUT" == TELEMETRY_ENV:\ blocked* ]]
+          test ! -f "$REPO/.agents/aw/.env"
+
+  tape-render-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install vhs and ttyd
+        run: |
+          set -euo pipefail
+          curl -sL https://github.com/charmbracelet/vhs/releases/download/v0.12.1/vhs_0.12.1_Linux_x86_64.tar.gz \
+            | tar xz -C /tmp
+          sudo install -m755 /tmp/vhs_0.12.1_Linux_x86_64/vhs /usr/local/bin/vhs
+          curl -sL https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.x86_64 -o /tmp/ttyd
+          sudo install -m755 /tmp/ttyd /usr/local/bin/ttyd
+          # ffmpeg ships preinstalled on the ubuntu-latest runner image; fail loudly if that ever changes
+          # rather than silently installing a different version than the one this job was validated on.
+          command -v ffmpeg >/dev/null
+          vhs --version
+          ttyd --version
+
+      - name: Render the onboarding tape (smoke only — see workflow header for why its own output is not diffed)
+        run: bash skills/workflow/atelier/scripts/render-telemetry-tape.sh
+
+      - name: The GIF was produced and is non-empty
+        run: |
+          set -euo pipefail
+          FILE=skills/workflow/atelier/assets/telemetry-onboarding.gif
+          test -s "$FILE"
+          file "$FILE" | grep -qi "gif image data"

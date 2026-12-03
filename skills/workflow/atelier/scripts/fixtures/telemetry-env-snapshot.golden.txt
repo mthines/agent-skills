@@ -1,0 +1,43 @@
+$ telemetry-env --check
+TELEMETRY_ENV: missing <repo>/.agents/aw/.env
+
+$ telemetry-env --init
+TELEMETRY_ENV: created <repo>/.agents/aw/.env
+
+$ cat .agents/aw/.env
+# .agents/aw/.env — this worktree's export destination for atelier's own run telemetry.
+# Gitignored (the committed .gitignore ignores the whole .agents/ directory); each worktree keeps its own
+# copy, and this file is never read back into a PR, a commit, or a log line. See rules/telemetry.md § Export.
+#
+# This is NOT your application's telemetry (that lives in .agents/aw/telemetry.yml, read by telemetry-verify).
+# This is the OTLP trace atelier emits about its own run: which stage it is on, how long CI took, what merged.
+#
+# Uncomment and fill these two lines to send it to Dash0 (telemetry-env.mjs --set does this for you):
+# ATELIER_OTLP_ENDPOINT=https://ingress.eu-west-1.aws.dash0.com
+# ATELIER_OTLP_HEADERS=Authorization=Bearer <dash0-auth-token>,Dash0-Dataset=default
+#
+# To turn an export already set up here off again, without deleting the lines above: ATELIER_TELEMETRY=off
+# For another backend (PR_REVIEWER_OTLP_*, OTEL_EXPORTER_OTLP_*) or how to add Dash0 by hand later, see
+# rules/telemetry.md § Export and § First run.
+
+$ telemetry-env --check
+TELEMETRY_ENV: present <repo>/.agents/aw/.env
+
+$ telemetry-env --set --token dash0_dummy_token_12345 --dataset default
+TELEMETRY_ENV: updated <repo>/.agents/aw/.env
+
+$ cat .agents/aw/.env
+# .agents/aw/.env — this worktree's export destination for atelier's own run telemetry.
+# Gitignored (the committed .gitignore ignores the whole .agents/ directory); each worktree keeps its own
+# copy, and this file is never read back into a PR, a commit, or a log line. See rules/telemetry.md § Export.
+#
+# This is NOT your application's telemetry (that lives in .agents/aw/telemetry.yml, read by telemetry-verify).
+# This is the OTLP trace atelier emits about its own run: which stage it is on, how long CI took, what merged.
+#
+# Uncomment and fill these two lines to send it to Dash0 (telemetry-env.mjs --set does this for you):
+ATELIER_OTLP_ENDPOINT=https://ingress.eu-west-1.aws.dash0.com
+ATELIER_OTLP_HEADERS=Authorization=Bearer dash0_dummy_token_12345,Dash0-Dataset=default
+#
+# To turn an export already set up here off again, without deleting the lines above: ATELIER_TELEMETRY=off
+# For another backend (PR_REVIEWER_OTLP_*, OTEL_EXPORTER_OTLP_*) or how to add Dash0 by hand later, see
+# rules/telemetry.md § Export and § First run.

@@ -105,6 +105,10 @@ A repo with an `origin` remote is never marked smoke by the scripts: a real run 
 A repo with no `.agents/aw/.env` and no process env set exports nothing — silently, which buries telemetry behind a setup step nobody is told about.
 SKILL.md Step 0 item 8 runs [`scripts/telemetry-env.mjs`](../scripts/telemetry-env.mjs) once per repo to fix that, before preflight starts the run's trace:
 
+![The first-run flow: check, init (commented template), set with a Dash0 token, then check again showing no re-prompt.](../assets/telemetry-onboarding.gif)
+
+The recording above is a visual demo only (rendered by [`scripts/render-telemetry-tape.sh`](../scripts/render-telemetry-tape.sh) from [`assets/telemetry-onboarding.tape`](../assets/telemetry-onboarding.tape)); VHS samples a real terminal at a framerate, so its own text export is not byte-reproducible run to run even with zero typing delay. [`scripts/telemetry-env-snapshot.mjs`](../scripts/telemetry-env-snapshot.mjs) is the thing CI actually diffs: it drives `telemetry-env.mjs` directly (no pty) against a committed golden transcript, and a separate CI step asserts the resulting `.env` contents.
+
 | Step | What it does |
 | --- | --- |
 | `--check` | Resolves `<git toplevel>/.agents/aw/.env` through pr-reviewer's `export-env.mjs` (the same file [Export](#export) reads) and reports `present`, `missing`, or `no-repo` — never writes anything. |
