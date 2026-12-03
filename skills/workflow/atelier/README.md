@@ -108,6 +108,7 @@ Every file is optional; each one unlocks a little more.
 | `.agents/aw/release.yml` | flag rollouts, the pipeline Deliver reads, and the deploy detection that turns on the verify | `/deployment-verify setup` |
 | `.agents/aw/tracker.yml` | a linked or new ticket for every run | `/ticket setup` |
 | `.agents/aw/merge.yml` | waiting for your repo's auto-approval before the merge, `manual_merge_paths` that atelier never merges, and the `flag_policy` that says which UI changes need a flag | you, by hand |
+| `.agents/aw/orb-preview.yml` | a live preview of a backend change, started in the Amp orb and linked on the PR ([`rules/orb-preview.md`](./rules/orb-preview.md)) | you, by hand |
 
 ---
 

@@ -14,9 +14,9 @@ license: MIT
 disable-model-invocation: true
 metadata:
   author: mthines
-  version: '0.9.1'
+  version: '0.10.0'
   workflow_type: orchestrator
-  tags: [workflow, orchestrator, merge, gate, deployment-verify, lorekit, resumable, telemetry]
+  tags: [workflow, orchestrator, merge, gate, deployment-verify, lorekit, resumable, telemetry, orb-preview]
 ---
 
 # Atelier
@@ -257,7 +257,7 @@ A Build that fails before a PR exists has nowhere to record: skip step 1, write 
 | Stage | Delegation | `proceed` when | Otherwise |
 | --- | --- | --- | --- |
 | **build** | `Skill("aw", "<request> <build suffix>")` (the suffix on its own paragraph), adding `--no-confirm` under `--unattended`; then the [after-Build checklist](#after-build-returns) | aw's `AW RUN COMPLETE` block names a PR URL, every required companion ran (or the user accepted its skip), the [sentinel](#after-build-returns) passes, and the early gate passes | `hold` (reason `skipped: <companions>`), `failed` (reason = aw's `Needs you:` line or the failing check IDs), or `refuse` after a second early-gate refusal |
-| **ready** | unless `--keep-draft`: `gh pr ready <pr-url>` when the PR is a draft, then [wait for the fresh CI run](#after-undrafting); then `Skill("prepare", "<pr-url> --single")`; then the [review](#review); then the [CI evidence](#ci-evidence); then the [proof](#proof) | prepare printed `Already green` or fixed every PR it touched, `review-loop` stopped `all-threads-resolved` or `already-reviewed`, `ci-ran.mjs` printed `CI: green`, `threads.mjs` printed `THREADS: clear`, and `verify-comment.mjs --check --proven` printed `report complete` | `CI: not-run … no checks reported` in a repo with no CI → [No CI](#no-ci); any other `CI: not-run` → `hold`, reason = its `CI not run …` text (prefixed `CI not run: draft — ` under `--keep-draft`); `CI: pending` → [wait](#waiting-for-ci), then `hold` only when still pending after `--max-wait`; `CI: red` or prepare blocked → `failed`, reason = that line; `review-loop` stopped `ci-red` → `failed`, any other way → `hold`, reason = `review: <its Stop reason line>`; `THREADS: open` after prepare → `hold`, reason = that line, `Needs you: <thread links>` (prepare left them for a human); proof still incomplete after one `aw-verify` run → `failed`, reason = `proof: <first problem>` |
+| **ready** | the [orb preview](#orb-preview) (opt-in; a no-op unless the repo configured it); unless `--keep-draft`: `gh pr ready <pr-url>` when the PR is a draft, then [wait for the fresh CI run](#after-undrafting); then `Skill("prepare", "<pr-url> --single")`; then the [review](#review); then the [CI evidence](#ci-evidence); then the [proof](#proof) | prepare printed `Already green` or fixed every PR it touched, `review-loop` stopped `all-threads-resolved` or `already-reviewed`, `ci-ran.mjs` printed `CI: green`, `threads.mjs` printed `THREADS: clear`, and `verify-comment.mjs --check --proven` printed `report complete` | `CI: not-run … no checks reported` in a repo with no CI → [No CI](#no-ci); any other `CI: not-run` → `hold`, reason = its `CI not run …` text (prefixed `CI not run: draft — ` under `--keep-draft`); `CI: pending` → [wait](#waiting-for-ci), then `hold` only when still pending after `--max-wait`; `CI: red` or prepare blocked → `failed`, reason = that line; `review-loop` stopped `ci-red` → `failed`, any other way → `hold`, reason = `review: <its Stop reason line>`; `THREADS: open` after prepare → `hold`, reason = that line, `Needs you: <thread links>` (prepare left them for a human); proof still incomplete after one `aw-verify` run → `failed`, reason = `proof: <first problem>` |
 | **merge** | gate first, on the live head: `node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/merge-gate.mjs" --pr <pr-url>`; exit 0 → [wait for approval](#waiting-for-approval) on the same head; `approved` → `Skill("prepare", "<pr-url> --merge --single")` right away; merged → [finding outcomes](#after-the-merge) | the PR state is `MERGED`; reason = `merged <squash sha>`, plus the gate's `warning:` line when it printed one | gate exit 1 with the JSON's `refused_by` = `ci` and `pending` → [wait for CI](#waiting-for-ci), then run the gate again once; any other `ci` refusal, or a wait that ended `pending`, records **Ready** (not Merge) `hold` (`not-run`, `pending`) or `failed` (`red`), reason = the `MERGE_GATE:` line, so `--next` runs Ready again; `refused_by` = `threads` → record **Ready** `failed`, reason = the `MERGE_GATE:` line, so `--next` runs Ready, whose `prepare` resolves the threads; `refused_by` = `proof` → record **Ready** `failed`, reason = the `MERGE_GATE:` line, so `--next` runs Ready, whose [proof](#proof) step runs `aw-verify`; `refused_by` = `state` → run the Ready record step on the live head (`--record --stage ready --decision proceed --head <sha> --ci-file ci.json --threads-file threads.json`), then run the gate again once; `refused_by` = `contract` → `refuse`, reason = the `MERGE_GATE:` line; approval `manual` or `pending` → Merge `hold`, reason = the `APPROVAL_WAIT:` line, `Needs you:` as the [approval exit table](#waiting-for-approval) says; approval `moved` → run the gate again on the new head once, then wait again; a second `moved` → Merge `hold`, reason = that line; prepare blocked → `hold`, reason = its line |
 
 The build suffix, appended verbatim to every request:
@@ -290,6 +290,17 @@ With `--improve <id>`, add the line `Put <!-- improve:v1 id=<id> --> on its own 
 ```text
 ✗ prepare: Already green (draft, 16 of 18 checks skipped) → record ready proceed
 ✓ gh pr ready <pr-url> → prepare watches the real CI → proceed; under --keep-draft → hold "CI not run: draft"
+```
+
+### Orb preview
+
+Opt-in, off by default: at the start of every Ready entry, before `prepare`, run `node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/orb-preview.mjs" --pr <pr-url> --base origin/<base-branch>`.
+It decides on its own whether this repo configured it, whether this session is an Amp orb, and whether the diff touches backend code, and never blocks a stage: `skip` (not configured, disabled, not an orb, or no backend file matched) is silent, no `Degraded:` line; `started <url>` or `restarted <url>` means the PR body's `atelier:orb-preview` region now holds the link, also silent; `failed — <reason>` is one `Degraded: orb preview failed — <reason>` line, and Ready continues unaffected.
+Full config shape, the PR region, and why it is a separate region from the verify report: [`rules/orb-preview.md`](./rules/orb-preview.md).
+
+```text
+✗ skip once at Build and never again                 # a later backend push leaves the preview link stale
+✓ run it at the start of every Ready entry             # a new head with backend changes restarts the same service
 ```
 
 ### Review
