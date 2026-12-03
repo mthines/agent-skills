@@ -4,7 +4,9 @@
 // does, whether to deny it, what context to inject, and when to block a stop live here once.
 //
 // Env: ATELIER_GUARD_THREADS_FIXTURE=open|clear|error   stub the thread lookup (tests, both hosts)
+//      ATELIER_GUARD_CWD_REPO_FIXTURE=<owner/repo>|""   stub resolveCwdRepo (tests, both hosts; "" means unresolved)
 
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -142,6 +144,38 @@ function samePr(a, b) {
 	return true;
 }
 
+// The repository this process's cwd is actually checked out from — the same source prepare's own
+// ci-ran.mjs/threads.mjs already use (their prRef) to resolve a bare PR number against. Best-effort: no
+// git, no origin, or a remote this doesn't parse as GitHub → null, which qualifyBareNumber below reads as
+// "cannot resolve it" and falls back to `samePr`'s existing no-repo-known behavior (the same fails-open
+// posture every other lookup in this guard already has).
+export function resolveCwdRepo(run = (args) => execFileSync("git", args, { encoding: "utf8" })) {
+	const fx = process.env.ATELIER_GUARD_CWD_REPO_FIXTURE;
+	if (fx !== undefined) return fx || null;
+	try {
+		const url = run(["remote", "get-url", "origin"]).trim();
+		const m = url.replace(/\.git$/, "").match(/[/:]([\w.-]+\/[\w.-]+)$/);
+		return m ? m[1] : null;
+	} catch {
+		return null;
+	}
+}
+
+// A bare PR number carries no repo of its own ([`prIdentityOf`](#) above), which let a gate pass recorded
+// for one repo's PR #41 still match a merge of a *different* repo's PR #41 whenever either reference was
+// bare — the review finding that followed the repo-aware `samePr` fix. This resolves the bare number
+// against the repo this process's cwd is actually checked out from (`resolveCwdRepo`) and promotes it to
+// the same full-URL shape a URL reference already carries, so `samePr` compares two real identities instead
+// of falling back to its no-repo-known rule. A reference that is not a bare number, or whose repo cannot be
+// resolved, is returned unchanged — the existing bare-number behavior, not a new gap.
+function qualifyBareNumber(ref) {
+	const s = String(ref || "");
+	if (!/^#?\d+$/.test(s)) return ref;
+	const repo = resolveCwdRepo();
+	if (!repo) return ref;
+	return `https://github.com/${repo}/pull/${s.replace(/^#/, "")}`;
+}
+
 // What a Bash/shell command does that the guard denies: "merge", "ready-proceed", or null.
 // A Merge proceed record is written after the merge, so it is never classified.
 export function classify(command) {
@@ -234,7 +268,7 @@ export function noteGateResult(marker, command, outputText) {
 	if (verdict === null) return marker; // unreadable output is never a pass
 	if (verdict === false) return { ...marker, gatePassedFor: null };
 	const pr = prTarget(command);
-	return pr ? { ...marker, gatePassedFor: pr } : marker;
+	return pr ? { ...marker, gatePassedFor: qualifyBareNumber(pr) } : marker;
 }
 
 // ─────────────── Finding another skill's scripts (the prepare skill's threads.mjs / ci-ran.mjs) ───────────────
@@ -307,12 +341,16 @@ export function bashDecision({ command, threads, marker = null }) {
 	const kind = classify(command);
 	if (!kind) return null;
 	if (kind === "merge") {
-		const pr = prTarget(command) ?? marker?.pr ?? null;
-		const passedFor = marker?.gatePassedFor ?? null;
+		const rawPr = prTarget(command) ?? marker?.pr ?? null;
+		const pr = rawPr ? qualifyBareNumber(rawPr) : null;
+		// gatePassedFor is normally already qualified at record time (noteGateResult), but qualify it again
+		// here too: a marker from before this fix, or one recorded while cwd resolution failed, should not
+		// get a free pass just because it is still bare when the cwd is resolvable right now.
+		const passedFor = marker?.gatePassedFor ? qualifyBareNumber(marker.gatePassedFor) : null;
 		if (!pr || !passedFor || !samePr(pr, passedFor)) {
 			return {
 				what: "Merging",
-				reason: `${GATE_RULE} This session has not seen a real merge-gate.mjs --pr <pr> call print MERGE_GATE: pass for ${pr ?? "this PR"} (or the last one for it refused, or it was a different PR). Run it on the live head of ${pr ?? "this PR"}, follow its how-to when it refuses — never \"ship it\" or a manual check in its place — and merge only once it passes for this exact PR.`,
+				reason: `${GATE_RULE} This session has not seen a real merge-gate.mjs --pr <pr> call print MERGE_GATE: pass for ${rawPr ?? "this PR"} (or the last one for it refused, or it was a different PR). Run it on the live head of ${rawPr ?? "this PR"}, follow its how-to when it refuses — never \"ship it\" or a manual check in its place — and merge only once it passes for this exact PR.`,
 			};
 		}
 	}

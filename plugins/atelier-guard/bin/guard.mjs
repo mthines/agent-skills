@@ -15,6 +15,7 @@
 //
 // Env: ATELIER_GUARD_DIR      marker directory (default ~/.claude/state/atelier-guard)
 //      ATELIER_GUARD_THREADS_FIXTURE=open|clear|error   stub the thread lookup (tests)
+//      ATELIER_GUARD_CWD_REPO_FIXTURE=<owner/repo>|""   stub resolveCwdRepo, core.mjs's git-remote lookup (tests)
 
 import { join } from "node:path";
 import { homedir, tmpdir } from "node:os";
@@ -112,6 +113,10 @@ export async function handle(event, input, { dir = markerDir(), threads = lookup
 }
 
 async function selfTest() {
+	// Unresolved: every test below assumes a bare PR number's repo cannot be learned from cwd (this
+	// process's own git checkout, not a fixture, would otherwise leak in and make a bare-number test
+	// depend on wherever the test happens to run from).
+	process.env.ATELIER_GUARD_CWD_REPO_FIXTURE = "";
 	let pass = 0;
 	let fail = 0;
 	const t = (name, ok, detail = "") => {
@@ -169,6 +174,18 @@ async function selfTest() {
 	await handle("UserPromptSubmit", { session_id: "s12", prompt: "/atelier 42" }, opts);
 	const bareLeak = await bash("s12", "gh pr merge 42 --squash");
 	t("bare numbers: moving to PR 42 and merging it bare (zero gate calls for 42) is still denied", denied(bareLeak) && /merge-gate\.mjs/.test(bareLeak.hookSpecificOutput.permissionDecisionReason));
+
+	// A third round: a bare number carries no repo at all, so once the cwd's real repo IS resolvable, a
+	// bare-number merge must still be held to the repo the gate pass was actually recorded for — not just
+	// the number. Without this, a gate pass for one repo's PR #41 would cover a bare "gh pr merge 41" in an
+	// entirely different repo sharing the same session.
+	process.env.ATELIER_GUARD_CWD_REPO_FIXTURE = "acme/web";
+	await handle("UserPromptSubmit", { session_id: "s13", prompt: `/atelier ${U}` }, opts);
+	await bashResult("s13", `node merge-gate.mjs --pr ${U}`, "MERGE_GATE: pass — every check is green\n");
+	t("cwd repo resolvable: a bare-number merge for the matching repo still passes", (await bash("s13", "gh pr merge 41 --squash")) === null);
+	const crossRepoLeak = await bash("s13", "gh pr merge https://github.com/other-org/other-repo/pull/41 --squash");
+	t("cwd repo resolvable: a full-URL merge for a DIFFERENT repo sharing the same number is denied", denied(crossRepoLeak) && /merge-gate\.mjs/.test(crossRepoLeak.hookSpecificOutput.permissionDecisionReason));
+	process.env.ATELIER_GUARD_CWD_REPO_FIXTURE = "";
 
 	await handle("PreToolUse", { session_id: "s4", tool_name: "Skill", tool_input: { skill: "atelier", args: U } }, opts);
 	await handle("PreToolUse", { session_id: "s5", tool_name: "Skill", tool_input: { skill: "aw", args: U } }, opts);

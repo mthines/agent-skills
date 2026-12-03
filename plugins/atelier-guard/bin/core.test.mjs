@@ -8,6 +8,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { rmSync } from "node:fs";
 
+// Unresolved by default: every existing test below assumes a bare PR number's repo cannot be learned
+// (the pre-cwd-resolution behavior), so this fixture is set once, here, before any test runs; only the
+// resolveCwdRepo/qualifyBareNumber tests toggle it briefly to a real value and restore it afterward.
+process.env.ATELIER_GUARD_CWD_REPO_FIXTURE = "";
+
 import {
 	DRIFT_MIN_TOOL_CALLS,
 	bashDecision,
@@ -28,6 +33,7 @@ import {
 	prFromPrompt,
 	prTarget,
 	readMarker,
+	resolveCwdRepo,
 	stageOf,
 	startSession,
 	stopThreadsDecision,
@@ -142,10 +148,43 @@ t("bashDecision: a bare-number gate pass covers a full-URL merge of the same PR"
 const UOther = "https://github.com/other-org/other-repo/pull/41";
 t("bashDecision: a gate pass for one repo's PR never covers another repo's PR with the same number", /merge-gate\.mjs/.test(bashDecision({ command: `gh pr merge ${UOther}`, threads: CLEAR, marker: { gatePassedFor: U } })?.reason ?? ""));
 t("bashDecision: same repo, same number, still passes (the baseline this guards)", bashDecision({ command: `gh pr merge ${U}`, threads: CLEAR, marker: { gatePassedFor: U } }) === null);
-// A bare number on either side carries no repo at all, so it is read as the session's own repo (the same
-// assumption every bare gh pr merge <n> already makes against cwd's origin) — this is not a regression of
-// the bare-number support, only a guard against two *full URLs* disagreeing on repo.
-t("bashDecision: a bare-number merge still matches a full-URL pass for the matching number (no repo to compare)", bashDecision({ command: "gh pr merge 41", threads: CLEAR, marker: { gatePassedFor: U } }) === null);
+// A bare number on either side carries no repo at all — WITHOUT a resolvable cwd repo (the fixture unset
+// above), it is read as the session's own repo, the same assumption every bare gh pr merge <n> already
+// makes against cwd's origin; this is not a regression of the bare-number support, only a guard against
+// two *full URLs* disagreeing on repo.
+t("bashDecision: a bare-number merge still matches a full-URL pass for the matching number (no resolvable cwd repo)", bashDecision({ command: "gh pr merge 41", threads: CLEAR, marker: { gatePassedFor: U } }) === null);
+
+// resolveCwdRepo / qualifyBareNumber — the third-round finding: a bare number paired with a *different*
+// repo's full URL slipped past samePr's repo check entirely, because the bare side's repo was always null.
+// Once the cwd's real repo is resolvable, a bare number is promoted to a full identity before comparing,
+// so it is held to the same repo match as two full URLs — not just a number match.
+t("resolveCwdRepo: the fixture is read verbatim, empty string as null", resolveCwdRepo() === null);
+t("resolveCwdRepo: a real git lookup parses an SSH or HTTPS remote into owner/repo", (() => {
+	const save = process.env.ATELIER_GUARD_CWD_REPO_FIXTURE;
+	delete process.env.ATELIER_GUARD_CWD_REPO_FIXTURE;
+	const ssh = resolveCwdRepo(() => "git@github.com:acme/web.git\n") === "acme/web";
+	const https = resolveCwdRepo(() => "https://github.com/acme/web.git\n") === "acme/web";
+	const bad = resolveCwdRepo(() => {
+		throw new Error("not a repo");
+	}) === null;
+	process.env.ATELIER_GUARD_CWD_REPO_FIXTURE = save;
+	return ssh && https && bad;
+})());
+{
+	process.env.ATELIER_GUARD_CWD_REPO_FIXTURE = "acme/web";
+	t("bashDecision: with the cwd repo resolvable, a bare-number merge for a DIFFERENT repo's pass is denied — the gap pr-reviewer's third pass found", /merge-gate\.mjs/.test(bashDecision({ command: "gh pr merge 41", threads: CLEAR, marker: { gatePassedFor: UOther } })?.reason ?? ""));
+	t("bashDecision: with the cwd repo resolvable, a full URL for a DIFFERENT repo is still denied even when the gate pass was recorded bare", /merge-gate\.mjs/.test(bashDecision({ command: `gh pr merge ${UOther}`, threads: CLEAR, marker: { gatePassedFor: "41" } })?.reason ?? ""));
+	t("bashDecision: with the cwd repo resolvable, a bare-number merge for the MATCHING repo's pass still passes", bashDecision({ command: "gh pr merge 41", threads: CLEAR, marker: { gatePassedFor: U } }) === null);
+	process.env.ATELIER_GUARD_CWD_REPO_FIXTURE = "";
+}
+{
+	// noteGateResult now bakes the resolved repo into gatePassedFor at record time too, not only at
+	// comparison time, so a stored bare-number pass is itself repo-qualified once cwd resolves.
+	process.env.ATELIER_GUARD_CWD_REPO_FIXTURE = "acme/web";
+	const recorded = noteGateResult({}, "node merge-gate.mjs --pr 41", "MERGE_GATE: pass — x\n");
+	t("noteGateResult: with the cwd repo resolvable, a bare-number pass is stored repo-qualified", recorded.gatePassedFor === "https://github.com/acme/web/pull/41");
+	process.env.ATELIER_GUARD_CWD_REPO_FIXTURE = "";
+}
 
 // noteBashCall / noteBashResult
 {

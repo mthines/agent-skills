@@ -13,6 +13,9 @@ import { join } from "node:path";
 
 process.env.ATELIER_GUARD_DIR = mkdtempSync(join(tmpdir(), "atelier-guard-amp-"));
 process.env.ATELIER_GUARD_THREADS_FIXTURE = "open";
+// Unresolved by default: this process's own git checkout would otherwise leak into a bare-number test,
+// making it depend on wherever the test happens to run from. Toggled briefly where noted below.
+process.env.ATELIER_GUARD_CWD_REPO_FIXTURE = "";
 
 let pass = 0;
 let fail = 0;
@@ -118,6 +121,20 @@ async function run() {
 	await start("T-3b", "/atelier 42");
 	const bareLeak = await call("T-3b", "shell_command", { command: "gh pr merge 42 --squash" });
 	t("tool.call: bare numbers — moving to PR 42 and merging it bare (zero gate calls for 42) denies on the gate", bareLeak?.action === "reject-and-continue" && /merge-gate\.mjs/.test(bareLeak.message), JSON.stringify(bareLeak));
+
+	// A third round: once the cwd's real repo is resolvable, a bare-number merge must still be held to the
+	// repo the gate pass was actually recorded for, not just the number — otherwise a gate pass for one
+	// repo's PR #41 covers a bare "gh pr merge 41" in an entirely different repo in the same session.
+	// Threads switch to clear here so the gate reason, not the threads reason, is what's under test.
+	process.env.ATELIER_GUARD_THREADS_FIXTURE = "clear";
+	process.env.ATELIER_GUARD_CWD_REPO_FIXTURE = "acme/web";
+	await start("T-3c", `/atelier ${U}`);
+	await result("T-3c", "shell_command", { command: `node merge-gate.mjs --pr ${U}` }, "MERGE_GATE: pass — every check is green\n");
+	t("tool.call: cwd repo resolvable — a bare-number merge for the matching repo still passes", (await call("T-3c", "shell_command", { command: "gh pr merge 41 --squash" }))?.action === "allow");
+	const crossRepoLeak = await call("T-3c", "shell_command", { command: "gh pr merge https://github.com/other-org/other-repo/pull/41 --squash" });
+	t("tool.call: cwd repo resolvable — a full-URL merge for a DIFFERENT repo sharing the same number is denied", crossRepoLeak?.action === "reject-and-continue" && /merge-gate\.mjs/.test(crossRepoLeak.message), JSON.stringify(crossRepoLeak));
+	process.env.ATELIER_GUARD_CWD_REPO_FIXTURE = "";
+	process.env.ATELIER_GUARD_THREADS_FIXTURE = "open";
 
 	// A thread that never started /atelier is untouched by tool.call.
 	t("tool.call on a thread with no atelier session allows and tracks nothing", (await call("T-9", "shell_command", { command: `gh pr merge ${U}` }))?.action === "allow");
