@@ -305,6 +305,21 @@ export const SUITES = [
     inputKey: "input", inputLabel: "The criterion and its context",
     choices: ["pass", "observable", "target", "base", "reachable", "construction"],
   },
+  {
+    name: "telemetry-env-onboarding",
+    golden: "golden/telemetry-env-onboarding.jsonl",
+    // Tests the OUTCOME of atelier's first-run telemetry preflight (SKILL.md Step 0 item 8), not its
+    // wording: whether the agent creates the file and asks once, does nothing because the file already
+    // exists (whatever is inside it — on or off or half-filled), or, after a decline, continues without
+    // ever writing a Degraded: line. The three decoys (no-repo reading like missing, a present file whose
+    // content looks stale or declined, and a suggested Degraded: line after a decline) are the cases a
+    // plausible wrong implementation gets wrong: re-prompting on an existing file, or treating "opt-in,
+    // not taken" as a gap worth surfacing.
+    rubric: { file: "skills/workflow/atelier/SKILL.md", section: "### Telemetry env (first run)" },
+    instruction: "You are atelier's Step 0, following ONLY the rule below, deciding what to do about the repo's telemetry export file on this run. Reply with one of: init_and_ask, continue_no_action, decline_continue_no_degraded.",
+    inputKey: "input", inputLabel: "What telemetry-env.mjs --check reported, and any relevant history",
+    choices: ["init_and_ask", "continue_no_action", "decline_continue_no_degraded"],
+  },
 ];
 
 /** Repo-relative path of a suite's golden file (the `golden` field is relative to scripts/eval/). */
