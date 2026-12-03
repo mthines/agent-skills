@@ -16,6 +16,15 @@
 //                                                          `Skill("aw", …)`; refused without it (exit 2) — a change implemented
 //                                                          directly and then hand-recorded `proceed` is not a completed Build
 //                                                          (SKILL.md § After Build returns, § Hard rules)
+//                                                          Ready `proceed` live-checks the PR's own verify report — never a flag,
+//                                                          never a file the caller passes: with --pr (required, not --backfill),
+//                                                          this script itself fetches the PR body and comments (gh) and runs the
+//                                                          same proof check merge-gate.mjs's gate() runs, refusing (exit 2) until
+//                                                          `verify-comment.mjs --pr <pr> --check --proven` would print "report
+//                                                          complete" — skipped only when the repo never configured aw-verify
+//                                                          (no `.agents/aw/environments.yml`, unless `merge.yml` sets
+//                                                          `stage_requirements.proof: always`), the same read Build's own gate
+//                                                          and merge-gate.mjs use (rules/merge-gate.md § Proof)
 //                  [--memory "lorekit=ok,lessons_used=2,bus_failed=0"]   memory counts for the run's trace
 // --next, --companions, and --record also mark the run's telemetry (telemetry.mjs): the stage that opens,
 // the companions check, and the decision; a decision that ends the run exports it. Telemetry writes go
@@ -56,7 +65,7 @@ import { join } from "node:path";
 
 import { ENDINGS, STAGE_TITLE, altText, cardKey, outcomeOf, outcomes, verdict } from "./card.mjs";
 import { companionDecision, isMain, makeTester, parseArgs, parseDegraded, requiredCompanions } from "./lib.mjs";
-import { isNoCiEvidence } from "./merge-gate.mjs";
+import { isNoCiEvidence, proofCheck, proofRequired, repoSurface, userVisible } from "./merge-gate.mjs";
 import { repoHasCi, repoMatchesPr } from "./preflight.mjs";
 import { markCheckpoint, markCompanions, markDecision, markNext, parseMemory, resolveRunDir } from "./telemetry.mjs";
 
@@ -106,7 +115,22 @@ export function readyEvidenceOk(entry, head) {
 	return sameSha(ci.head, entry.sha) && (!head || sameSha(ci.head, head));
 }
 
-// The first stage that has not completed. Ready counts as done only with green CI and clear threads on the current head.
+// Ready `proceed` is proof that the PR's own verify report holds, not a summary of tests the session ran in
+// its own context (dash0hq/dash0#31402: the five AC's a session wrote itself never reached the PR, and Ready
+// was recorded from CI+threads evidence alone — neither check asks whether the report a human reads on the
+// PR exists at all). `not_required` records the same config read Build's completion already carries
+// (merge-gate.mjs's proofRequired): a repo that never set aw-verify up is never asked for proof it has no
+// way to give, so its Ready entries read `not_required` and this check passes them unconditionally.
+export function proofEvidenceOk(entry, head) {
+	const p = entry?.proof;
+	if (!p) return false;
+	if (p.state === "not_required") return true;
+	if (p.state !== "complete" || !p.head) return false;
+	return sameSha(p.head, entry.sha) && (!head || sameSha(p.head, head));
+}
+
+// The first stage that has not completed. Ready counts as done only with green CI, clear threads, and a
+// complete (or not-required) verify report on the current head.
 export function next(state, head) {
 	if (!state) return "build";
 	const st = state.stages;
@@ -116,6 +140,7 @@ export function next(state, head) {
 		if (!e || !DONE.has(e.decision)) return stage;
 		if (stage === "ready" && head && e.sha && !sameSha(e.sha, head)) return "ready";
 		if (stage === "ready" && !readyEvidenceOk(e, head)) return "ready";
+		if (stage === "ready" && !proofEvidenceOk(e, head)) return "ready";
 	}
 	return "stop";
 }
@@ -129,7 +154,7 @@ export function isAwHandback(text) {
 	return typeof text === "string" && text.includes(AW_HANDBACK_MARKER);
 }
 
-export function record(state, { stage, decision, head, reason = "", pr = null, ci = null, threads = null, preflight = null, noCi = false, backfill = false, aw = null, at = new Date().toISOString() }) {
+export function record(state, { stage, decision, head, reason = "", pr = null, ci = null, threads = null, proof = null, preflight = null, noCi = false, backfill = false, aw = null, at = new Date().toISOString() }) {
 	if (!RECORDABLE.includes(stage)) throw new Error(`unknown stage ${stage} (want ${RECORDABLE.join("|")})`);
 	if (!DECISIONS.includes(decision)) throw new Error(`unknown decision ${decision} (want ${DECISIONS.join("|")})`);
 	// Every recorded pair has a pre-rendered card (card.mjs ENDINGS); any other would link a missing image.
@@ -147,6 +172,7 @@ export function record(state, { stage, decision, head, reason = "", pr = null, c
 	const entry = { decision, at, sha: head || null, reason, ...(backfill ? { backfilled: true } : {}) };
 	if (ci) entry.ci = { state: ci.state, ran: ci.ran, head: ci.head, basis: ci.basis, ran_checks: (ci.ran_checks || []).slice(0, 5), reason: ci.reason, ...(noCi && isNoCiEvidence(ci) ? { no_ci: true } : {}) };
 	if (threads) entry.threads = { state: threads.state, head: threads.head, count: threads.count ?? 0, reason: threads.reason };
+	if (proof) entry.proof = { state: proof.required === false ? "not_required" : proof.problems?.length ? "incomplete" : "complete", head: proof.head ?? head ?? null, problems: (proof.problems || []).slice(0, 5) };
 	// Open review threads are unfinished review: Ready `proceed` needs threads.mjs evidence that is clear on this head.
 	if (stage === "ready" && decision === "proceed" && !threadsEvidenceOk(entry, head)) {
 		const got = threads ? `THREADS: ${threads.state} at ${String(threads.head || "?").slice(0, 7)} — ${threads.reason}` : "no --threads-file";
@@ -156,6 +182,15 @@ export function record(state, { stage, decision, head, reason = "", pr = null, c
 	if (stage === "ready" && decision === "proceed" && !readyEvidenceOk(entry, head)) {
 		const got = ci ? `CI: ${ci.state} at ${String(ci.head || "?").slice(0, 7)} — ${ci.reason}` : "no --ci-file";
 		throw new Error(`Ready proceed needs green CI evidence at ${String(head || "?").slice(0, 7)} (prepare's ci-ran.mjs --pr <url> > ci.json; --ci-file ci.json), or --no-ci with "no checks reported" in a repo with no CI workflow; got ${got}`);
+	}
+	// A session's own test run is not the PR's verify report: Ready `proceed` is written only once state.mjs
+	// has itself fetched the PR body and comments and run the same proof check merge-gate.mjs runs at Merge —
+	// never from a flag the caller could pass or skip (dash0hq/dash0#31402: Ready was recorded from CI+threads
+	// alone, and the PR sat with no published acceptance criteria and no aw-verify report until a human asked
+	// why). A repo that never configured aw-verify (proofRequired() false) is exempt, same as Build's own rule.
+	if (stage === "ready" && decision === "proceed" && !proofEvidenceOk(entry, head)) {
+		const got = entry.proof ? `proof: ${entry.proof.state} at ${String(entry.proof.head || "?").slice(0, 7)}${entry.proof.problems?.length ? ` — ${entry.proof.problems[0]}` : ""}` : "no proof check ran";
+		throw new Error(`Ready proceed needs the PR's verify report complete at ${String(head || "?").slice(0, 7)}: run /aw-verify (run preview|checks <pr>) until \`verify-comment.mjs --pr <pr> --check --proven\` prints "report complete", then record again; got ${got}`);
 	}
 	s.stages[stage] = entry;
 	s.stage = stage;
@@ -271,6 +306,16 @@ export function render(state, { assetBase = ASSET_BASE } = {}) {
 	const ciLine = ci && `**CI at \`${String(ci.head || "").slice(0, 7)}\`:** ${ci.state === "green" ? "🟢" : ci.no_ci ? "⚪ no CI in this repo —" : "🔴"} ${cell(ci.reason)}${ci.ran_checks?.length ? ` (${ci.ran_checks.map((c) => `\`${cell(c)}\``).join(", ")})` : ""}`;
 	const th = state.stages.ready?.threads;
 	const threadsLine = th && `**Review threads at \`${String(th.head || "").slice(0, 7)}\`:** ${th.state === "clear" ? "🟢" : "🔴"} ${cell(th.reason)}`;
+	const pf = state.stages.ready?.proof;
+	const proofLine =
+		pf &&
+		`**Proof at \`${String(pf.head || "").slice(0, 7)}\`:** ${
+			pf.state === "complete"
+				? "🟢 report complete"
+				: pf.state === "not_required"
+					? "⚪ not required (not configured for this repo)"
+					: `🔴 ${cell(pf.problems?.[0] || "incomplete")}`
+		}`;
 	const hv = state.human_verified;
 	const hvLine = hv && `**Human-verified at \`${String(hv.sha || "").slice(0, 7)}\`:** 🟢 by ${cell(hv.by)}${hv.note ? ` — ${cell(hv.note)}` : ""} (${when(hv.at)})`;
 	const v = verdict(o);
@@ -295,9 +340,10 @@ export function render(state, { assetBase = ASSET_BASE } = {}) {
 		...(status ? [status, ""] : []),
 		...(ciLine ? [ciLine] : []),
 		...(threadsLine ? [threadsLine] : []),
+		...(proofLine ? [proofLine] : []),
 		...(hvLine ? [hvLine] : []),
 		...(preflight ? [`**Preflight:** \`${preflight}\``] : []),
-		...(ciLine || threadsLine || hvLine || preflight ? [""] : []),
+		...(ciLine || threadsLine || proofLine || hvLine || preflight ? [""] : []),
 		`Re-run \`${rerun(state)}\` to resume at the first incomplete stage.`,
 		"",
 		"</details>",
@@ -475,8 +521,9 @@ function selfTest() {
 	t("✗ Ready proceed with open threads is refused, naming them and the fix", /THREADS: open at a1 — 1 unresolved/.test(threadsErr({ threads: openTh("a1") })) && /implement-suggestion --resolve-all/.test(threadsErr({ threads: openTh("a1") })));
 	t("✗ Ready proceed with clear threads from another head is refused", /needs THREADS: clear/.test(threadsErr({ threads: clear("z9") })));
 	t("✓ Ready hold with open threads records, so the run can stop and say Needs you:", record(s, { stage: "ready", decision: "hold", head: "a1", reason: "1 thread needs a human", ci: green("a1"), threads: openTh("a1") }).stages.ready.threads.state === "open");
-	s = record(s, { stage: "ready", decision: "proceed", head: "a1", ci: green("a1"), threads: clear("a1") });
+	s = record(s, { stage: "ready", decision: "proceed", head: "a1", ci: green("a1"), threads: clear("a1"), proof: { required: false } });
 	t("the threads evidence round-trips and shows in Run details", parse(render(s)).stages.ready.threads.state === "clear" && render(s).includes("**Review threads at `a1`:** 🟢"));
+	t("the proof evidence round-trips and shows in Run details, not just gates --next", parse(render(s)).stages.ready.proof.state === "not_required" && render(s).includes("**Proof at `a1`:** ⚪ not required"));
 	const noThreads = structuredClone(s);
 	delete noThreads.stages.ready.threads;
 	t("a Ready proceed recorded before threads evidence existed re-runs ready", next(noThreads, "a1") === "ready");
@@ -487,7 +534,7 @@ function selfTest() {
 	t("the CI evidence round-trips through the comment", parse(render(s)).stages.ready.ci.state === "green" && next(parse(render(s)), "a1") === "merge");
 	t("a moved head re-runs ready", next(s, "b2") === "ready");
 	const full = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
-	const short = record(s, { stage: "ready", decision: "proceed", head: full.slice(0, 7), ci: green(full), threads: clear(full) });
+	const short = record(s, { stage: "ready", decision: "proceed", head: full.slice(0, 7), ci: green(full), threads: clear(full), proof: { required: false } });
 	t("a short --head with full-sha evidence records, and --next matches either form", next(short, full) === "merge" && next(short, full.slice(0, 7)) === "merge");
 	const legacy = structuredClone(s);
 	delete legacy.stages.ready.ci;
@@ -576,7 +623,7 @@ function selfTest() {
 	t("the checklist file is keyed by the PR URL", /checklist\/acme-web-41\.json$/.test(checklistPath("https://github.com/acme/web/pull/41", "/r")) && throws(() => checklistPath("41", "/r")));
 	// No CI in the repo: ci-ran's "no checks reported", stored with no_ci, counts as Ready evidence; skipped checks never do.
 	const none = { state: "not-run", ran: false, head: "a1", reason: "CI not run at a1: no checks reported" };
-	const noCiState = record(record(null, { stage: "build", decision: "proceed", head: "a1", aw: AW_OK }), { stage: "ready", decision: "proceed", head: "a1", ci: none, noCi: true, threads: clear("a1") });
+	const noCiState = record(record(null, { stage: "build", decision: "proceed", head: "a1", aw: AW_OK }), { stage: "ready", decision: "proceed", head: "a1", ci: none, noCi: true, threads: clear("a1"), proof: { required: false } });
 	t("✓ Ready proceed --no-ci on no checks reported records and lets merge run", noCiState.stages.ready.ci.no_ci === true && next(noCiState, "a1") === "merge" && render(noCiState).includes("⚪ no CI in this repo"));
 	t("✗ Ready proceed on no checks reported without --no-ci is refused", throws(() => record(null, { stage: "ready", decision: "proceed", head: "a1", ci: none, threads: clear("a1") })));
 	t("✗ --no-ci never turns skipped checks into evidence", throws(() => record(null, { stage: "ready", decision: "proceed", head: "a1", ci: { ...none, reason: "CI not run at a1: every required check skipped (4)" }, noCi: true, threads: clear("a1") })));
@@ -605,6 +652,30 @@ function selfTest() {
 	t("commitAuthor falls back from the login to the plain git name, and needs both a PR and a sha", commitAuthor("https://github.com/acme/web/pull/41", "deadbee", () => "mads-t\n") === "mads-t"
 		&& commitAuthor("https://github.com/acme/web/pull/41", null) === null && commitAuthor(null, "deadbee") === null);
 	return done();
+}
+
+// Ready `proceed`'s live proof check: the same read merge-gate.mjs's gate() does for the proof half, run
+// here too so recording Ready can never happen without it — not a flag a caller could omit (the
+// dash0hq/dash0#31402 failure: Ready was recorded from --ci-file/--threads-file alone, with nothing asking
+// whether the PR's own acceptance criteria and verify report existed at all). `proofRequired` keeps this
+// config-driven, matching merge-gate.mjs: a repo with no `.agents/aw/environments.yml` (and no explicit
+// `merge.yml` override) is never asked for proof it has no way to give.
+async function fetchReadyProof({ pr, head, repoDir }) {
+	if (!(await proofRequired(repoDir))) return { required: false };
+	// A bare PR number (as opposed to a full URL) has `gh` resolve its repo from the current directory's
+	// git remote, same as `repoMatchesPr`'s own --no-ci check two call sites up resolves it from `repoDir`
+	// rather than `process.cwd()`. Without `cwd: repoDir` here, a caller whose cwd differs from `--repo-dir`
+	// would have this live check silently read a different repo's PR of the same number.
+	const gh = (args) => execFileSync("gh", args, { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+	const files = gh(["pr", "diff", String(pr), "--name-only"]).split("\n").filter(Boolean);
+	const view = JSON.parse(gh(["pr", "view", String(pr), "--json", "body,comments"]));
+	const body = view.body || "";
+	// Newest first, as verify-comment.mjs --check reads them.
+	const comments = (view.comments || []).map((c) => c.body || "").reverse();
+	const surfaceJson = await repoSurface(repoDir);
+	const ui = userVisible(files, { surfaceJson });
+	const problems = await proofCheck({ body, comments, ui: ui.isUI, head, proven: true, repoDir, surfaceJson });
+	return { required: true, head, problems };
 }
 
 async function main() {
@@ -654,7 +725,14 @@ async function main() {
 			if (a["no-ci"] && a.pr && !repoMatchesPr(ciDir, String(a.pr))) throw new Error(`--no-ci: ${ciDir} is not a clone of the PR's repository (origin differs), so it cannot say the repo has no CI; run from the clone or pass --repo-dir`);
 			if (a["no-ci"] && repoHasCi(ciDir)) throw new Error("--no-ci: this repo has a workflow that runs on pull_request or push, so no checks reported is not \"no CI\"");
 			const aw = typeof a["aw-file"] === "string" ? readFileSync(a["aw-file"], "utf8") : null;
-			const s = record(parse(readBody(a)), { stage: a.stage, decision: a.decision, head: a.head, reason: a.reason === true ? "" : a.reason || "", pr: a.pr, ci, threads, preflight: typeof a.preflight === "string" ? a.preflight : null, noCi: !!a["no-ci"], backfill: !!a.backfill, aw });
+			// Ready proceed always re-checks the PR's own verify report live, the same discipline --no-ci
+			// already applies to the CI claim: never a flag, never a file the caller could forget to pass.
+			let proof = null;
+			if (a.stage === "ready" && a.decision === "proceed" && !a.backfill) {
+				if (!a.pr) throw new Error("Ready proceed needs --pr: state.mjs checks the PR's own verify report live before recording it done");
+				proof = await fetchReadyProof({ pr: a.pr, head: a.head, repoDir: ciDir });
+			}
+			const s = record(parse(readBody(a)), { stage: a.stage, decision: a.decision, head: a.head, reason: a.reason === true ? "" : a.reason || "", pr: a.pr, ci, threads, proof, preflight: typeof a.preflight === "string" ? a.preflight : null, noCi: !!a["no-ci"], backfill: !!a.backfill, aw });
 			process.stdout.write(`${render(s)}\n`);
 			// Deliver is display-only in the state; its telemetry is the bus event rules/deliver.md names.
 			if (STAGES.includes(a.stage) && !a.backfill) {

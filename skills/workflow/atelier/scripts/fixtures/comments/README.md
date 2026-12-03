@@ -124,7 +124,7 @@ State: [`existing-pr-ready.json`](existing-pr-ready.json)
 | ⚪ | Merge | not reached | | | |
 | ⚪ | Deliver | not reached | | | |
 
-**Next:** Merge runs the merge gate, then squash-merges. Atelier carries on by itself.
+**Next:** Verify gets CI green, re-reviews new commits, resolves review threads, and proves every criterion. Atelier carries on by itself.
 
 **CI at `8e0b152`:** 🟢 1 required check ran and passed at 8e0b152 (`test`)
 **Review threads at `8e0b152`:** 🟢 every review thread resolved at 8e0b152 (2)
@@ -157,7 +157,7 @@ Re-run `/atelier https://github.com/mthines/reaper-mcp/pull/195` to resume at th
 | ⚪ | Merge | not reached | | | |
 | ⚪ | Deliver | not reached | | | |
 
-**Next:** Merge runs the merge gate, then squash-merges. Atelier carries on by itself.
+**Next:** Verify gets CI green, re-reviews new commits, resolves review threads, and proves every criterion. Atelier carries on by itself.
 
 **CI at `8e0b152`:** 🟢 1 required check ran and passed at 8e0b152 (`test`)
 **Review threads at `8e0b152`:** 🟢 every review thread resolved at 8e0b152 (2)
