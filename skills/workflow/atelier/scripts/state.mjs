@@ -11,6 +11,11 @@
 //                                                          needs --ci-file: prepare's ci-ran.mjs output, green at --head,
 //                  [--threads-file <f>]                    and --threads-file: prepare's threads.mjs output, clear at --head;
 //                                                          --preflight stores preflight.mjs's `PREFLIGHT:` line once;
+//                  [--aw-file <f>]                          Build `proceed` needs this: `aw`'s own hand-back (the text holding
+//                                                          `AW RUN COMPLETE`), proof the stage was actually delegated with
+//                                                          `Skill("aw", …)`; refused without it (exit 2) — a change implemented
+//                                                          directly and then hand-recorded `proceed` is not a completed Build
+//                                                          (SKILL.md § After Build returns, § Hard rules)
 //                  [--memory "lorekit=ok,lessons_used=2,bus_failed=0"]   memory counts for the run's trace
 // --next, --companions, and --record also mark the run's telemetry (telemetry.mjs): the stage that opens,
 // the companions check, and the decision; a decision that ends the run exports it. Telemetry writes go
@@ -115,12 +120,27 @@ export function next(state, head) {
 	return "stop";
 }
 
-export function record(state, { stage, decision, head, reason = "", pr = null, ci = null, threads = null, preflight = null, noCi = false, backfill = false, at = new Date().toISOString() }) {
+// Build `proceed` is proof that `aw` ran, never a hand-authored record of work done directly: aw's own
+// hand-back always carries this marker. Accepts a little leading noise (a shell prompt line) but never an
+// empty or unrelated string — a session that implemented the change itself and skipped the build suffix's
+// delegation has no such text to pass, which is the point (SKILL.md § After Build returns, § Hard rules).
+export const AW_HANDBACK_MARKER = "AW RUN COMPLETE";
+export function isAwHandback(text) {
+	return typeof text === "string" && text.includes(AW_HANDBACK_MARKER);
+}
+
+export function record(state, { stage, decision, head, reason = "", pr = null, ci = null, threads = null, preflight = null, noCi = false, backfill = false, aw = null, at = new Date().toISOString() }) {
 	if (!RECORDABLE.includes(stage)) throw new Error(`unknown stage ${stage} (want ${RECORDABLE.join("|")})`);
 	if (!DECISIONS.includes(decision)) throw new Error(`unknown decision ${decision} (want ${DECISIONS.join("|")})`);
 	// Every recorded pair has a pre-rendered card (card.mjs ENDINGS); any other would link a missing image.
 	if (!ENDINGS[stage].includes(outcomeOf(decision))) throw new Error(`${stage} cannot be ${decision} (want ${DECISIONS.filter((d) => ENDINGS[stage].includes(outcomeOf(d))).join("|")})`);
 	if (stage === "deliver" && state?.stages?.merge?.decision !== "proceed") throw new Error("deliver needs a merge recorded proceed first");
+	// A Build the session implemented by hand (reading the diff itself, editing files, running tests) and then
+	// recorded proceed is not a completed Build: the stage is "delegate to aw", so proceed needs aw's own
+	// hand-back text, never a summary of what was done directly (the dash0hq/dash0#31309 failure).
+	if (stage === "build" && decision === "proceed" && !backfill && !isAwHandback(aw)) {
+		throw new Error(`Build proceed needs aw's own hand-back (--aw-file <path to its "${AW_HANDBACK_MARKER}" block>): Build delegates to Skill("aw", …) and records what aw returned, never a summary of work done directly. Implemented this by hand? Re-run it through aw, or if that is truly impossible, record Build failed or hold with the reason, never proceed.`);
+	}
 	const s = state ? structuredClone(state) : { v: 1, pr: null, stages: {} };
 	if (pr) s.pr = pr;
 	if (preflight) s.preflight = preflight;
@@ -407,10 +427,15 @@ function upsert(pr, bodyFile) {
 
 function selfTest() {
 	const { t, done } = makeTester("state");
+	const AW_OK = "AW RUN COMPLETE\n- Tier: Full\n- Delivered: https://x/pull/7\n- Degraded: none\n- Needs you: nothing";
 	t("no state starts at build", next(null, "a1") === "build");
 	t("a body without the marker has no state", parse("hello") === null);
 	t("a marker with a bad version has no state", parse(`${MARKER}\n<!-- atelier:v1:state {"v":2,"stages":{}} -->`) === null);
-	let s = record(null, { stage: "build", decision: "proceed", head: "a1", pr: "https://x/pull/7", at: "2026-01-01T00:00:00Z" });
+	t("✗ Build proceed with no aw hand-back is refused (implemented directly, recorded by hand)", (() => { try { record(null, { stage: "build", decision: "proceed", head: "a1" }); return false; } catch (e) { return /aw's own hand-back/.test(e.message) && /--aw-file/.test(e.message); } })());
+	t("✗ Build proceed with unrelated text is still refused — the marker, not just any file, proves aw ran", (() => { try { record(null, { stage: "build", decision: "proceed", head: "a1", aw: "did the work myself, tests pass" }); return false; } catch { return true; } })());
+	t("✓ Build proceed with aw's real hand-back records", record(null, { stage: "build", decision: "proceed", head: "a1", aw: AW_OK }).stages.build.decision === "proceed");
+	t("✓ a backfilled Build proceed needs no aw file (a merge that already happened)", record(null, { stage: "build", decision: "proceed", head: "a1", reason: "ran", backfill: true }).stages.build.decision === "proceed");
+	let s = record(null, { stage: "build", decision: "proceed", head: "a1", pr: "https://x/pull/7", at: "2026-01-01T00:00:00Z", aw: AW_OK });
 	let body = render(s);
 	t("render starts with the marker", body.startsWith(MARKER));
 	t("render → parse round-trips", JSON.stringify(parse(body)) === JSON.stringify(s));
@@ -518,7 +543,7 @@ function selfTest() {
 	t("a PR URL with a trailing path still names its repo", repoSlug("https://github.com/acme/web/pull/41/files", origin) === "acme/web" && prNumber("https://github.com/acme/web/pull/41/files") === "41");
 	t("a bare number falls back to cwd origin", repoSlug("41", origin) === "other/checkout" && repoSlug("#41", origin) === "other/checkout");
 	t("an https origin parses too", repoSlug(41, () => "https://github.com/a/b.git\n") === "a/b");
-	const p = record(null, { stage: "build", decision: "proceed", head: "a1", preflight: "PREFLIGHT: limited — 1 gap (flag-provider)" });
+	const p = record(null, { stage: "build", decision: "proceed", head: "a1", preflight: "PREFLIGHT: limited — 1 gap (flag-provider)", aw: AW_OK });
 	const pBody = render(record(p, { stage: "ready", decision: "hold", head: "a1", reason: "x" }));
 	t("a limited preflight shows only in Run details and survives later records", !pBody.split("<details>")[0].includes("preflight") && pBody.includes("**Preflight:** `limited — 1 gap (flag-provider)`"));
 	t("a state without preflight renders no preflight line", !render(s).includes("Preflight:"));
@@ -551,7 +576,7 @@ function selfTest() {
 	t("the checklist file is keyed by the PR URL", /checklist\/acme-web-41\.json$/.test(checklistPath("https://github.com/acme/web/pull/41", "/r")) && throws(() => checklistPath("41", "/r")));
 	// No CI in the repo: ci-ran's "no checks reported", stored with no_ci, counts as Ready evidence; skipped checks never do.
 	const none = { state: "not-run", ran: false, head: "a1", reason: "CI not run at a1: no checks reported" };
-	const noCiState = record(record(null, { stage: "build", decision: "proceed", head: "a1" }), { stage: "ready", decision: "proceed", head: "a1", ci: none, noCi: true, threads: clear("a1") });
+	const noCiState = record(record(null, { stage: "build", decision: "proceed", head: "a1", aw: AW_OK }), { stage: "ready", decision: "proceed", head: "a1", ci: none, noCi: true, threads: clear("a1") });
 	t("✓ Ready proceed --no-ci on no checks reported records and lets merge run", noCiState.stages.ready.ci.no_ci === true && next(noCiState, "a1") === "merge" && render(noCiState).includes("⚪ no CI in this repo"));
 	t("✗ Ready proceed on no checks reported without --no-ci is refused", throws(() => record(null, { stage: "ready", decision: "proceed", head: "a1", ci: none, threads: clear("a1") })));
 	t("✗ --no-ci never turns skipped checks into evidence", throws(() => record(null, { stage: "ready", decision: "proceed", head: "a1", ci: { ...none, reason: "CI not run at a1: every required check skipped (4)" }, noCi: true, threads: clear("a1") })));
@@ -562,15 +587,15 @@ function selfTest() {
 	t("recordHumanVerified stores by, sha, and note at the top level, not under a stage", JSON.stringify(hv.human_verified) === JSON.stringify({ by: "Mads", sha: "a1b2c3d", note: "tested on the preview deploy", at: "2026-02-01T00:00:00Z" }));
 	t("recordHumanVerified round-trips through render → parse", JSON.stringify(parse(render(hv)).human_verified) === JSON.stringify(hv.human_verified));
 	t("render shows the signal in Run details", render(hv).includes("**Human-verified at `a1b2c3d`:** 🟢 by Mads — tested on the preview deploy"));
-	t("render shows no human-verified line when none is recorded", !render(record(null, { stage: "build", decision: "proceed", head: "a1" })).includes("Human-verified"));
+	t("render shows no human-verified line when none is recorded", !render(record(null, { stage: "build", decision: "proceed", head: "a1", aw: AW_OK })).includes("Human-verified"));
 	t("recordHumanVerified needs --by", throws(() => recordHumanVerified(null, { head: "a1" })) && throws(() => recordHumanVerified(null, { by: "  ", head: "a1" })));
 	t("recordHumanVerified needs --head", throws(() => recordHumanVerified(null, { by: "Mads" })));
 	t("recordHumanVerified trims whitespace off --by and --note", recordHumanVerified(null, { by: "  Mads  ", head: "a1" }).human_verified.by === "Mads" && recordHumanVerified(null, { by: "Mads", head: "a1", note: "  x  " }).human_verified.note === "x");
 	const hv2 = recordHumanVerified(hv, { by: "Ayla", head: "b2c3d4e" });
 	t("a second record replaces the prior signal rather than appending it", hv2.human_verified.by === "Ayla" && hv2.human_verified.sha === "b2c3d4e" && hv2.human_verified.note === "");
 	t("clearHumanVerified removes it", !("human_verified" in clearHumanVerified(hv)));
-	t("clearHumanVerified refuses when none was recorded, rather than silently doing nothing", throws(() => clearHumanVerified(record(null, { stage: "build", decision: "proceed", head: "a1" }))));
-	const withStages = record(null, { stage: "build", decision: "proceed", head: "a1" });
+	t("clearHumanVerified refuses when none was recorded, rather than silently doing nothing", throws(() => clearHumanVerified(record(null, { stage: "build", decision: "proceed", head: "a1", aw: AW_OK }))));
+	const withStages = record(null, { stage: "build", decision: "proceed", head: "a1", aw: AW_OK });
 	const hvOnStages = recordHumanVerified(withStages, { by: "Mads", head: "a1" });
 	t("recordHumanVerified preserves the stage machine already recorded on the PR", hvOnStages.stages.build.decision === "proceed" && next(hvOnStages, "a1") === "ready" && hvOnStages.human_verified.by === "Mads");
 	t("prAuthor reads the PR author's login", prAuthor("https://github.com/acme/web/pull/41", () => "octocat\n") === "octocat");
@@ -628,7 +653,8 @@ async function main() {
 			const ciDir = typeof a["repo-dir"] === "string" ? a["repo-dir"] : process.cwd();
 			if (a["no-ci"] && a.pr && !repoMatchesPr(ciDir, String(a.pr))) throw new Error(`--no-ci: ${ciDir} is not a clone of the PR's repository (origin differs), so it cannot say the repo has no CI; run from the clone or pass --repo-dir`);
 			if (a["no-ci"] && repoHasCi(ciDir)) throw new Error("--no-ci: this repo has a workflow that runs on pull_request or push, so no checks reported is not \"no CI\"");
-			const s = record(parse(readBody(a)), { stage: a.stage, decision: a.decision, head: a.head, reason: a.reason === true ? "" : a.reason || "", pr: a.pr, ci, threads, preflight: typeof a.preflight === "string" ? a.preflight : null, noCi: !!a["no-ci"], backfill: !!a.backfill });
+			const aw = typeof a["aw-file"] === "string" ? readFileSync(a["aw-file"], "utf8") : null;
+			const s = record(parse(readBody(a)), { stage: a.stage, decision: a.decision, head: a.head, reason: a.reason === true ? "" : a.reason || "", pr: a.pr, ci, threads, preflight: typeof a.preflight === "string" ? a.preflight : null, noCi: !!a["no-ci"], backfill: !!a.backfill, aw });
 			process.stdout.write(`${render(s)}\n`);
 			// Deliver is display-only in the state; its telemetry is the bus event rules/deliver.md names.
 			if (STAGES.includes(a.stage) && !a.backfill) {

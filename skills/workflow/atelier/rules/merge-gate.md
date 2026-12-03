@@ -34,6 +34,11 @@ Offline (`--files … --body-file …`) it needs `--rollup-file <json>` (a saved
 ✓ MERGE_GATE: refuse — no proof the criteria hold: no intent region: publish the criteria (intent.md § Step 6) (+1 more)
 ```
 
+A refusal is never judged against the user's instruction: "ship it" never covers running `aw-verify` as optional, calling it disproportionate, or substituting a manual browser or Storybook check and recording the stage as if that satisfied the gate.
+The refusal's `how` line names the one remedy (almost always one `aw-verify` mode); that is what runs next, and nothing else counts as having run it.
+`gh pr merge`, GitHub's merge queue, and any repo auto-merge setting are never used ahead of a passing gate on the live head — not to hold a queue slot, not because CI and review already look clean, and not after the gate refuses once, since a merge already enqueued before the gate ran is not a merge the gate approved.
+When the remedy itself cannot run (no preview environment, no browser, no telemetry backend reachable), first try the owning skill's own setup (`aw-verify`'s `setup`, `deployment-verify`'s `setup`) in this same session; only once that setup itself fails does the run stop, recording the blocked stage `hold`/`failed` with the real reason and never merging past it.
+
 ## Contract half
 
 The diff, the body, and the repo decide the contract half.

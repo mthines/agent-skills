@@ -14,6 +14,13 @@ const WEEK_MS = 7 * 24 * 3600 * 1000;
 
 export const RULE = "Atelier rule: Ready runs prepare, which applies and resolves review threads; never record Ready proceed with open threads — hold with Needs you: <thread links> for a thread only a human can answer. The merge gate refuses open threads too.";
 
+// The merge-gate guard (dash0hq/dash0#31309: gh pr merge ran, enqueuing the PR, before merge-gate.mjs was
+// ever invoked; a later refusal was then overridden on the agent's own authority because the user had said
+// "ship it"). A merge is denied until a real (non-early, non-contract-only) merge-gate.mjs call has printed
+// MERGE_GATE: pass in this session; "ship it" and similar never substitute for that, and a refusal is never
+// a cue to merge anyway — it names what to run, which is never gh pr merge or the merge queue.
+export const GATE_RULE = "Atelier rule: nothing merges or enters the merge queue until node merge-gate.mjs --pr <pr> has printed MERGE_GATE: pass in this session, on the live head. \"Ship it\" never skips or overrides this gate or a refused Verify stage — run the stages the gate's how-to names first (often /aw-verify), then merge once it passes. A gate refusal is reported as blocked with its reason, never worked around with a manual check or merged anyway.";
+
 // The drift guard: a session that opens a PR and then stops (or keeps going on its own judgment)
 // without ever recording a stage has left the PR with no atelier state — Build, Ready, and Merge
 // are findable only in that recorded history, so a reviewer (or the next /atelier run) sees nothing.
@@ -58,6 +65,7 @@ export function startSession(dir, id, pr) {
 		recordedStages: prev.recordedStages ?? [],
 		toolCalls: prev.toolCalls ?? 0,
 		driftBlocked: prev.driftBlocked ?? false,
+		gatePassed: prev.gatePassed ?? false,
 	};
 	writeMarker(dir, id, marker);
 	return marker;
@@ -82,6 +90,24 @@ export function classify(command) {
 	if (/\bgh\s+api\b/.test(c) && /\/pulls\/\d+\/merge\b/.test(c) && /(-X|--method)[\s=]*PUT\b/i.test(c)) return "merge";
 	if (/state\.mjs\b/.test(c) && /--record\b/.test(c) && /--stage[\s=]+["']?ready\b/.test(c) && /--decision[\s=]+["']?proceed\b/.test(c)) return "ready-proceed";
 	return null;
+}
+
+// The real merge gate: a merge-gate.mjs call whose decision actually governs a merge. `--early` (right
+// after Build, no CI read yet) and `--contract-only` (the decision log's fill) judge a different,
+// incomplete question, so only a plain `--pr <n>` call's own verdict can unlock the merge guard below —
+// the dash0hq/dash0#31309 failure ran `gh pr merge` with no real gate call at all in the session.
+export function isRealGateCall(command) {
+	const c = String(command || "");
+	if (!/merge-gate\.mjs\b/.test(c)) return false;
+	if (/--early\b/.test(c) || /--contract-only\b/.test(c)) return false;
+	return true;
+}
+
+// The gate's own printed verdict: true on `MERGE_GATE: pass`, false on `MERGE_GATE: refuse`, null when
+// neither line is there (a crash, truncated output, stderr only) — never read as a pass.
+export function gateVerdict(outputText) {
+	const m = String(outputText || "").match(/MERGE_GATE:\s*(pass|refuse)\b/);
+	return m ? m[1] === "pass" : null;
 }
 
 // The stage a `state.mjs --record` command names (build|ready|merge|deliver), or null when the
@@ -131,6 +157,16 @@ export function noteBashResult(marker, command, outputText) {
 	if (!isGhPrCreate(command) || marker.pr) return marker;
 	const pr = prFrom(outputText);
 	return pr ? { ...marker, pr } : marker;
+}
+
+// A merge-gate.mjs result (PostToolUse / tool.result time): only a real gate call's own verdict moves
+// the merge guard below, and a refusal re-locks it — so a later `gh pr merge` is still caught even after
+// an earlier pass went stale (a new commit, a second refusal the session then argued past, dash0hq/dash0#31309).
+export function noteGateResult(marker, command, outputText) {
+	if (!isRealGateCall(command)) return marker;
+	const verdict = gateVerdict(outputText);
+	if (verdict === null) return marker; // unreadable output is never a pass
+	return { ...marker, gatePassed: verdict };
 }
 
 // ─────────────── Finding another skill's scripts (the prepare skill's threads.mjs / ci-ran.mjs) ───────────────
@@ -186,16 +222,24 @@ export const threadsLine = (th) => `THREADS: ${th.state} — ${th.reason}`;
 
 // The lines a session start injects: the rule, plus review/CI state once a PR is known.
 export function buildContextLines({ pr, th, ci }) {
-	const lines = [RULE];
+	const lines = [RULE, GATE_RULE];
 	if (pr) lines.unshift(`Review state of ${pr} at session start:`, th ? threadsLine(th) : "THREADS: unknown — could not read the review threads", ci ? `CI: ${ci.state} — ${ci.reason}` : "CI: unknown");
 	return lines;
 }
 
-// A Bash/shell command the guard denies: merge or Ready-proceed while review threads are open.
-// Returns null to allow, or { what, reason } to deny.
-export function bashDecision({ command, threads }) {
+// A Bash/shell command the guard denies: a merge with no passing gate call yet in this session (first,
+// before even reading threads — a merge with nothing behind it is wrong regardless of their state), or a
+// merge/Ready-proceed while review threads are open. Returns null to allow, or { what, reason } to deny.
+export function bashDecision({ command, threads, marker = null }) {
 	const kind = classify(command);
-	if (!kind || !threads || threads.state !== "open") return null;
+	if (!kind) return null;
+	if (kind === "merge" && !marker?.gatePassed) {
+		return {
+			what: "Merging",
+			reason: `${GATE_RULE} This session has not seen a real merge-gate.mjs --pr <pr> call print MERGE_GATE: pass (or the last one refused). Run it on the live head, follow its how-to when it refuses — never \"ship it\" or a manual check in its place — and merge only once it passes.`,
+		};
+	}
+	if (!threads || threads.state !== "open") return null;
 	const what = kind === "merge" ? "Merging" : "Recording Ready proceed";
 	const reason = `${what} is blocked: ${threadsLine(threads)}. Record Ready failed and rerun Ready (prepare → implement-suggestion --resolve-all), or record Ready hold with Needs you: <thread links> for a thread only a human can answer.`;
 	return { what, reason };

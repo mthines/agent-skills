@@ -332,10 +332,13 @@ Exit 1 → run the proof the rule names, then check again: `preview` (or `--brow
 A stale preview session signs in through aw-verify's login hook, never by asking the user; `LOGIN: no-hook` or `LOGIN: failed` → Ready `hold`, reason `proof: sign-in — <its line>`, `Needs you:` the `!` command it prints.
 Still exit 1 → Ready `failed`, reason `proof: <first problem it printed>`.
 Never write the report or tick a criterion by hand to pass it: only `verify-comment.mjs` writes the regions, from a run.
+"Ship it" never waives this step, calls it disproportionate, or lets a manual check stand in for it — see [Hard rules](#hard-rules); `gh pr merge` and the merge queue are never used ahead of a passing gate, queue slot or not.
 
 ```text
 ✗ Windows-only fix, tests green, no verify report → Ready proceed → merge
 ✓ verify-comment --check → "no intent region" → aw-verify run checks <pr> → report complete → Ready proceed
+✗ merge gate refuses twice (no contract, then no proof) → "ship it" covers overriding this too → gh pr merge
+✓ merge gate refuses → run the stages its how-to names (often aw-verify) → gate passes → only then prepare --merge
 ```
 
 **A layout finding (overlap, clipped text, overflow) is proof the gate already refuses, with no logic of its own here.** `ui-verify`'s layout check (`rules/layout-check.md`) folds an overlap, a truncated label, or horizontal scroll at a configured width into `findings.jsonl` at `severity: high`, keeping the report at `❌ Not verified` — the `--proven` check above already refuses that, so the `aw-verify run` it dispatches on exit 1 runs its own fix loop (`rules/fix-loop.md`), fixes the finding, and re-verifies before the next check can pass. A run that never clears it stays `failed`/`hold`, never `proceed`, so it never reaches the merge gate — the exact case [dash0hq/dash0#30955](https://github.com/dash0hq/dash0/pull/30955)'s tag-over-name overlap slipped through before this check existed.
@@ -613,6 +616,7 @@ Every other run emits this block on every exit:
 ```text
 ATELIER RUN
 - Stage reached: [build | ready | merge | stop]
+- Stages: Build <proceed|skipped|hold|failed|refuse> · Ready <…> · Merge <…> · Deliver <… | not reached>
 - PR: [URL | none]
 - Ticket: [<id> | none — <why>]
 - Merge: [merged <sha> | refused: <reason> | not reached]
@@ -620,6 +624,8 @@ ATELIER RUN
 - Degraded: [steps skipped and why, or "none"]
 - Needs you: [the next human step, or "nothing"]
 ```
+
+`Stages:` is read straight off the state comment (`state.mjs --parse`, one entry per recorded stage): the decision each one actually got, never summarized as if every stage simply ran. A merged PR whose Verify stage was ever `hold`, `failed`, or `refuse` at any point says so here even though the PR later merged — merging on a later pass is not the same as the proof having held the first time, and the chat summary never flattens that history into a single "shipped" line. State a skip, a substitution, or an override as what it is (a stage that did not run as designed, or a gate that was bypassed) and never as a mere caveat on an otherwise-clean run; the reader must be able to tell, from this block alone, whether every required stage actually passed.
 
 ## Hard rules
 
@@ -631,3 +637,6 @@ ATELIER RUN
 - **Telemetry never decides.** The trace records stages; no stage reads it, and a failed export is never a `Degraded:` item.
 - **Only the user waives.** A skipped companion or a blocking preflight gap is overridden only by the user's `--accept-skip` or `--accept-gaps`, never by your judgment.
 - **Human-verified is explicit, never inferred.** Record it with `state.mjs --human-verified` only when a person says by name that they tested the change themselves; a review approval, a quiet thread, or your own read of the diff is never this signal ([`rules/flag-policy.md`](./rules/flag-policy.md)).
+- **"Ship it" finishes stages, never skips them.** It never waives a stage, a companion, the merge gate, or Verify: run whatever stage is still open, in order, and merge only once `merge-gate.mjs` itself prints `pass` on the live head — never a manual stand-in, never `gh pr merge` ahead of it ([`rules/merge-gate.md`](./rules/merge-gate.md); mechanically backed by the `atelier-guard` plugin, which denies `gh pr merge` and the merge queue until a real gate call has passed in the session).
+- **A blocked stage is reported blocked, never routed around.** First try the owning skill's own `setup` (`aw-verify`, `deployment-verify`, `/atelier setup`); only once that fails does the run stop, recording `hold`/`failed` with the real reason under `Needs you:`, never merging.
+- **A contract's fields are measured, or the stage stops.** `root_spans`, `service`, and `cohort.attribute` come only from drafted criteria, a plan, or real telemetry — never a guess at a plausible-sounding name (deployment-verify's `rules/contract.md` § Every value is real). No way to derive one → hold/fail naming the gap, never invent it.

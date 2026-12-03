@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // guard.mjs — Claude Code hooks that keep an /atelier session from moving past unresolved review
-// threads, and flag a session that drifts: opens a PR by hand and never records a stage.
+// threads or a merge gate that has not itself passed, and flag a session that drifts: opens a PR
+// by hand and never records a stage.
 //
 //   node guard.mjs --event UserPromptSubmit|PreToolUse|PostToolUse|Stop   reads the hook input JSON on stdin
 //   node guard.mjs --self-test
@@ -28,11 +29,13 @@ import {
 	isAtelierPrompt,
 	isAtelierSkill,
 	isGhPrCreate,
+	isRealGateCall,
 	lookupCi,
 	lookupThreads,
 	markerPath,
 	noteBashCall,
 	noteBashResult,
+	noteGateResult,
 	prFrom,
 	readMarker,
 	startSession,
@@ -68,7 +71,7 @@ export async function handle(event, input, { dir = markerDir(), threads = lookup
 		writeMarker(dir, id, marker);
 		const pr = prFrom(command) ?? marker.pr;
 		const th = classify(command) ? await threads(pr) : null;
-		const denied = bashDecision({ command, threads: th });
+		const denied = bashDecision({ command, threads: th, marker });
 		if (denied) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: denied.reason } };
 		if (classify(command)) writeMarker(dir, id, { ...marker, pr: pr ?? marker.pr, proceeded: true });
 		return null;
@@ -76,12 +79,13 @@ export async function handle(event, input, { dir = markerDir(), threads = lookup
 
 	if (event === "PostToolUse") {
 		if (input.tool_name !== "Bash") return null;
-		const marker = readMarker(dir, id);
+		let marker = readMarker(dir, id);
 		if (!marker) return null;
 		const command = input.tool_input?.command;
-		if (!isGhPrCreate(command)) return null;
 		const output = extractOutputText(input.tool_response);
-		writeMarker(dir, id, noteBashResult(marker, command, output));
+		if (isGhPrCreate(command)) marker = noteBashResult(marker, command, output);
+		if (isRealGateCall(command)) marker = noteGateResult(marker, command, output);
+		writeMarker(dir, id, marker);
 		return null;
 	}
 
@@ -131,21 +135,32 @@ async function selfTest() {
 	const ctx = await handle("UserPromptSubmit", { session_id: "s1", prompt: `/atelier ${U}` }, opts);
 	const text = ctx?.hookSpecificOutput?.additionalContext ?? "";
 	t("/atelier <pr> injects the THREADS and CI lines and the rule", /THREADS: open/.test(text) && /CI: green/.test(text) && /never record Ready proceed with open threads/.test(text), text);
+	t("/atelier <pr> also injects the merge-gate rule", /nothing merges .* until .* merge-gate\.mjs/.test(text) && /Ship it.* never skips or overrides/.test(text), text);
 	t("/atelier <pr> writes the session marker with the PR", readMarker(dir, "s1")?.pr === U);
-	t("open threads: gh pr merge is denied", denied(await bash("s1", `gh pr merge ${U} --squash`)));
-	t("open threads: the REST merge is denied", denied(await bash("s1", "gh api -X PUT repos/acme/web/pulls/41/merge")));
-	t("open threads: a Ready proceed record is denied", denied(await bash("s1", `node state.mjs --record --stage ready --decision proceed --head abc --pr ${U}`)));
-	t("open threads: a Merge proceed record is allowed", (await bash("s1", `node state.mjs --record --stage merge --decision proceed --head abc --pr ${U}`)) === null);
-	t("the deny reason names the threads and the way back", /THREADS: open/.test((await bash("s1", `gh pr merge ${U}`)).hookSpecificOutput.permissionDecisionReason));
+	t("open threads, no gate call yet: gh pr merge is denied", denied(await bash("s1", `gh pr merge ${U} --squash`)));
+	t("open threads, no gate call yet: the REST merge is denied", denied(await bash("s1", "gh api -X PUT repos/acme/web/pulls/41/merge")));
+	t("open threads: a Ready proceed record is denied (not a merge, so threads alone decide it)", denied(await bash("s1", `node state.mjs --record --stage ready --decision proceed --head abc --pr ${U}`)));
+	t("open threads: a Merge proceed record is allowed (written after the merge, never classified)", (await bash("s1", `node state.mjs --record --stage merge --decision proceed --head abc --pr ${U}`)) === null);
+	t("no gate call yet: the deny reason names merge-gate.mjs, not the threads", /MERGE_GATE: pass/.test((await bash("s1", `gh pr merge ${U}`)).hookSpecificOutput.permissionDecisionReason));
 	t("a denied command does not count as proceeded", !readMarker(dir, "s1").proceeded);
+	t("--early and --contract-only gate calls never unlock merging, even on MERGE_GATE: pass", (await bashResult("s1", `node merge-gate.mjs --pr ${U} --early`, "MERGE_GATE: pass — contract and report shape ok\n")) === null && readMarker(dir, "s1").gatePassed !== true);
+	await bashResult("s1", `node merge-gate.mjs --pr ${U}`, "MERGE_GATE: pass — every check is green\n");
+	t("a real gate call's MERGE_GATE: pass unlocks the guard", readMarker(dir, "s1")?.gatePassed === true);
+	t("the gate passed, so a merge is now denied for the threads reason instead", /THREADS: open/.test((await bash("s1", `gh pr merge ${U}`)).hookSpecificOutput.permissionDecisionReason));
+	await bashResult("s1", `node merge-gate.mjs --pr ${U}`, "MERGE_GATE: refuse — no proof the criteria hold\n");
+	t("a later refusal re-locks the guard, even though an earlier call passed", readMarker(dir, "s1")?.gatePassed === false);
+	t("relocked: the merge is denied again for the gate reason", /MERGE_GATE: pass/.test((await bash("s1", `gh pr merge ${U}`)).hookSpecificOutput.permissionDecisionReason));
 
 	await handle("PreToolUse", { session_id: "s4", tool_name: "Skill", tool_input: { skill: "atelier", args: U } }, opts);
 	await handle("PreToolUse", { session_id: "s5", tool_name: "Skill", tool_input: { skill: "aw", args: U } }, opts);
 	t("the Skill tool starting atelier marks the session", denied(await bash("s4", `gh pr merge ${U}`)));
 	t("another skill does not", (await bash("s5", `gh pr merge ${U}`)) === null);
 
+	// Once the gate has passed, a threads-lookup failure (not the gate, which is a local, recorded fact,
+	// never a live lookup) still fails open: the gate check is deterministic and never the thing retried here.
+	await bashResult("s1", `node merge-gate.mjs --pr ${U}`, "MERGE_GATE: pass — every check is green\n");
 	state = null;
-	t("a lookup error fails open", (await bash("s1", `gh pr merge ${U}`)) === null);
+	t("gate passed: a threads-lookup error still fails open", (await bash("s1", `gh pr merge ${U}`)) === null);
 	state = { state: "clear", head: "abc1234def5678", count: 0, reason: "every review thread resolved at abc1234 (1)" };
 	await handle("UserPromptSubmit", { session_id: "s6", prompt: `/atelier ${U}` }, opts);
 	t("clear threads: a Ready proceed record is allowed", (await bash("s6", `node state.mjs --record --stage ready --decision proceed --head abc --pr ${U}`)) === null && readMarker(dir, "s6").proceeded === true);
