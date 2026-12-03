@@ -1322,12 +1322,14 @@ async function selfTest() {
 		const svcPlaceholder = { service: "<service.name>", root_spans: ["GET /x"] };
 		const spanPlaceholder = { service: "api", root_spans: ["<METHOD /route>"] };
 		const cohortPlaceholder = { service: "api", root_spans: ["GET /x"], flag: { key: "f", provider: "sim" }, cohort: { attribute: "<span attribute>", test: "true", control: "false", on: "root" } };
+		const providerPlaceholder = { service: "api", root_spans: ["GET /x"], flag: { key: "f", provider: "<release.yml flags.providers[].name>" }, cohort: { attribute: "feature_flag.result.variant", test: "true", control: "false", on: "root" } };
 		const ok = validateContract(filled, base) === null
 			&& /service.*placeholder/.test(validateContract(svcPlaceholder, base) || "")
 			&& /root_spans.*placeholder/.test(validateContract(spanPlaceholder, base) || "")
-			&& /cohort\.attribute.*placeholder/.test(validateContract(cohortPlaceholder, base) || "");
+			&& /cohort\.attribute.*placeholder/.test(validateContract(cohortPlaceholder, base) || "")
+			&& /flag\.provider.*placeholder/.test(validateContract(providerPlaceholder, base) || "");
 		if (!ok) failed++;
-		console.log(`${ok ? "ok  " : "FAIL"} a draft placeholder left in service, root_spans, or cohort.attribute refuses, naming which`);
+		console.log(`${ok ? "ok  " : "FAIL"} a draft placeholder left in service, root_spans, cohort.attribute, or flag.provider refuses, naming which`);
 	}
 	// rollout: pr — a follow-up PR flips the flag: no cohort, one step, never set; the feature PR stops before step 1.
 	{
