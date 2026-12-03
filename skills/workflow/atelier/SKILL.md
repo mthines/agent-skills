@@ -145,9 +145,14 @@ Run `/atelier` at the top level of a session, never inside a dispatched sub-agen
 
    A resumed PR keeps the ticket its PR body links; the script is absent or exits 1 → `TICKET=none` and `Degraded: ticket — <reason>`.
 4. **Preflight.** From the target repo's checkout, run `node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/preflight.mjs" --model "<your model id>" --ticket "$TICKET" --task "<request title, ≤ 120 chars>"` (add `--pr <pr-url>` when resuming a PR; drop `--ticket` when `TICKET=none`), print its table, and keep its last line (`PREFLIGHT: ok|limited — <n> gaps (…)`) for the first `--record` (`--preflight "<line>"`).
-   When the `telemetry` row is `ok`, call the telemetry tool it names once (a cheap list or query); no tool or an error makes `telemetry` a gap, added to the line.
+   When the `telemetry` row is `ok`, `preflight.mjs` has only confirmed `telemetry.yml` names a backend — it cannot call a tool itself, so its `ok` is not yet proof the tool reaches anything. You make that proof: call the telemetry tool it names once (a cheap list or query), every run, even when an earlier step in this same run already used a telemetry or observability tool for something else — that call answered a different question, not this one. No tool, or the one call you make erroring, makes `telemetry` a gap, added to the line.
    Make that one call find the repo's own telemetry: a span of one of its services in the last 7 days, in the dataset `telemetry.yml` names; none → `telemetry` is a gap (`this session's <name> server shows no <repo> telemetry`). **Why:** [`references/design.md` § Preflight](./references/design.md#preflight).
    Then decide with the [preflight table](#preflight).
+
+   ```text
+   ✗ telemetry: ok (dash0-mcp) → preflight already checked it → skip the call → PREFLIGHT: ok     # telemetry.yml naming a backend is not the backend answering
+   ✓ telemetry: ok (dash0-mcp) → call the Dash0 tool once for this repo's own spans → a span found → PREFLIGHT: ok
+   ```
    Preflight also starts the run's trace; the scripts below record every stage, and [`rules/telemetry.md`](./rules/telemetry.md) lists the three things you add (**Why:** [`references/telemetry.md`](./references/telemetry.md)).
 5. Probe LoreKit: `memory.*` tools present and one call answers.
    Absent or failing → one line `Degraded: lorekit unreachable — decision log and outcomes skipped`, and every LoreKit step below is a no-op; no stage waits on it.
@@ -172,11 +177,12 @@ Run `/atelier` at the top level of a session, never inside a dispatched sub-agen
 
 ### Telemetry env (first run)
 
-Run `node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/telemetry-env.mjs" --check`, which resolves the exact file pr-reviewer's `export-env.mjs` already reads for the export settings (`<git toplevel>/.agents/aw/.env`, gitignored, one copy per worktree — [`rules/telemetry.md` § Export](./rules/telemetry.md#export)).
+Run `node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/telemetry-env.mjs" --check`, which resolves the exact file pr-reviewer's `export-env.mjs` already reads for the export settings (`<git toplevel>/.agents/aw/.env`, gitignored, one copy per worktree — [`rules/telemetry.md` § Export](./rules/telemetry.md#export)), and, with no file, checks the process env by that same § Export precedence before calling anything missing.
 
 | Prints | Do |
 | --- | --- |
 | `TELEMETRY_ENV: present <path>` | Nothing: continue. A run never re-prompts once the file exists, whatever is in it — this step is first-run only. |
+| `TELEMETRY_ENV: env <source>` | Nothing: continue, and never ask. The process env already decides export — an `ATELIER_OTLP_ENDPOINT`/`PR_REVIEWER_OTLP_ENDPOINT`/`OTEL_EXPORTER_OTLP_ENDPOINT` already set (by § Export's own precedence), or `ATELIER_TELEMETRY=off` deciding not to — so there is nothing missing and no file to write. |
 | `TELEMETRY_ENV: no-repo` | Nothing: continue. No git checkout, no worktree to keep the file in. |
 | `TELEMETRY_ENV: missing <path>` | Run `... telemetry-env.mjs --init` (writes every key present and commented out; refuses and prints `blocked` instead of writing an un-gitignored path — fix `.gitignore` first, then re-run). Then ask the user once, in your own words: "Set up atelier's run telemetry with Dash0? It exports traces about this run itself — which stage, how long CI took, what merged — not your application's own telemetry." |
 

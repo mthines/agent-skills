@@ -84,7 +84,7 @@ The wait lives in its own script, `approval-wait.mjs`, because its states (appro
 
 A run that cannot prove a criterion should say so before it spends hours building, not in the last line after the merge.
 The common gaps are a repo with no flag provider, so the rollout is a human flip; no telemetry config, so a `telemetry:` criterion cannot be graded; and workflows that skip drafts, so Ready must undraft and notify reviewers.
-`preflight.mjs` reads only committed config, so its answer is reproducible and needs no network; whether an MCP tool answers depends on the session, so the agent checks that one call itself.
+`preflight.mjs` reads only committed config, so its answer is reproducible and needs no network; whether an MCP tool answers depends on the session, so the agent checks that one call itself, every run — a script's `ok` row says a backend is *named*, not that it *answered*, and no earlier tool call in the session substitutes, because none of them proves this repo's own spans specifically.
 That call must find the repo's own spans, not just answer: a session started outside the target repo can hold a server with the same name that reaches another organization, where the same dataset name (`default`) answers with someone else's data.
 It reuses `deployment-verify`'s `loadConfig()` and YAML reader instead of parsing `release.yml` a second time, so a config the preflight calls healthy is one `/deployment-verify` loads.
 A gap blocks only when a stated criterion depends on it, because most runs need only part of the suite, and a preflight that stopped on every missing file would teach users to pass `--accept-gaps` by reflex.
