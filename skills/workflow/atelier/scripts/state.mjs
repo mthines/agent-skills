@@ -355,6 +355,30 @@ export function prNumber(pr) {
 	return m[1];
 }
 
+const ghRun = (args) => execFileSync("gh", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+
+// The PR's author, for `atelier.pr.author`: best effort, empty on any failure (no `pr`, no `gh`, a deleted
+// account) so a telemetry attribute never blocks the stage it rides on (rules/telemetry.md § Schema).
+export function prAuthor(pr, run = ghRun) {
+	try {
+		if (!pr) return null;
+		return run(["pr", "view", String(pr), "--json", "author", "-q", ".author.login // empty"]).trim() || null;
+	} catch {
+		return null;
+	}
+}
+
+// The fallback for `atelier.pr.author` when the PR's own author has none: the merge commit's GitHub login,
+// else its plain git author name (a deleted account, or a commit authored outside GitHub).
+export function commitAuthor(pr, sha, run = ghRun) {
+	try {
+		if (!pr || !sha) return null;
+		return run(["api", `repos/${repoSlug(pr)}/commits/${sha}`, "--jq", ".author.login // .commit.author.name // empty"]).trim() || null;
+	} catch {
+		return null;
+	}
+}
+
 // Only this user's comment: another author's marked comment must not steer --next, and could not be edited anyway.
 function findComment(pr) {
 	// GraphQL `viewer`, not REST `/user`: `/user` is 401 under a GitHub App token (github-access.md).
@@ -549,6 +573,12 @@ function selfTest() {
 	const withStages = record(null, { stage: "build", decision: "proceed", head: "a1" });
 	const hvOnStages = recordHumanVerified(withStages, { by: "Mads", head: "a1" });
 	t("recordHumanVerified preserves the stage machine already recorded on the PR", hvOnStages.stages.build.decision === "proceed" && next(hvOnStages, "a1") === "ready" && hvOnStages.human_verified.by === "Mads");
+	t("prAuthor reads the PR author's login", prAuthor("https://github.com/acme/web/pull/41", () => "octocat\n") === "octocat");
+	t("prAuthor is empty with no PR, and on gh's own failure (a deleted account, no gh)", prAuthor(null) === null && prAuthor("https://github.com/acme/web/pull/41", () => {
+		throw new Error("no login");
+	}) === null);
+	t("commitAuthor falls back from the login to the plain git name, and needs both a PR and a sha", commitAuthor("https://github.com/acme/web/pull/41", "deadbee", () => "mads-t\n") === "mads-t"
+		&& commitAuthor("https://github.com/acme/web/pull/41", null) === null && commitAuthor(null, "deadbee") === null);
 	return done();
 }
 
@@ -580,14 +610,16 @@ async function main() {
 			const state = parse(readBody(a));
 			const stage = next(state, a.head);
 			console.log(stage);
-			if (state) await markNext({ stage, state, pr: typeof a.pr === "string" ? a.pr : null });
+			const pr = typeof a.pr === "string" ? a.pr : (state?.pr ?? null);
+			if (state) await markNext({ stage, state, pr: typeof a.pr === "string" ? a.pr : null, author: prAuthor(pr) });
 		}
 		else if (a.companions) {
 			const accept = typeof a["accept-skip"] === "string" ? a["accept-skip"].split(",").map((x) => x.trim()) : [];
 			const d = companionDecision(readFileSync(a["aw-file"], "utf8"), { accept });
 			console.log(`COMPANIONS: ${d.decision}${d.reason ? ` — ${d.reason}` : ""}`);
 			const aw = parseDegraded(readFileSync(a["aw-file"], "utf8"));
-			await markCompanions({ decision: d.decision, tier: aw.tier, skipped: d.missing, accepted: d.accepted, pr: typeof a.pr === "string" ? a.pr : null });
+			const pr = typeof a.pr === "string" ? a.pr : null;
+			await markCompanions({ decision: d.decision, tier: aw.tier, skipped: d.missing, accepted: d.accepted, pr, author: prAuthor(pr) });
 		}
 		else if (a.record) {
 			const ci = typeof a["ci-file"] === "string" ? JSON.parse(readFileSync(a["ci-file"], "utf8").replace(/\n?CI: .*\s*$/, "")) : null;
@@ -599,10 +631,15 @@ async function main() {
 			const s = record(parse(readBody(a)), { stage: a.stage, decision: a.decision, head: a.head, reason: a.reason === true ? "" : a.reason || "", pr: a.pr, ci, threads, preflight: typeof a.preflight === "string" ? a.preflight : null, noCi: !!a["no-ci"], backfill: !!a.backfill });
 			process.stdout.write(`${render(s)}\n`);
 			// Deliver is display-only in the state; its telemetry is the bus event rules/deliver.md names.
-			if (STAGES.includes(a.stage) && !a.backfill) await markDecision({
-				stage: a.stage, decision: a.decision, reason: a.reason === true ? "" : a.reason || "", head: a.head || null,
-				pr: typeof a.pr === "string" ? a.pr : s.pr, memory: typeof a.memory === "string" ? parseMemory(a.memory) : null,
-			});
+			if (STAGES.includes(a.stage) && !a.backfill) {
+				const pr = typeof a.pr === "string" ? a.pr : s.pr;
+				// The PR author, else — only once it is merged and still unknown — the merge commit's author.
+				const author = prAuthor(pr) || (a.stage === "merge" && a.decision === "proceed" ? commitAuthor(pr, a.head) : null);
+				await markDecision({
+					stage: a.stage, decision: a.decision, reason: a.reason === true ? "" : a.reason || "", head: a.head || null,
+					pr, author, memory: typeof a.memory === "string" ? parseMemory(a.memory) : null,
+				});
+			}
 		}
 		else if (a["human-verified"]) {
 			const prior = parse(readBody(a));
