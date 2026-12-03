@@ -24,7 +24,7 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { isMain, makeTester, parseArgs, skillDir } from "./lib.mjs";
-import { hostedRepo, optOut } from "./merge-gate.mjs";
+import { diffStats, gate, hostedRepo, optOut } from "./merge-gate.mjs";
 
 const DV_DIR = () => skillDir("deployment-verify", "testing", "DEPLOYMENT_VERIFY_DIR");
 const TICK = () => join(DV_DIR(), "scripts", "tick.mjs");
@@ -51,7 +51,19 @@ const IRREVERSIBLE = /reversibility: irreversible/;
 const STATUS_RE = /^deployment-verify (?:#\d+|local): (.+?) — (.*)$/;
 
 // What Deliver does with the PR: run the controller, or skip with the reason the terminal `Deliver:` line shows.
-export function planVerify({ body, hosted }) {
+// `doorTier` is the merged PR's own door tier (merge-gate.mjs's `gate().door.tier`), passed in by the caller so
+// this function stays a pure classifier: a flag-contained door is exactly the one the merge gate already let
+// through on a flag alone, with no migration, schema, billing/auth, or author-declared trigger outranking it
+// (rules/flag-policy.md § The one-way tiers) — it is the only tier where stepping the flag is itself the
+// rollout a human would otherwise have to run by hand, so Atelier runs deployment-verify's own stepping
+// controller (tick.mjs, which already verifies each step and turns the flag back off on a failed one) instead
+// of skipping it. Every other flagged tier — outward, irreversible, or an unknown tier (no gate result reached
+// here, a repo too old to have recorded one, or the field is simply absent) — still skips for a human: the
+// contract's own `reversibility` is also read as a second, independent gate, because a contract whose author
+// marked a non-"flag" rollback (`redeploy`, `irreversible`) says so for a reason even a flag-contained door
+// tier should not override — the contract's own word about its rollback always wins over a classification
+// that never saw its content.
+export function planVerify({ body, hosted, doorTier = null }) {
 	if (!hosted) return { action: "skip", reason: "no hosted production service (release.yml deploy detection is manual or absent)" };
 	const { contract, error } = parseContract(body || "");
 	if (error) {
@@ -59,7 +71,11 @@ export function planVerify({ body, hosted }) {
 		if (opt) return { action: "skip", reason: `deployment-verify:none — ${opt.reason || "no reason given"}` };
 		return { action: "skip", reason: error.startsWith("no contract") ? "no deployment-verify:v1 contract on the PR" : `the deployment-verify:v1 contract does not parse (${error})` };
 	}
-	if (contract?.flag) return { action: "skip", reason: `flag ${contract.flag.key ?? "(no key)"}: a human steps it with /deployment-verify` };
+	if (contract?.flag) {
+		const stepped = doorTier === "one-way-flag-contained" && (contract.reversibility ?? "flag") === "flag";
+		if (stepped) return { action: "run", reason: `flag ${contract.flag.key}: flag-contained door, Atelier steps it (rules/flag-policy.md § The one-way tiers)` };
+		return { action: "skip", reason: `flag ${contract.flag.key ?? "(no key)"}: a human steps it with /deployment-verify` };
+	}
 	return { action: "run", reason: "before/after contract" };
 }
 
@@ -84,6 +100,21 @@ export function lastStatus(stdout, number) {
 const realGh = (args, cwd) => execFileSync("gh", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 const realTick = (args, cwd) => spawnSync(process.execPath, [TICK(), ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
 
+// The merged PR's own door tier, read the same way merge-gate.mjs's live gate already computed it at merge
+// time (flagTriggers/splitTriggers over the same files and body), not re-derived from a flatter guess: an
+// unreadable or unclassifiable migration must still read as irreversible here too, exactly as it did at the
+// merge gate, or a door that was correctly refused a free flag-contained pass there could wrongly get one
+// stepped automatically here. `early: true` skips the CI/threads/proof checks `gate()` otherwise runs — none of
+// those decide a door's tier, which is a property of the diff alone (merge-gate.mjs's own door-tier doc
+// comment) — so this reaches `.door` with no PR state beyond the diff itself required.
+async function mergedDoorTier(ref, repoDir, gh) {
+	const view = JSON.parse(gh(["pr", "view", ref, "--json", "body,files"], repoDir));
+	const files = (view.files || []).map((f) => f.path);
+	const stats = diffStats(view.files);
+	const { door } = await gate({ files, body: view.body || "", repoDir, stats, early: true });
+	return door.tier;
+}
+
 export async function verify({ pr, unattended = false, repoDir = process.cwd(), gh = realGh, tick = realTick, hosted = null }) {
 	if (!dv) throw new Error(`deployment-verify not loadable: ${dvError?.message}`);
 	const number = String(pr).match(/(\d+)\/?$/)?.[1] ?? String(pr);
@@ -91,7 +122,12 @@ export async function verify({ pr, unattended = false, repoDir = process.cwd(), 
 	const ref = String(pr);
 	const view = JSON.parse(gh(["pr", "view", ref, "--json", "body,mergedAt"], repoDir));
 	if (!view.mergedAt) return { decision: "skipped", reason: `#${number} is not merged`, revert: false };
-	const plan = planVerify({ body: view.body, hosted: hosted ?? (await hostedRepo(repoDir)) });
+	// Only worth computing when the body actually carries a flag: an outward/irreversible/no-flag contract
+	// never reads doorTier at all, and the door-tier call is its own `gh pr view`, so skip it when planVerify
+	// could not possibly use it.
+	const { contract: bodyContract } = parseContract(view.body || "");
+	const doorTier = bodyContract?.flag ? await mergedDoorTier(ref, repoDir, gh) : null;
+	const plan = planVerify({ body: view.body, hosted: hosted ?? (await hostedRepo(repoDir)), doorTier });
 	if (plan.action === "skip") return { decision: "skipped", reason: plan.reason, revert: false };
 	if (unattended) {
 		// The label is how the scheduled `tick --all --unattended` finds the rollout after this run exits.
@@ -123,6 +159,14 @@ function selfTest() {
 	const contract = (o) => `x\n<!-- deployment-verify:v1 -->\n\`\`\`json\n${JSON.stringify({ service: "api", root_spans: ["GET /x"], ...o })}\n\`\`\`\n<!-- /deployment-verify:v1 -->\n`;
 	t("plan: a no-flag contract in a hosted repo runs", planVerify({ body: contract({}), hosted: true }).action === "run");
 	t("plan: a flag contract is skipped, naming the flag", /flag f: a human/.test(planVerify({ body: contract({ flag: { key: "f" } }), hosted: true }).reason));
+	// Flag-contained doors (rules/flag-policy.md § The one-way tiers): the one tier where Deliver itself steps
+	// the flag, because the merge gate already established nothing stronger — a migration, schema, outward,
+	// or author-declared trigger — is riding behind it.
+	t("plan: a flag-contained door runs — Atelier steps this one itself", planVerify({ body: contract({ flag: { key: "f" } }), hosted: true, doorTier: "one-way-flag-contained" }).action === "run" && /flag-contained door/.test(planVerify({ body: contract({ flag: { key: "f" } }), hosted: true, doorTier: "one-way-flag-contained" }).reason));
+	t("plan: an outward door still skips for a human, even with a flag", planVerify({ body: contract({ flag: { key: "f" } }), hosted: true, doorTier: "one-way-outward" }).action === "skip");
+	t("plan: an irreversible door still skips for a human, even with a flag", planVerify({ body: contract({ flag: { key: "f" } }), hosted: true, doorTier: "one-way-irreversible" }).action === "skip");
+	t("plan: an unknown door tier (the field absent) is never read as flag-contained — skips, the same as before this change", planVerify({ body: contract({ flag: { key: "f" } }), hosted: true }).action === "skip");
+	t("plan: the contract's own reversibility still wins over a flag-contained door tier — a contract marked redeploy or irreversible is never auto-stepped just because the gate called the door flag-contained", planVerify({ body: contract({ flag: { key: "f" }, reversibility: "redeploy" }), hosted: true, doorTier: "one-way-flag-contained" }).action === "skip" && planVerify({ body: contract({ flag: { key: "f" }, reversibility: "irreversible" }), hosted: true, doorTier: "one-way-flag-contained" }).action === "skip");
 	t("plan: an opt-out is skipped with its reason", planVerify({ body: "<!-- deployment-verify:none — docs only -->", hosted: true }).reason === "deployment-verify:none — docs only");
 	t("plan: no contract is skipped", planVerify({ body: "nothing", hosted: true }).action === "skip");
 	t("plan: a contract that does not parse says so", /does not parse/.test(planVerify({ body: contract({}).replace('"service"', "service"), hosted: true }).reason));

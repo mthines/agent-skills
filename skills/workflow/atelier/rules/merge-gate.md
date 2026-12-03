@@ -1,7 +1,7 @@
 ---
-title: Merge gate — green CI, proven criteria, a flag contract (or a classed no-flag marker for a small change) for a user-visible diff, and a contract or opt-out for every diff to a hosted service
+title: Merge gate — green CI, proven criteria, a flag (or a classed no-flag marker) for a one-way door, and a contract or opt-out for every diff to a hosted service
 impact: HIGH
-tags: [atelier, merge, gate, deployment-verify, ui]
+tags: [atelier, merge, gate, deployment-verify, ui, reversibility]
 ---
 
 # Merge gate
@@ -41,33 +41,41 @@ A repo is **hosted** when `.agents/aw/release.yml` loads a `production` environm
 
 | Diff | PR body | Exit | Decision |
 | --- | --- | --- | --- |
-| not user-visible (docs, tooling, tests), repo not hosted (`detect: manual`, no `release.yml`) | anything | 0 | `pass` |
+| not user-visible, no one-way-door trigger, repo not hosted (`detect: manual`, no `release.yml`) | anything | 0 | `pass` |
+| not user-visible, a `flag-contained` or `outward`-tier trigger hits (a flag-contained additive migration, an always-flag path) | a valid flag contract, or a live human-verified signal | 0 | `pass`, `not user-visible, behind flag <flag>` or `not user-visible, human-verified by <name> …` |
+| not user-visible, a mechanical `outward` trigger hits (an outward-effect path), with **no** `atelier:one-way` marker | anything | 0 | `pass`, `not user-visible, ships flag-off (outward side effect): <trigger>` — the flip, not the merge, is what still needs a human |
+| not user-visible, an `irreversible`-tier trigger hits (a destructive/unclassifiable migration, a schema/contract file, an auth/billing/permissions path, a removed/reshaped route, an API route removed, or an `atelier:one-way[:irreversible]` marker) | a live human-verified signal (a flag alone is never enough for this tier) | 0 | `pass`, `not user-visible, human-verified by <name> …` |
+| not user-visible, a `flag-contained`/`outward`/`irreversible` trigger hits, or an author-declared marker hits at any tier | no human-verified signal, and (for `irreversible`) no flag either | 1 | `refuse`, `not user-visible, but a[n irreversible] one-way door: <trigger>`, naming the flag and/or human-verified ways through |
 | not user-visible, hosted | a valid `deployment-verify:v1` contract, with a `flag` or without one (measured before/after the deploy) | 0 | `pass` |
 | not user-visible, hosted | no contract and `<!-- deployment-verify:none — <reason> -->` with a non-empty reason | 0 | `pass`, the reason quoted |
 | not user-visible, hosted | neither, an opt-out with no reason, or a contract `deployment-verify` would refuse | 1 | `refuse`, naming both fixes |
-| user-visible | a valid `deployment-verify:v1` contract with `flag.key` whose `flag.provider` `release.yml` declares | 0 | `pass` |
-| user-visible | a contract with `flag.key` and no provider to step it (no `release.yml`, `providers: []`, or no `flag.provider`) | 0 | `pass` + `warning: deployment-verify cannot step this flag here: no provider; a human flips it` |
-| user-visible, a live [human-verified signal](./flag-policy.md#human-verified) on the PR's atelier comment, not hosted | anything (a flag contract, a marker, or neither) | 0 | `pass`, ignoring every trigger and `require_flag`; a flag contract already present gets a warning offering to remove it |
+| user-visible | a valid `deployment-verify:v1` contract with `flag.key` whose `flag.provider` `release.yml` declares, and the diff's hard triggers are not `irreversible` | 0 | `pass`, `door.tier` at least `one-way-flag-contained` (a stronger trigger such as `outward` still outranks that floor) |
+| user-visible | a contract with `flag.key` and no provider to step it (no `release.yml`, `providers: []`, or no `flag.provider`), triggers not `irreversible` | 0 | `pass` + `warning: deployment-verify cannot step this flag here: no provider; a human flips it` |
+| user-visible | a valid flag contract, but the diff's hard triggers are `irreversible` (a destructive migration, a schema/contract file, auth/billing/permissions, a removed route) | 1 | `refuse`, `behind flag <flag>, but an irreversible one-way door needs a human's recorded approval whatever flag it carries` — the flag never clears this tier alone |
+| user-visible, a live [human-verified signal](./flag-policy.md#human-verified) on the PR's atelier comment, not hosted | anything (a flag contract, a marker, or neither) | 0 | `pass`, ignoring every trigger, its tier, and `require_flag`; a flag contract already present gets a warning offering to remove it |
 | user-visible, a live human-verified signal, hosted | a valid before/after `deployment-verify:v1` contract (no `flag`), or a flag contract | 0 | `pass`, `verified on the deploy` or behind the flag |
 | user-visible, a live human-verified signal, hosted | neither | 1 | `refuse`, asking for the before/after contract: a human's review is not Deliver's post-deploy watch |
-| user-visible, a [hard trigger](./flag-policy.md#hard-triggers) hits, or `flag_policy.require_flag: always` | no flag contract (none, one that does not parse, one with no `flag`, a `flag.provider` that a non-empty `providers` list lacks (a typo), or any other `deployment-verify` refusal); a marker never changes this | 1 | `refuse`, naming the trigger |
+| user-visible, a mechanical `outward`-tier trigger, no author marker, no flag contract | anything | 0 | `pass`, `ships flag-off (outward side effect): <trigger>`, no no-flag marker needed |
+| user-visible, an `atelier:one-way` marker (any tier), a `flag-contained`/`irreversible` mechanical trigger, or `flag_policy.require_flag: always` | no flag contract (none, one that does not parse, one with no `flag`, a `flag.provider` that a non-empty `providers` list lacks (a typo), or any other `deployment-verify` refusal); a marker never changes this | 1 | `refuse`, naming the trigger and, for `irreversible`, asking for a human's word instead of a flag |
+| user-visible, only a size trigger hits (over `max_unflagged_lines`/`max_new_ui_files`, nothing else) | no flag contract, a before/after contract whose `root_spans` names at least one span, or a live human-verified signal | 0 | `pass`, `no flag (<class>): <why>; large, but cleared by …` ([Large two-way doors](./flag-policy.md#large-two-way-doors)) |
+| user-visible, only a size trigger hits | no flag contract, no contract naming a span, and no live human-verified signal | 1 | `refuse`, `a flag is required: <size trigger>`, or (with a no-flag marker present) `large, but cleared by evidence — only the atelier:no-flag marker is missing`, naming the bypass that would apply |
 | user-visible, no trigger | no flag contract (none, one that does not parse, one with no `flag`, a `flag.provider` that a non-empty `providers` list lacks (a typo), or any other `deployment-verify` refusal) and no `atelier:no-flag` marker | 1 | `refuse`, naming both ways through |
 | user-visible, no trigger, hosted | a valid `atelier:no-flag` marker and a valid `deployment-verify:v1` contract with no `flag` | 0 | `pass`, `no flag (<class>): <why>; verified on the deploy` |
 | user-visible, no trigger, not hosted | a valid `atelier:no-flag` marker | 0 | `pass` + `warning: no deploy verify runs here: nothing watches this change after the merge` |
 | user-visible, no trigger, hosted | a valid marker and no valid before/after contract | 1 | `refuse`, asking for the before/after contract |
-| user-visible, no trigger | a marker with an unknown or dropped class, no reason, or `already-flagged` with no flag; or a diff whose size is unknown (no file list) | 1 | `refuse` |
+| user-visible, no trigger | a marker with no class, a class `flag_policy.classes` narrowed out (only when that key is set), no reason, or `already-flagged` with no flag; or a diff whose size is unknown (no file list) | 1 | `refuse` |
 | — | — | 2 | error: record `failed`, never merge |
 
-1. **User-visible** is `ui-verify`'s `scripts/is-ui-diff.mjs` answer, run by path, with the `surface` from the repo's `.agents/aw/ui.yml` when it has one (the gate reads it; run the gate from the repo root or pass `--repo-dir`).
-   A diff with no flag contract gets the [flag policy](./flag-policy.md): the gate counts the hard triggers from the PR's file list (`gh pr view --json files`; offline `--files-json`) and reads the marker; its limits come from `flag_policy` in `.agents/aw/merge.yml`.
-   The JSON gains `flag_triggers` (`[]` none, `null` unknown) and `no_flag_class` (set only when the marker let the diff through).
+1. **User-visible** is `ui-verify`'s `scripts/is-ui-diff.mjs` answer, run by path, with the repo's `.agents/aw/ui.yml` surface when it has one (run the gate from the repo root, or pass `--repo-dir`).
+   Reversibility, not user-visibility, decides the door ([flag policy](./flag-policy.md)): hard triggers run on **every** diff, UI or not, from the file list and, for a migration, its content (`--repo-dir`); the limits and globs come from `flag_policy` in `.agents/aw/merge.yml`.
+   A blocking trigger refuses whatever the marker says; with none (or only a bypassed size trigger, or a free mechanical `outward` one), the gate reads the no-flag marker instead, whose class is open unless `flag_policy.classes` narrows it.
+   The JSON gains `flag_triggers` (`[]` none, `null` unknown), `no_flag_class` (set only when a marker let a user-visible diff through), and `door` (`{ tier, why }`, read off the contract half's own verdict — [flag policy](./flag-policy.md#explain-the-door-decision)).
 2. **The contract** is the block `deployment-verify` reads, parsed by its own `parseContract()` and checked by its own `validateContract()`, against `.agents/aw/release.yml` when it exists; its format is `deployment-verify`'s `rules/contract.md`.
    With no matching provider, `cohort` is not required: only a provider splits traffic on it.
 3. On a refusal, print the gate's how-to lines verbatim under `Needs you:`; they name a provider only when `release.yml` declares one.
 4. On a pass with a `warning:`, carry the warning into the stage reason and the Step 4 `Needs you:` line.
-5. **Live** means the signal's head is the diff's current one, or the diff since then touches no UI file (the same staleness test the verify report's `media:unchanged-since` applies to a screenshot, `rules/flag-policy.md#going-stale`); a stale signal is read as absent, and the refusal names it and why.
+5. **Live** means the signal's head is the diff's current one, or the diff since then touches no UI file (the same staleness test the verify report's `media:unchanged-since` applies to a screenshot — [flag policy](./flag-policy.md#human-verified)); a stale signal is read as absent, and the refusal names it and why.
    The JSON gains `human_verified` (`null` when none was recorded, else `{by, sha, note, valid}` plus `stale` on a stale one).
-
 ```text
 ✗ src/components/Header.tsx changed, PR body has a contract with no "flag"   → merge
 ✓ MERGE_GATE: refuse — user-visible diff, the deployment-verify:v1 contract names no flag
