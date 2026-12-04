@@ -136,13 +136,17 @@ Optional, sibling to `pipeline`. A repo whose own deploy pipeline posts a releas
 | `fail_pattern` | A regex (as a string) that, matching any row, reads the comment as a real problem. Optional: with none, only `ok_pattern` decides |
 | `timeout_minutes` | How long Deliver waits for a matching comment to appear (default: `pipeline.timeout_minutes`, or 20) |
 
-A comment counts only when it is posted after the PR's own `mergedAt` — an older comment, even one by the right author with the right marker, proved an earlier release, not this one.
+A comment counts only when its last edit is posted after the PR's own `mergedAt` — an older comment, even one by the right author with the right marker, proved an earlier release, not this one. A bot that posts once and **edits the same comment in place** as environments finish qualifies too: `deploy_status` reads GitHub's REST per-comment `updated_at`, not just when the comment was first created, so an edit after merge counts the same as a fresh post would.
 No field here names a format specific to this skill: write the exact marker, login, and patterns your own pipeline's comment uses.
 
+`ok_pattern`/`fail_pattern` are matched with plain, unanchored regex `.test()` against each environment row — a substring match, not a whole-row match. **Pick patterns that cannot appear inside their own negation**: `ok_pattern: "Deployed"` also matches the row `"prod: Not Deployed"`, reading a real failure as delivered. Prefer a symbol that never appears inside running prose (`✅`/`❌`) over a bare English word, which a negation can always contain.
+
 ```yaml
-# ✗ Wrong — ok_pattern alone can't tell a real failure from a row it simply doesn't recognize
+# ✗ Wrong — ok_pattern alone can't tell a real failure from a row it simply doesn't recognize, AND
+# "Deployed" as a bare word matches inside "Not Deployed" too
 deploy_status: { comment_marker: "my-deploy-status", author: "github-actions[bot]", ok_pattern: "Deployed" }
-# ✓ Right — a comment with a ❌ or ⚠️ row reads as a problem, not a silent "not delivered yet"
+# ✓ Right — a comment with a ❌ or ⚠️ row reads as a problem, not a silent "not delivered yet", and a
+# symbol-based pattern can never appear inside its own negation the way a text pattern can
 deploy_status: { comment_marker: "my-deploy-status", author: "github-actions[bot]", ok_pattern: "✅", fail_pattern: "❌|⚠️" }
 ```
 
