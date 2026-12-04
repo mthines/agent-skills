@@ -324,6 +324,14 @@ export const DEFAULT_BILLING_AUTH_GLOBS = ["**/payments/**", "**/permissions/**"
 // gate, so a flag cannot contain it. The default stays the conservative "not code" reading for an extension
 // this list does not recognize, same as `classifyMigration`'s "unknown" never guessing additive.
 const CODE_EXT_RE = /\.(mjs|cjs|jsx?|tsx?|py|rb|go|java|kt|kts|rs|php|cs|scala)$/i;
+
+// A matched UI file that is Storybook-only (a `*.stories.*` file, or one under a stories/storybook
+// directory) carries no production UI change — mirrors is-ui-diff.mjs's own `globs: ["**/*.stories.*"]`
+// and `dirs: [… "stories", "storybook"]` defaults rather than re-deriving a different notion of "story
+// file". A size-triggered hold's `gate.ui_lines`/`gate.story_lines` telemetry splits on this so a
+// Storybook-only PR over the line limit is told apart from one that actually grew production UI.
+const STORY_RE = /\.stories\.[^/]+$|(?:^|\/)(?:stories|storybook)\//i;
+
 // Outward side effects (rules/flag-policy.md § The one-way tiers): an email, a webhook, or data written to
 // another service, where the flag-off merge is as safe as any two-way door but the flip itself needs a human
 // to have looked, because a bad rollout here cannot be un-sent. A repo whose own paths do not match this
@@ -516,7 +524,11 @@ export function flagTriggers({ files, matched, stats, policy = DEFAULT_FLAG_POLI
 	const any = (p, globs) => globs.map(globToRegExp).some((re) => re.test(p));
 	const hits = [];
 	const tiers = [];
-	const push = (text, tier) => { hits.push(text); tiers.push(tier); };
+	// Which rule each hit came from (`gate.trigger_kinds` telemetry) — tagged by origin at the point it is
+	// pushed, same reasoning as `tiers` above: reading it back from the rendered English would collide with
+	// an author's own `atelier:one-way` wording.
+	const kinds = [];
+	const push = (text, tier, kind) => { hits.push(text); tiers.push(tier); kinds.push(kind); };
 	// These need only the file list — a path, never a change type or a line count — so they are checked
 	// whether or not `stats` is available below. A migration file is a one-way door regardless of how large
 	// the diff is, and an unknown size must never make a path match it already found disappear: the offline
@@ -526,50 +538,56 @@ export function flagTriggers({ files, matched, stats, policy = DEFAULT_FLAG_POLI
 	// before this PR) but, unlike the tiers below, adds no reversibility escalation of its own — once behind
 	// a flag it reads as whatever the rest of the diff is, same as any ordinary flagged change.
 	if (oneWayMarker) {
-		if (oneWayMarker.tier === "invalid") push(`the atelier:one-way marker names an unknown tier \`${oneWayMarker.suffix}\` (one of flag-contained, outward, irreversible)`, "one-way-irreversible");
-		else if (!oneWayMarker.reason) push("the atelier:one-way marker gives no reason", oneWayMarker.tier);
-		else push(`the PR is marked atelier:one-way${oneWayMarker.suffix ? `:${oneWayMarker.suffix}` : ""}: ${oneWayMarker.reason}`, oneWayMarker.tier);
+		if (oneWayMarker.tier === "invalid") push(`the atelier:one-way marker names an unknown tier \`${oneWayMarker.suffix}\` (one of flag-contained, outward, irreversible)`, "one-way-irreversible", "one_way_marker");
+		else if (!oneWayMarker.reason) push("the atelier:one-way marker gives no reason", oneWayMarker.tier, "one_way_marker");
+		else push(`the PR is marked atelier:one-way${oneWayMarker.suffix ? `:${oneWayMarker.suffix}` : ""}: ${oneWayMarker.reason}`, oneWayMarker.tier, "one_way_marker");
 	}
 	const always = files.filter((p) => any(p, policy.alwaysFlag));
-	if (always.length) push(`${always[0]} is on the repo's always-flag list${always.length > 1 ? ` (+${always.length - 1} more)` : ""}`, "two-way");
+	if (always.length) push(`${always[0]} is on the repo's always-flag list${always.length > 1 ? ` (+${always.length - 1} more)` : ""}`, "two-way", "always_flag");
 	// A billing/auth code path contained entirely behind a declared flag reads as one-way-flag-contained,
 	// same as an additive migration; a migration/data file under the same globs, or any match with no
 	// declared flag, keeps the old always-irreversible reading — CODE_EXT_RE's comment above explains why.
 	const billingAuth = files.filter((p) => any(p, policy.billingAuthGlobs));
 	const billingAuthData = billingAuth.filter((p) => any(p, policy.migrationGlobs) || !CODE_EXT_RE.test(p));
 	const billingAuthCode = billingAuth.filter((p) => !billingAuthData.includes(p));
-	if (billingAuthData.length) push(`${billingAuthData[0]} is billing/auth data, config, or a migration file — irreversible whatever the flag says${billingAuthData.length > 1 ? ` (+${billingAuthData.length - 1} more)` : ""}`, "one-way-irreversible");
-	if (billingAuthCode.length && hasFlag) push(`${billingAuthCode[0]} is an auth, billing, or permissions code path behind a declared flag — flag-contained${billingAuthCode.length > 1 ? ` (+${billingAuthCode.length - 1} more)` : ""}`, "one-way-flag-contained");
-	else if (billingAuthCode.length) push(`${billingAuthCode[0]} is an auth, billing, or permissions path — irreversible with no declared flag${billingAuthCode.length > 1 ? ` (+${billingAuthCode.length - 1} more)` : ""}`, "one-way-irreversible");
+	if (billingAuthData.length) push(`${billingAuthData[0]} is billing/auth data, config, or a migration file — irreversible whatever the flag says${billingAuthData.length > 1 ? ` (+${billingAuthData.length - 1} more)` : ""}`, "one-way-irreversible", "billing_auth");
+	if (billingAuthCode.length && hasFlag) push(`${billingAuthCode[0]} is an auth, billing, or permissions code path behind a declared flag — flag-contained${billingAuthCode.length > 1 ? ` (+${billingAuthCode.length - 1} more)` : ""}`, "one-way-flag-contained", "billing_auth");
+	else if (billingAuthCode.length) push(`${billingAuthCode[0]} is an auth, billing, or permissions path — irreversible with no declared flag${billingAuthCode.length > 1 ? ` (+${billingAuthCode.length - 1} more)` : ""}`, "one-way-irreversible", "billing_auth");
 	const oneWay = files.filter((p) => any(p, policy.oneWayGlobs));
-	if (oneWay.length) push(`${oneWay[0]} is a one-way-door path (schema or API contract) — another service may already have read it${oneWay.length > 1 ? ` (+${oneWay.length - 1} more)` : ""}`, "one-way-irreversible");
+	if (oneWay.length) push(`${oneWay[0]} is a one-way-door path (schema or API contract) — another service may already have read it${oneWay.length > 1 ? ` (+${oneWay.length - 1} more)` : ""}`, "one-way-irreversible", "one_way_door");
 	const outward = files.filter((p) => any(p, policy.outwardGlobs));
-	if (outward.length) push(`${outward[0]} is an outward side effect (email, webhook, or externally persisted data)${outward.length > 1 ? ` (+${outward.length - 1} more)` : ""}`, "one-way-outward");
+	if (outward.length) push(`${outward[0]} is an outward side effect (email, webhook, or externally persisted data)${outward.length > 1 ? ` (+${outward.length - 1} more)` : ""}`, "one-way-outward", "outward");
 	// A migration's content, not just its path, decides the tier (classifyMigration, rules/flag-policy.md §
 	// Migrations, precisely): additive is flag-contained (the user's own concession for a new nullable column
 	// or table); destructive, or content the gate could not read or recognize, is irreversible — never guessed safe.
 	const migrations = files.filter((p) => any(p, policy.migrationGlobs));
 	for (const p of migrations) {
 		const cls = classifyMigration(readMigrationContent(repoDir, p));
-		if (cls === "additive") push(`${p} is an additive migration (a new table, column, or index) — flag-contained, not irreversible`, "one-way-flag-contained");
-		else push(`${p} is a migration${cls === "destructive" ? " with a destructive statement (drop, truncate, delete, or rename)" : " whose content could not be read or classified as additive-only"} — treated as irreversible`, "one-way-irreversible");
+		if (cls === "additive") push(`${p} is an additive migration (a new table, column, or index) — flag-contained, not irreversible`, "one-way-flag-contained", "migration");
+		else push(`${p} is a migration${cls === "destructive" ? " with a destructive statement (drop, truncate, delete, or rename)" : " whose content could not be read or classified as additive-only"} — treated as irreversible`, "one-way-irreversible", "migration");
 	}
 	// Routes, API handlers, and size need the diff's change type and line counts; an unknown one here fails
 	// the rest of the check closed, same as always — but only the rest: a path-only hit above already
-	// stands, whether or not the diff's size is also known.
-	if (!stats || files.some((p) => !stats[p]?.status)) return tagMeta(hits.length ? hits : null, { sizeCount: 0, tiers, authorDeclared: Boolean(oneWayMarker) });
+	// stands, whether or not the diff's size is also known. `uiLines`/`storyLines` stay null here too: with
+	// no stats there is no line count to split.
+	if (!stats || files.some((p) => !stats[p]?.status)) return tagMeta(hits.length ? hits : null, { sizeCount: 0, tiers, kinds, authorDeclared: Boolean(oneWayMarker), uiLines: null, storyLines: null });
 	const routes = files.filter((p) => ["added", "renamed", "copied"].includes(stats[p]?.status) && any(p, policy.routeGlobs));
-	if (routes.length) push(`new route ${routes[0]}${routes.length > 1 ? ` (+${routes.length - 1} more)` : ""}`, "two-way");
+	if (routes.length) push(`new route ${routes[0]}${routes.length > 1 ? ` (+${routes.length - 1} more)` : ""}`, "two-way", "route");
 	// A removed, reshaped, or moved route or API handler is a breaking public-interface change: a plain revert
 	// does not undo it for someone who already has the old URL or already called the old endpoint, the same
 	// "breaking public API/schema change" reasoning as the schema globs above.
-	for (const text of routeChangeTriggers({ files, stats, policy })) push(text, "one-way-irreversible");
+	for (const text of routeChangeTriggers({ files, stats, policy })) push(text, "one-way-irreversible", "route");
 	const sizeHits = [];
+	const sizeKinds = [];
 	const lines = matched.reduce((n, p) => n + stats[p].additions + stats[p].deletions, 0);
-	if (lines > policy.maxUnflaggedLines) sizeHits.push(`${lines} changed UI lines, over the limit of ${policy.maxUnflaggedLines}`);
+	// `gate.ui_lines`/`gate.story_lines` split this same `matched` total by STORY_RE, so a size hold or a
+	// clean pass both carry which part of the diff was Storybook, not just the combined count.
+	const storyLines = matched.filter((p) => STORY_RE.test(p)).reduce((n, p) => n + stats[p].additions + stats[p].deletions, 0);
+	const uiLines = lines - storyLines;
+	if (lines > policy.maxUnflaggedLines) { sizeHits.push(`${lines} changed UI lines, over the limit of ${policy.maxUnflaggedLines}`); sizeKinds.push("size_lines"); }
 	const added = matched.filter((p) => ["added", "copied"].includes(stats[p].status)).length;
-	if (added > policy.maxNewUiFiles) sizeHits.push(`${added} new UI files, over the limit of ${policy.maxNewUiFiles}`);
-	return tagMeta([...hits, ...sizeHits], { sizeCount: sizeHits.length, tiers, authorDeclared: Boolean(oneWayMarker) });
+	if (added > policy.maxNewUiFiles) { sizeHits.push(`${added} new UI files, over the limit of ${policy.maxNewUiFiles}`); sizeKinds.push("size_files"); }
+	return tagMeta([...hits, ...sizeHits], { sizeCount: sizeHits.length, tiers, kinds: [...kinds, ...sizeKinds], authorDeclared: Boolean(oneWayMarker), uiLines, storyLines });
 }
 
 // Is the human-verified signal (`findHumanVerified`) still good at `head`? Valid at the sha it names, or at any
@@ -1050,7 +1068,12 @@ export async function gate({ files, body, surfaceJson, surfaceFile, repoDir = pr
 	// no_flag_class is set only when the no-flag marker is what let the diff through.
 	const passedNoFlag = d.decision === "pass" && ui.isUI && !contract.has && !!noFlag;
 	const humanVerifiedOut = humanVerified && { by: humanVerified.by, sha: humanVerified.sha, note: humanVerified.note || null, valid: humanVerified.valid, ...(humanVerified.valid ? {} : { stale: humanVerified.stale }) };
-	return { ...rest, refused_by: refusedBy, user_visible: ui.isUI, hosted, has_flag_contract: contract.has, flag: contract.flag ?? null, no_flag_class: passedNoFlag ? noFlag.class : null, human_verified: humanVerifiedOut ?? null, flag_triggers: triggers, warning: d.warning ?? null, ui_files: ui.matched, ci: ciOut, threads: threadsOut, proof_required: proofReq, proof: proofOut, door };
+	// Which rules fired (gate.trigger_kinds, e.g. "route,size_lines"), deduped and in first-hit order — read
+	// off flagTriggers()'s own non-enumerable `kinds` tag, never re-derived from the rendered trigger text
+	// (the same reasoning as `tiers`/`splitTriggers` above). `ui_lines`/`story_lines` are the matched-UI-diff
+	// line count this run saw, split by STORY_RE; both null when there were no stats to measure from.
+	const triggerKinds = triggers?.kinds?.length ? [...new Set(triggers.kinds)].join(",") : null;
+	return { ...rest, refused_by: refusedBy, user_visible: ui.isUI, hosted, has_flag_contract: contract.has, flag: contract.flag ?? null, no_flag_class: passedNoFlag ? noFlag.class : null, human_verified: humanVerifiedOut ?? null, flag_triggers: triggers, trigger_kinds: triggerKinds, ui_lines: typeof triggers?.uiLines === "number" ? triggers.uiLines : null, story_lines: typeof triggers?.storyLines === "number" ? triggers.storyLines : null, warning: d.warning ?? null, ui_files: ui.matched, ci: ciOut, threads: threadsOut, proof_required: proofReq, proof: proofOut, door };
 }
 
 async function fromGh(pr, { contractOnly, early = false }) {
@@ -1372,6 +1395,21 @@ async function selfTest() {
 	t("trigger: a new route needs a flag whatever the marker says", r.decision === "refuse" && /a flag is required: new route src\/app\/billing\/page\.tsx/.test(r.reason) && /"flag"/.test(r.how) && !/atelier:no-flag/.test(r.how), JSON.stringify(r));
 	r = await gate({ files: [HDR], body: mark("refactor: split the header"), repoDir: empty, stats: stats({ [HDR]: ["MODIFIED", 120, 60] }) });
 	t("trigger: a diff over the line limit needs a flag", r.decision === "refuse" && /180 changed UI lines, over the limit of 150/.test(r.reason), r.reason);
+	t("gate() surfaces which rule fired and the full UI line count when nothing is Storybook", r.trigger_kinds === "size_lines" && r.ui_lines === 180 && r.story_lines === 0, JSON.stringify(r));
+	const routeAndSize = stats({ "src/app/billing/page.tsx": ["ADDED", 20, 0], [HDR]: ["MODIFIED", 120, 60] });
+	r = await gate({ files: ["src/app/billing/page.tsx", HDR], body: mark("internal: a page plus a big header edit"), repoDir: empty, stats: routeAndSize });
+	t("gate() dedupes and orders trigger_kinds by first hit: route before size_lines", r.decision === "refuse" && r.trigger_kinds === "route,size_lines", JSON.stringify(r));
+	const STORY = "src/components/Header.stories.tsx";
+	const storySplit = stats({ [HDR]: ["MODIFIED", 100, 0], [STORY]: ["MODIFIED", 80, 0] });
+	r = await gate({ files: [HDR, STORY], body: mark("internal: header plus its story"), repoDir: empty, stats: storySplit });
+	t("gate() splits ui_lines from story_lines so a Storybook-heavy diff is not read as all production UI", r.decision === "refuse" && r.trigger_kinds === "size_lines" && r.ui_lines === 100 && r.story_lines === 80, JSON.stringify(r));
+	const storyOnly = stats({ [STORY]: ["ADDED", 200, 0] });
+	r = await gate({ files: [STORY], body: mark("internal: a big new story"), repoDir: empty, stats: storyOnly });
+	t("a Storybook-only diff over the size limit still needs a flag (size is blast-radius, not production-vs-story), but story_lines carries almost all of it", r.decision === "refuse" && r.ui_lines === 0 && r.story_lines === 200, JSON.stringify(r));
+	r = await gate({ files: ["scripts/worker.mjs"], body: "no contract", repoDir: empty, stats: diffStats([{ path: "scripts/worker.mjs", changeType: "MODIFIED", additions: 3, deletions: 1 }]) });
+	t("a non-UI diff with no trigger records no trigger_kinds, and a zero UI/story line split (no matched UI files to measure)", r.decision === "pass" && r.trigger_kinds === null && r.ui_lines === 0 && r.story_lines === 0, JSON.stringify(r));
+	r = await gate({ files: [HDR], body: mark("copy: fix a typo"), repoDir: empty });
+	t("no stats at all: ui_lines/story_lines stay null, not zero — there is nothing to measure from", r.decision === "refuse" && r.ui_lines === null && r.story_lines === null && r.trigger_kinds === null, JSON.stringify(r));
 	const three = stats({ "src/components/A.tsx": ["ADDED", 5, 0], "src/components/B.tsx": ["ADDED", 5, 0], "src/components/C.tsx": ["ADDED", 5, 0] });
 	r = await gate({ files: Object.keys(three), body: mark("internal: extract"), repoDir: empty, stats: three });
 	t("trigger: more than two new UI files needs a flag", r.decision === "refuse" && /3 new UI files, over the limit of 2/.test(r.reason), r.reason);
