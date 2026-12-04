@@ -1549,11 +1549,17 @@ function selfTest() {
     assert(!afterAgg.includes(oldUrl) && afterAgg.includes(newUrl), "a replaced aggregate drops the superseded screenshot's URL from the rendered body, never appends it alongside the new one");
     assert(orphanedAssets(beforeAgg, afterAgg).length === 1 && orphanedAssets(beforeAgg, afterAgg)[0].endsWith("aaaa1111old"), "orphanedAssets finds exactly the URL the replacement dropped");
     assert(orphanedAssets(beforeAgg, beforeAgg).length === 0, "orphanedAssets finds nothing when nothing was dropped");
-    let unpubLogged = "";
-    unpublishOrphaned([oldUrl], (m) => { unpubLogged = m; });
-    assert(/still reachable on GitHub/.test(unpubLogged) && /old\.png/.test(unpubLogged), "unpublishOrphaned names what it could not actually delete when no delete command is configured");
     const prevDel = process.env.AW_MEDIA_DELETE_COMMAND;
     try {
+      // The ambient environment may already export AW_MEDIA_DELETE_COMMAND for real media
+      // publishing (an orb set up for `attach-media` does); the "unconfigured" assertion needs a
+      // guaranteed-unset one, same as every env var the later assertions here already save, set,
+      // and restore — otherwise this self-test both fails outside a blank environment and runs a
+      // real delete command as a side effect of what is supposed to be a safe check.
+      delete process.env.AW_MEDIA_DELETE_COMMAND;
+      let unpubLogged = "";
+      unpublishOrphaned([oldUrl], (m) => { unpubLogged = m; });
+      assert(/still reachable on GitHub/.test(unpubLogged) && /old\.png/.test(unpubLogged), "unpublishOrphaned names what it could not actually delete when no delete command is configured");
       process.env.AW_MEDIA_DELETE_COMMAND = "echo deleting {url} >&2";
       let ran = "";
       unpublishOrphaned([oldUrl], (m) => { ran = m; });
