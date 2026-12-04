@@ -22,6 +22,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { ensureJournal, journalPath } from "./journal.mjs";
 import { isMain, makeTester, parseArgs, skillDir, unresolvedCompanions } from "./lib.mjs";
 import { markPreflight } from "./telemetry.mjs";
 
@@ -565,7 +566,7 @@ async function selfTest() {
 		try {
 			const scriptsDir = join(isolated, "scripts");
 			mkdirSync(scriptsDir, { recursive: true });
-			for (const f of ["lib.mjs", "preflight.mjs", "telemetry.mjs"]) {
+			for (const f of ["lib.mjs", "preflight.mjs", "telemetry.mjs", "journal.mjs"]) {
 				writeFileSync(join(scriptsDir, f), readFileSync(join(dirname(fileURLToPath(import.meta.url)), f)));
 			}
 			let threw = null;
@@ -638,6 +639,9 @@ async function main() {
 		if (a.json) console.log(JSON.stringify({ checks, gaps, accepted }, null, 2));
 		else console.log(table(checks, accepted));
 		console.log(line);
+		// Starts the run's journal (adherence fix plan § 2 and § 3): idempotent, so a resumed run never
+		// resets its own startedAt — state.mjs's existing-PR provenance check depends on that staying fixed.
+		ensureJournal(journalPath());
 		await markPreflight({
 			startNs, status: gaps.length ? "limited" : "ok", gaps, accepted: took,
 			pr: typeof a.pr === "string" ? a.pr : null, model: typeof a.model === "string" ? a.model : null,

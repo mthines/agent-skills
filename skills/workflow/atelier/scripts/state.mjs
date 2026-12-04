@@ -71,6 +71,7 @@ import { ENDINGS, STAGE_TITLE, altText, cardKey, outcomeOf, outcomes, verdict } 
 import { companionDecision, isMain, makeTester, parseArgs, parseDegraded, requiredCompanions } from "./lib.mjs";
 import { isNoCiEvidence, proofCheck, proofRequired, repoSurface, userVisible } from "./merge-gate.mjs";
 import { repoHasCi, repoMatchesPr } from "./preflight.mjs";
+import { ensureJournal, journalPath, markBuilt, provenance as journalProvenance, readJournal } from "./journal.mjs";
 import { markCheckpoint, markCompanions, markDecision, markNext, parseMemory, resolveRunDir } from "./telemetry.mjs";
 
 export const MARKER = "<!-- atelier:v1 -->";
@@ -158,12 +159,21 @@ export function isAwHandback(text) {
 	return typeof text === "string" && text.includes(AW_HANDBACK_MARKER);
 }
 
-export function record(state, { stage, decision, head, reason = "", pr = null, ci = null, threads = null, proof = null, preflight = null, noCi = false, backfill = false, aw = null, at = new Date().toISOString() }) {
+export function record(state, { stage, decision, head, reason = "", pr = null, ci = null, threads = null, proof = null, preflight = null, noCi = false, backfill = false, aw = null, provenance = null, at = new Date().toISOString() }) {
 	if (!RECORDABLE.includes(stage)) throw new Error(`unknown stage ${stage} (want ${RECORDABLE.join("|")})`);
 	if (!DECISIONS.includes(decision)) throw new Error(`unknown decision ${decision} (want ${DECISIONS.join("|")})`);
 	// Every recorded pair has a pre-rendered card (card.mjs ENDINGS); any other would link a missing image.
 	if (!ENDINGS[stage].includes(outcomeOf(decision))) throw new Error(`${stage} cannot be ${decision} (want ${DECISIONS.filter((d) => ENDINGS[stage].includes(outcomeOf(d))).join("|")})`);
 	if (stage === "deliver" && state?.stages?.merge?.decision !== "proceed") throw new Error("deliver needs a merge recorded proceed first");
+	// Closes the "existing PR" loophole (adherence fix plan § 3, cause 3): skipping Build with reason
+	// "existing PR" bypasses aw's hand-back check entirely, and with it every after-Build step. `provenance`
+	// is this run's own journal.mjs verdict (main() computes it, never guessed here) for the exact PR this
+	// record names; BUILT_BY_THIS_RUN or CREATED_DURING_RUN means the PR did not predate this run, so the
+	// skip is dishonest whatever reason text was typed. UNKNOWN (no journal, nothing to compare) and
+	// NOT_THIS_RUN both pass: a journal this run never had the chance to write is not evidence of guilt.
+	if (stage === "build" && decision === "skipped" && !backfill && /existing pr/i.test(reason) && (provenance === "BUILT_BY_THIS_RUN" || provenance === "CREATED_DURING_RUN")) {
+		throw new Error(`Build cannot be skipped as "existing PR": this run's own journal shows ${provenance === "BUILT_BY_THIS_RUN" ? "it built this exact PR" : "this PR was created after this run started"} — that is a completed Build, not a pre-existing one. Record Build proceed from aw's own hand-back (--aw-file), never skipped.`);
+	}
 	// Records can't be skipped or done after the fact (adherence fix plan § 4): Ready needs Build done first,
 	// Merge needs Ready done first — never from this run's own memory of having run the earlier stage, only
 	// from what the comment itself already shows. `--backfill` is exempt: it exists exactly for writing a
@@ -504,6 +514,15 @@ function selfTest() {
 	t("✓ Ready records once Build is skipped (existing PR)", (() => { const s = record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR" }); return record(s, { stage: "ready", decision: "hold", head: "a1", reason: "x" }).stages.ready.decision === "hold"; })());
 	t("✗ Merge cannot be recorded before Ready is done", (() => { const s = record(null, { stage: "build", decision: "proceed", head: "a1", aw: AW_OK }); try { record(s, { stage: "merge", decision: "hold", head: "a1" }); return false; } catch (e) { return /ready has not been recorded done/.test(e.message); } })());
 	t("✓ --backfill is exempt from the ordering check (it exists for exactly this gap)", (() => record(null, { stage: "ready", decision: "hold", head: "a1", reason: "reconstructed", backfill: true }).stages.ready.decision === "hold")());
+	// § 3: the "existing PR" skip loophole — a PR this very run built (or that was created after the run
+	// started) cannot honestly be recorded as having pre-existed it.
+	t("✗ Build skipped \"existing PR\" is refused when this run's journal says it built this exact PR", (() => { try { record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance: "BUILT_BY_THIS_RUN" }); return false; } catch (e) { return /this run's own journal shows it built this exact PR/.test(e.message); } })());
+	t("✗ Build skipped \"existing PR\" is refused when the PR was created during this run", (() => { try { record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance: "CREATED_DURING_RUN" }); return false; } catch (e) { return /this PR was created after this run started/.test(e.message); } })());
+	t("✓ Build skipped \"existing PR\" proceeds on NOT_THIS_RUN (an honest pre-existing PR)", record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance: "NOT_THIS_RUN" }).stages.build.decision === "skipped");
+	t("✓ Build skipped \"existing PR\" proceeds on UNKNOWN (no journal to check against — fails open, never blocks forever)", record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance: "UNKNOWN" }).stages.build.decision === "skipped");
+	t("✓ Build skipped \"existing PR\" proceeds with no provenance passed at all (a caller that never checked)", record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR" }).stages.build.decision === "skipped");
+	t("✓ the provenance check only fires for the exact 'existing PR' skip reason, not any other Build skip", record(null, { stage: "build", decision: "skipped", head: "a1", reason: "some other reason", provenance: "BUILT_BY_THIS_RUN" }).stages.build.decision === "skipped");
+	t("✓ --backfill is exempt from the provenance check too (reconstructing a merge that already happened)", record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance: "BUILT_BY_THIS_RUN", backfill: true }).stages.build.decision === "skipped");
 	t("✗ Build proceed with no aw hand-back is refused (implemented directly, recorded by hand)", (() => { try { record(null, { stage: "build", decision: "proceed", head: "a1" }); return false; } catch (e) { return /aw's own hand-back/.test(e.message) && /--aw-file/.test(e.message); } })());
 	t("✗ Build proceed with unrelated text is still refused — the marker, not just any file, proves aw ran", (() => { try { record(null, { stage: "build", decision: "proceed", head: "a1", aw: "did the work myself, tests pass" }); return false; } catch { return true; } })());
 	t("✓ Build proceed with aw's real hand-back records", record(null, { stage: "build", decision: "proceed", head: "a1", aw: AW_OK }).stages.build.decision === "proceed");
@@ -763,7 +782,24 @@ async function main() {
 				if (!a.pr) throw new Error("Ready proceed needs --pr: state.mjs checks the PR's own verify report live before recording it done");
 				proof = await fetchReadyProof({ pr: a.pr, head: a.head, repoDir: ciDir });
 			}
-			const s = record(parse(readBody(a)), { stage: a.stage, decision: a.decision, head: a.head, reason: a.reason === true ? "" : a.reason || "", pr: a.pr, ci, threads, proof, preflight: typeof a.preflight === "string" ? a.preflight : null, noCi: !!a["no-ci"], backfill: !!a.backfill, aw });
+			// The existing-PR skip loophole (adherence fix plan § 3): read this run's own journal, and
+			// — best effort, never required — the PR's real createdAt, so record() can refuse a skip that
+			// is actually this run's own Build. A gh failure (no --pr, no network, not found) degrades to
+			// no --pr-created-at signal; the journal check alone still applies.
+			let provenance = null;
+			if (a.stage === "build" && a.decision === "skipped" && !a.backfill && /existing pr/i.test(a.reason === true ? "" : a.reason || "")) {
+				const journal = readJournal(journalPath());
+				let createdAt = null;
+				try {
+					if (a.pr) createdAt = JSON.parse(execFileSync("gh", ["pr", "view", String(a.pr), "--json", "createdAt"], { encoding: "utf8" })).createdAt;
+				} catch {} // gh unavailable or the PR is gone — provenance falls back to the journal alone
+				provenance = journalProvenance(journal, { pr: a.pr, prCreatedAt: createdAt });
+			}
+			const s = record(parse(readBody(a)), { stage: a.stage, decision: a.decision, head: a.head, reason: a.reason === true ? "" : a.reason || "", pr: a.pr, ci, threads, proof, preflight: typeof a.preflight === "string" ? a.preflight : null, noCi: !!a["no-ci"], backfill: !!a.backfill, aw, provenance });
+			// Build proceed through aw is the one honest way a PR enters this run's journal: from here on,
+			// a later skip/existing-PR record for this same PR (a different session, a confused resume) is
+			// refused above instead of silently accepted.
+			if (a.stage === "build" && a.decision === "proceed" && !a.backfill && a.pr) markBuilt(journalPath(), a.pr);
 			process.stdout.write(`${render(s)}\n`);
 			// Deliver is display-only in the state; its telemetry is the bus event rules/deliver.md names.
 			if (STAGES.includes(a.stage) && !a.backfill) {
