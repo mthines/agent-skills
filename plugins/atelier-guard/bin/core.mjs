@@ -224,7 +224,25 @@ export function stageOf(command) {
 	return m ? m[1] : null;
 }
 
-export const isGhPrCreate = (command) => /\bgh\s+pr\s+create\b/.test(String(command || ""));
+// `gh pr create`, or the REST equivalent: a POST to the `pulls` collection endpoint (never a
+// specific PR's own path, like `/pulls/41/merge` or `/pulls/41`, which the merge guard and the
+// readMarker lookups already own). `gh api` defaults to GET, but defaults to POST the moment any
+// `-f`/`-F`/`--field`/`--raw-field` body parameter is given (gh's own documented behavior) — exactly
+// how `gh pr create` itself would be built from the REST API, with no `-X`/`--method` needed at all.
+// A pr-reviewer finding on this guard: matching only the CLI subcommand left this symmetric to the
+// pre-existing `/pulls/\d+/merge` gap `classify()` already had to learn to close (dash0hq/dash0#31309) —
+// an agent (or an adversarial prompt) that routes around `gh pr create` via `gh api` would otherwise
+// defeat `prCreateDecision` below, and also stay invisible to `noteBashResult`'s drift tracking,
+// since both read this same function.
+export function isGhPrCreate(command) {
+	const c = String(command || "");
+	if (/\bgh\s+pr\s+create\b/.test(c)) return true;
+	if (!/\bgh\s+api\b/.test(c)) return false;
+	if (!/\brepos\/[\w.-]+\/[\w.-]+\/pulls\b(?!\/)/.test(c)) return false;
+	if (/(-X|--method)[\s=]*["']?post["']?\b/i.test(c)) return true;
+	if (/(-X|--method)[\s=]*["']?(get|put|patch|delete)["']?\b/i.test(c)) return false;
+	return /(^|\s)(-f|-F|--field|--raw-field)[\s=]/.test(c);
+}
 export const isAtelierPrompt = (p) => /^\s*\/atelier(?::atelier)?(\s|$)/.test(String(p || "")) && !/^\s*\/atelier\s+setup\s*$/.test(String(p || ""));
 export const isAtelierSkill = (k) => /^(?:[\w-]+:)?atelier$/.test(String(k || ""));
 // `aw` is the dispatcher Build always delegates to (SKILL.md § Running a request step 3,

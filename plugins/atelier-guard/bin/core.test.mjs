@@ -70,6 +70,15 @@ t("stageOf: a Build record names build", stageOf(`node state.mjs --record --stag
 t("stageOf: a quoted stage still parses", stageOf(`node state.mjs --record --stage "ready" --decision proceed`) === "ready");
 t("stageOf: a non-record command is not a stage", stageOf(`gh pr create --title x`) === null);
 t("isGhPrCreate: matches, gh pr view does not", isGhPrCreate(`gh pr create --title x`) && !isGhPrCreate(`gh pr view ${U}`));
+// The REST bypass a pr-reviewer finding caught: gh api defaults to POST once any -f/-F field is
+// given, so `gh api repos/o/r/pulls -f title=x -f head=branch` creates a PR with no `gh pr create`
+// and no explicit -X/--method at all — the same shape the merge guard already learned to catch
+// for the merge route.
+t("isGhPrCreate: gh api POST to the pulls collection (implied by -f, no -X) is a create", isGhPrCreate(`gh api repos/acme/web/pulls -f title=x -f head=branch -f base=main`));
+t("isGhPrCreate: gh api with an explicit -X POST to pulls is a create", isGhPrCreate(`gh api -X POST repos/acme/web/pulls -f title=x`));
+t("isGhPrCreate: gh api GET on pulls (listing, no body fields) is never a create", !isGhPrCreate(`gh api repos/acme/web/pulls`));
+t("isGhPrCreate: gh api on a specific PR's own path (merge, or just viewing it) is never a create", !isGhPrCreate(`gh api -X PUT repos/acme/web/pulls/41/merge`) && !isGhPrCreate(`gh api repos/acme/web/pulls/41`));
+t("isGhPrCreate: an explicit -X GET on pulls with -f fields present is still never a create", !isGhPrCreate(`gh api -X GET repos/acme/web/pulls -f per_page=100`));
 t("isAtelierPrompt: /atelier <pr> yes, /atelier setup no, other text no", isAtelierPrompt(`/atelier ${U}`) && !isAtelierPrompt("/atelier setup") && !isAtelierPrompt("fix the bug"));
 t("isAtelierSkill: atelier and ns:atelier yes, aw no", isAtelierSkill("atelier") && isAtelierSkill("agent-skills:atelier") && !isAtelierSkill("aw"));
 t("isAwSkill: aw and ns:aw yes, atelier and autonomous-workflow no", isAwSkill("aw") && isAwSkill("agent-skills:aw") && !isAwSkill("atelier") && !isAwSkill("autonomous-workflow"));

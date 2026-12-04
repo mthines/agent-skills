@@ -66,13 +66,29 @@ export function readJournal(path) {
 // Idempotent: a run calls this once at Step 0 (preflight.mjs); a second call in the same run (a
 // resumed session, a retried preflight) must never reset startedAt, or every provenance check
 // below would read the resumed run as starting "now" and miss a PR it built minutes ago.
-export function ensureJournal(path) {
-	const existing = readJournal(path);
-	if (existing) return existing;
+function writeFreshJournal(path) {
 	const j = { v: 1, startedAt: new Date().toISOString(), builtPrs: [] };
 	mkdirSync(join(path, ".."), { recursive: true });
 	writeFileSync(path, `${JSON.stringify(j)}\n`, "utf8");
 	return j;
+}
+
+export function ensureJournal(path) {
+	return readJournal(path) ?? writeFreshJournal(path);
+}
+
+// Starts a brand-new run's journal unconditionally, discarding any journal already on disk.
+// Call this, never ensureJournal, at the start of a genuinely new run (no existing PR to resume —
+// preflight.mjs's own fresh-request path): without it, ensureJournal's idempotence is idempotent
+// *forever* in a long-lived checkout (a dev box, a reused orb) — startedAt stays pinned to the very
+// first /atelier run that checkout ever did, and builtPrs keeps accumulating PRs from every run
+// since, so a later, unrelated run's honest "existing PR" skip can get refused by a stale journal
+// that has nothing to do with it (a pr-reviewer finding on this exact file). A run that resumes an
+// existing PR must NOT call this — resetting there would wipe the very provenance a resumed run
+// after compaction depends on, which is the whole point of this file (adherence fix plan § 2/§ 3,
+// cause 5: the journal, not the agent's memory, is what proves a PR's provenance across compaction).
+export function resetJournal(path) {
+	return writeFreshJournal(path);
 }
 
 export function markBuilt(path, pr) {
@@ -125,6 +141,18 @@ function selfTest() {
 		t("markBuilt is idempotent: the same PR is not added twice", j4.builtPrs.filter((p) => p === U).length === 1);
 		t("a PR this run's own journal built now provenances BUILT_BY_THIS_RUN", provenance(readJournal(path), { pr: U }) === "BUILT_BY_THIS_RUN");
 		t("existsSync sees the file this module just wrote", existsSync(path));
+
+		// The pr-reviewer finding on this exact file: ensureJournal's idempotence is idempotent
+		// FOREVER in a long-lived checkout, so a brand-new, unrelated run that only calls ensureJournal
+		// would inherit the first run's stale startedAt and accumulated builtPrs. resetJournal is what a
+		// fresh request (no PR to resume) must call instead, so this run starts with a clean slate.
+		const beforeReset = readJournal(path);
+		t("setup: before reset, the journal still carries the earlier run's PR and old startedAt", beforeReset.builtPrs.includes(U));
+		const j5 = resetJournal(path);
+		t("resetJournal discards the earlier run's builtPrs entirely", j5.builtPrs.length === 0);
+		t("resetJournal always writes a fresh ISO timestamp", typeof j5.startedAt === "string" && !Number.isNaN(Date.parse(j5.startedAt)));
+		t("after reset, the earlier run's PR no longer provenances BUILT_BY_THIS_RUN (a stale journal can no longer falsely refuse this PR's honest existing-PR skip)", provenance(readJournal(path), { pr: U }) !== "BUILT_BY_THIS_RUN");
+		t("after reset, ensureJournal sees the fresh file and does not reset it again (idempotent from here on, same as before)", ensureJournal(path).startedAt === j5.startedAt);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
