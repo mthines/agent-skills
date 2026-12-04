@@ -1,0 +1,55 @@
+# .agents/aw/merge-gate-bot.yml — review-loop. Committed; no secrets.
+# Present only in a repo where an external approver/review bot acts as a merge gate: a bot that
+# posts its own approve/decline verdict on a PR (as a review, an issue comment, or a check run),
+# separate from ordinary human or AI-reviewer comments. Its absence leaves review-loop entirely
+# unchanged — no new sub-step runs, nothing is read, nothing is posted.
+# Field reference: skills/quality/review-loop/rules/merge-gate-bot.md
+version: 1
+
+# The bot's GitHub login exactly as `.user.login` (REST) or `.author.login` (GraphQL) report it,
+# including a trailing "[bot]" when the account carries one.
+login: ""
+
+approve:
+  # Where the APPROVE verdict is read: review | comment | check
+  source: review
+  # source: review  — the PR review state that means "approved"
+  review_state: APPROVED
+  # source: comment — a substring or /regex/ meaning "approved" in a comment from `login`
+  # contains: "approved this pull request"
+  # source: check   — a check run name; conclusion success or neutral means "approved"
+  # check_name: ""
+
+decline:
+  # Where the DECLINE verdict and its reasoning are read: review | comment | check
+  # The reasoning text must be readable prose (source: review or comment) for review-loop to
+  # route it through the fix pipeline; source: check can detect "declined" but, with no readable
+  # comment or review to point at, review-loop can only report the block, never attempt a fix.
+  source: comment
+  # source: review  — the PR review state that means "declined"
+  # review_state: COMMENTED
+  # source: comment/check — a substring or /regex/ meaning "declined"
+  contains: "did not approve this pull request"
+
+# Any match (substring or /regex/) in the decline body means the request is not something a code
+# change can satisfy — e.g. a protected path that needs a human reviewer, a policy floor no diff
+# can raise, an author-history signal. review-loop stops immediately on a match: zero rounds
+# spent, no fix attempted, "Needs you" names the quoted reason. Leave the list empty only when
+# every decline from this bot is, in principle, something a diff could address.
+human_required:
+  contains:
+    - "requires human review"
+    - "protected path"
+
+re_request:
+  # How review-loop asks the bot to look again after pushing a fix: comment | review-request | workflow-dispatch
+  method: comment
+  # method: comment           — posted as a new issue comment on the PR
+  body: "/review-pr"
+  # method: review-request    — gh pr edit --add-reviewer <login>; needs no other field
+  # method: workflow-dispatch — gh workflow run <file> -f pr=<number>; `workflow` is required
+  # workflow: ""
+
+# 2 or 3. review-loop refuses any other value — this is a bound on the bot round-trip, separate
+# from review-loop's own --cap (the number of full review-loop iterations).
+max_rounds: 2

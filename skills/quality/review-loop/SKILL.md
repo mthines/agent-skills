@@ -5,16 +5,21 @@ description: >
   implement-suggestion --resolve-all → polish simplify until every thread is
   fixed or answered and CI is not red, then a description refresh. With no PR
   reference it runs local mode: branch-reviewer over a local findings file,
-  zero GitHub calls, for an un-pushed branch. Run it at
-  the top level of a session with a dispatch tool; flags --ui (parallel
-  ui-verify lane), --merge (squash on a PASS or WARN approval), --force (re-review a head already reviewed), --no-ci, --no-feedback;
+  zero GitHub calls, for an un-pushed branch. When the repo configures
+  .agents/aw/merge-gate-bot.yml, also reads an external approver/review bot's
+  approve/decline verdict as another feedback source: fixable asks are
+  applied and the review re-requested, bounded rounds, with an immediate
+  human hand-off on a decline code cannot fix; absent the config, unchanged.
+  Run it at the top level of a session with a dispatch tool; flags --ui
+  (parallel ui-verify lane), --merge (squash on a PASS or WARN approval),
+  --force (re-review a head already reviewed), --no-ci, --no-feedback;
   triggers on "/review-loop".
 disable-model-invocation: false
 argument-hint: '[<PR-URL|#n>] [--base <ref>] [--cap N] [--critical] [--no-ci] [--no-feedback] [--no-refresh] [--no-preview-run] [--ui] [--merge] [--force]'
 license: MIT
 metadata:
   author: mthines
-  version: '2.1.0'
+  version: '2.2.0'
   workflow_type: command
   tags:
     - review
@@ -27,6 +32,7 @@ metadata:
     - merge
     - ui-verify
     - local
+    - merge-gate-bot
 ---
 
 # review-loop — Bounded Review-Apply-Resolve Convergence
@@ -38,7 +44,7 @@ Why it is shaped this way: [`references/design-rationale.md`](./references/desig
 
 With no PR reference, the same loop runs locally against `.agent/{branch}/findings.jsonl` with zero GitHub calls: follow [`rules/local-mode.md`](./rules/local-mode.md) instead of the procedure below.
 
-Each iteration runs sub-steps A (`pr-reviewer`), B (`implement-suggestion --resolve-all`), C (`polish simplify`), and D (`ci-auto-fix`); after the loop come Step 1.6 (preview run), Step 2 (description refresh), Step 2.5 (`--merge`), and Step 3 (report).
+Each iteration runs sub-steps A (`pr-reviewer`), B (`implement-suggestion --resolve-all`), C (`polish simplify`), D (`ci-auto-fix`), and, when the repo configures one, E (an external merge-gate bot); after the loop come Step 1.6 (preview run), Step 2 (description refresh), Step 2.5 (`--merge`), and Step 3 (report).
 
 ## Contents
 
@@ -49,6 +55,7 @@ Each iteration runs sub-steps A (`pr-reviewer`), B (`implement-suggestion --reso
 - [Sub-step A — the named dispatch](#sub-step-a--the-named-dispatch) · [the generic route](#sub-step-a--the-generic-route)
 - [Iteration 1 — apply first](#iteration-1--apply-first-when-the-last-review-still-stands)
 - [Sub-step D — CI](#sub-step-d--ci)
+- [Sub-step E — merge-gate bot](./rules/merge-gate-bot.md)
 - [Step 1.6](#step-16-ui-verify-run-report-only-once-on-exit) · [Step 2](#step-2-refresh-the-pr-description-and-linear-note-on-convergence) · [Step 2.5](#step-25-merge-under---merge) · [Step 3](#step-3-report)
 - [Hard rules](#hard-rules)
 
@@ -250,6 +257,10 @@ fi
 
 Under `--ui`, run [`rules/ui-lane.md`](./rules/ui-lane.md) Steps U0 and U1 now, before the loop: author the spec when the PR has none, and pick the lane mechanism.
 
+Check for a merge-gate bot config now, once: `test -f .agents/aw/merge-gate-bot.yml && echo GATE_BOT_CONFIGURED`.
+Present → read [`rules/merge-gate-bot.md`](./rules/merge-gate-bot.md) and load its config before iteration 1; sub-step E then runs every iteration.
+Absent → `GATE_BOT_CONFIG = none` for the whole run; sub-step E never runs and nothing else changes.
+
 The exit-check helper — the count of **unresolved** review threads:
 
 ```bash
@@ -346,9 +357,17 @@ while ITERATION < CAP:
             STOP_REASON = "ci-red"
             break
 
-    # No-progress guard: a ci-auto-fix handoff counts as progress.
+    # Sub-step E: an external merge-gate bot (rules/merge-gate-bot.md), only
+    # when configured. May apply+push a fixable decline (NEW_FINDINGS = true,
+    # same as a ci-auto-fix push) or set GATE_BOT_DONE on a human-required
+    # decline, a round cap, or nothing gate-cleared to apply.
+    gate_bot_applied = 0
+    if GATE_BOT_CONFIG != none:
+        gate_bot_applied = run merge-gate-bot sub-step per rules/merge-gate-bot.md
+
+    # No-progress guard: a ci-auto-fix handoff, or an applied gate-bot round, count as progress.
     if this iteration applied 0, answered 0, dispatched no ci-auto-fix,
-       and unresolved_thread_count() >= unresolved_before:
+       gate_bot_applied == 0, and unresolved_thread_count() >= unresolved_before:
         STOP_REASON = "no-progress"
         break
 
@@ -424,6 +443,11 @@ ci_is_settled():   # the convergence predicate
     CI_STATE == error               → abort, do not converge
 ```
 
+### Sub-step E — merge-gate bot
+
+Only when `GATE_BOT_CONFIG != none`: read [`rules/merge-gate-bot.md`](./rules/merge-gate-bot.md) before the first sub-step E.
+It reads a configured external approver/review bot's verdict on the current head, routes a fixable decline through `implement-suggestion`'s own two-gate validation scoped to the bot's comment, re-requests the review on a push, and hands off to a human at once — zero rounds spent — on a decline code cannot fix or once its round cap is reached.
+
 ### Step 1.6: UI-verify run (report-only, once, on exit)
 
 After the loop exits, read [`rules/preview-run.md`](./rules/preview-run.md) and run it, unless **any** of these holds:
@@ -481,6 +505,7 @@ CI at exit: <green | pending | red (<failing check names>) | error (<verbatim qu
 
 UI verify: <green (<N> specs on <url>) | red (<N> failing on <url>) — review before undrafting | inconclusive (preview not deployed at exit) | inconclusive (no deployment lookup on this access path) | inconclusive (<reason> at exit) | not run (no ui-verify block) | not run (empty ui-verify block) | not run (<reason>) | not run (unrecognised outcome: <verbatim>) | skipped (--no-preview-run) | skipped (--no-feedback) | skipped (ui-verify not available) | replaced by the --ui lane (see UI lane)>
 UI lane: <the rules/ui-lane.md § Report line value | not requested (no --ui)>
+Merge-gate bot: <the rules/merge-gate-bot.md § Report line value | not configured>
 
 PR description: <refreshed | unchanged (no code applied) | skipped (--no-refresh)>
 Linear note: <posted <ticket> | no ticket linked | Linear MCP unavailable | skipped>
@@ -502,9 +527,10 @@ Never describe a run that stopped with CI red, or that skipped, as converged; a 
 - **Never review in this context.** Sub-step A is always a dispatch: `pr-reviewer` by name, a `general` sub-agent reading the bundle under Agent0, or a `general` sub-agent given `agents/pr-reviewer.md`'s resolved path on the generic route. A refusing reply is `reviewer-refused`, never a clean pass.
 - **Never write to GitHub directly, except the Step 2 description refresh.** `pr-reviewer` posts reviews and `implement-suggestion` resolves threads.
 - **Never undraft the PR — except under `--merge`**, where Step 2.5 undrafts only after every merge gate passed.
-- **`--merge` merges only on a clean approval.** `STOP_REASON == "all-threads-resolved"`, zero open threads, a `PASS` or `WARN` verdict (never `FAIL`), and green CI. The final verdict is the post-refresh re-review's when Step 2 changed the body after a non-`PASS` review. Squash only, never `--admin` or `--force`.
+- **`--merge` merges only on a clean approval.** `STOP_REASON == "all-threads-resolved"`, zero open threads, a `PASS` or `WARN` verdict (never `FAIL`), green CI, and — when a merge-gate bot is configured — it is not sitting on `needs-human` or `declined-no-fix` ([`rules/merge-gate-bot.md` § Convergence and `--merge`](./rules/merge-gate-bot.md#convergence-and---merge)). The final verdict is the post-refresh re-review's when Step 2 changed the body after a non-`PASS` review. Squash only, never `--admin` or `--force`.
 - **One `implement-suggestion` per iteration, no `--watch`.**
 - **Iteration 1 skips the review only when the last review still stands.** All five apply-first conditions must hold and any failed read fails the check; `NEW_FINDINGS` is `true` on the skip, so convergence and `--merge` always follow a review pass.
 - **The cap is a hard limit.**
 - **Never fix CI in this context, and never carry CI watch state.** Sub-step D reads check state statelessly, writes nothing for another phase to inherit, and counts `CI_HANDOFFS` inside this run only.
 - **Under `--ui`, the lane is part of convergence and only reports.** It posts threads and never commits; at most `UI_CAP = 3` lane runs, one in flight; an `inconclusive` or `NOT RUN` lane never blocks.
+- **A merge-gate bot is config-driven and never built as a separate mechanism.** Absent `.agents/aw/merge-gate-bot.yml`, sub-step E does not run and nothing else in this skill changes. Present, a fixable decline is validated by the same two-gate pipeline as every other comment — never applied solely to earn the bot's approval — and the extra rounds are capped at the configured 2 or 3, separate from `CAP`. A decline the config marks as not code-fixable, or one with nothing a gate cleared, hands off to a human at once; it never loops.
