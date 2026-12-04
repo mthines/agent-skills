@@ -4,6 +4,10 @@
 // The comment starts with `<!-- atelier:v1 -->`, shows the status card (card.mjs) and a readable summary,
 // and carries the machine state on one hidden line `<!-- atelier:v1:state {json} -->`.
 //
+//   node state.mjs --init   --pr <url>                        prints the placeholder comment body (no stage recorded yet):
+//                                                              upsert this right after the PR opens, before Build's checklist,
+//                                                              so the comment never goes up for the first time late (adherence
+//                                                              fix plan § 4)
 //   node state.mjs --next   --head <sha> [--body-file <f>]   prints the stage to run: build|ready|merge|stop
 //   node state.mjs --record --stage <s> --decision <d> --head <sha> [--reason <r>] [--pr <n>] [--body-file <f>]
 //                  --stage deliver records Deliver's result for the comment only; --next never reads it
@@ -160,6 +164,17 @@ export function record(state, { stage, decision, head, reason = "", pr = null, c
 	// Every recorded pair has a pre-rendered card (card.mjs ENDINGS); any other would link a missing image.
 	if (!ENDINGS[stage].includes(outcomeOf(decision))) throw new Error(`${stage} cannot be ${decision} (want ${DECISIONS.filter((d) => ENDINGS[stage].includes(outcomeOf(d))).join("|")})`);
 	if (stage === "deliver" && state?.stages?.merge?.decision !== "proceed") throw new Error("deliver needs a merge recorded proceed first");
+	// Records can't be skipped or done after the fact (adherence fix plan § 4): Ready needs Build done first,
+	// Merge needs Ready done first — never from this run's own memory of having run the earlier stage, only
+	// from what the comment itself already shows. `--backfill` is exempt: it exists exactly for writing a
+	// stage the run did but never recorded, so by definition the earlier stage may not be in the comment either.
+	if (!backfill && STAGES.includes(stage) && stage !== "build") {
+		const prevStage = STAGES[STAGES.indexOf(stage) - 1];
+		const prev = state?.stages?.[prevStage];
+		if (!prev || !DONE.has(prev.decision)) {
+			throw new Error(`cannot record ${stage} ${decision}: ${prevStage} has not been recorded done on this comment yet (got ${prev ? prev.decision : "nothing"}) — run node state.mjs --next first and do the stage it names, or --record --backfill if ${stage} already ran and only the record was skipped`);
+		}
+	}
 	// A Build the session implemented by hand (reading the diff itself, editing files, running tests) and then
 	// recorded proceed is not a completed Build: the stage is "delegate to aw", so proceed needs aw's own
 	// hand-back text, never a summary of what was done directly (the dash0hq/dash0#31309 failure).
@@ -477,6 +492,18 @@ function selfTest() {
 	t("no state starts at build", next(null, "a1") === "build");
 	t("a body without the marker has no state", parse("hello") === null);
 	t("a marker with a bad version has no state", parse(`${MARKER}\n<!-- atelier:v1:state {"v":2,"stages":{}} -->`) === null);
+	t("render(empty stages) is the --init placeholder: Build pending, no action box, 'Starting' headline", (() => {
+		const body = render({ v: 1, pr: null, stages: {} });
+		return /Starting/.test(body) && !/\[!WARNING\]/.test(body) && body.includes(MARKER);
+	})());
+	// § 4: a stage can't be recorded before the one before it is done on this very comment — not from the
+	// run's own memory of having run it, only from what the comment already shows (adherence fix plan).
+	t("✗ Ready cannot be recorded on a comment with no Build entry yet", (() => { try { record(null, { stage: "ready", decision: "hold", head: "a1" }); return false; } catch (e) { return /build has not been recorded done/.test(e.message); } })());
+	t("✗ Ready cannot be recorded while Build is only hold (not done)", (() => { const s = record(null, { stage: "build", decision: "hold", head: "a1", reason: "x" }); try { record(s, { stage: "ready", decision: "hold", head: "a1" }); return false; } catch (e) { return /build has not been recorded done/.test(e.message); } })());
+	t("✓ Ready records once Build is proceed", (() => { const s = record(null, { stage: "build", decision: "proceed", head: "a1", aw: AW_OK }); return record(s, { stage: "ready", decision: "hold", head: "a1", reason: "x" }).stages.ready.decision === "hold"; })());
+	t("✓ Ready records once Build is skipped (existing PR)", (() => { const s = record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR" }); return record(s, { stage: "ready", decision: "hold", head: "a1", reason: "x" }).stages.ready.decision === "hold"; })());
+	t("✗ Merge cannot be recorded before Ready is done", (() => { const s = record(null, { stage: "build", decision: "proceed", head: "a1", aw: AW_OK }); try { record(s, { stage: "merge", decision: "hold", head: "a1" }); return false; } catch (e) { return /ready has not been recorded done/.test(e.message); } })());
+	t("✓ --backfill is exempt from the ordering check (it exists for exactly this gap)", (() => record(null, { stage: "ready", decision: "hold", head: "a1", reason: "reconstructed", backfill: true }).stages.ready.decision === "hold")());
 	t("✗ Build proceed with no aw hand-back is refused (implemented directly, recorded by hand)", (() => { try { record(null, { stage: "build", decision: "proceed", head: "a1" }); return false; } catch (e) { return /aw's own hand-back/.test(e.message) && /--aw-file/.test(e.message); } })());
 	t("✗ Build proceed with unrelated text is still refused — the marker, not just any file, proves aw ran", (() => { try { record(null, { stage: "build", decision: "proceed", head: "a1", aw: "did the work myself, tests pass" }); return false; } catch { return true; } })());
 	t("✓ Build proceed with aw's real hand-back records", record(null, { stage: "build", decision: "proceed", head: "a1", aw: AW_OK }).stages.build.decision === "proceed");
@@ -682,7 +709,11 @@ async function main() {
 	const a = parseArgs(process.argv.slice(2));
 	if (a["self-test"]) process.exit(selfTest());
 	try {
-		if (a.fetch) {
+		if (a.init) {
+			// The placeholder card (adherence fix plan § 4): posted the instant a PR exists, before Build's
+			// after-Build checklist even starts, so the comment is never created 900 messages into a run.
+			process.stdout.write(`${render({ v: 1, pr: typeof a.pr === "string" ? a.pr : null, stages: {} })}\n`);
+		} else if (a.fetch) {
 			const c = findComment(a.pr);
 			process.stdout.write(c ? c.body : "");
 		} else if (a.upsert) upsert(a.pr, a["body-file"]);
@@ -749,7 +780,7 @@ async function main() {
 			const prior = parse(readBody(a));
 			const s = a.clear ? clearHumanVerified(prior) : recordHumanVerified(prior, { by: a.by, head: a.head, note: typeof a.note === "string" ? a.note : "" });
 			process.stdout.write(`${render(s)}\n`);
-		} else throw new Error("pass one of --next, --record, --companions, --checkpoint, --resume-step, --human-verified, --parse, --fetch, --upsert, --self-test");
+		} else throw new Error("pass one of --init, --next, --record, --companions, --checkpoint, --resume-step, --human-verified, --parse, --fetch, --upsert, --self-test");
 	} catch (e) {
 		console.error(`state: ${e.message}`);
 		process.exit(2);
