@@ -1342,6 +1342,17 @@ const renderReport = (payload) => {
   }
 }
 
+// ── G135: atelier/SKILL.md is read whole on every /atelier invocation; Amp truncates a 50k-char tool
+// result, and the cut fell in the middle of the stage procedures in every truncated run analysed for
+// the adherence fix plan — the model never saw the part it dropped. SKILL.md is now a short driver;
+// the detail lives in rules/*.md, loaded only when that stage needs it. ──
+{
+  const atelierSkill = read("skills/workflow/atelier/SKILL.md");
+  const MAX_ATELIER_SKILL = 20000;   // well under Amp's 50k tool-result truncation limit, with headroom
+  s.check(`G135 atelier/SKILL.md stays under ${MAX_ATELIER_SKILL} chars (was truncated at 66k before the split)`,
+    atelierSkill.length < MAX_ATELIER_SKILL, `${atelierSkill.length} chars`);
+}
+
 // ── G82: pr-reviewer.md is read on every review; a ratchet stops it regrowing ──
 {
   const txt = read("agents/pr-reviewer.md");

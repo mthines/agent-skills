@@ -20,7 +20,7 @@ A `human_verified` object (`by`, `sha`, `note`, `at`) is stored at the top level
 A Build `hold` for companions that did not run carries reason `skipped: <names>`, which `state.mjs --companions` prints.
 A Ready `proceed` recorded with `--no-ci` stores `ci.no_ci: true` on `no checks reported` evidence; `--record` exits 2 when the repo (cwd, or `--repo-dir`) has a workflow on pull_request or push, or, with `--pr`, when that directory's `origin` is not the PR's repo, and `--next` accepts the entry as Ready evidence only with that flag.
 
-A stage entry written with `--backfill` carries `backfilled: true`: Run details shows it as *reconstructed after the fact*, telemetry skips it, and `merge-gate.mjs` does not count a backfilled Ready as the live record (SKILL.md, *Recording after the fact*).
+A stage entry written with `--backfill` carries `backfilled: true`: Run details shows it as *reconstructed after the fact*, telemetry skips it, and `merge-gate.mjs` does not count a backfilled Ready as the live record (rules/stages.md, *Recording after the fact*).
 `merge-gate.mjs --pr` reads the PR's atelier comment and refuses (`refused_by: state`) unless its Ready entry is a live `proceed` on the head the gate judges; offline modes skip that check.
 
 ```text
@@ -69,7 +69,7 @@ A change to `card.mjs` or `mascot.mjs` re-renders the cards (`render-cards.mjs`,
 
 ## Checklist
 
-The after-Build checklist (SKILL.md § After Build returns) runs before Build is recorded, so it has no comment to live in; `state.mjs --checkpoint` writes it to `<run dir>/checklist/<owner>-<repo>-<n>.json`, beside the telemetry ledger.
+The after-Build checklist (rules/build.md § After Build returns) runs before Build is recorded, so it has no comment to live in; `state.mjs --checkpoint` writes it to `<run dir>/checklist/<owner>-<repo>-<n>.json`, beside the telemetry ledger.
 Steps run in order: `companions` (stores aw's hand-back, holds across heads), `sentinel`, and `early-gate` (each holds only for the head it ran on).
 `state.mjs --resume-step --pr <url> --head <sha>` prints `RESUME: none` (no checkpoint), the first step not done, or `record` (every step done on this head); `--aw-out <f>` writes the stored hand-back back out.
 

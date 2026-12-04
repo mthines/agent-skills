@@ -1,0 +1,71 @@
+---
+title: Build — the after-Build checklist (hand-back, companions, sentinel, early gate, record)
+impact: HIGH
+tags: [atelier, build, aw, companions, sentinel, early-gate]
+---
+
+# After Build returns
+
+`aw` can run for hours in this context; do these in order before anything else, and re-read this section when unsure where the run is:
+
+Checkpoint each of steps 2–4 the moment it passes, so a run that dies here resumes at the next step instead of rebuilding (`--resume-step`, [Step 0](./step0.md) item 7):
+
+```bash
+node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/state.mjs" --checkpoint --pr <pr-url> --step <companions|sentinel|early-gate> --head <sha> [--aw-file aw.txt]   # companions stores aw.txt
+```
+
+```text
+✗ session ends after the sentinel → /atelier <pr-url> → Build skipped (existing PR) → the early gate never ran
+✓ session ends after the sentinel → /atelier <pr-url> → RESUME: early-gate → run step 4, then record
+```
+
+1. **Hand-back.** Find aw's terminal block, the hand-back marker `AW RUN COMPLETE`.
+   Take the PR URL from the block's `Delivered:` line, or from the one-line form Micro and Lite may print (`AW RUN COMPLETE — Lite, PR <url>, …`).
+   No block, or no PR URL in either form → Build `failed`, reason = its `Needs you:` line (or `no AW RUN COMPLETE block`); bind `PR` and its head sha otherwise.
+2. **Companions.** Save aw's hand-back block to `aw.txt`, run the early gate once (step 4 judges the same output and exit code), then check the companions:
+
+   ```bash
+   A="${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts"
+   node "$A/merge-gate.mjs" --pr <pr-url> --early > gate.json; echo $? > gate.exit
+   node "$A/state.mjs" --companions --aw-file aw.txt [--accept-skip <the user's names>]
+   ```
+
+   `COMPANIONS: proceed` → checkpoint `companions` (with `--aw-file aw.txt`) and continue; `COMPANIONS: hold — skipped: <names>` → Build `hold` with that reason, and `Needs you: run <names> on <pr-url>, or re-run /atelier <pr-url> --accept-skip <names>`.
+   Required: `review-loop` and `create-pr` on every tier, plus `quality-pass` on Lite and Full, plus `aw-verify` on every Lite or Full diff (the run `verify-env.mjs --tier` names: the local stack, the preview, or checks only).
+
+   ```text
+   ✗ Degraded: review-loop skipped (context budget) → Build proceed     # an unreviewed PR walks to the merge
+   ✓ Degraded: review-loop skipped (context budget) → Build hold "skipped: review-loop"
+   ```
+
+3. **Sentinel.** In the PR branch's worktree (`git worktree list` names it), when `.agent/<branch>/checks.yaml` exists (Full tier), run the checks fresh; Micro and Lite have none: checkpoint `sentinel` and skip this:
+
+   ```bash
+   AW_SKILL_DIR="${AW_SKILL_DIR:-$HOME/.claude/skills/autonomous-workflow}"
+   D=".agent/$(git branch --show-current)"
+   node "$AW_SKILL_DIR/scripts/run-checks.mjs" "$D/checks.yaml" --no-write | tail -1    # the sentinel
+   node "$AW_SKILL_DIR/scripts/run-checks.mjs" "$D/checks.yaml" --statuses              # each check's stored status
+   ```
+
+   | Sentinel | Build |
+   | --- | --- |
+   | `CHECKS M/M PASS` | checkpoint `sentinel`; continue |
+   | `CHECKS p/M FAIL: <ids>`, every listed id `unsatisfiable` in `--statuses` | continue; carry each id into the final `Needs you:` (`AC-4 unsatisfiable: <why>`) and into the Build reason |
+   | any other `FAIL` | `failed`, reason = the sentinel line |
+
+4. **Early gate.** Judge step 2's `merge-gate.mjs --early` result: the contract, and a verify report in its template shape; not CI (a fresh draft has none yet) and not `--proven` (Ready decides the verdict on its final head).
+   On a resumed Build, or when the head moved since step 2, run that gate command again first.
+   Exit 0 → checkpoint `early-gate`; continue.
+   Exit 1 with `refused_by` = `proof` → the report is missing now, not first at Merge: run `Skill("aw-verify", "run checks <pr-url>")` (or `run preview <pr-url>` when the JSON's `user_visible` is true) once, then the gate again; a second proof refusal → Build `failed`, reason `proof: <the first problem>`.
+   Exit 1 with `refused_by` = `contract` → send Build back once, for that fix only: `Skill("aw", "<pr-url>: make the merge gate pass — <MERGE_GATE line> <the gate's how-to lines> <build suffix>")` (one paragraph each), then run the gate again; a second exit 1 → Build `refuse`, reason = the `MERGE_GATE:` line.
+   Exit 2 → Build `failed`, reason = its stderr.
+
+   ```text
+   ✗ early gate --contract-only passes a PR with no verify report → 5 h later, Ready fails "no intent region"
+   ✓ early gate --early → refused_by proof → aw-verify run checks <pr> → gate passes → Ready
+   ```
+5. **Record** Build `proceed` (or the decision above) on the PR, passing `--preflight "<PREFLIGHT line>"`, write the bus event with this gate JSON's `user_visible` and `has_flag_contract`, then run Ready.
+
+A resumed `build` on a PR that exists (the state comment shows Build `refuse` or `failed` after a PR URL was bound) skips `aw` and starts at step 4, so a contract a human added is gated, not rebuilt.
+A resumed Build `hold` whose reason starts `skipped:` continues at step 3 only when the user's `--accept-skip` names every listed companion (reason `accepted skip: <names> (user)`); otherwise it records the same hold again.
+

@@ -21,7 +21,7 @@ It is off everywhere until a repo commits `.agents/aw/orb-preview.yml`, and it i
 
 ## When it runs
 
-Run it once at the start of [Ready](../SKILL.md#stages), before `prepare`, from the target repo's checkout:
+Run it once at the start of [Ready](./ready.md), before `prepare`, from the target repo's checkout:
 
 ```bash
 node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/orb-preview.mjs" --pr <pr-url> --base origin/<base-branch>
@@ -112,7 +112,7 @@ Splicing keeps everything else in the body untouched, the same contract `verify-
 
 ## Should this feed `aw-verify`?
 
-[dash0hq/dash0#31335](https://github.com/dash0hq/dash0/pull/31335) hit `LOGIN: no-hook` on a backend-only PR: the PR's Vercel preview needed a Dash0 SSO session `aw-verify`'s login hook had no way to establish, so [Proof](../SKILL.md#proof) could not run a browser check at all.
+[dash0hq/dash0#31335](https://github.com/dash0hq/dash0/pull/31335) hit `LOGIN: no-hook` on a backend-only PR: the PR's Vercel preview needed a Dash0 SSO session `aw-verify`'s login hook had no way to establish, so [Proof](./ready.md#proof) could not run a browser check at all.
 An orb preview is already signed in to nothing that needs signing in to — it is a process this same session started, reachable at a portal URL the orb itself serves — so it is a real fix for that class of failure, not a workaround.
 
 It is not wired in by this change, on purpose: `environments.yml`'s `preview.url` resolves through `aw-verify`'s own config contract (`rules/config.md`), and a second producer of that URL belongs to that skill's schema, not atelier's.

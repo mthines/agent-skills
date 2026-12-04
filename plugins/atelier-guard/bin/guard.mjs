@@ -29,6 +29,7 @@ import {
 	extractOutputText,
 	isAtelierPrompt,
 	isAtelierSkill,
+	isAwSkill,
 	isGhPrCreate,
 	isRealGateCall,
 	lookupCi,
@@ -37,6 +38,8 @@ import {
 	noteBashCall,
 	noteBashResult,
 	noteGateResult,
+	noteSkillCall,
+	prCreateDecision,
 	prFromPrompt,
 	prTarget,
 	readMarker,
@@ -62,7 +65,12 @@ export async function handle(event, input, { dir = markerDir(), threads = lookup
 
 	if (event === "PreToolUse") {
 		if (input.tool_name === "Skill") {
-			if (isAtelierSkill(input.tool_input?.skill)) startSession(dir, id, prFromPrompt(input.tool_input?.args));
+			const skill = input.tool_input?.skill;
+			if (isAtelierSkill(skill)) startSession(dir, id, prFromPrompt(input.tool_input?.args));
+			else if (isAwSkill(skill)) {
+				const marker = readMarker(dir, id);
+				if (marker) writeMarker(dir, id, noteSkillCall(marker, skill));
+			}
 			return null;
 		}
 		if (input.tool_name !== "Bash") return null;
@@ -71,6 +79,10 @@ export async function handle(event, input, { dir = markerDir(), threads = lookup
 		const command = input.tool_input?.command;
 		marker = noteBashCall(marker, command);
 		writeMarker(dir, id, marker);
+		if (isGhPrCreate(command)) {
+			const denied = prCreateDecision(marker);
+			if (denied) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: denied.reason } };
+		}
 		const pr = prTarget(command) ?? marker.pr;
 		const th = classify(command) ? await threads(pr) : null;
 		const denied = bashDecision({ command, threads: th, marker });
@@ -190,7 +202,16 @@ async function selfTest() {
 	await handle("PreToolUse", { session_id: "s4", tool_name: "Skill", tool_input: { skill: "atelier", args: U } }, opts);
 	await handle("PreToolUse", { session_id: "s5", tool_name: "Skill", tool_input: { skill: "aw", args: U } }, opts);
 	t("the Skill tool starting atelier marks the session", denied(await bash("s4", `gh pr merge ${U}`)));
-	t("another skill does not", (await bash("s5", `gh pr merge ${U}`)) === null);
+	t("another skill does not, with no atelier session to attach aw's delegation to", (await bash("s5", `gh pr merge ${U}`)) === null);
+
+	// gh pr create: denied before aw ever ran in this session (hand-building, adherence fix plan § 3),
+	// allowed once aw's own Skill call was observed (create-pr's normal path, inside aw's delegation).
+	await handle("UserPromptSubmit", { session_id: "s14", prompt: "/atelier add a dark-mode toggle" }, opts);
+	const handBuilt = await bash("s14", `gh pr create --title x --body y`);
+	t("gh pr create before aw ran in this session is denied, naming the delegation rule", denied(handBuilt) && /Build delegates to aw/.test(handBuilt.hookSpecificOutput.permissionDecisionReason), JSON.stringify(handBuilt));
+	await handle("PreToolUse", { session_id: "s14", tool_name: "Skill", tool_input: { skill: "aw", args: "add a dark-mode toggle" } }, opts);
+	t("once aw's own Skill call is observed, gh pr create (create-pr's step, inside that delegation) is allowed", (await bash("s14", `gh pr create --title x --body y`)) === null);
+	t("a later gh pr merge in the same session is unaffected by the gh-pr-create check (still judged by bashDecision alone)", denied(await bash("s14", `gh pr merge ${U}`)));
 
 	// Once the gate has passed, a threads-lookup failure (not the gate, which is a local, recorded fact,
 	// never a live lookup) still fails open: the gate check is deterministic and never the thing retried here.

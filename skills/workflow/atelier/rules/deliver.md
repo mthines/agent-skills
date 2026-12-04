@@ -105,7 +105,7 @@ The lane exists because the pipeline broke after review, so the fix gets its own
 
 2. Fix lane: a new branch from the updated default branch, `Skill("aw", "fix the default-branch pipeline failure of <pr-url>: <failing job and step, log excerpt> <build suffix>")`, which opens its own PR.
    After a `revert-first` revert, the default branch no longer holds the change, so the request reads `re-apply the change <pr-url> reverted in <revert PR url>, with a fix for <failing job and step, log excerpt> <build suffix>`.
-   Take that PR through Ready and Merge with the same gates as the first one (`prepare`, `ci-ran.mjs`, the Ready [proof](../SKILL.md#proof) step, `merge-gate.mjs`); then run `pipeline.mjs` against the fix PR.
+   Take that PR through Ready and Merge with the same gates as the first one (`prepare`, `ci-ran.mjs`, the Ready [proof](./ready.md#proof) step, `merge-gate.mjs`); then run `pipeline.mjs` against the fix PR.
 3. A second red result goes to the [revert lane](#revert-lane), as [Order](#order) says; there is no second fix round.
 
 ## Order
@@ -190,3 +190,48 @@ After a refused or held merge, record nothing for Deliver; the comment already s
 ✗ merge refused → state.mjs --record --stage deliver --decision skipped   # exit 2: deliver needs a merge recorded proceed first
 ✓ merged, --no-deliver → state.mjs --record --stage deliver --decision skipped --head <merge sha> --reason "--no-deliver"
 ```
+
+## After the merge
+
+Only once the PR state is `MERGED`, score the quality findings per autonomous-workflow's `rules/finding-outcomes.md` § When it runs, before any worktree is removed:
+When `.agents/aw/improve.yml` has `atelier_hook: true`, Deliver also runs [Improve](#improve) once Verify has settled; with no file, or `atelier_hook` false or unset, nothing about it appears.
+
+```bash
+AW_SKILL_DIR="${AW_SKILL_DIR:-$HOME/.claude/skills/autonomous-workflow}"
+F="<the PR branch's worktree>/.agent/<head-branch>/quality-findings.jsonl"
+HEAD_SHA=$(gh pr view <pr-url> --json headRefOid -q .headRefOid)
+OPENED_SHA=$(gh pr view <pr-url> --json createdAt,commits \
+  -q '.createdAt as $c | [.commits[] | select(.committedDate <= $c)] | last | .oid')
+git fetch -q origin "pull/<n>/head"
+if [ -z "$OPENED_SHA" ] || [ "$OPENED_SHA" = null ]; then
+  echo "Degraded: quality finding outcomes — not recorded (opening head not found: PR rebased)"
+elif test -s "$F"; then
+  node "$AW_SKILL_DIR/scripts/finding-outcomes.mjs" --record --findings "$F" \
+    --since "$OPENED_SHA" --later "$HEAD_SHA" --repo <owner/repo> --pr <n> --model "<your model id>"
+fi
+```
+
+1. No worktree for the branch, or no findings file → skip it and print nothing.
+2. Exit 2, or no LoreKit → `Degraded: quality finding outcomes — not recorded (<stderr or lorekit unreachable>)`; the merge decision stands.
+3. Never run it on a merge that did not happen: a refused or held merge scores nothing.
+
+This skill still runs unless `--no-deliver`: the merge is not the end while the default-branch pipeline is red, or while the deploy of a no-flag change is unverified ([Verify](#verify)).
+Under `--no-deliver`, still record Deliver `skipped` (reason `--no-deliver`) on a merged PR, so the comment does not stay on "Next: Deliver checks…".
+Record Deliver's result on the state comment with `--record --stage deliver` (same command as [Stages](./stages.md) step 1, `--head` the merge commit): `proceed` for green (and verified, when Verify ran), `hold` while a fix PR is open or the verify is still running, `failed` for red, reverted, or a failed verify, `skipped` with its reason.
+It is display-only: `--next` stops at the merge, so Deliver also reports through a `bus` event and the terminal contract's `Deliver:` line.
+
+## Needs you after the merge
+
+
+Atelier never flips a flag: Deliver runs `deployment-verify` only for a contract with no flag ([Verify](#verify)), and a flag rollout stays with a human.
+After a merge, put the next human step under `Needs you:`, from the first row that matches:
+
+| The merged PR | `Needs you:` |
+| --- | --- |
+| has a contract whose provider `release.yml` declares `rollout: pr` | `open a follow-up PR that only flips <flag> in <the provider's flip>, with a contract that has no flag, then run /deployment-verify <flip-pr> to measure it before/after` |
+| has a contract whose flag provider `release.yml` declares | `run /deployment-verify <pr> to roll <flag> out; when release.yml sets hold_after, the rollout waits there for /deployment-verify approve <pr> (tick.mjs --approve) or override <pr> (--override)` |
+| has a contract the gate passed with the no-provider warning | `flip <flag> on by hand — deployment-verify cannot step it here (no provider)` |
+| Deliver's verify ended `hold` or `failed` | the `VERIFY:` line and what [Verify](#verify) puts under `Needs you:` for it |
+| has an `atelier:no-flag` marker (a user-visible diff the gate passed with no flag) | `nothing — no rollout (<class>); verified <outcome>` after Verify passed, or `nothing — no rollout (<class>); no deploy verify runs here` when the gate passed it with that warning |
+| has no user-visible diff | `nothing — not user-visible`, or `nothing — verified <outcome>` after Verify passed |
+

@@ -41,7 +41,7 @@ All three stay model-invocable via `Skill()` when `disable-model-invocation: fal
 
 - `autonomous-workflow` (`/`) — phase machinery behind `aw`; `plan.md` is a six-heading brief gated on `run-checks.mjs` printing `CHECKS M/M PASS`, ending in a paste-ready `/goal`. `aw` (`auto`) is the sole entry and owns tiers. Design: [`CLAUDE.md`](./skills/workflow/autonomous-workflow/CLAUDE.md)
 - `aw-create-plan` (`Skill()`) — writes the `plan.md` brief (Task, Requirements, Guardrails, Definition of Done, Turn Cap, File Changes) + sealed `checks.yaml`. `aw-create-walkthrough` (`Skill()`) — writes `walkthrough.md`, led by a one-page review summary
-- `atelier` (`/`) — sequences `aw` → `prepare` → `prepare --merge`, checks `main`'s CI, verifies the deploy; opt-in `orb-preview` links a live Amp-orb backend preview on Ready; `review <pr>` reviews and verifies, never merges; `merge-gate.mjs` tiers reversibility (one-way/two-way door); resumable
+- `atelier` (`/`) — sequences `aw` → `prepare` → `prepare --merge`, checks `main`'s CI, verifies the deploy; opt-in `orb-preview` links a live Amp-orb backend preview on Ready; `review <pr>` reviews and verifies, never merges; `merge-gate.mjs` tiers a one-way door flag-contained, outward, or irreversible (two-way: `atelier:no-flag`); resumable
 - `improve` (`/`) — telemetry-driven improvement loop: `discover` writes hypotheses with a baseline to a LoreKit bus, a human approves, `atelier` ships, `verify` judges the deployed result. Five scores rank; a separate rule gates AUTO. Opt-in via `improve.yml`
 - `fix-bug` (`/`) — single-bug pipeline, phases 0–8
 - `implement-suggestion` (`/`) — apply reviewer suggestions across PRs; `--watch` loops one PR, `--resolve-all` closes non-fix threads. Never fixes CI
@@ -140,7 +140,7 @@ pnpm install                             # from repo root, for packages/
 - A skill-local `install.sh` must accept `--development --quiet`, be idempotent, and write errors to stderr.
 - Name a file an installer symlinks verbatim `<agent-name>.agent.md` or `<name>.rule.md`; reserve `*.template.md` for boilerplate a skill fills in at runtime.
 - Plugins live in `plugins/<name>/` (no build step), listed in `.claude-plugin/marketplace.json`; validate with `claude plugin validate plugins/<name>`.
-- `atelier-guard` (plugin) — hooks scoped to `/atelier` sessions: injects the PR's `THREADS:` and `CI:` lines, denies `gh pr merge` and Ready `proceed` records while review threads are open, blocks Stop once; fails open; `bin/guard.mjs --self-test`
+- `atelier-guard` (plugin) — hooks scoped to `/atelier` sessions: denies `gh pr merge`, a hand-built `gh pr create` (Claude only), and Ready `proceed` while threads are open; blocks Stop once; fails open; `bin/guard.mjs --self-test`
 - Packages live in `packages/` (Nx); never add one without updating `tsconfig.json` references and the `nx.json` release config. VS Code extension commands and internals: [`packages/vscode-agent-tasks/CLAUDE.md`](./packages/vscode-agent-tasks/CLAUDE.md).
 
 ## Evals
