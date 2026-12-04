@@ -16,7 +16,7 @@ metadata:
   author: mthines
   version: '0.10.0'
   workflow_type: orchestrator
-  tags: [workflow, orchestrator, merge, gate, deployment-verify, lorekit, resumable, telemetry]
+  tags: [workflow, orchestrator, merge, gate, deployment-verify, lorekit, resumable, telemetry, orb-preview]
 ---
 
 # Atelier

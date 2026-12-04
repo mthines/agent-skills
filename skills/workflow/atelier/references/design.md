@@ -14,6 +14,7 @@ tags: [atelier, design, rationale]
 - [Preflight](#preflight)
 - [A skipped companion holds Build](#a-skipped-companion-holds-build)
 - [State in the PR](#state-in-the-pr)
+- [Orb preview](#orb-preview)
 - [Ground truth](#ground-truth)
 - [Out of scope](#out-of-scope)
 
@@ -136,6 +137,14 @@ Ready is re-run when the head moved because a pushed fix can turn CI red or open
 The after-Build checklist runs before Build is recorded, so it cannot live in the comment: the card set has no state for "PR open, nothing recorded".
 Its checkpoints go beside the telemetry ledger, keyed by the PR URL, so a resume on the same clone starts at the step that did not finish, and a run resumed with the PR URL no longer records Build `skipped` over a checklist that never ran.
 The companions check stores aw's hand-back because the session that held it is gone; the sentinel and the early gate hold only for their head, because a push after them can break either.
+
+## Orb preview
+
+[dash0hq/dash0#31335](https://github.com/dash0hq/dash0/pull/31335) showed a gap no existing config fills: a backend-only PR's Vercel preview needed a Dash0 SSO session `aw-verify`'s login hook had no way to establish, so Proof could not run a browser check at all.
+A session already running in an Amp orb can start the PR's own backend right there and serve it at a portal URL that needs no login, because nothing guards it but the orb's own session — that is a different kind of preview from a deployed one, not a replacement for it, and it only helps a backend-shaped criterion, never a UI one that needs the real deployed frontend.
+So the feature is narrow on purpose: it runs only when a repo opts in (`.agents/aw/orb-preview.yml`), only when the diff the repo's own config calls "backend" actually changed, and only inside an Amp orb; everywhere else it is silent, because a repo with no hosted service to preview, or a run on a runner or a local machine, has nothing this feature can do for it and no reason to be told so.
+It writes its own PR region (`atelier:orb-preview`) rather than a section of `aw-verify`'s verify report, because the link is not proof of anything the PR claims — it is a convenience for whoever is reading the PR, and a broken start is `Degraded:`, never a blocked stage: a preview nobody asked `aw-verify` to use yet must never be the reason Ready holds.
+Wiring the preview into `aw-verify`'s own `environments.yml` so [Proof](../rules/ready.md#proof) can use it for a backend criterion is left to that skill ([`rules/orb-preview.md` § Should this feed aw-verify?](../rules/orb-preview.md#should-this-feed-aw-verify)): the URL it resolves today (`pr-deployment`) is that skill's own contract, and a second producer of it belongs there, not duplicated here.
 
 ## Ground truth
 
