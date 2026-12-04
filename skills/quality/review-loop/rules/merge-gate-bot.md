@@ -101,10 +101,18 @@ if GATE_BOT_CONFIG != none and GATE_BOT_DONE == false:
 
 Resolve each of `approve` and `decline` by its own `source`, independently — a repo may approve via a review and decline via a comment, which is why they are configured separately rather than as one `signal`.
 
+**Normalize `config.login` before comparing, every time.** The same bot account can read with or without a trailing `[bot]` depending on which API answers: `comment`'s REST endpoint (`.user.login`) and `check`'s REST endpoint keep it, while `review`'s GraphQL `author.login` (what `gh pr view --json reviews` returns) strips it — the exact split [`comment-fetching.md`](../../../workflow/implement-suggestion/rules/comment-fetching.md#author-filter) already documents for `implement-suggestion`'s own self-filter. Compare both sides lowercase with one trailing `[bot]` stripped (`comment-fetching.md`'s own `norm` filter), never the raw strings — a config saved with the `[bot]` suffix (as this file's own examples show) would otherwise silently never match the `review` row.
+
+```text
+✗ Wrong — config.login == "dash0-app[bot]" matched raw against gh pr view --json reviews's
+  author.login == "dash0-app": never equal, so an approving review is read as "none yet" forever
+✓ Right — norm(config.login) == norm(author.login): "dash0-app[bot]" and "dash0-app" both become "dash0-app"
+```
+
 | `source` | Read | Match |
 | --- | --- | --- |
-| `review` | `gh api graphql` reviews on the PR, filtered to `author.login == config.login`, latest by submission time whose commit is the current head | `state == config.review_state` |
-| `comment` | `gh api repos/<owner>/<repo>/issues/<n>/comments`, filtered to `user.login == config.login`, latest after the current head's push time | the body contains (or matches, for a `/regex/` value) `config.contains` |
+| `review` | `gh api graphql` reviews on the PR, filtered to `norm(author.login) == norm(config.login)`, latest by submission time whose commit is the current head | `state == config.review_state` |
+| `comment` | `gh api repos/<owner>/<repo>/issues/<n>/comments`, filtered to `norm(user.login) == norm(config.login)`, latest after the current head's push time | the body contains (or matches, for a `/regex/` value) `config.contains` |
 | `check` | `gh api repos/<owner>/<repo>/commits/<head-sha>/check-runs`, the run named `config.check_name` | `conclusion` in `success`, `neutral` (approve) or `failure`, `action_required` (decline) |
 
 Try `approve`'s row first; a match sets `verdict = "approved"`.
