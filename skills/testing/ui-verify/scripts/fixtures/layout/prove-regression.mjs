@@ -14,7 +14,7 @@
 //   CHROME_BIN=/path/to/chrome node prove-regression.mjs
 
 import { readFileSync } from "node:fs";
-import { spawn } from "node:child_process";
+import { spawn, execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
@@ -36,8 +36,13 @@ const CANDIDATES = [
 function findChrome() {
   for (const bin of CANDIDATES) {
     try {
-      const r = spawn(bin, ["--version"], { stdio: "ignore" });
-      return bin; // best effort; launchChrome below fails loudly if this is wrong
+      // spawn() never throws synchronously for a missing binary -- ENOENT only ever
+      // surfaces on the async "error" event, which this loop does not listen for, so a
+      // try/catch around spawn() alone never catches anything and always "finds" the
+      // first candidate whether or not it exists. execFileSync blocks and throws
+      // synchronously on ENOENT, so it is the check this loop actually needs.
+      execFileSync(bin, ["--version"], { stdio: "ignore", timeout: 5000 });
+      return bin;
     } catch {
       continue;
     }
