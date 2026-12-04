@@ -23,12 +23,15 @@ import {
 	gateVerdict,
 	isAtelierPrompt,
 	isAtelierSkill,
+	isAwSkill,
 	isGhPrCreate,
 	isRealGateCall,
 	markerPath,
 	noteBashCall,
 	noteBashResult,
 	noteGateResult,
+	noteSkillCall,
+	prCreateDecision,
 	prFrom,
 	prFromPrompt,
 	prTarget,
@@ -69,6 +72,17 @@ t("stageOf: a non-record command is not a stage", stageOf(`gh pr create --title 
 t("isGhPrCreate: matches, gh pr view does not", isGhPrCreate(`gh pr create --title x`) && !isGhPrCreate(`gh pr view ${U}`));
 t("isAtelierPrompt: /atelier <pr> yes, /atelier setup no, other text no", isAtelierPrompt(`/atelier ${U}`) && !isAtelierPrompt("/atelier setup") && !isAtelierPrompt("fix the bug"));
 t("isAtelierSkill: atelier and ns:atelier yes, aw no", isAtelierSkill("atelier") && isAtelierSkill("agent-skills:atelier") && !isAtelierSkill("aw"));
+t("isAwSkill: aw and ns:aw yes, atelier and autonomous-workflow no", isAwSkill("aw") && isAwSkill("agent-skills:aw") && !isAwSkill("atelier") && !isAwSkill("autonomous-workflow"));
+
+// noteSkillCall / prCreateDecision — the gh-pr-create guard (adherence fix plan § 3, cause 1/3:
+// hand-building instead of delegating Build to aw). Claude-only: the Amp plugin has no Skill-call
+// visibility to ever call noteSkillCall, so a marker there never gets awDelegated: true from this path;
+// prCreateDecision degrades to always-deny in that case, which is why only guard.mjs calls it (README § Gap).
+t("noteSkillCall: aw sets awDelegated; an unrelated skill does not", noteSkillCall({ awDelegated: false }, "aw").awDelegated === true && noteSkillCall({ awDelegated: false }, "create-pr").awDelegated === false);
+t("noteSkillCall: already delegated stays delegated (idempotent, never un-sets)", noteSkillCall({ awDelegated: true }, "something-else").awDelegated === true);
+t("prCreateDecision: denies before aw has run, naming the delegation rule", /Build delegates to aw/.test(prCreateDecision({ awDelegated: false })?.reason ?? ""));
+t("prCreateDecision: allows once aw has run in this session", prCreateDecision({ awDelegated: true }) === null);
+t("prCreateDecision: a marker-less call (never started) still denies rather than assuming delegation", prCreateDecision(null) !== null);
 
 // extractOutputText
 t("extractOutputText: a bare string passes through", extractOutputText("hello") === "hello");

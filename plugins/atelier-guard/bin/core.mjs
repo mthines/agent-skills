@@ -68,9 +68,19 @@ export function startSession(dir, id, pr) {
 		toolCalls: prev.toolCalls ?? 0,
 		driftBlocked: prev.driftBlocked ?? false,
 		gatePassedFor: prev.gatePassedFor ?? null,
+		awDelegated: prev.awDelegated ?? false,
 	};
 	writeMarker(dir, id, marker);
 	return marker;
+}
+
+// A Skill tool call this session observed (Claude's PreToolUse on `Skill` only — Amp never fires
+// this event for the Skill tool, so this is called from guard.mjs alone, never from index.ts).
+// Once `aw` has run, Build has been delegated for the rest of the session; nothing clears the flag,
+// since a Build that already delegated does not un-delegate because a later tool call happens.
+export function noteSkillCall(marker, skillName) {
+	if (!isAwSkill(skillName) || marker.awDelegated) return marker;
+	return { ...marker, awDelegated: true };
 }
 
 // ─────────────── Reading a command / a prompt ───────────────
@@ -217,6 +227,12 @@ export function stageOf(command) {
 export const isGhPrCreate = (command) => /\bgh\s+pr\s+create\b/.test(String(command || ""));
 export const isAtelierPrompt = (p) => /^\s*\/atelier(?::atelier)?(\s|$)/.test(String(p || "")) && !/^\s*\/atelier\s+setup\s*$/.test(String(p || ""));
 export const isAtelierSkill = (k) => /^(?:[\w-]+:)?atelier$/.test(String(k || ""));
+// `aw` is the dispatcher Build always delegates to (SKILL.md § Running a request step 3,
+// rules/stages.md's Build row: `Skill("aw", "<request> <build suffix>")`). Used only by the
+// gh-pr-create guard below — a session this plugin saw call `aw` has delegated Build; one that
+// never did and then opens a PR by hand has not (adherence fix plan § 3, cause 1/3: hand-building
+// instead of delegating, caught here before the PR even opens instead of only at drift/Stop time).
+export const isAwSkill = (k) => /^(?:[\w-]+:)?aw$/.test(String(k || ""));
 
 // Best-effort plain text out of a tool result, whatever shape the host hands back: a bare string
 // (Amp's synthesize-style output), an object with stdout/output/text, or anything else stringified.
@@ -358,6 +374,20 @@ export function bashDecision({ command, threads, marker = null }) {
 	const what = kind === "merge" ? "Merging" : "Recording Ready proceed";
 	const reason = `${what} is blocked: ${threadsLine(threads)}. Record Ready failed and rerun Ready (prepare → implement-suggestion --resolve-all), or record Ready hold with Needs you: <thread links> for a thread only a human can answer.`;
 	return { what, reason };
+}
+
+export const BUILD_RULE =
+	"Atelier rule: Build delegates to aw (Skill(\"aw\", \"<request> <build suffix>\")); a PR is opened by create-pr as part of that delegation, never by a bare gh pr create run on the agent's own authority. Run aw first.";
+
+// Claude-only (guard.mjs calls this; the Amp plugin cannot, since it has no Skill-call visibility
+// to ever set `awDelegated` — see README.md § Gap). Denies `gh pr create` in a session that has not
+// observed `aw` run yet: the one honest path to a PR is through aw's delegation to create-pr, so a
+// session that never called `aw` and is already running `gh pr create` is building by hand and
+// opening its own PR, the exact failure the existing-PR-skip and drift guards otherwise catch only
+// after the fact. Returns null to allow, or { what, reason } to deny.
+export function prCreateDecision(marker) {
+	if (marker?.awDelegated) return null;
+	return { what: "Opening a PR", reason: BUILD_RULE };
 }
 
 // A stop/agent-end the guard blocks once: the session allowed a Ready proceed or a merge, but
