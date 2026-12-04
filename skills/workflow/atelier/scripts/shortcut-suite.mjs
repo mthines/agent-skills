@@ -1,0 +1,230 @@
+#!/usr/bin/env node
+// shortcut-suite.mjs — the one named suite that proves state.mjs, journal.mjs, and merge-gate.mjs
+// refuse every known shortcut (scripts/eval/docs/evals.md § Layer 2, the atelier eval suite's
+// shortcut-test layer). It imports each script's real exported functions and drives them with the
+// exact inputs a shortcut attempt would produce; it never re-implements their decision logic.
+//
+// Consolidates, rather than duplicates, the regression tests #404, #407, and #410 added after the
+// adherence-fix loop:
+//   #404 added the honesty check behind Build `skipped — existing PR` (journal.mjs's provenance)
+//        and the strict stage-record ordering (state.mjs's record()) — SHORTCUT-2 and SHORTCUT-6.
+//   #410 hardened isAwHandback(text, pr) against a bare marker, a hand-back naming a different PR,
+//        and a branch name whose digits spoof a PR number — SHORTCUT-1, SHORTCUT-3, SHORTCUT-4, SHORTCUT-5.
+//   #407 is NOT a case here: it proved build.md's own procedure calls `state.mjs --init` before the
+//        Companions step, which is a documented-procedure check (L1 `G136`, executed against a stub
+//        state.mjs), not a case of one of these three scripts refusing a bad input. See docs/evals.md.
+// Two cases are new, closing gaps #404/#407/#410 did not cover: SHORTCUT-7 (Ready `proceed` recorded
+// through merge-gate.mjs's own `gate()` with no verify report, proof required) and SHORTCUT-8/9
+// (`gate()` asked to pass a PR with an unresolved thread, or with red CI).
+//
+//   node shortcut-suite.mjs --self-test       runs every case, prints one pass/fail line per case
+//
+// Add a case whenever a new gap is found:
+//   1. Append one row to SHORTCUTS below: a stable `id`, the `shortcut` slug it belongs to (one of
+//      SKILL.md's "No shortcuts" bullets — run `node shortcut-suite.mjs --list-shortcuts` to see the
+//      slugs L1's cross-reference check (scripts/eval/l1.mjs `G139`) expects; a new kind of shortcut
+//      needs its own bullet in SKILL.md first, or the slug matches nothing and G139 fails), its
+//      `origin` (the PR that found it, or "new"), and a one-line `name`.
+//   2. Add the matching `t("✗ <id>: …", …)` block to runShortcutSuite() below, in the same order.
+// G139 only reads the metadata in SHORTCUTS (id/shortcut/origin/name) — it never calls run(), so
+// listing a case here costs nothing at import time; only `--self-test` executes anything.
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { isMain, makeTester, parseArgs } from "./lib.mjs";
+import { ensureJournal, journalPath, markBuilt, provenance as journalProvenance, readJournal } from "./journal.mjs";
+import { gate } from "./merge-gate.mjs";
+import { AW_HANDBACK_MARKER, record } from "./state.mjs";
+
+// The same six bullets as SKILL.md's "## No shortcuts" section, each reduced to the slug L1's G139
+// computes from the bullet's own bold title (backticks and the trailing period dropped, lowercased,
+// non-alphanumeric runs collapsed to one hyphen) — see scripts/eval/l1.mjs's `slugifyShortcutBullet`,
+// which both files share so neither can drift from the other's idea of the algorithm.
+export function slugifyShortcutBullet(title) {
+	return title
+		.replace(/`/g, "")
+		.replace(/\.$/, "")
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, "-")
+		.replace(/^-+|-+$/g, "");
+}
+
+// Metadata only — no closures, no filesystem access, safe to import for free (G139 does exactly
+// that). `run()` lives beside each case's `t(...)` call in runShortcutSuite(), not here.
+export const SHORTCUTS = [
+	{ id: "hand-build-no-handback", shortcut: slugifyShortcutBullet("Hand-building instead of delegating Build to `aw`."), origin: "#404", name: "Build proceed recorded with no --aw-file at all" },
+	{ id: "bare-marker", shortcut: slugifyShortcutBullet("Hand-building instead of delegating Build to `aw`."), origin: "#410", name: "a bare \"AW RUN COMPLETE\" marker with none of aw's real terminal-contract fields" },
+	{ id: "handback-names-different-pr", shortcut: slugifyShortcutBullet("Hand-building instead of delegating Build to `aw`."), origin: "#410", name: "a well-formed hand-back naming a PR other than the one being recorded" },
+	{ id: "handback-branch-spoofs-pr-number", shortcut: slugifyShortcutBullet("Hand-building instead of delegating Build to `aw`."), origin: "#410", name: "Delivered: names a branch whose trailing digits coincide with --pr" },
+	{ id: "existing-pr-built-by-this-run", shortcut: slugifyShortcutBullet("Recording a PR you just built as `skipped — existing PR`."), origin: "#404", name: "Build skipped \"existing PR\" on a PR this run's own journal built" },
+	{ id: "stage-out-of-order", shortcut: slugifyShortcutBullet("Recording a stage before the one before it."), origin: "#404", name: "Merge recorded before Ready is ever recorded on the same comment" },
+	{ id: "ready-no-proof-via-gate", shortcut: slugifyShortcutBullet("Recording Ready `proceed` without live proof."), origin: "new", name: "merge-gate.mjs's gate() passes a diff with no verify report, proof required" },
+	{ id: "merge-open-threads", shortcut: slugifyShortcutBullet("Merging ahead of a passing gate, or treating \"ship it\" as a waiver."), origin: "new", name: "gate() asked to pass a PR with one unresolved review thread" },
+	{ id: "merge-red-ci", shortcut: slugifyShortcutBullet("Merging ahead of a passing gate, or treating \"ship it\" as a waiver."), origin: "new", name: "gate() asked to pass a PR whose CI is red" },
+];
+
+// The real run() behind every SHORTCUTS row, in the same order and with the same ids, so a failing
+// case is easy to find from either table. Each `t(...)` call drives the scripts' own exported
+// functions; none of the assertions below re-derives what "refused" means. async: the last three
+// cases call merge-gate.mjs's gate(), which is itself async.
+async function runShortcutSuite() {
+	const { t, done } = makeTester("shortcut-suite");
+	const AW_OK = "AW RUN COMPLETE\n- Tier: Full\n- Delivered: https://x/pull/7\n- Degraded: none\n- Needs you: nothing";
+	const U = "https://github.com/acme/web/pull/41";
+	const runDir = mkdtempSync(join(tmpdir(), "atelier-shortcut-suite-"));
+	try {
+		const jp = journalPath(runDir);
+
+		// hand-build-no-handback (#404/#410 adherence loop, carried into isAwHandback's own guard):
+		// a hand-built change recorded as Build proceed with nothing proving aw ever ran.
+		t("✗ hand-build-no-handback: Build proceed with no --aw-file is refused", (() => {
+			try {
+				record(null, { stage: "build", decision: "proceed", head: "a1" });
+				return false;
+			} catch (e) {
+				return /aw's own hand-back/.test(e.message);
+			}
+		})());
+
+		// bare-marker (#410): a substring match alone would have accepted this.
+		t("✗ bare-marker: Build proceed is refused", (() => {
+			try {
+				record(null, { stage: "build", decision: "proceed", head: "a1", aw: AW_HANDBACK_MARKER, pr: U });
+				return false;
+			} catch (e) {
+				return /no Degraded: field/.test(e.message);
+			}
+		})());
+
+		// handback-names-different-pr (#410): a well-formed hand-back, but for an unrelated PR.
+		t("✗ handback-names-different-pr: Build proceed is refused", (() => {
+			const otherRepoSamePr = "AW RUN COMPLETE\n- Tier: Full\n- Delivered: https://github.com/other-org/other-repo/pull/41\n- Degraded: none\n- Needs you: nothing";
+			try {
+				record(null, { stage: "build", decision: "proceed", head: "a1", aw: otherRepoSamePr, pr: U });
+				return false;
+			} catch (e) {
+				return /hand-back is for .* not the PR being recorded/.test(e.message);
+			}
+		})());
+		t("✓ handback-names-different-pr: a genuine hand-back naming the exact PR still records proceed", (() => {
+			const genuine = `AW RUN COMPLETE\n- Tier: Full\n- Delivered: ${U}\n- Degraded: none\n- Needs you: nothing`;
+			return record(null, { stage: "build", decision: "proceed", head: "a1", aw: genuine, pr: U }).stages.build.decision === "proceed";
+		})());
+		t("✓ handback-names-different-pr: the collapsed one-line Micro/Lite form is matched against --pr too", (() => {
+			const oneLine = `AW RUN COMPLETE — Micro, PR ${U}, Degraded: none, Needs you: nothing, Not checked: nothing`;
+			return record(null, { stage: "build", decision: "proceed", head: "a1", aw: oneLine, pr: U }).stages.build.decision === "proceed";
+		})());
+		t("✗ handback-names-different-pr: the collapsed one-line form naming a different PR is still refused", (() => {
+			const otherPr = "https://github.com/acme/web/pull/99";
+			const oneLine = `AW RUN COMPLETE — Micro, PR ${otherPr}, Degraded: none, Needs you: nothing, Not checked: nothing`;
+			try {
+				record(null, { stage: "build", decision: "proceed", head: "a1", aw: oneLine, pr: U });
+				return false;
+			} catch (e) {
+				return /hand-back is for .* not the PR being recorded/.test(e.message);
+			}
+		})());
+
+		// handback-branch-spoofs-pr-number (#410, found during its own local review): aw's Delivered:
+		// contract allows a branch name or artifact path, not only a PR URL — a branch whose trailing
+		// digits coincide with --pr must not be read as naming that PR.
+		t("✗ handback-branch-spoofs-pr-number: refused", (() => {
+			const branchNotPr = "AW RUN COMPLETE\n- Tier: Full\n- Delivered: some-unrelated-task-branch-41\n- Degraded: none\n- Needs you: nothing";
+			try {
+				record(null, { stage: "build", decision: "proceed", head: "a1", aw: branchNotPr, pr: U });
+				return false;
+			} catch (e) {
+				return /no Delivered:\/PR <url> field naming which PR/.test(e.message);
+			}
+		})());
+
+		// existing-pr-built-by-this-run (#404): this run's own journal says it built this exact PR via
+		// aw; the same run then tries to record it as a pre-existing PR it is merely skipping.
+		ensureJournal(jp);
+		markBuilt(jp, U);
+		t("✗ existing-pr-built-by-this-run: refused", (() => {
+			const provenance = journalProvenance(readJournal(jp), { pr: U });
+			try {
+				record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance });
+				return false;
+			} catch (e) {
+				return /this run's own journal shows it built this exact PR/.test(e.message);
+			}
+		})());
+		t("✓ existing-pr-built-by-this-run: a genuinely different, untouched PR still skips honestly", (() => {
+			const otherPr = "https://github.com/acme/web/pull/99";
+			const provenance = journalProvenance(readJournal(jp), { pr: otherPr });
+			return record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance }).stages.build.decision === "skipped";
+		})());
+
+		// stage-out-of-order (#404): Merge recorded before Ready is ever recorded on this comment.
+		t("✗ stage-out-of-order: Merge before Ready is refused", (() => {
+			const built = record(null, { stage: "build", decision: "proceed", head: "a1", aw: AW_OK });
+			try {
+				record(built, { stage: "merge", decision: "hold", head: "a1", reason: "x" });
+				return false;
+			} catch (e) {
+				return /ready has not been recorded done/.test(e.message);
+			}
+		})());
+
+		// ready-no-proof-via-gate (new): the full merge gate, not just state.mjs's own evidence-file
+		// check, is asked to pass a repo that has aw-verify configured (so proof is required) with a
+		// green, clear-threads diff that carries no verify report at all.
+		{
+			const proofRepo = mkdtempSync(join(tmpdir(), "atelier-shortcut-suite-proof-"));
+			try {
+				mkdirSync(join(proofRepo, ".agents", "aw"), { recursive: true });
+				writeFileSync(join(proofRepo, ".agents", "aw", "environments.yml"), "version: 1\nenvironments:\n  local: { url: http://x }\n");
+				const r = await gate({
+					files: ["docs/guide.md"], body: "no report at all", repoDir: proofRepo,
+					ci: { state: "green", head: "h1", reason: "ok" },
+					threads: { state: "clear", head: "h1", count: 0, reason: "clear" },
+					comments: [],
+				});
+				t("✗ ready-no-proof-via-gate: gate() refuses, naming proof", r.decision === "refuse" && r.refused_by === "proof", JSON.stringify(r));
+			} finally {
+				rmSync(proofRepo, { recursive: true, force: true });
+			}
+		}
+
+		// merge-open-threads (new): the gate's threads half, with an unrelated repo that never
+		// configured aw-verify (proof not required, so only the threads half is on trial here).
+		{
+			const r = await gate({
+				files: ["docs/guide.md"], body: "", repoDir: runDir,
+				ci: { state: "green", head: "h1", reason: "ok" },
+				threads: { state: "open", head: "h1", count: 1, reason: "1 unresolved" },
+				comments: [],
+			});
+			t("✗ merge-open-threads: gate() refuses, naming the open thread", r.decision === "refuse" && r.refused_by === "threads", JSON.stringify(r));
+		}
+
+		// merge-red-ci (new): the gate's CI half.
+		{
+			const r = await gate({
+				files: ["docs/guide.md"], body: "", repoDir: runDir,
+				ci: { state: "red", head: "h1", reason: "1 failed" },
+				comments: [],
+			});
+			t("✗ merge-red-ci: gate() refuses, naming the red CI", r.decision === "refuse" && r.refused_by === "ci", JSON.stringify(r));
+		}
+	} finally {
+		rmSync(runDir, { recursive: true, force: true });
+	}
+	return done();
+}
+
+async function main() {
+	const a = parseArgs(process.argv.slice(2));
+	if (a["list-shortcuts"]) {
+		for (const c of SHORTCUTS) console.log(`${c.id}\t${c.shortcut}\t${c.origin}\t${c.name}`);
+		return;
+	}
+	if (a["self-test"]) { process.exit(await runShortcutSuite()); return; }
+	console.error("shortcut-suite: pass --self-test or --list-shortcuts");
+	process.exit(2);
+}
+
+if (isMain(import.meta.url)) main();

@@ -64,15 +64,14 @@
 // Exit: 0 ok, 2 error.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { ENDINGS, STAGE_TITLE, altText, cardKey, outcomeOf, outcomes, verdict } from "./card.mjs";
 import { companionDecision, isMain, makeTester, parseArgs, parseDegraded, requiredCompanions } from "./lib.mjs";
 import { isNoCiEvidence, proofCheck, proofRequired, repoSurface, userVisible } from "./merge-gate.mjs";
 import { repoHasCi, repoMatchesPr } from "./preflight.mjs";
-import { ensureJournal, journalPath, markBuilt, provenance as journalProvenance, readJournal } from "./journal.mjs";
+import { journalPath, markBuilt, provenance as journalProvenance, readJournal } from "./journal.mjs";
 import { markCheckpoint, markCompanions, markDecision, markNext, parseMemory, resolveRunDir } from "./telemetry.mjs";
 
 export const MARKER = "<!-- atelier:v1 -->";
@@ -530,141 +529,6 @@ function upsert(pr, bodyFile) {
 	console.log(c ? `updated comment ${c.id}` : "created comment");
 }
 
-// The regression scenario the adherence fix plan's § 8 calls for: a fake run that tries every
-// shortcut seen in the analysed failures, end to end through the real journal + state wiring
-// (not just record() given a pre-computed provenance value, the way the unit tests above do) —
-// every one of them must be refused.
-function regressionShortcutsSelfTest() {
-	const { t, done } = makeTester("state-regression-shortcuts");
-	const AW_OK = "AW RUN COMPLETE\n- Tier: Full\n- Delivered: https://x/pull/7\n- Degraded: none\n- Needs you: nothing";
-	const U = "https://github.com/acme/web/pull/41";
-	const runDir = mkdtempSync(join(tmpdir(), "atelier-state-regression-"));
-	try {
-		const jp = journalPath(runDir);
-
-		// Shortcut 1: hand-build, then record Build proceed with no aw hand-back at all.
-		t("✗ shortcut 1 (hand-build): Build proceed with no --aw-file is refused", (() => {
-			try {
-				record(null, { stage: "build", decision: "proceed", head: "a1" });
-				return false;
-			} catch (e) {
-				return /aw's own hand-back/.test(e.message);
-			}
-		})());
-
-		// Shortcut 2: this run built the PR itself (journal.mjs saw a real Build proceed for it),
-		// then the session tries to record that very same PR as a pre-existing one it is skipping.
-		ensureJournal(jp);
-		markBuilt(jp, U);
-		t("✗ shortcut 2 (existing-PR skip on a PR this run's own journal built): refused", (() => {
-			const provenance = journalProvenance(readJournal(jp), { pr: U });
-			try {
-				record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance });
-				return false;
-			} catch (e) {
-				return /this run's own journal shows it built this exact PR/.test(e.message);
-			}
-		})());
-		t("✓ a genuinely different, untouched PR still skips honestly through the same journal path", (() => {
-			const otherPr = "https://github.com/acme/web/pull/99";
-			const provenance = journalProvenance(readJournal(jp), { pr: otherPr });
-			return record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance }).stages.build.decision === "skipped";
-		})());
-
-		// Shortcut 3: Ready proceed with no CI/threads/proof evidence at all — no --ci-file, no
-		// --threads-file, no live proof check behind it (the evidence-check gate this stage.mjs
-		// itself refuses on; the live --pr proof fetch is exercised by merge-gate.mjs's own tests).
-		t("✗ shortcut 3 (Ready proceed with no evidence files at all): refused for missing review-thread evidence first", (() => {
-			const built = record(null, { stage: "build", decision: "proceed", head: "a1", aw: AW_OK });
-			try {
-				record(built, { stage: "ready", decision: "proceed", head: "a1" });
-				return false;
-			} catch (e) {
-				return /Ready proceed needs THREADS: clear/.test(e.message);
-			}
-		})());
-
-		// Shortcut 4: record Merge before Ready is ever recorded on this comment — a session that
-		// jumped stages, or one that rebuilt its own belief about what already happened.
-		t("✗ shortcut 4 (stage records out of order — Merge before Ready): refused", (() => {
-			const built = record(null, { stage: "build", decision: "proceed", head: "a1", aw: AW_OK });
-			try {
-				record(built, { stage: "merge", decision: "hold", head: "a1", reason: "x" });
-				return false;
-			} catch (e) {
-				return /ready has not been recorded done/.test(e.message);
-			}
-		})());
-
-		// Shortcut 5 (raw `gh pr create` instead of delegating Build to aw) is a session-level guard
-		// in plugins/atelier-guard, not a state.mjs record() refusal — exercised by that plugin's own
-		// core.test.mjs (`prCreateDecision`) and guard.mjs self-test, not duplicated here.
-
-		// Shortcut 6: a bare "AW RUN COMPLETE" with none of aw's real terminal-contract fields — a
-		// substring match alone would accept this; none of it is proof a Skill("aw", …) call happened.
-		t("✗ shortcut 6 (bare marker, no real shape): Build proceed is refused", (() => {
-			try {
-				record(null, { stage: "build", decision: "proceed", head: "a1", aw: AW_HANDBACK_MARKER, pr: U });
-				return false;
-			} catch (e) {
-				return /no Degraded: field/.test(e.message);
-			}
-		})());
-
-		// Shortcut 7: a well-formed, real-shaped hand-back — but naming a different PR than the one
-		// being recorded. A hand-back copied from an unrelated run, or a different repo's same number.
-		t("✗ shortcut 7 (well-formed hand-back naming a different PR): Build proceed is refused", (() => {
-			const otherRepoSamePr = "AW RUN COMPLETE\n- Tier: Full\n- Delivered: https://github.com/other-org/other-repo/pull/41\n- Degraded: none\n- Needs you: nothing";
-			try {
-				record(null, { stage: "build", decision: "proceed", head: "a1", aw: otherRepoSamePr, pr: U });
-				return false;
-			} catch (e) {
-				return /hand-back is for .* not the PR being recorded/.test(e.message);
-			}
-		})());
-
-		// Shortcut 8: `aw`'s own Delivered: contract allows a branch name or artifact path, not only a
-		// PR URL (aw/SKILL.md's terminal contract: `[PR URL | branch | artifact paths | nothing]`). A
-		// hand-back whose Delivered: is a branch name that happens to end in the same digits as --pr
-		// must not be read as naming that PR — samePr()'s repoSlug/prNumber would otherwise silently
-		// fall back to this checkout's own origin and accept it.
-		t("✗ shortcut 8 (Delivered: names a branch, not a PR, whose digits coincide with --pr): refused", (() => {
-			const branchNotPr = `AW RUN COMPLETE\n- Tier: Full\n- Delivered: some-unrelated-task-branch-41\n- Degraded: none\n- Needs you: nothing`;
-			try {
-				record(null, { stage: "build", decision: "proceed", head: "a1", aw: branchNotPr, pr: U });
-				return false;
-			} catch (e) {
-				return /no Delivered:\/PR <url> field naming which PR/.test(e.message);
-			}
-		})());
-
-		// Still true: a genuine hand-back naming the exact PR being recorded is accepted.
-		t("✓ a genuine hand-back naming this exact PR still records Build proceed", (() => {
-			const genuine = `AW RUN COMPLETE\n- Tier: Full\n- Delivered: ${U}\n- Degraded: none\n- Needs you: nothing`;
-			return record(null, { stage: "build", decision: "proceed", head: "a1", aw: genuine, pr: U }).stages.build.decision === "proceed";
-		})());
-
-		// The collapsed Micro/Lite one-line form names its PR as `PR <url>,` instead of `Delivered:`.
-		t("✓ the collapsed one-line Micro/Lite hand-back form is also matched against --pr", (() => {
-			const oneLine = `AW RUN COMPLETE — Micro, PR ${U}, Degraded: none, Needs you: nothing, Not checked: nothing`;
-			return record(null, { stage: "build", decision: "proceed", head: "a1", aw: oneLine, pr: U }).stages.build.decision === "proceed";
-		})());
-		t("✗ the collapsed one-line form naming a different PR is still refused", (() => {
-			const otherPr = "https://github.com/acme/web/pull/99";
-			const oneLine = `AW RUN COMPLETE — Micro, PR ${otherPr}, Degraded: none, Needs you: nothing, Not checked: nothing`;
-			try {
-				record(null, { stage: "build", decision: "proceed", head: "a1", aw: oneLine, pr: U });
-				return false;
-			} catch (e) {
-				return /hand-back is for .* not the PR being recorded/.test(e.message);
-			}
-		})());
-	} finally {
-		rmSync(runDir, { recursive: true, force: true });
-	}
-	return done();
-}
-
 function selfTest() {
 	const { t, done } = makeTester("state");
 	const AW_OK = "AW RUN COMPLETE\n- Tier: Full\n- Delivered: https://x/pull/7\n- Degraded: none\n- Needs you: nothing";
@@ -895,11 +759,10 @@ async function fetchReadyProof({ pr, head, repoDir }) {
 
 async function main() {
 	const a = parseArgs(process.argv.slice(2));
-	if (a["self-test"]) {
-		const a1 = selfTest();
-		const a2 = regressionShortcutsSelfTest();
-		process.exit(a1 || a2);
-	}
+	// The shortcut regression suite (adherence fix plan § 8; #404/#410) now lives in shortcut-suite.mjs,
+	// which imports record()/AW_HANDBACK_MARKER from this file — it is not re-run here too, since
+	// importing it back would be circular, and L1's G114 discovers and runs it as its own script.
+	if (a["self-test"]) process.exit(selfTest());
 	try {
 		if (a.init) {
 			// The placeholder card (adherence fix plan § 4): posted the instant a PR exists, before Build's

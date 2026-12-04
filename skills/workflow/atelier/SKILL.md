@@ -34,6 +34,7 @@ This file is a short driver: `scripts/state.mjs --next` names the stage to run, 
 - [Stages](./rules/stages.md) ([Build](./rules/build.md) · [Ready](./rules/ready.md) · [Merge](./rules/merge.md) · [Deliver](./rules/deliver.md))
 - [Terminal contract](#terminal-contract)
 - [Hard rules](#hard-rules)
+- [Eval suite](./docs/evals.md)
 
 ## No shortcuts
 

@@ -21,6 +21,7 @@ import { REPO_ROOT, walk, headingSlugs, frontmatter, rel, sliceBetween, extractS
 import { SUITES, DETECTION } from "./suites.mjs";
 import { validateSkill } from "../../skills/authoring/create-skill/scripts/validate-skill.mjs";
 import { escapingLinks, counts as escapingCounts, readBaseline as escapingBaseline } from "./escaping-links.mjs";
+import { SHORTCUTS, slugifyShortcutBullet } from "../../skills/workflow/atelier/scripts/shortcut-suite.mjs";
 
 // Frozen archives (CLAUDE.md § Where knowledge goes): never kept current, so no live-fact walk
 // reads them. The value is the G86d byte ceiling.
@@ -1405,6 +1406,37 @@ const renderReport = (payload) => {
   s.check(`G82 pr-reviewer.md raw bytes (${raw}) stay at or under ${CEILING}`, raw <= CEILING);
 }
 
+// ── G137: every skill's SKILL.md is read whole the moment that skill loads (G135 is Atelier's own
+// tighter budget, because it is read on every single /atelier turn; this is the general backstop for
+// every other skill, which is read less often but still truncates mid-procedure past Amp's 50k
+// tool-result limit if it keeps growing unnoticed) ──
+{
+  const MAX_SKILL = 45000; // 50k minus ~5k headroom (scripts/eval/docs/evals.md § Layer 1 explains the number);
+  // today's largest, skills/quality/review-loop/SKILL.md at ~38.5k, still has room before this fires.
+  const skillFiles = walk(join(REPO_ROOT, "skills")).filter((f) => f.endsWith("/SKILL.md"));
+  // Guards the discovery itself (L1 admission rule's own example): a glob that stopped matching would
+  // pass vacuously at zero. The repo has 54 today; a wide floor tolerates skills added or removed.
+  s.check("G137 discovery finds every skill's SKILL.md", skillFiles.length > 40, `found ${skillFiles.length}`);
+  const over = skillFiles.map((f) => [rel(f), readFileSync(f, "utf8").length]).filter(([, n]) => n >= MAX_SKILL);
+  s.check(`G137 every skill's SKILL.md stays under ${MAX_SKILL} chars`, over.length === 0,
+    over.map(([f, n]) => `${f}: ${n} chars`).join(", "));
+}
+
+// ── G138: everything Atelier reads before it knows which stage to run — SKILL.md, Step 0, and the
+// stage dispatch table — is one combined per-turn budget, not three separately-bounded files; a
+// reader whose budget is spent on always-on reading has nothing left once Build, Ready, or Merge's
+// own rule file loads on top of it ──
+{
+  const STARTUP_FILES = ["skills/workflow/atelier/SKILL.md", "skills/workflow/atelier/rules/step0.md", "skills/workflow/atelier/rules/stages.md"];
+  const MAX_STARTUP = 48000; // today's total is ~39.8k (G86a's own 40k CLAUDE.md per-session budget is the
+  // nearest precedent for "read every turn"); 48000 leaves about 8k of headroom, roughly one more Step 0
+  // subsection, while still catching the three-file startup read alone creeping toward CLAUDE.md's ceiling.
+  const sizes = STARTUP_FILES.map((f) => [f, read(f).length]);
+  const total = sizes.reduce((sum, [, n]) => sum + n, 0);
+  s.check(`G138 atelier's startup read (${STARTUP_FILES.join(" + ")}) stays under ${MAX_STARTUP} chars`,
+    total < MAX_STARTUP, `${total} chars (${sizes.map(([f, n]) => `${f}: ${n}`).join(", ")})`);
+}
+
 // ════════════════════════════════════════════════════════════════════════════════════════════
 // 7. Executable idioms run against fixtures
 // ════════════════════════════════════════════════════════════════════════════════════════════
@@ -1928,6 +1960,31 @@ for (const f of [".github/workflows/pr-relevance-memory.yml", "plugins/pr-releva
   const ver = FT.indexOf("(c) Dispatch `feature-pr-verifier`");
   s.check("G134 both AW EVIDENCE templates carry a criteria: line, and full-tier.md publishes the criteria (a) before it dispatches the verifier (c)",
     slot(FT) && slot(GE) && pub > 0 && ver > pub, `full-tier slot=${slot(FT)} goal-emission slot=${slot(GE)} order=${pub}<${ver}`);
+}
+
+// ── G139: every "No shortcuts" bullet in atelier/SKILL.md names a shortcut a script actually refuses,
+// not just a claim in prose — a bullet with no matching shortcut-suite.mjs case could be added (or
+// reworded away from an existing case) with nothing to prove the refusal is real; and a case whose
+// `shortcut` slug matches no bullet is dead weight nobody reading SKILL.md can find. "Letting the
+// sticky comment go stale" is the one bullet this cross-reference skips: it is a documented-procedure
+// claim (state.mjs --init called at the right point in build.md), proven by G136 above executing that
+// procedure, not a case of state.mjs/journal.mjs/merge-gate.mjs refusing a bad input — see
+// shortcut-suite.mjs's own header and docs/evals.md § Layer 2 for why it lives there instead. ──
+{
+  const NOT_A_SUITE_CASE = new Set(["letting-the-sticky-comment-go-stale"]); // covered by G136 instead
+  const section = extractSection("skills/workflow/atelier/SKILL.md", "## No shortcuts");
+  const titles = [...section.matchAll(/^- \*\*(.+?)\*\*/gm)].map((m) => m[1]);
+  s.check("G139 the \"No shortcuts\" bullets are found in atelier/SKILL.md", titles.length >= 6, `found ${titles.length}`);
+  const bulletSlugs = titles.map(slugifyShortcutBullet);
+  const caseSlugs = new Set(SHORTCUTS.map((c) => c.shortcut));
+  const unproven = bulletSlugs.filter((slug) => !NOT_A_SUITE_CASE.has(slug) && !caseSlugs.has(slug));
+  s.check("G139 every \"No shortcuts\" bullet (besides the sticky-comment one G136 covers) has a shortcut-suite.mjs case",
+    unproven.length === 0, unproven.join(", "));
+  const orphaned = [...caseSlugs].filter((slug) => !bulletSlugs.includes(slug));
+  s.check("G139 every shortcut-suite.mjs case names a bullet that still exists in SKILL.md",
+    orphaned.length === 0, orphaned.join(", "));
+  s.check("G139 every SHORTCUTS row carries a non-empty id/shortcut/origin/name",
+    SHORTCUTS.every((c) => c.id && c.shortcut && c.origin && c.name), JSON.stringify(SHORTCUTS.find((c) => !c.id || !c.shortcut || !c.origin || !c.name)));
 }
 
 process.exit(s.report() ? 0 : 1);
