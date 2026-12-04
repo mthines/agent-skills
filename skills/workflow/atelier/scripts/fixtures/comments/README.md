@@ -922,7 +922,11 @@ Re-run `/atelier https://github.com/mthines/reaper-mcp/pull/195` to resume at th
 
 ## Every card
 
-All 27 reachable states; the file name is `<build>-<ready>-<merge>-<deliver>-<theme>.png`.
+All 28 reachable states; the file name is `<build>-<ready>-<merge>-<deliver>-<theme>.png`.
+
+**`pending-pending-pending-pending`**
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../../assets/cards/pending-pending-pending-pending-dark.png"><img src="../../../assets/cards/pending-pending-pending-pending-light.png" width="560" alt="Atelier: Starting. Build next. Build & review not reached, Verify not reached, Merge not reached, Deliver not reached."></picture>
 
 **`done-pending-pending-pending`**
 

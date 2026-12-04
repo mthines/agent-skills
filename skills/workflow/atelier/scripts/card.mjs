@@ -39,7 +39,9 @@ export const cardKey = (o) => o.join("-");
 
 /** Every state the stage machine can reach, in pipeline order. */
 export function allKeys() {
-	const keys = [];
+	// `--init` posts this card the instant a PR exists, before any stage is recorded — the one key
+	// with no stage index backing it in the loop below.
+	const keys = ["pending-pending-pending-pending"];
 	CARD_STAGES.forEach((stage, cur) => {
 		const firsts = cur === 0 ? [null] : ["done", "skipped"];
 		for (const first of firsts)
@@ -53,6 +55,12 @@ export function allKeys() {
 
 /** The headline, the comment's title line, and the mascot mood for a state; colours are picked per theme by `tone`. */
 export function verdict(o) {
+	// Nothing recorded yet: the placeholder `--init` posts the instant a PR exists, before Build's
+	// own after-Build checklist even starts (SKILL.md § Stages — the comment goes up with Build
+	// "in progress", not at the end). Distinct from `cur === 0, end === "pending"` below, which a
+	// mid-run re-render never actually reaches (the current stage's entry is always written before
+	// render() runs again) but which this card key shares no other case with either way.
+	if (o.every((x) => x === "pending")) return { mood: "working", tone: "blue", lead: "Starting.", tail: "Build next.", title: "Starting" };
 	const cur = Math.max(0, o.findLastIndex((x) => x !== "pending"));
 	const at = STAGE_TITLE[CARD_STAGES[cur]];
 	const end = o[cur];
@@ -151,7 +159,7 @@ body::after{content:"";position:absolute;left:${pct(cur) * 14}px;top:62px;width:
 function selfTest() {
 	const { t, done } = makeTester("card");
 	const keys = allKeys();
-	t("27 reachable states", keys.length === 27, String(keys.length));
+	t("28 reachable states (27 decided + the --init placeholder)", keys.length === 28, String(keys.length));
 	t("keys are unique", new Set(keys).size === keys.length);
 	t("no state → build pending", cardKey(outcomes(null)) === "pending-pending-pending-pending");
 	const s = { stage: "ready", stages: { build: { decision: "skipped" }, ready: { decision: "proceed" } } };
@@ -160,6 +168,7 @@ function selfTest() {
 	t("the last recorded stage decides, not the furthest", cardKey(outcomes(rerun)) === "done-hold-pending-pending");
 	t("a stage before the current one counts as done", cardKey(outcomes({ stage: "merge", stages: { build: { decision: "hold" }, merge: { decision: "proceed" } } })) === "done-done-done-pending");
 	t("a refused Build has a card and names its stage", keys.includes("refuse-pending-pending-pending") && verdict(["refuse", "pending", "pending", "pending"]).lead === "Build & review refused.");
+	t("nothing recorded yet reads as starting, never as if Build already finished", verdict(["pending", "pending", "pending", "pending"]).lead === "Starting." && verdict(["pending", "pending", "pending", "pending"]).mood === "working");
 	const decisionOf = { done: "proceed", skipped: "skipped", hold: "hold", failed: "failed", refuse: "refuse" };
 	const stateOf = (k) => { const o = k.split("-"); return { stage: CARD_STAGES[o.findLastIndex((x) => x !== "pending")], stages: Object.fromEntries(o.map((x, i) => [CARD_STAGES[i], x === "pending" ? undefined : { decision: decisionOf[x] }])) }; };
 	t("every reachable state round-trips to its own key", keys.every((k) => cardKey(outcomes(stateOf(k))) === k));

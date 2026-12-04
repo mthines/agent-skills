@@ -25,19 +25,62 @@ export function parseArgs(argv) {
 }
 
 // A sibling skill's directory: an explicit env override, then the same checkout
-// (skills/<category>/<name>), then the installed copy under ~/.claude/skills.
-// The script's own path is realpath-resolved first, so a symlinked install
-// (~/.claude/skills/atelier → repo) still finds the repo sibling.
+// (skills/<category>/<name>, found relative to this script's own real path — the same checkout
+// whether that is a Claude Code `~/.claude/skills/atelier` symlink into the repo, or an Amp plugin
+// cache checkout (`~/.cache/amp/plugin-cache/<plugin>/checkouts/<sha>/...`), since both mirror the
+// whole repo tree, not atelier alone), then the two installed-copy conventions (`~/.claude/skills`,
+// `~/.agents/skills`). The script's own path is realpath-resolved first, so a symlinked install
+// still finds the repo sibling. **Why:** cause 6 in the adherence fix plan — a hard-coded
+// `~/.claude/skills/<name>` fallback is the one convention Amp never has, so a sibling skill's
+// scripts went MODULE_NOT_FOUND there until this also tried the checkout-relative and
+// `~/.agents/skills` paths every other hard-coded fallback in this codebase already uses.
 export function skillDir(name, category, envVar) {
 	const here = dirname(realpathSync(fileURLToPath(import.meta.url)));
 	const candidates = [
 		process.env[envVar],
 		join(here, "..", "..", "..", category, name),
 		join(homedir(), ".claude", "skills", name),
+		join(homedir(), ".agents", "skills", name),
 	].filter(Boolean);
 	const hit = candidates.find((d) => existsSync(join(d, "SKILL.md")));
 	if (!hit) throw new Error(`cannot find the ${name} skill (set ${envVar}, tried ${candidates.join(", ")})`);
 	return hit;
+}
+
+// The companion skills every atelier run can delegate to, with the category/env-var pair
+// `skillDir` needs for each — one table, so `paths.mjs` (the bash-callable resolver) and
+// `preflight.mjs`'s loud up-front check (rules/step0.md § Script paths) never drift apart on
+// what "a companion atelier needs" means.
+export const COMPANION_SKILLS = {
+	aw: ["workflow/autonomous-workflow", "aw", "AW_DISPATCHER_DIR"],
+	"autonomous-workflow": ["workflow", "autonomous-workflow", "AW_SKILL_DIR"],
+	ticket: ["delivery", "ticket", "TICKET_DIR"],
+	"create-pr": ["delivery", "create-pr", "CREATE_PR_DIR"],
+	prepare: ["delivery", "prepare", "PREPARE_DIR"],
+	"review-loop": ["quality", "review-loop", "REVIEW_LOOP_DIR"],
+	"aw-verify": ["testing", "aw-verify", "AW_VERIFY_DIR"],
+	"ui-verify": ["testing", "ui-verify", "UI_VERIFY_DIR"],
+	"deployment-verify": ["testing", "deployment-verify", "DEPLOYMENT_VERIFY_DIR"],
+};
+
+// Resolves every companion in `names` (default: every key of COMPANION_SKILLS) and returns the
+// ones `skillDir` could not find, each with the error it raised — never throws itself, so a
+// caller (preflight.mjs) can report every missing companion at once instead of stopping at the first.
+export function unresolvedCompanions(names = Object.keys(COMPANION_SKILLS)) {
+	const missing = [];
+	for (const name of names) {
+		const [cat, dirName, envVar] = COMPANION_SKILLS[name] ?? [];
+		if (!cat) {
+			missing.push({ name, error: `${name} is not a companion skill this wrapper knows (want one of ${Object.keys(COMPANION_SKILLS).join(", ")})` });
+			continue;
+		}
+		try {
+			skillDir(dirName, cat, envVar);
+		} catch (e) {
+			missing.push({ name, error: e.message });
+		}
+	}
+	return missing;
 }
 
 // True when `metaUrl` is the module node was asked to run, through any symlink chain.
