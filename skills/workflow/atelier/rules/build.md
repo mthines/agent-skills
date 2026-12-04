@@ -22,6 +22,17 @@ node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/state.mjs" --che
 1. **Hand-back.** Find aw's terminal block, the hand-back marker `AW RUN COMPLETE`.
    Take the PR URL from the block's `Delivered:` line, or from the one-line form Micro and Lite may print (`AW RUN COMPLETE — Lite, PR <url>, …`).
    No block, or no PR URL in either form → Build `failed`, reason = its `Needs you:` line (or `no AW RUN COMPLETE block`); bind `PR` and its head sha otherwise.
+   A fresh PR has no atelier comment yet: post the placeholder now, before step 2 starts, not at step 5's `--record` — the whole point of `--init` is that the comment exists the instant the PR does, never 900 messages into the checklist below:
+
+   ```bash
+   node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/state.mjs" --init --pr <pr-url> > state.md
+   node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/state.mjs" --upsert --pr <pr-url> --body-file state.md
+   ```
+
+   ```text
+   ✗ Hand-back → Companions → Sentinel → Early gate → Record (first comment write)   # the PR sat with no atelier comment through the whole checklist
+   ✓ Hand-back, bind PR → state.mjs --init → --upsert → Companions → Sentinel → Early gate → Record (rewrites the same comment)
+   ```
 2. **Companions.** Save aw's hand-back block to `aw.txt`, run the early gate once (step 4 judges the same output and exit code), then check the companions:
 
    ```bash
