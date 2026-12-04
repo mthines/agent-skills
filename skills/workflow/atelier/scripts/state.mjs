@@ -152,12 +152,41 @@ export function next(state, head) {
 }
 
 // Build `proceed` is proof that `aw` ran, never a hand-authored record of work done directly: aw's own
-// hand-back always carries this marker. Accepts a little leading noise (a shell prompt line) but never an
-// empty or unrelated string — a session that implemented the change itself and skipped the build suffix's
-// delegation has no such text to pass, which is the point (SKILL.md § After Build returns, § Hard rules).
+// hand-back always carries this marker. A bare substring test alone is not that proof: it accepts a file
+// holding only the marker with none of aw's real terminal-contract fields (Tier/Delivered/Degraded/Needs
+// you), and it never checks that the hand-back names the same PR the caller is recording against — a
+// well-formed block copied from an unrelated run would pass just as well. `parseDegraded` already parses
+// the real shape (its own `found` flag is false for a bare marker with no `Degraded:` field), so this reuses
+// it instead of restating a second regex; the PR check reuses this file's own `repoSlug`/`prNumber`, the
+// same comparison `--pr`/`--fetch` already use for a bare number vs. a full URL.
 export const AW_HANDBACK_MARKER = "AW RUN COMPLETE";
-export function isAwHandback(text) {
-	return typeof text === "string" && text.includes(AW_HANDBACK_MARKER);
+// The hand-back's own named PR: the multi-line form's `- Delivered: <url>` line, or the collapsed
+// one-line Micro/Lite form's `PR <url>,`. Null when neither names an actual PR reference (a bare
+// marker, already caught by the shape check below; or `aw`'s own documented `Delivered:` contract —
+// `[PR URL | branch | artifact paths | nothing]` — naming a branch or artifact path instead of a PR,
+// which samePr()'s repoSlug/prNumber would otherwise silently fall back to this checkout's own origin
+// for, accepting a hand-back that never actually named this or any PR).
+const PR_REF = /(?:\/pull\/\d+(?:\/\S*)?|^#?\d+$)/;
+function handbackPr(text) {
+	const found = text.match(/Delivered:\s*(\S+)/)?.[1] ?? text.match(/\bPR\s+(\S+?),/)?.[1] ?? null;
+	return found && PR_REF.test(found) ? found : null;
+}
+function samePr(a, b) {
+	try {
+		return repoSlug(a).toLowerCase() === repoSlug(b).toLowerCase() && prNumber(a) === prNumber(b);
+	} catch {
+		return false;
+	}
+}
+export function isAwHandback(text, pr = null) {
+	if (typeof text !== "string" || !text.includes(AW_HANDBACK_MARKER)) return { ok: false, reason: "no AW RUN COMPLETE marker" };
+	if (!parseDegraded(text).found) return { ok: false, reason: `no Degraded: field — not aw's real terminal-contract shape, only the bare "${AW_HANDBACK_MARKER}" text` };
+	if (pr) {
+		const named = handbackPr(text);
+		if (!named) return { ok: false, reason: "no Delivered:/PR <url> field naming which PR this hand-back is for" };
+		if (!samePr(named, pr)) return { ok: false, reason: `hand-back is for ${named}, not the PR being recorded (${pr})` };
+	}
+	return { ok: true, reason: null };
 }
 
 export function record(state, { stage, decision, head, reason = "", pr = null, ci = null, threads = null, proof = null, preflight = null, noCi = false, backfill = false, aw = null, provenance = null, at = new Date().toISOString() }) {
@@ -188,9 +217,13 @@ export function record(state, { stage, decision, head, reason = "", pr = null, c
 	}
 	// A Build the session implemented by hand (reading the diff itself, editing files, running tests) and then
 	// recorded proceed is not a completed Build: the stage is "delegate to aw", so proceed needs aw's own
-	// hand-back text, never a summary of what was done directly (the dash0hq/dash0#31309 failure).
-	if (stage === "build" && decision === "proceed" && !backfill && !isAwHandback(aw)) {
-		throw new Error(`Build proceed needs aw's own hand-back (--aw-file <path to its "${AW_HANDBACK_MARKER}" block>): Build delegates to Skill("aw", …) and records what aw returned, never a summary of work done directly. Implemented this by hand? Re-run it through aw, or if that is truly impossible, record Build failed or hold with the reason, never proceed.`);
+	// hand-back text, matching its real shape and naming this exact PR — never a summary of what was done
+	// directly (the dash0hq/dash0#31309 failure), and never a well-formed block copied from another run.
+	if (stage === "build" && decision === "proceed" && !backfill) {
+		const handback = isAwHandback(aw, pr);
+		if (!handback.ok) {
+			throw new Error(`Build proceed needs aw's own hand-back (--aw-file <path to its "${AW_HANDBACK_MARKER}" block>) for this exact PR: ${handback.reason}. Build delegates to Skill("aw", …) and records what aw returned, never a summary of work done directly. Implemented this by hand? Re-run it through aw, or if that is truly impossible, record Build failed or hold with the reason, never proceed.`);
+		}
 	}
 	const s = state ? structuredClone(state) : { v: 1, pr: null, stages: {} };
 	if (pr) s.pr = pr;
@@ -566,6 +599,66 @@ function regressionShortcutsSelfTest() {
 		// Shortcut 5 (raw `gh pr create` instead of delegating Build to aw) is a session-level guard
 		// in plugins/atelier-guard, not a state.mjs record() refusal — exercised by that plugin's own
 		// core.test.mjs (`prCreateDecision`) and guard.mjs self-test, not duplicated here.
+
+		// Shortcut 6: a bare "AW RUN COMPLETE" with none of aw's real terminal-contract fields — a
+		// substring match alone would accept this; none of it is proof a Skill("aw", …) call happened.
+		t("✗ shortcut 6 (bare marker, no real shape): Build proceed is refused", (() => {
+			try {
+				record(null, { stage: "build", decision: "proceed", head: "a1", aw: AW_HANDBACK_MARKER, pr: U });
+				return false;
+			} catch (e) {
+				return /no Degraded: field/.test(e.message);
+			}
+		})());
+
+		// Shortcut 7: a well-formed, real-shaped hand-back — but naming a different PR than the one
+		// being recorded. A hand-back copied from an unrelated run, or a different repo's same number.
+		t("✗ shortcut 7 (well-formed hand-back naming a different PR): Build proceed is refused", (() => {
+			const otherRepoSamePr = "AW RUN COMPLETE\n- Tier: Full\n- Delivered: https://github.com/other-org/other-repo/pull/41\n- Degraded: none\n- Needs you: nothing";
+			try {
+				record(null, { stage: "build", decision: "proceed", head: "a1", aw: otherRepoSamePr, pr: U });
+				return false;
+			} catch (e) {
+				return /hand-back is for .* not the PR being recorded/.test(e.message);
+			}
+		})());
+
+		// Shortcut 8: `aw`'s own Delivered: contract allows a branch name or artifact path, not only a
+		// PR URL (aw/SKILL.md's terminal contract: `[PR URL | branch | artifact paths | nothing]`). A
+		// hand-back whose Delivered: is a branch name that happens to end in the same digits as --pr
+		// must not be read as naming that PR — samePr()'s repoSlug/prNumber would otherwise silently
+		// fall back to this checkout's own origin and accept it.
+		t("✗ shortcut 8 (Delivered: names a branch, not a PR, whose digits coincide with --pr): refused", (() => {
+			const branchNotPr = `AW RUN COMPLETE\n- Tier: Full\n- Delivered: some-unrelated-task-branch-41\n- Degraded: none\n- Needs you: nothing`;
+			try {
+				record(null, { stage: "build", decision: "proceed", head: "a1", aw: branchNotPr, pr: U });
+				return false;
+			} catch (e) {
+				return /no Delivered:\/PR <url> field naming which PR/.test(e.message);
+			}
+		})());
+
+		// Still true: a genuine hand-back naming the exact PR being recorded is accepted.
+		t("✓ a genuine hand-back naming this exact PR still records Build proceed", (() => {
+			const genuine = `AW RUN COMPLETE\n- Tier: Full\n- Delivered: ${U}\n- Degraded: none\n- Needs you: nothing`;
+			return record(null, { stage: "build", decision: "proceed", head: "a1", aw: genuine, pr: U }).stages.build.decision === "proceed";
+		})());
+
+		// The collapsed Micro/Lite one-line form names its PR as `PR <url>,` instead of `Delivered:`.
+		t("✓ the collapsed one-line Micro/Lite hand-back form is also matched against --pr", (() => {
+			const oneLine = `AW RUN COMPLETE — Micro, PR ${U}, Degraded: none, Needs you: nothing, Not checked: nothing`;
+			return record(null, { stage: "build", decision: "proceed", head: "a1", aw: oneLine, pr: U }).stages.build.decision === "proceed";
+		})());
+		t("✗ the collapsed one-line form naming a different PR is still refused", (() => {
+			const otherPr = "https://github.com/acme/web/pull/99";
+			const oneLine = `AW RUN COMPLETE — Micro, PR ${otherPr}, Degraded: none, Needs you: nothing, Not checked: nothing`;
+			try {
+				record(null, { stage: "build", decision: "proceed", head: "a1", aw: oneLine, pr: U });
+				return false;
+			} catch (e) {
+				return /hand-back is for .* not the PR being recorded/.test(e.message);
+			}
+		})());
 	} finally {
 		rmSync(runDir, { recursive: true, force: true });
 	}
