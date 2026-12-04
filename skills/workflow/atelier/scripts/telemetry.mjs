@@ -215,7 +215,8 @@ export function hostFacts(env = process.env, cwd = process.cwd()) {
 // A stage reason is free text; metrics and dashboards group by this bounded enum instead.
 export const REASON_BUCKETS = Object.freeze([
 	"none", "merged", "superseded", "duplicate", "existing_pr", "accepted_skip", "companions_skipped", "ci_not_run_draft", "ci_not_run", "ci_pending",
-	"ci_red", "gate_contract", "gate_ci", "gate_proof", "proof_missing", "checks_failed", "no_handback", "prepare_blocked", "preflight_gap", "other",
+	"ci_red", "gate_contract", "gate_ci", "gate_proof", "proof_missing", "proof_incomplete", "automerge_neutral", "automerge_protected", "human_hold",
+	"approval_wait", "checks_failed", "no_handback", "prepare_blocked", "preflight_gap", "other",
 ]);
 
 export function reasonBucket(reason) {
@@ -227,7 +228,26 @@ export function reasonBucket(reason) {
 	if (/^accepted skip/i.test(r)) return "accepted_skip";
 	if (/^skipped:/i.test(r)) return "companions_skipped";
 	if (/MERGE_GATE/.test(r)) return /no proof the criteria hold/.test(r) ? "gate_proof" : /contract|flag|deployment-verify/i.test(r) ? "gate_contract" : "gate_ci";
-	if (/^proof:/i.test(r)) return "proof_missing";
+	// Ready's own "proof: <first problem>" (rules/ready.md § Proof): an entirely missing intent region or
+	// report stays proof_missing — nothing ran yet; every other problem (open or failed criteria, a bad
+	// verdict, a stale screenshot, a missing spec block) means a report exists but is not yet complete.
+	// Covers both producers of this text: verify-comment.mjs's PR-comment mode ("no intent region"/"no
+	// aggregate region") and its local/browser modes ("no intent.md"/"no report.md"/"no browser report").
+	if (/^proof:/i.test(r)) return /no (?:intent|aggregate) region|no (?:intent|report)\.md|no browser report/i.test(r) ? "proof_missing" : "proof_incomplete";
+	// An external score-based AutoMerge bot (Darkplane, or any repo's `.agents/aw/merge-gate-bot.yml` bot):
+	// a "neutral" verdict is the bot declining to decide at all, read before the generic `approval_wait`
+	// text ("…so it did not approve: a person has to review") it is usually paired with, so it is not lost
+	// to the broader bucket; a decline naming a protected path is the bot's own policy sending a specific
+	// file or area to a human, not an ordinary unapproved review.
+	if (/(?:automerge|auto-merge|auto-approval|darkplane|merge-gate bot)[^.]*\bneutral\b|\bneutral\b[^.]*(?:automerge|auto-merge|auto-approval|darkplane|merge-gate bot)/i.test(r)) return "automerge_neutral";
+	if (/protected path/i.test(r) && /automerge|auto-merge|auto-approval|darkplane|merge-gate bot/i.test(r)) return "automerge_protected";
+	// A person explicitly asked atelier to hold a PR whose gate already passed (rules/merge.md), never a
+	// mechanical block: "withheld"/"standing instruction" is the tell, read before `approval_wait` below so
+	// a passing-gate hold is not read as a pending review.
+	if (/withheld|standing instruction|asked (?:not )?to (?:hold|merge)|holding for (?:a )?human/i.test(r)) return "human_hold";
+	// approval-wait.mjs's own "manual" outcomes (a required review, a declined or missing auto-approval
+	// check, a manual-merge path, or a stale reviewDecision) — every one ends "a person has to review".
+	if (/a person has to review|manual-merge|review is required|review decision is still|changes? (?:were|was) requested/i.test(r)) return "approval_wait";
 	if (/CI not run: draft/i.test(r)) return "ci_not_run_draft";
 	if (/CI not run|not-run/i.test(r)) return "ci_not_run";
 	if (/CI: pending|\bpending\b/i.test(r)) return "ci_pending";
@@ -775,6 +795,14 @@ export const markGate = guarded(async ({ result, contractOnly, early = false, pr
 		// The class the no-flag marker let through, and how many hard triggers hit (a count: the trigger text names files).
 		"gate.no_flag_class": typeof result.no_flag_class === "string" ? result.no_flag_class : null,
 		"gate.flag_triggers": Array.isArray(result.flag_triggers) && result.flag_triggers.length ? result.flag_triggers.length : null,
+		// Which flag_policy rules fired, e.g. "route,size_lines" — deduped, in first-hit order — so a hold
+		// reads as which check stopped it, not just how many triggers it tripped.
+		"gate.trigger_kinds": typeof result.trigger_kinds === "string" ? result.trigger_kinds : null,
+		// The matched-UI-diff line count flagTriggers() saw, split into production UI vs. Storybook/test
+		// lines: a Storybook-only PR over the size limit shows `gate.ui_lines` near 0, not folded into one
+		// combined total that reads the same as a production UI diff this large.
+		"gate.ui_lines": typeof result.ui_lines === "number" ? result.ui_lines : null,
+		"gate.story_lines": typeof result.story_lines === "number" ? result.story_lines : null,
 		// Whether a recorded human-verified signal (rules/flag-policy.md § Human-verified) was still live at this head.
 		"gate.human_verified": result.human_verified ? (result.human_verified.valid ? "valid" : "stale") : null,
 	};
@@ -970,6 +998,10 @@ async function selfTest() {
 	t("PR facts come from the decision's URL", run.facts.pr_number === 41 && run.facts.pr_url === pr && run.facts.head_sha === "abc1234");
 	t("reason buckets are bounded", ["CI not run: draft — x", "skipped: review-loop", "MERGE_GATE: refuse — user-visible diff without a deployment-verify:v1 contract", "MERGE_GATE: refuse — CI not green", "merged abc", "", "lunch"]
 		.map(reasonBucket).join() === "ci_not_run_draft,companions_skipped,gate_contract,gate_ci,merged,none,other");
+	t("a proof report that ran, but is not yet complete, buckets apart from one that never ran", reasonBucket("proof: criteria still ⬜ after the run: AC-2 (set them with --marks)") === "proof_incomplete" && reasonBucket("proof: criteria failed their proof: AC-3") === "proof_incomplete" && reasonBucket("proof: no intent region") === "proof_missing" && reasonBucket("proof: no aggregate region: post the report (report.md)") === "proof_missing");
+	t("proof_missing also covers verify-comment.mjs's local and browser-mode wording for the same 'nothing ran yet' case", reasonBucket("proof: no intent.md in the run directory: write it first (intent.md)") === "proof_missing" && reasonBucket("proof: no report.md in the run directory: render it (report.md)") === "proof_missing" && reasonBucket("proof: no browser report: run aw-verify run preview <pr-url>") === "proof_missing");
+	t("AutoMerge's own neutral and protected-path declines bucket apart from an ordinary pending review", reasonBucket("merge: hold — Darkplane auto-approval finished neutral: a person has to review") === "automerge_neutral" && reasonBucket("merge: hold — Darkplane AutoMerge declined: touches notifications.yml, a protected path — a person has to review") === "automerge_protected" && reasonBucket("Darkplane auto-approval finished failure, so it did not approve: a person has to review") === "approval_wait");
+	t("a person's standing instruction to hold a passing gate buckets apart from a mechanical approval wait", reasonBucket("merge hold: gate pass; Darkplane AutoMerge approved (score 82/100); withheld per the user's standing instruction not to merge unless asked") === "human_hold" && reasonBucket("changes were requested: a person has to review") === "approval_wait" && reasonBucket("the PR changes paths marked manual-merge (ops/**), which atelier never merges: a person has to review and merge") === "approval_wait");
 	t("a proof refusal buckets as proof, at Merge and at Ready", reasonBucket("MERGE_GATE: refuse — no proof the criteria hold: criteria still ⬜ after the run: AC-2 (set them with --marks)") === "gate_proof" && reasonBucket("proof: no intent region") === "proof_missing");
 	t("every bucket is in the enum", ["x", "CHECKS 3/5 FAIL: AC-1", "no AW RUN COMPLETE block", "prepare blocked"].every((r) => REASON_BUCKETS.includes(reasonBucket(r))));
 	t("--memory keeps only known keys and shapes", JSON.stringify(parseMemory("lorekit=ok,lessons_used=3,bus_failed=x,secret=1")) === '{"lorekit":"ok","lessons_used":3}');
@@ -1117,6 +1149,12 @@ async function selfTest() {
 		await markGate({ result: { decision: "pass", user_visible: true, has_flag_contract: false, no_flag_class: "copy", flag_triggers: [] }, contractOnly: false });
 		const gateBag = readLedger(dir).filter((r) => r.t === "attr" && r.target === "stage" && r.attrs?.["gate.no_flag_class"]).at(-1)?.attrs;
 		t("markGate records the no-flag class, and no trigger count when none hit", gateBag?.["gate.no_flag_class"] === "copy" && gateBag?.["gate.flag_triggers"] === null, JSON.stringify(gateBag));
+		await markGate({ result: { decision: "refuse", user_visible: true, has_flag_contract: false, flag_triggers: ["180 changed UI lines, over the limit of 150"], trigger_kinds: "route,size_lines", ui_lines: 180, story_lines: 12 }, contractOnly: false });
+		const kindsBag = readLedger(dir).filter((r) => r.t === "attr" && r.target === "stage" && r.attrs?.["gate.trigger_kinds"]).at(-1)?.attrs;
+		t("markGate records which rules fired, and the UI/story line split, separately from the trigger count", kindsBag?.["gate.trigger_kinds"] === "route,size_lines" && kindsBag?.["gate.ui_lines"] === 180 && kindsBag?.["gate.story_lines"] === 12 && kindsBag?.["gate.flag_triggers"] === 1, JSON.stringify(kindsBag));
+		await markGate({ result: { decision: "pass", user_visible: false, has_flag_contract: false }, contractOnly: false });
+		const noKindsBag = readLedger(dir).filter((r) => r.t === "attr" && r.target === "stage" && r.attrs?.["gate.decision"] === "pass" && r.attrs?.["gate.flag_triggers"] === null && !r.attrs?.["gate.trigger_kinds"]).at(-1)?.attrs;
+		t("a diff with nothing to split records no trigger kinds and no line counts", noKindsBag && noKindsBag["gate.trigger_kinds"] === null && noKindsBag["gate.ui_lines"] === null && noKindsBag["gate.story_lines"] === null, JSON.stringify(noKindsBag));
 		await markGate({ result: { decision: "pass", user_visible: true, has_flag_contract: false, no_flag_class: "bugfix", warning: "no deploy verify runs here: nothing watches this change after the merge" }, contractOnly: false });
 		const warnBag = readLedger(dir).filter((r) => r.t === "attr" && r.target === "stage" && r.attrs?.["gate.no_flag_class"] === "bugfix").at(-1)?.attrs;
 		t("a no-deploy-verify warning is its own attribute, not the no-provider one", warnBag?.["gate.no_deploy_verify_warning"] === true && warnBag?.["gate.no_provider_warning"] === null, JSON.stringify(warnBag));
