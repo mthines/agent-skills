@@ -1,0 +1,145 @@
+---
+title: Ready — review, proof, CI evidence, no-CI repos, undrafting, waiting for CI
+impact: HIGH
+tags: [atelier, ready, review-loop, aw-verify, ci]
+---
+
+# Ready
+
+## Review
+
+Build's `review-loop` judged Build's head; every commit Ready pushes after it (`prepare`'s `ci-auto-fix` and `implement-suggestion` fixes) and every comment a reviewer posts once the PR leaves draft lands after that review.
+So after `prepare` returns, and before the [CI evidence](#ci-evidence) and the proof, run `Skill("review-loop", "<pr-url>")` at the top level of this session, never with `--force` or `--merge`.
+It reviews only the commits since its last review, resolves every open thread through `implement-suggestion --resolve-all`, and stops at once as `already-reviewed` when the head is unchanged and no thread is open.
+Read its `Stop reason:` line: `all-threads-resolved` or `already-reviewed` → continue; `ci-red` → Ready `failed`, reason `review: <the line>`, so the next Ready's `prepare` fixes CI, as on every other red-CI path; `cap-reached` or `no-progress` → Ready `hold`, reason `review: <the line>`, `Needs you: resolve the open threads on <pr-url>, then re-run /atelier <pr-url>`; `skipped (nested dispatch …)` → Ready `hold`, reason `review: <the line>`, `Needs you: run /atelier <pr-url> at the top level of a session`; anything else (`ci-error`, `reviewer-refused`, another `skipped …`) → Ready `hold`, reason `review: <the line>`, `Needs you: <the line>`.
+Run it before the proof, never after: a fix it pushes after the verify report leaves the report on an older head.
+`threads.mjs` still decides `THREADS: clear` afterwards; the review adds the agent pass over the new commits, not a second thread gate.
+**Why:** atelier merges without a person reading the diff, so the last commits before the merge pass the same agent review as the first.
+
+```text
+✗ prepare (ci-auto-fix pushed a fix) → CI evidence → proof → merge       # the fix merges unreviewed
+✓ prepare → review-loop: all-threads-resolved → CI evidence → proof → merge
+✓ prepare (Already green, nothing pushed, no thread) → review-loop: already-reviewed (no reviewer dispatched) → CI evidence
+✗ review-loop: cap-reached → Ready proceed                               # flags remain open
+✓ review-loop: cap-reached → Ready hold "review: Stop reason: cap-reached"
+```
+
+## Proof
+
+First, `node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/merge-gate.mjs" --pr <pr-url> --contract-only` (or read its JSON's `proof_required` from any gate run) tells you whether this repo has proof configured at all: `.agents/aw/environments.yml` exists (aw-verify is set up), or `.agents/aw/merge.yml` sets `stage_requirements.proof: always`.
+**Not configured** (`proof_required: false`) → skip this whole step: run no `aw-verify`, write no criteria, and record it in the report as not run, with that reason (never as `hold` or `failed` — nothing was required that the repo never asked for). Continue straight to [CI evidence](#ci-evidence).
+**Configured** → the rest of this section applies, unconditionally, with no shortcuts: we no longer read every line of an autonomous PR; we read what it claims and the proof that the claim holds.
+So a PR merges only when its verify report lists every acceptance criterion with a final status and proof, none failed, under a `✅` or `⚠️` verdict (`aw-verify`'s `--check --proven` gate, also the merge gate's proof half; `--proven` refuses the `❌ Not verified` or `⛔ Blocked` report plain `--check` accepts as complete):
+
+```bash
+VC="${AW_VERIFY_DIR:-$HOME/.claude/skills/aw-verify}/scripts/verify-comment.mjs"
+node "$VC" --pr <pr-url> --check --proven [--ui]   # --ui when the gate's user_visible is true; last line: report complete
+```
+
+Then ask the repo's path rules which environment proves this PR (aw-verify's `rules/config.md` § verify), from the PR's checkout:
+
+```bash
+node "${AW_VERIFY_DIR:-$HOME/.claude/skills/aw-verify}/scripts/verify-env.mjs" --base origin/<base>   # last line: VERIFY_ENV: …
+```
+
+`VERIFY_ENV: preview …` → add `--browser` to the check: a checks-only or local report, or a preview run on an older commit, is not a browser report for this head.
+Exit 0 → Ready continues.
+Exit 1 → run the proof the rule names, then check again: `preview` (or `--browser` refused) → `Skill("aw-verify", "run preview <pr-url>")`; `local` → `run local <pr-url>`; `checks`, or `none` on a non-UI diff → `run checks <pr-url>` (recorded test runs prove each criterion; no browser); `none` on a UI diff → `run preview <pr-url>`.
+A stale preview session signs in through aw-verify's login hook, never by asking the user; `LOGIN: no-hook` or `LOGIN: failed` → Ready `hold`, reason `proof: sign-in — <its line>`, `Needs you:` the `!` command it prints.
+Still exit 1 → Ready `failed`, reason `proof: <first problem it printed>`.
+Never write the report or tick a criterion by hand to pass it: only `verify-comment.mjs` writes the regions, from a run.
+"Ship it" never waives this step, calls it disproportionate, or lets a manual check stand in for it — see [Hard rules](../SKILL.md#hard-rules); `gh pr merge` and the merge queue are never used ahead of a passing gate, queue slot or not.
+
+```text
+✗ Windows-only fix, tests green, no verify report → Ready proceed → merge
+✓ verify-comment --check → "no intent region" → aw-verify run checks <pr> → report complete → Ready proceed
+✗ merge gate refuses twice (no contract, then no proof) → "ship it" covers overriding this too → gh pr merge
+✓ merge gate refuses → run the stages its how-to names (often aw-verify) → gate passes → only then prepare --merge
+```
+
+**A layout finding (overlap, clipped text, overflow) is proof the gate already refuses, with no logic of its own here.** `ui-verify`'s layout check (`rules/layout-check.md`) folds an overlap, a truncated label, or horizontal scroll at a configured width into `findings.jsonl` at `severity: high`, keeping the report at `❌ Not verified` — the `--proven` check above already refuses that, so the `aw-verify run` it dispatches on exit 1 runs its own fix loop (`rules/fix-loop.md`), fixes the finding, and re-verifies before the next check can pass. A run that never clears it stays `failed`/`hold`, never `proceed`, so it never reaches the merge gate — the exact case [dash0hq/dash0#30955](https://github.com/dash0hq/dash0/pull/30955)'s tag-over-name overlap slipped through before this check existed.
+
+
+## CI evidence
+
+After `prepare` returns, re-read the head (`prepare` may have pushed a fix), read CI at that head with `prepare`'s own helper, and keep its output as the Ready evidence:
+
+```bash
+SHA=$(gh pr view <pr-url> --json headRefOid -q .headRefOid)
+node "${PREPARE_DIR:-$HOME/.claude/skills/prepare}/scripts/ci-ran.mjs" --pr <pr-url> --head "$SHA" > ci.json; tail -1 ci.json
+node "${PREPARE_DIR:-$HOME/.claude/skills/prepare}/scripts/threads.mjs" --pr <pr-url> --head "$SHA" > threads.json; tail -1 threads.json
+```
+
+`prepare` always runs, even when CI is already green: it is what applies and resolves review threads.
+`THREADS: clear` is the only line that allows Ready `proceed`; a thread `prepare` left open needs a human, so Ready records `hold` with `Needs you: <thread links>`, never `proceed`.
+
+```text
+✗ CI green, 2 Cursor threads open → Ready proceed --ci-file ci.json
+✓ threads.mjs → THREADS: open — 2 unresolved at 5c786a5: cursor card.tsx:45, … → Ready hold, Needs you: the 2 threads
+```
+
+`CI: pending` here goes to [Waiting for CI](#waiting-for-ci), which rewrites `ci.json` when the wait ends.
+
+`CI: green` is the only CI line that allows Ready `proceed`, recorded with `--head "$SHA" --ci-file ci.json --threads-file threads.json`.
+"CI ran" is the helper's rule, the same one `prepare` uses: a required check, or with none required a GitHub Actions check run, completed without being skipped; an external status (Vercel) counts only when the repo marks it required.
+
+```text
+✗ 16 checks SKIPPED, 2 Vercel statuses SUCCESS → prepare "Already green" → Ready proceed
+✓ ci-ran.mjs → CI: not-run — CI not run at b56dfb5: every required check skipped (4) → Ready hold
+```
+
+## No CI
+
+A repo with no workflow that runs on pull_request or push (a Homebrew tap, a docs repo) reports no checks on any PR, so "CI ran green" can never be shown and Ready would hold forever.
+When preflight's `ci` row is a gap and `ci-ran.mjs` prints `CI: not-run — CI not run at <sha>: no checks reported`, skip the undraft wait and record Ready `proceed` with `--no-ci`:
+
+```bash
+node "$S" --record --stage ready --decision proceed --head "$SHA" --ci-file ci.json --threads-file threads.json --no-ci --reason "no CI in this repo" --pr <pr-url> --body-file state.md > next.md
+```
+
+`state.mjs` checks the claim itself: `--no-ci` exits 2 when the repo (cwd, or `--repo-dir`) has a workflow on pull_request or push, or is not a clone of the PR's repo, and it never turns skipped checks into evidence.
+The merge gate applies the same rule on its own, so the proof half still decides the merge.
+
+```text
+✗ no workflow in the repo, ci-ran: no checks reported → Ready hold "CI not run: the tap has no CI" → stuck
+✓ no workflow in the repo, ci-ran: no checks reported → Ready proceed --no-ci → merge gate: CI half passes, proof decides
+✗ repo has ci.yml filtered to src/**, a docs-only PR reports no checks → --no-ci                     # exit 2: the repo has CI
+```
+
+
+## After undrafting
+
+Run the [CI evidence](#ci-evidence) command before `gh pr ready`.
+`CI: green`, `red`, or `pending` → CI already ran on the draft (and a workflow without a `ready_for_review` trigger will not run again): go straight to `prepare`.
+`CI: not-run` → CI has not run on this head: the checks listed right after `gh pr ready` are none or the draft's skipped ones, which `prepare` would read as green.
+Re-read `gh pr checks <pr-url> --json name,state,startedAt` until at least one check started after the undraft, then [wait for CI](#waiting-for-ci), then call `prepare`.
+No new check within 5 minutes → Ready `hold`, reason `CI not run: no checks started after undraft`.
+
+```text
+✗ gh pr ready <pr-url>; Skill("prepare", …)                 # reads 2 passed + 16 skipped from the draft → Already green
+✓ gh pr ready <pr-url>; a check started after the undraft; wait for CI; Skill("prepare", …)
+```
+
+## Waiting for CI
+
+A run that stops at `CI: pending` leaves the user to resume it, so atelier waits for the checks itself, up to `--max-wait` minutes per wait, and carries on.
+`ci-wait.mjs` polls `ci-ran.mjs` (the same "CI ran" rule as everywhere else) every 30 seconds; run it through the telemetry wrapper so the trace books the time as waiting:
+
+```bash
+T="${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/telemetry.mjs"
+W="${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/ci-wait.mjs"
+node "$T" wait ci -- node "$W" --pr <pr-url> --head "$SHA" --max-wait <minutes> --out ci.json; tail -1 ci.json
+```
+
+| Exit | Last line | Do |
+| --- | --- | --- |
+| 0 | `CI_WAIT: green` | carry on: Ready `proceed` with `--ci-file ci.json --threads-file threads.json`, or the gate again before a merge |
+| 1 | `CI_WAIT: red` | Ready `failed`, reason = that line; `prepare` fixes it on the next Ready |
+| 1 | `CI_WAIT: not-run` | no check started within 5 minutes: Ready `hold`, reason = its `CI not run …` text |
+| 3 | `CI_WAIT: pending` | still running after `--max-wait`: Ready `hold`, reason = that line, `Needs you: re-run /atelier <pr-url> when CI finishes` |
+| 4 | `CI_WAIT: moved` | the head changed while waiting: read it again, then re-run the stage on the new head |
+| 2 | stderr | `failed`, reason = stderr |
+
+`--head` is the sha the evidence is for, so a push during the wait is never mistaken for green.
+Deliver has its own bounded wait (`pipeline.mjs --wait`); this one covers PR CI.
+

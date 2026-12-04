@@ -104,7 +104,7 @@ A repo with an `origin` remote is never marked smoke by the scripts: a real run 
 ## First run
 
 A repo with no `.agents/aw/.env` and no process env set exports nothing — silently, which buries telemetry behind a setup step nobody is told about.
-SKILL.md Step 0 item 8 runs [`scripts/telemetry-env.mjs`](../scripts/telemetry-env.mjs) once per repo to fix that, before preflight starts the run's trace.
+rules/step0.md item 8 runs [`scripts/telemetry-env.mjs`](../scripts/telemetry-env.mjs) once per repo to fix that, before preflight starts the run's trace.
 
 The process env already deciding export (same precedence as [Export](#export)) is exactly as done as the file existing: a fresh clone whose orb or CI already sets `PR_REVIEWER_OTLP_ENDPOINT`, say, has nothing missing, so `--check` reports it instead of asking.
 
@@ -124,8 +124,8 @@ The recording above is a visual demo only (rendered by [`scripts/render-telemetr
 | `--set --token <t> [--region r] [--dataset d] [--endpoint url]` | Only after `--init`: uncomments and fills `ATELIER_OTLP_ENDPOINT` and `ATELIER_OTLP_HEADERS` in the existing file. Region defaults to `eu-west-1`, dataset to `default`; `--endpoint` overrides the region-derived Dash0 ingress URL for a self-hosted or non-AWS region. Never prints the token or the headers it builds. |
 
 The file this writes is exactly the one [Export](#export) already documents: `.agents/aw/.env`, gitignored by the repo's `.agents` entry, one copy per worktree.
-A repo that already has the file — from an earlier atelier run, or hand-written for pr-reviewer — is left alone: `--check` prints `present` and SKILL.md's Step 0 does nothing further, so a run never re-prompts once onboarding has happened once.
-Same for a repo with no file whose process env already configures (or turns off) export — a Mads-style Amp orb with `PR_REVIEWER_OTLP_ENDPOINT` set as an env var and `PR_REVIEWER_OTLP_HEADERS` as a secret, say: `--check` prints `env PR_REVIEWER_OTLP_*` and SKILL.md's Step 0 does nothing further, with no file ever written for that worktree — the file is one way to configure export, not the only one, and onboarding's job is making export happen at least once, not making the file exist.
+A repo that already has the file — from an earlier atelier run, or hand-written for pr-reviewer — is left alone: `--check` prints `present` and rules/step0.md's Step 0 does nothing further, so a run never re-prompts once onboarding has happened once.
+Same for a repo with no file whose process env already configures (or turns off) export — a Mads-style Amp orb with `PR_REVIEWER_OTLP_ENDPOINT` set as an env var and `PR_REVIEWER_OTLP_HEADERS` as a secret, say: `--check` prints `env PR_REVIEWER_OTLP_*` and rules/step0.md's Step 0 does nothing further, with no file ever written for that worktree — the file is one way to configure export, not the only one, and onboarding's job is making export happen at least once, not making the file exist.
 
 Template `--init` writes:
 
