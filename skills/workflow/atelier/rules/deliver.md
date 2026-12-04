@@ -35,6 +35,31 @@ A required job that is `skipped` counts as red: a job that should always run but
 Name a job in `required_jobs` only when it runs on every merge: a job gated on "a release is due" also skips when nothing is due, and would read red.
 A repo with no `pipeline:` block reads every run of the merge commit and requires none by name, so only a failed run or job is red.
 
+## `deploy_status` — a release-status comment as the authoritative "did this ship" signal
+
+`PIPELINE: cancelled` is correct about the merge commit's own default-branch CI run — a concurrency group really did cancel it when a later push landed — but it says nothing about whether the change actually shipped: the later push's run usually builds and releases both commits together, so the change is live. `PIPELINE: none` has the same gap right after a merge GitHub has not registered a run for yet. A repo whose deploy pipeline posts its own release-status comment once every environment has finished deploying can declare it in `.agents/aw/release.yml` → `deploy_status:` (the `deployment-verify` skill's `rules/config.md`, § Pipeline), and `pipeline.mjs` reads it automatically on exactly those two states — never instead of the CI read, and never on a real `red` or a still-`pending` run, where the CI result already answers the question:
+
+```text
+DEPLOY_STATUS: delivered|problem|waiting — <reason>
+```
+
+| `PIPELINE:` | `deploy_status` declared? | `DEPLOY_STATUS:` | Deliver decision |
+| --- | --- | --- | --- |
+| `cancelled` or `none` | no | — | as the table above: `hold`, reason = the `PIPELINE:` line |
+| `cancelled` or `none` | yes | `delivered` | `proceed`, reason = the `DEPLOY_STATUS:` line (it supersedes the `PIPELINE:` cancellation/absence, which named a CI-run artifact, not a shipping failure) |
+| `cancelled` or `none` | yes | `problem` | `failed`, reason = the `DEPLOY_STATUS:` line: a comment that actually reports a failing environment is a real problem, not noise, and `PIPELINE:`'s own `cancelled`/`none` must not soften it into a mere hold |
+| `cancelled` or `none` | yes | `waiting` (no matching comment within the wait) | `hold`, reason = the `DEPLOY_STATUS:` line, same as the undeclared case — still in flight, not a failure |
+| `green` or `red` | yes or no | not read | unchanged: the `PIPELINE:` result already answers the question, so `deploy_status` is never consulted |
+
+```text
+✗ PIPELINE: cancelled → hold, "Needs you: read the superseding run" — the change actually shipped fine
+✓ PIPELINE: cancelled, deploy_status declared → DEPLOY_STATUS: delivered — 7 row(s) all match ok_pattern → proceed
+✗ DEPLOY_STATUS: problem → fold it into the same hold as an undeclared cancellation
+✓ DEPLOY_STATUS: problem (one environment's row matches fail_pattern) → failed, the fix/revert lanes below apply
+```
+
+No field of `deploy_status` is repo-specific to this skill: `comment_marker`, `author`, `ok_pattern`, and `fail_pattern` are declared per repo in its own committed `release.yml`, the same way `pipeline.workflow`/`required_jobs` are — a repo with no `deploy_status` block is entirely unaffected, and every table above collapses to the first row.
+
 ## Verify
 
 A green pipeline proves the release built, not that the deployed change keeps working.

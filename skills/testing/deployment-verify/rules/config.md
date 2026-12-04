@@ -124,6 +124,28 @@ pipeline: { workflow: CI, required_jobs: [test, release-macos] }
 pipeline: { workflow: CI, required_jobs: [test], timeout_minutes: 30, on_red: fix-first }
 ```
 
+### `deploy_status`
+
+Optional, sibling to `pipeline`. A repo whose own deploy pipeline posts a release-status comment once every environment has finished deploying can declare it here, so atelier's Deliver stage (`rules/deliver.md`, § `deploy_status`) reads that comment instead of trusting the merge commit's own CI run alone — a concurrency group cancelling that run, or GitHub not yet registering it, says nothing about whether the change actually shipped. Absent, Deliver behaves exactly as the Pipeline section above describes; nothing here is read unless declared.
+
+| Field | Meaning |
+| --- | --- |
+| `comment_marker` | The literal text (an HTML comment, a heading, any substring) the bot's comment body always carries. Required |
+| `author` | The GitHub login whose comments count — never a drive-by comment from anyone else, however it is worded |
+| `ok_pattern` | A regex (as a string) every environment row in the comment must match for Deliver to read it as delivered |
+| `fail_pattern` | A regex (as a string) that, matching any row, reads the comment as a real problem. Optional: with none, only `ok_pattern` decides |
+| `timeout_minutes` | How long Deliver waits for a matching comment to appear (default: `pipeline.timeout_minutes`, or 20) |
+
+A comment counts only when it is posted after the PR's own `mergedAt` — an older comment, even one by the right author with the right marker, proved an earlier release, not this one.
+No field here names a format specific to this skill: write the exact marker, login, and patterns your own pipeline's comment uses.
+
+```yaml
+# ✗ Wrong — ok_pattern alone can't tell a real failure from a row it simply doesn't recognize
+deploy_status: { comment_marker: "my-deploy-status", author: "github-actions[bot]", ok_pattern: "Deployed" }
+# ✓ Right — a comment with a ❌ or ⚠️ row reads as a problem, not a silent "not delivered yet"
+deploy_status: { comment_marker: "my-deploy-status", author: "github-actions[bot]", ok_pattern: "✅", fail_pattern: "❌|⚠️" }
+```
+
 ## Hold and promotion
 
 Both are optional and off when absent; an existing `release.yml` behaves as before.
