@@ -19,10 +19,10 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { isMain, makeTester, parseArgs, skillDir } from "./lib.mjs";
+import { isMain, makeTester, parseArgs, skillDir, unresolvedCompanions } from "./lib.mjs";
 import { markPreflight } from "./telemetry.mjs";
 
 function deploymentVerifyModule(file) {
@@ -554,6 +554,45 @@ async function selfTest() {
 	const cmp = compareTable(bare, [flagCheck({ present: false }), telemetryCheck({ backend: "logs" }), signInCheck(null), ciDraftCheck([])]);
 	t("compare: counts fixed and names the remaining gaps", cmp.line === "SETUP: 1 fixed, 2 remaining (flag-provider, sign-in)", cmp.line);
 	t("compare: one row per capability with before and after", cmp.text.includes("| telemetry | gap | ok |") && cmp.text.startsWith("| Capability | Before | After |"), cmp.text);
+
+	// A companion skill this run cannot find (the actual MODULE_NOT_FOUND failure cause 6 names) blocks
+	// loudly before any gap table or trace — never a silent soft gap an agent could shrug off as `Degraded:`.
+	// An isolated copy with no `skills/` ancestor and no env override proves it: every candidate
+	// `skillDir` tries (checkout-relative, ~/.claude/skills, ~/.agents/skills) genuinely misses.
+	{
+		const isolated = mkdtempSync(join(tmpdir(), "atelier-preflight-isolated-"));
+		const targetRepo = mkdtempSync(join(tmpdir(), "atelier-preflight-target-"));
+		try {
+			const scriptsDir = join(isolated, "scripts");
+			mkdirSync(scriptsDir, { recursive: true });
+			for (const f of ["lib.mjs", "preflight.mjs", "telemetry.mjs"]) {
+				writeFileSync(join(scriptsDir, f), readFileSync(join(dirname(fileURLToPath(import.meta.url)), f)));
+			}
+			let threw = null;
+			try {
+				execFileSync(process.execPath, [join(scriptsDir, "preflight.mjs"), "--repo", targetRepo], {
+					encoding: "utf8", env: { PATH: process.env.PATH, HOME: mkdtempSync(join(tmpdir(), "atelier-preflight-home-")) },
+				});
+			} catch (e) {
+				threw = e;
+			}
+			t("✗ a copy with no skills/ siblings and no HOME install blocks before the gap table, naming every companion",
+				threw?.status === 2 && /PREFLIGHT: blocked — cannot resolve 9 companion skills/.test(threw.stderr) && /aw:/.test(threw.stderr) && /ticket:/.test(threw.stderr), threw?.stderr);
+			t("✓ the real checkout (every companion a sibling of this script) resolves and prints its normal table", (() => {
+				try {
+					const out = execFileSync(process.execPath, ["preflight.mjs", "--repo", targetRepo], {
+						encoding: "utf8", cwd: dirname(fileURLToPath(import.meta.url)),
+					});
+					return /^PREFLIGHT: (ok|limited)/m.test(out);
+				} catch {
+					return false;
+				}
+			})());
+		} finally {
+			rmSync(isolated, { recursive: true, force: true });
+			rmSync(targetRepo, { recursive: true, force: true });
+		}
+	}
 	return done();
 }
 
@@ -562,6 +601,21 @@ async function main() {
 	if (a["self-test"]) process.exit(await selfTest());
 	const startNs = BigInt(Date.now()) * 1_000_000n;
 	try {
+		// Fails loudly, before any gap table or trace: a run that cannot find `aw`, `ticket`,
+		// `create-pr`, `prepare`, `review-loop`, `aw-verify`, or `deployment-verify` has nothing to
+		// delegate to, so every stage after this one would either crash on MODULE_NOT_FOUND or —
+		// the actual failure this guards (cause 6, adherence fix plan) — tempt the agent into
+		// improvising a raw call instead. `--setup` and `--compare` skip this: setup's own job is
+		// fixing exactly this kind of gap, and compare only reads an earlier run's saved checks.
+		if (!a.setup && typeof a.compare !== "string") {
+			const missing = unresolvedCompanions();
+			if (missing.length) {
+				console.error(`PREFLIGHT: blocked — cannot resolve ${missing.length} companion skill${missing.length === 1 ? "" : "s"} atelier delegates to: ${missing.map((m) => m.name).join(", ")}`);
+				for (const m of missing) console.error(`  ${m.name}: ${m.error}`);
+				console.error("Fix the install (the skill is missing, or set its *_DIR env var) before running /atelier again; nothing was recorded.");
+				process.exit(2);
+			}
+		}
 		const repo = typeof a.repo === "string" ? a.repo : process.cwd();
 		const checks = await gather(repo);
 		const accepted = await readAccepted(repo);
