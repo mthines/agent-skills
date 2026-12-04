@@ -180,7 +180,7 @@ It never flips a flag or deploys: after the merge it tells you how to roll the c
 | [`/implement-suggestion`](./skills/workflow/implement-suggestion/SKILL.md) | Applies PR review comments, one commit each, and resolves the threads. |
 | **`quality/`** | *Code, tests, plans, AI apps* |
 | [`/pr-review`](./skills/quality/pr-review/SKILL.md) | One read-only review of a PR: a single report plus inline findings. Drop a `REVIEW.md` in any directory to brief the reviewer, or a [team lens](./skills/quality/pr-review/README.md) in `.agents/review/lenses/` to have it check your own rules on your paths. |
-| [`/review-loop`](./skills/quality/review-loop/SKILL.md) | Reviews, fixes, and resolves a PR's threads until it converges; with no PR, it does the same on the local branch. |
+| [`/review-loop`](./skills/quality/review-loop/SKILL.md) | Reviews, fixes, and resolves a PR's threads until it converges; with no PR, it does the same on the local branch. A repo can also configure a merge-gate bot as a bounded, config-driven feedback source. |
 | [`/fit`](./skills/quality/fit/SKILL.md) | Asks whether a change or plan takes the best approach, and names a better one only when it clearly wins; `--inventory` asks it of every new symbol, route, component, and file. |
 | [`/polish`](./skills/quality/polish/SKILL.md) | Pre-PR cleanup: simplifies the changed code and prunes noise comments; `debt` lists every `shortcut:` marker so a deliberate shortcut is not forgotten. |
 | [`impact-map`](./skills/quality/impact-map/SKILL.md) | An impact-first view of a PR: a verdict, one colored diagram, a migration figure when the diff has one, and the decisions a reviewer must make. |

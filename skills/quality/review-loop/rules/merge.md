@@ -63,6 +63,7 @@ Then merge if and **only if all** of the following hold — any single failure m
 | **Zero open threads** | `unresolved_thread_count() == 0` | re-read now, do not trust the loop's last value |
 | **Approval** | `FINAL_VERDICT` is `PASS` or `WARN` (never `FAIL`) | the last review pass — the post-refresh re-review when one ran |
 | **CI green** | CI is actually **green**, or the repo genuinely has no CI. Pending is **not** green — the loop never waits for CI, so a converged-but-pending run stops here without merging | a fresh stateless `gh pr checks "$PR_NUMBER" --repo "$RESOLVED_REPO"` read (**run this even under `--no-ci`** — `--no-ci` only skips the in-loop `ci-auto-fix` delegation) |
+| **Merge-gate bot** | `GATE_BOT_STATE` is not `needs-human` and not `declined-no-fix` | [`rules/merge-gate-bot.md` § Convergence and `--merge`](./merge-gate-bot.md#convergence-and---merge). Only when `.agents/aw/merge-gate-bot.yml` is configured — absent it, this row always holds |
 
 A `WARN` is an approval only because the clean-convergence and zero-open-threads gates already hold: no blocking finding stands and every review thread was fixed or answered.
 Two kinds of ⚠️ never become a thread: a `Description vs. code` warning, and a Gate 6 finding the reviewer deferred to the report body over the inline cap.
