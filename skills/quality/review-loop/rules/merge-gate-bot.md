@@ -165,6 +165,7 @@ A failed re-request is not a round failure — the push already happened and the
 
 Sub-step E never participates in the clean-convergence check directly — `GATE_BOT_STATE` is read only for the report and for `--merge`, never folded into `unresolved_thread_count()` or `NEW_FINDINGS` beyond what [Each iteration](#each-iteration--read-classify-act) already sets on a push.
 A round that pushed sets `NEW_FINDINGS = true` for that iteration, which is what keeps the loop from converging over an unvalidated push — identical in spirit to a `ci-auto-fix` handoff.
+A `needs-human`, `declined-no-fix`, or round-cap halt sets `GATE_BOT_DONE`, never `STOP_REASON` — unlike sub-step D's dedicated `ci-red`/`ci-error` values, deliberately: the bot needing a human for one protected path must not stop the loop from still resolving an unrelated reviewer thread. The report's own `Merge-gate bot:` line is the one place this state is surfaced; `--merge` is the one place it blocks.
 
 **The no-progress guard** ([`SKILL.md`](../SKILL.md#step-1-loop--review--applyresolve--simplify)) must also treat a round that applied something as progress: add "dispatched a gate-bot fixable-decline round that applied ≥ 1 change" to its progress conditions, the same way a `ci-auto-fix` handoff already counts.
 
@@ -176,5 +177,5 @@ A round that pushed sets `NEW_FINDINGS = true` for that iteration, which is what
 Add one line to Step 3's report, after `UI lane:`:
 
 ```text
-Merge-gate bot: <not configured | approved at <sha7> | <N> round(s) of <max_rounds>: fixed (<M> applied, re-requested) | needs you: "<reason, trimmed>" | declined, nothing to fix: "<reason, trimmed>">
+Merge-gate bot: <not configured | configured, no verdict yet | approved at <sha7> | <N> round(s) of <max_rounds>: fixed (<M> applied, re-requested) | needs you: "<reason, trimmed>" | declined, nothing to fix: "<reason, trimmed>">
 ```

@@ -481,7 +481,7 @@ Any failure here is logged and never fails the loop.
 
 ### Step 2.5: Merge (under `--merge`)
 
-Only when `MERGE == 1`: read [`rules/merge.md`](./rules/merge.md) and run it — the post-refresh re-review, then the four merge gates, then undraft and squash-merge.
+Only when `MERGE == 1`: read [`rules/merge.md`](./rules/merge.md) and run it — the post-refresh re-review, then its merge gates (a fifth, conditional one when a merge-gate bot is configured), then undraft and squash-merge.
 
 ### Step 3: Report
 
