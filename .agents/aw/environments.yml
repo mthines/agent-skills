@@ -1,0 +1,13 @@
+# .agents/aw/environments.yml — where the suite runs. Committed; no secrets.
+# Field reference: the verify skill's rules/config.md. Written by /aw-verify setup.
+version: 1
+environments:
+  local:
+    url: ""
+    stack:
+      driver: none            # this repo ships CLI scripts and skill docs, not a running app: nothing to start,
+                               # browse, or sign into. Proof here is each script's own `--self-test` and
+                               # scripts/eval/l1.mjs, run through aw-verify's checks mode.
+    auth:
+      strategy: none
+  # No preview block: PRs here are not deployed; nothing to point a browser at.

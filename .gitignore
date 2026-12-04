@@ -15,7 +15,8 @@ __pycache__/
 # Agent/tool config directories
 .claude
 .adal
-.agents
+.agents/*
+!.agents/aw/
 .augment
 .bob
 .codebuddy
