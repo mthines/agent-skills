@@ -231,7 +231,9 @@ export function reasonBucket(reason) {
 	// Ready's own "proof: <first problem>" (rules/ready.md § Proof): an entirely missing intent region or
 	// report stays proof_missing — nothing ran yet; every other problem (open or failed criteria, a bad
 	// verdict, a stale screenshot, a missing spec block) means a report exists but is not yet complete.
-	if (/^proof:/i.test(r)) return /no (?:intent|aggregate) region|no report\.md/i.test(r) ? "proof_missing" : "proof_incomplete";
+	// Covers both producers of this text: verify-comment.mjs's PR-comment mode ("no intent region"/"no
+	// aggregate region") and its local/browser modes ("no intent.md"/"no report.md"/"no browser report").
+	if (/^proof:/i.test(r)) return /no (?:intent|aggregate) region|no (?:intent|report)\.md|no browser report/i.test(r) ? "proof_missing" : "proof_incomplete";
 	// An external score-based AutoMerge bot (Darkplane, or any repo's `.agents/aw/merge-gate-bot.yml` bot):
 	// a "neutral" verdict is the bot declining to decide at all, read before the generic `approval_wait`
 	// text ("…so it did not approve: a person has to review") it is usually paired with, so it is not lost
@@ -997,6 +999,7 @@ async function selfTest() {
 	t("reason buckets are bounded", ["CI not run: draft — x", "skipped: review-loop", "MERGE_GATE: refuse — user-visible diff without a deployment-verify:v1 contract", "MERGE_GATE: refuse — CI not green", "merged abc", "", "lunch"]
 		.map(reasonBucket).join() === "ci_not_run_draft,companions_skipped,gate_contract,gate_ci,merged,none,other");
 	t("a proof report that ran, but is not yet complete, buckets apart from one that never ran", reasonBucket("proof: criteria still ⬜ after the run: AC-2 (set them with --marks)") === "proof_incomplete" && reasonBucket("proof: criteria failed their proof: AC-3") === "proof_incomplete" && reasonBucket("proof: no intent region") === "proof_missing" && reasonBucket("proof: no aggregate region: post the report (report.md)") === "proof_missing");
+	t("proof_missing also covers verify-comment.mjs's local and browser-mode wording for the same 'nothing ran yet' case", reasonBucket("proof: no intent.md in the run directory: write it first (intent.md)") === "proof_missing" && reasonBucket("proof: no report.md in the run directory: render it (report.md)") === "proof_missing" && reasonBucket("proof: no browser report: run aw-verify run preview <pr-url>") === "proof_missing");
 	t("AutoMerge's own neutral and protected-path declines bucket apart from an ordinary pending review", reasonBucket("merge: hold — Darkplane auto-approval finished neutral: a person has to review") === "automerge_neutral" && reasonBucket("merge: hold — Darkplane AutoMerge declined: touches notifications.yml, a protected path — a person has to review") === "automerge_protected" && reasonBucket("Darkplane auto-approval finished failure, so it did not approve: a person has to review") === "approval_wait");
 	t("a person's standing instruction to hold a passing gate buckets apart from a mechanical approval wait", reasonBucket("merge hold: gate pass; Darkplane AutoMerge approved (score 82/100); withheld per the user's standing instruction not to merge unless asked") === "human_hold" && reasonBucket("changes were requested: a person has to review") === "approval_wait" && reasonBucket("the PR changes paths marked manual-merge (ops/**), which atelier never merges: a person has to review and merge") === "approval_wait");
 	t("a proof refusal buckets as proof, at Merge and at Ready", reasonBucket("MERGE_GATE: refuse — no proof the criteria hold: criteria still ⬜ after the run: AC-2 (set them with --marks)") === "gate_proof" && reasonBucket("proof: no intent region") === "proof_missing");
