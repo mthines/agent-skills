@@ -1353,6 +1353,48 @@ const renderReport = (payload) => {
     atelierSkill.length < MAX_ATELIER_SKILL, `${atelierSkill.length} chars`);
 }
 
+// ── G136: build.md's step 1 (Hand-back) must post the sticky comment placeholder (`state.mjs --init`)
+// before step 2 (Companions) ever runs — otherwise a fresh Build's PR sits through the whole after-Build
+// checklist with no atelier comment at all, the comment going up for the first time only at step 5's
+// `--record`. A real run found this exact gap: `--init` existed and was documented in state.mjs's own
+// header and in SKILL.md's prose, but never as a runnable step in the procedure an agent actually follows
+// after `aw` hands back a PR. Executes the shipped bash block verbatim against a stub state.mjs, rather
+// than matching the word "--init" in prose: a reworded step that still calls init passes, and a step
+// whose code block silently drops the call (or calls it after Companions) fails. ──
+{
+  const buildMd = read("skills/workflow/atelier/rules/build.md");
+  const step1Match = buildMd.match(/\n1\. \*\*Hand-back\.\*\*([\s\S]*?)\n2\. \*\*Companions\.\*\*/);
+  s.check("G136 build.md's numbered step 1 (Hand-back) is found, directly followed by step 2 (Companions)", !!step1Match);
+  if (step1Match) {
+    const block = [...step1Match[1].matchAll(/```bash\n([\s\S]*?)```/g)].map((m) => m[1]).join("\n");
+    s.check("G136 step 1 carries a fenced bash block (a runnable step, not only prose)", block.trim().length > 0);
+    if (block.trim()) {
+      const dir = mkdtempSync(join(tmpdir(), "l1-g136-"));
+      try {
+        const log = join(dir, "calls.log");
+        // A stub state.mjs: logs every invocation's args, and for --init prints placeholder markdown so
+        // the real block's own `--upsert --body-file state.md` step (which reads that file) still works.
+        writeFileSync(join(dir, "state.mjs"), [
+          "#!/usr/bin/env node",
+          "import { appendFileSync } from 'node:fs';",
+          `appendFileSync(${JSON.stringify(log)}, process.argv.slice(2).join(' ') + '\\n');`,
+          "if (process.argv.includes('--init')) process.stdout.write('<!-- atelier:v1 --> stub placeholder\\n');",
+        ].join("\n"), "utf8");
+        const script = block.replaceAll("<pr-url>", "https://github.com/acme/widgets/pull/41").replaceAll("${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts", dir);
+        const r = execSync(script, { shell: "/bin/bash", cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+        void r;
+        const calls = readFileSync(log, "utf8").trim().split("\n");
+        s.check("G136 the executed block calls state.mjs --init --pr <pr-url> first", /(^|\s)--init(\s|$)/.test(calls[0] || "") && /--pr https:\/\/github\.com\/acme\/widgets\/pull\/41/.test(calls[0] || ""), `calls: ${JSON.stringify(calls)}`);
+        s.check("G136 the executed block then calls state.mjs --upsert (the placeholder reaches the PR before Companions runs)", calls.length >= 2 && /(^|\s)--upsert(\s|$)/.test(calls[1] || ""), `calls: ${JSON.stringify(calls)}`);
+      } catch (e) {
+        s.check("G136 the shipped bash block runs verbatim against a stub state.mjs with no error", false, (e.stderr || e.message || String(e)).toString().split("\n")[0]);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  }
+}
+
 // ── G82: pr-reviewer.md is read on every review; a ratchet stops it regrowing ──
 {
   const txt = read("agents/pr-reviewer.md");
