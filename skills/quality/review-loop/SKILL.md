@@ -55,7 +55,7 @@ Each iteration runs sub-steps A (`pr-reviewer`), B (`implement-suggestion --reso
 - [Sub-step A — the named dispatch](#sub-step-a--the-named-dispatch) · [the generic route](#sub-step-a--the-generic-route)
 - [Iteration 1 — apply first](#iteration-1--apply-first-when-the-last-review-still-stands)
 - [Sub-step D — CI](#sub-step-d--ci)
-- [Sub-step E — merge-gate bot](./rules/merge-gate-bot.md)
+- [Sub-step E — merge-gate bot](#sub-step-e--merge-gate-bot)
 - [Step 1.6](#step-16-ui-verify-run-report-only-once-on-exit) · [Step 2](#step-2-refresh-the-pr-description-and-linear-note-on-convergence) · [Step 2.5](#step-25-merge-under---merge) · [Step 3](#step-3-report)
 - [Hard rules](#hard-rules)
 
