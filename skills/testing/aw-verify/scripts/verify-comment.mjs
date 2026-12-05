@@ -95,16 +95,19 @@ const HEX = /`([0-9a-f]{7,40})`/;
 // first backticked hex (a legacy headline), so a backticked number in the summary is never read as one.
 const shaOf = (region) => (region.split("\n").find((l) => l.includes("<sub>") && HEX.test(l))?.match(HEX)
   ?? region.match(/\bhead `([0-9a-f]{7,40})`/) ?? region.match(HEX))?.[1]?.slice(0, 7) ?? null;
-// A region's metadata line: its first whole-line `<sub>…</sub>` (commit, environment, findings, time).
-const META_LINE = /^<sub>.*<\/sub>$/;
-const metaLineOf = (region) => (region || "").split("\n").find((l) => META_LINE.test(l.trim()) && !l.includes(STALE)) ?? null;
+// A region's metadata line: its last whole-line `<sub>…</sub>` that names a commit or a write time
+// (commit, environment, findings, time), so another `<sub>` note in the region is never taken for it.
+const META_LINE = /^<sub>(?:`[0-9a-f]{7,40}`|.*· updated ).*<\/sub>$/;
+const metaLineOf = (region) => (region || "").split("\n").findLast((l) => META_LINE.test(l.trim()) && !l.includes(STALE)) ?? null;
 // The region without its metadata line, and that line (null when it has none).
 function liftMeta(region) {
   const meta = metaLineOf(region);
   if (meta === null) return [region, null];
   const lines = region.split("\n");
-  lines.splice(lines.indexOf(meta), 1);
-  return [lines.join("\n").replace(/\n{3,}/g, "\n\n").trim(), meta.trim()];
+  const i = lines.lastIndexOf(meta);
+  // Take the line and one blank line beside it; every other blank line (a code block's) stays.
+  lines.splice(i > 0 && lines[i - 1].trim() === "" ? i - 1 : i, i > 0 && lines[i - 1].trim() === "" ? 2 : 1);
+  return [lines.join("\n").trim(), meta.trim()];
 }
 const headlineOf = (region) => (region.split("\n").find((l) => l.trim() && !l.includes(STALE)) || "");
 // The verdict glyph of a region's headline, or null when it carries none.
@@ -224,7 +227,7 @@ export function foldCheck(body) {
 // The criteria of an `intent` region, in one of two strict grammars a reader parses with no model.
 // Table rows (what a new report writes): `| ✅&nbsp;AC‑1 | text | ui · w1 · [link] |`, a guardrail as
 // `| 🛡️&nbsp;G‑1 | text | guardrail |`. The first cell is an optional status, an optional 🚀 and the ID (written with a
-// non-breaking hyphen U+2011 so it never wraps; parsed back to `-`); the Proof cell starts with the kind, `ui`,
+// non-breaking hyphen U+2011 so it never wraps; parsed back to `-`); the Proven by cell starts with the kind, `ui`,
 // `api`, `worker` or `telemetry`, optionally `kind:target` (`api:PUT /api/x`, the target a production watch
 // reads), then `·`-separated witnesses and links; a literal `|` in a cell is written `\|`.
 // Lines (still read, so an older PR keeps working): `- ⬜ AC-1 [ui:/settings] text`, `- ✅ 🚀 AC-2 [api:PUT /x] text`,
@@ -500,6 +503,9 @@ export function checksReport(planMd, runs, { head = null, updated = "{{UPDATED}}
   const toks = acs.filter((c) => norm[c.id]?.command).map((c) => String(norm[c.id].command).trim().split(/\s+/));
   let shared = 0;
   if (toks.length >= 2) while (toks.every((tk) => tk.length > shared + 1 && tk[shared] === toks[0][shared])) shared++;
+  // Never cut inside a quoted argument: back off until every tail has balanced quotes.
+  const balanced = (s) => (s.match(/"/g) || []).length % 2 === 0 && (s.match(/'/g) || []).length % 2 === 0;
+  while (shared && !toks.every((tk) => balanced(tk.slice(shared).join(" ")))) shared--;
   const prefix = shared ? toks[0].slice(0, shared).join(" ") : null;
   const tail = (cmd) => (prefix ? String(cmd).trim().split(/\s+/).slice(shared).join(" ") : cmd);
   const recorded = acs.filter((c) => norm[c.id]);

@@ -71,6 +71,10 @@ const CASES = {
     t(browserProblems(withBlock("t", report(AGG("local"))), [], { head: HEAD }).some((p) => p.includes("local")), "the browser gate still refuses another environment read from the footer");
     const again = splice(footerForm, "aggregate", AGG(), { head: HEAD, now: NOW });
     t(count(again, META) === 1 && !again.includes("verify:history"), "writing the same report again neither duplicates the line nor records a previous run");
+    const noted = AGG().replace("more\n", "more\n\n<sub>Proves AC-1</sub>\n\n```sh\na\n\n\nb\n```\n");
+    const withNote = report(noted);
+    t(withNote.trimEnd().endsWith(`<!-- verify:footer -->\n${META}\n<!-- /verify:footer -->`) && section(withNote, "aggregate").includes("<sub>Proves AC-1</sub>") && section(withNote, "aggregate").includes("a\n\n\nb"), "another <sub> note stays in the verdict region, and a code block keeps its blank lines");
+    t(provenProblems(withBlock("t", withNote), [], { head: HEAD }).length === 0 && browserProblems(withBlock("t", withNote), [], { head: HEAD }).length === 0, "the gates read the commit and environment past another <sub> note");
     const upgraded = splice(legacyForm, "intent", INTENT);
     t(upgraded.trimEnd().endsWith(`<!-- verify:footer -->\n${META}\n<!-- /verify:footer -->`) && count(upgraded, META) === 1, "a report with the line inside the verdict region gains the footer on its next write");
   },
@@ -150,6 +154,8 @@ const CASES = {
     t(odd.includes("| AC‑1 | `enter` | ⚠️ passes | passes |") && odd.includes("| AC‑2 | `escape` | fails | ❌ fails |") && odd.includes("| AC‑3 | `stored` | fails | passes |"), "a glyph marks only the deviating cells");
     const hand = detailsOf(checksReport(PLAN, { ...RUNS, "AC-3": { after: "unsatisfiable", evidence: "needs a Windows host", by: "hand" } }, { head: HEAD }).report);
     t(hand.includes("| Evidence | Recorded by |") && hand.includes("| ⏭️ not run | needs a Windows host | hand |") && /\| run \|/.test(hand), "a hand-typed run adds the Recorded by column");
+    const quoted = detailsOf(checksReport(PLAN, { "AC-1": run("x", { command: 'pnpm vitest -t "rename on enter"' }), "AC-2": run("x", { command: 'pnpm vitest -t "rename on escape"' }), "AC-3": run("x", { command: 'pnpm vitest -t "stored name"' }) }, { head: HEAD }).report);
+    t(quoted.includes("```sh\npnpm vitest -t <case>\n```") && quoted.includes('| AC‑1 | `"rename on enter"` |'), "a shared prefix never ends inside a quoted argument");
     const mixed = detailsOf(checksReport(PLAN, { ...RUNS, "AC-3": run("x", { command: "pytest -k stored" }) }, { head: HEAD }).report);
     t(mixed.includes("| AC | Command | Base (should fail)") && mixed.includes("| AC‑1 | `node scripts/views.test.mjs enter` |") && !mixed.includes("```sh"), "commands with nothing in common are listed whole");
   },
