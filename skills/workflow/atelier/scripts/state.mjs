@@ -411,13 +411,13 @@ function passedLine(state, e) {
 	const r = state.stages.ready;
 	if (!["ready", "merge"].includes(state.stage) || !e?.sha || !r) return null;
 	const here = (h) => sameSha(h, e.sha);
-	const passed = [
-		r.ci && here(r.ci.head) && ((r.ci.state === "green" && r.ci.ran === true) || r.ci.no_ci === true) && "CI",
-		r.threads?.state === "clear" && here(r.threads.head) && "review threads",
-		r.proof?.state === "complete" && here(r.proof.head) && "proof",
-	].filter(Boolean);
+	// A check the repo does not have (no CI, no proof set up) is never named as passed, and never counts as open.
+	const ci = r.ci && here(r.ci.head) ? (r.ci.no_ci === true ? "none" : r.ci.state === "green" && r.ci.ran === true ? "passed" : "open") : "open";
+	const threads = r.threads?.state === "clear" && here(r.threads.head) ? "passed" : "open";
+	const proof = r.proof?.state === "not_required" ? "none" : r.proof?.state === "complete" && here(r.proof.head) ? "passed" : "open";
+	const passed = [ci === "passed" && "CI", threads === "passed" && "review threads", proof === "passed" && "proof"].filter(Boolean);
 	if (!passed.length) return null;
-	const only = e.decision === "hold" && e.kind === "policy" && passed.length === 3 ? " Only a policy threshold is open." : "";
+	const only = e.decision === "hold" && e.kind === "policy" && ![ci, threads, proof].includes("open") ? " Only a policy threshold is open." : "";
 	return `Passed at \`${e.sha.slice(0, 7)}\`: ${passed.join(", ")}.${only}`;
 }
 
@@ -888,6 +888,11 @@ function selfTest() {
 	const readyAgain = record(mergeTwice, { stage: "ready", decision: "failed", head: full7, reason: "CI: red" });
 	t("✗ a Merge hold recorded twice escalates; Ready recorded again on that head starts its count over", next(mergeTwice, full7) === "escalated" && readyAgain.stages.merge.repeat === undefined && readyAgain.stages.merge.kind === "needs-review" && next(readyAgain, full7) === "ready" && !escalated(readyAgain, "merge", full7));
 	const policyHold = render(record(verifiedState, { stage: "merge", decision: "hold", head: full7, reason: "a flag is required: 180 changed UI lines, over the limit of 150", kind: "policy" }));
+	const bare = structuredClone(verifiedState);
+	bare.stages.ready.ci = { state: "none", ran: false, head: full7, basis: "none", ran_checks: [], reason: "no checks reported", no_ci: true };
+	bare.stages.ready.proof = { state: "not_required", head: full7, problems: [] };
+	const barePolicy = render(record(bare, { stage: "merge", decision: "hold", head: full7, reason: "merge freeze until Monday", kind: "policy" }));
+	t("a repo with no CI and no proof set up names neither as passed, and a policy hold there still says only the policy is open", barePolicy.includes("Passed at `a1b2c3d`: review threads. Only a policy threshold is open.") && !/Passed at[^\n]*(?:CI|proof)/.test(barePolicy), barePolicy);
 	t("a policy hold after a clean Verify names the three passed checks and says only a policy threshold is open", policyHold.includes("Passed at `a1b2c3d`: CI, review threads, proof. Only a policy threshold is open."), policyHold);
 	const refusedBody = render(record(verifiedState, { stage: "merge", decision: "refuse", head: full7, reason: "MERGE_GATE: refuse — no contract" }));
 	t("a refused merge names what passed too, without the policy sentence", refusedBody.includes("> Passed at `a1b2c3d`: CI, review threads, proof.") && !/Only a policy/.test(refusedBody));
