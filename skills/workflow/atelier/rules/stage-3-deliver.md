@@ -130,7 +130,7 @@ The lane exists because the pipeline broke after review, so the fix gets its own
 
 2. Fix lane: a new branch from the updated default branch, `Skill("aw", "fix the default-branch pipeline failure of <pr-url>: <failing job and step, log excerpt> <build suffix>")`, which opens its own PR.
    After a `revert-first` revert, the default branch no longer holds the change, so the request reads `re-apply the change <pr-url> reverted in <revert PR url>, with a fix for <failing job and step, log excerpt> <build suffix>`.
-   Take that PR through Ready and Merge with the same gates as the first one (`prepare`, `ci-ran.mjs`, the Ready [proof](./ready.md#proof) step, `merge-gate.mjs`); then run `pipeline.mjs` against the fix PR.
+   Take that PR through Ready and Merge with the same gates as the first one (`prepare`, `ci-ran.mjs`, the Ready [proof](./stage-1-ready.md#proof) step, `merge-gate.mjs`); then run `pipeline.mjs` against the fix PR.
 3. A second red result goes to the [revert lane](#revert-lane), as [Order](#order) says; there is no second fix round.
 
 ## Order

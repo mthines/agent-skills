@@ -31,7 +31,7 @@ This file is a short driver: `scripts/state.mjs --next` names the stage to run, 
 - [Arguments](#arguments)
 - [`setup`](./rules/setup-command.md)
 - [Step 0 — Setup](./rules/step0.md)
-- [Stages](./rules/stages.md) ([Build](./rules/build.md) · [Ready](./rules/ready.md) · [Merge](./rules/merge.md) · [Deliver](./rules/deliver.md))
+- [Stages](./rules/stages.md) ([Build](./rules/stage-0-build.md) · [Ready](./rules/stage-1-ready.md) · [Merge](./rules/stage-2-merge.md) · [Deliver](./rules/stage-3-deliver.md))
 - [Terminal contract](#terminal-contract)
 - [Hard rules](#hard-rules)
 - [Eval suite](./docs/evals.md)
@@ -44,9 +44,9 @@ Nothing here is disproportionate, out of scope for one turn, or too heavy for a 
 
 The scripts refuse the specific shortcuts seen in real runs, so you do not have to remember to avoid them — but know them, because a refusal reads as a script error unless you recognize it as the gate doing its job:
 
-- **Hand-building instead of delegating Build to `aw`.** `state.mjs --record --stage build --decision proceed` is refused without `--aw-file` naming a real `AW RUN COMPLETE` hand-back ([`rules/build.md`](./rules/build.md)).
+- **Hand-building instead of delegating Build to `aw`.** `state.mjs --record --stage build --decision proceed` is refused without `--aw-file` naming a real `AW RUN COMPLETE` hand-back ([`rules/stage-0-build.md`](./rules/stage-0-build.md)).
 - **Recording a PR you just built as `skipped — existing PR`.** `state.mjs` checks this run's own journal (`journal.mjs`) and the PR's real `createdAt`; a PR this run built, or one created after this run started, cannot honestly be "existing" ([`rules/stages.md`](./rules/stages.md)).
-- **Recording Ready `proceed` without live proof.** `state.mjs` fetches the PR's verify report itself and refuses the record until every criterion is proven — never from a flag or a file you could pass by habit ([`rules/ready.md` § Proof](./rules/ready.md#proof)).
+- **Recording Ready `proceed` without live proof.** `state.mjs` fetches the PR's verify report itself and refuses the record until every criterion is proven — never from a flag or a file you could pass by habit ([`rules/stage-1-ready.md` § Proof](./rules/stage-1-ready.md#proof)).
 - **Recording a stage before the one before it.** `state.mjs --record` refuses Ready before Build is done, and Merge before Ready is done, on the comment itself — not from your memory of having run the earlier stage.
 - **Letting the sticky comment go stale.** `state.mjs --init --pr <url>` posts the placeholder the instant a PR exists; every later `--record` rewrites the same comment before the next stage's first action, never batched at the end.
 - **Merging ahead of a passing gate, or treating "ship it" as a waiver.** The `atelier-guard` plugin denies `gh pr merge` and the merge queue until a real `merge-gate.mjs --pr <pr>` call has printed `MERGE_GATE: pass` for that exact PR in this session.
@@ -69,20 +69,20 @@ A skip that was genuinely waived by the user still has to be named: the terminal
 | `--ticket <id\|url>` | The ticket this work belongs to; [Step 0](./rules/step0.md) links it instead of asking. |
 | `--unattended` | No human is present: Build forwards `--no-confirm` to `aw` and tells it to run `interview` with `--non-interactive`, so a `blocking` question ends the run as `failed` instead of waiting. |
 | `--keep-draft` | Ready leaves the PR a draft; when CI did not run on the draft (`ci-ran.mjs` prints `CI: not-run`), Ready records `hold` (reason `CI not run: draft — <its reason>`). |
-| `--max-wait <minutes>` | The longest one wait for CI or approval lasts (default 30, [`rules/ready.md` § Waiting for CI](./rules/ready.md#waiting-for-ci), [`rules/merge.md` § Waiting for approval](./rules/merge.md#waiting-for-approval)). `0` never waits: pending CI or a pending approval records a `hold`, as before. |
+| `--max-wait <minutes>` | The longest one wait for CI or approval lasts (default 30, [`rules/stage-1-ready.md` § Waiting for CI](./rules/stage-1-ready.md#waiting-for-ci), [`rules/stage-2-merge.md` § Waiting for approval](./rules/stage-2-merge.md#waiting-for-approval)). `0` never waits: pending CI or a pending approval records a `hold`, as before. |
 | `--improve <id>` | The request ships an `improve` hypothesis: Build puts its `<!-- improve:v1 id=<id> -->` marker in the PR body (`improve/rules/hook.md`, § Ship). Set by `/improve ship`, never by hand. |
-| `--no-deliver` | Stop at the merge: skip the Deliver step (the default-branch pipeline read, its one fix, the revert, and the deploy verify, [`rules/deliver.md`](./rules/deliver.md)). |
+| `--no-deliver` | Stop at the merge: skip the Deliver step (the default-branch pipeline read, its one fix, the revert, and the deploy verify, [`rules/stage-3-deliver.md`](./rules/stage-3-deliver.md)). |
 | `--accept-gaps` | The user accepts every preflight gap ([`rules/step0.md` § Preflight](./rules/step0.md#preflight)): Build runs even when a gap leaves a stated criterion unprovable; the gaps ride into `Degraded:`. |
-| `--accept-skip <name,…>` | The user accepts that these companions ([`rules/build.md`](./rules/build.md)) did not run (`review-loop`, `create-pr`, `quality-pass`, `aw-verify`); only the user passes it, never an agent, and the decision event records it. |
+| `--accept-skip <name,…>` | The user accepts that these companions ([`rules/stage-0-build.md`](./rules/stage-0-build.md)) did not run (`review-loop`, `create-pr`, `quality-pass`, `aw-verify`); only the user passes it, never an agent, and the decision event records it. |
 
 ## Running a request
 
 1. Run [Step 0](./rules/step0.md) at the top level of a session, never inside a dispatched sub-agent (its own first line explains why). It resolves script paths and the GitHub access path, decides the ticket, runs preflight, probes LoreKit, and — with an existing PR — runs the author guard and reads its state.
 2. `state.mjs --next --head <sha> [--body-file state.md]` names the stage to run: `build`, `ready`, `merge`, or `stop`.
-3. Run that stage from [`rules/stages.md`](./rules/stages.md)'s table, which links [`rules/build.md`](./rules/build.md), [`rules/ready.md`](./rules/ready.md), and [`rules/merge.md`](./rules/merge.md) for the full procedure behind each cell.
+3. Run that stage from [`rules/stages.md`](./rules/stages.md)'s table, which links [`rules/stage-0-build.md`](./rules/stage-0-build.md), [`rules/stage-1-ready.md`](./rules/stage-1-ready.md), and [`rules/stage-2-merge.md`](./rules/stage-2-merge.md) for the full procedure behind each cell.
 4. After every stage decision, record it and write the bus event, in that order — [`rules/stages.md`](./rules/stages.md) gives the exact commands; the record is part of the stage, not an afterword.
 5. A decision of `refuse`, `hold`, or `failed` ends the run here, at the terminal contract below. A `proceed` (or a skipped Build) goes back to step 2.
-6. Once Merge records `proceed`, run [Deliver](./rules/deliver.md) unless `--no-deliver`, then emit the terminal contract with its `Needs you:` line from [`rules/deliver.md` § Needs you after the merge](./rules/deliver.md#needs-you-after-the-merge).
+6. Once Merge records `proceed`, run [Deliver](./rules/stage-3-deliver.md) unless `--no-deliver`, then emit the terminal contract with its `Needs you:` line from [`rules/stage-3-deliver.md` § Needs you after the merge](./rules/stage-3-deliver.md#needs-you-after-the-merge).
 
 ## Terminal contract
 

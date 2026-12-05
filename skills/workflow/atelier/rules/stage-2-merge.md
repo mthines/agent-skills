@@ -40,7 +40,7 @@ node "$T" wait review -- node "$W" --pr <pr-url> --head "$GATED" [--max-wait <mi
 | Exit | Last line | Do |
 | --- | --- | --- |
 | 0 | `APPROVAL_WAIT: approved` | the review decision is `APPROVED`, or no review is required: run `Skill("prepare", "<pr-url> --merge --single")` right away |
-| 0 | `APPROVAL_WAIT: merged` | already merged: carry on with [After the merge](./deliver.md#after-the-merge) |
+| 0 | `APPROVAL_WAIT: merged` | already merged: carry on with [After the merge](./stage-3-deliver.md#after-the-merge) |
 | 1 | `APPROVAL_WAIT: manual` | a named check finished without approving or did not appear, its review never landed, changes were requested, or a review is required and none is configured: Merge `hold`, reason = that line, `Needs you: review and approve <pr-url>`; never use `--admin` or `--force` |
 | 3 | `APPROVAL_WAIT: pending` | a named check was still running, had not started, or its review had not landed when `--max-wait` ended: Merge `hold`, reason = that line, `Needs you: re-run /atelier <pr-url> once the approval check has finished, or review and approve it` |
 | 4 | `APPROVAL_WAIT: moved` | the head changed while waiting: run the merge gate again on the new head |
@@ -68,7 +68,7 @@ Atelier merges on its own, and a person is needed only where one cannot be repla
 | The PR changes a `manual_merge_paths` glob in `.agents/aw/merge.yml` | the repo marked it as never auto-merged | `APPROVAL_WAIT: manual` |
 | A reviewer requested changes | a human's objection is not the agent review's to overrule | `APPROVAL_WAIT: manual` |
 | Build's `review-loop` ended `flagged`, `checks-red` or `NOT REVIEWED`, or `aw` skipped a companion | the agent review did not pass | Build `hold` |
-| Ready's [`review-loop`](./ready.md#review) stopped without resolving every thread (`cap-reached`, `no-progress`) | flags remain that the loop could not fix or answer | Ready `hold`, reason `review: …` |
+| Ready's [`review-loop`](./stage-1-ready.md#review) stopped without resolving every thread (`cap-reached`, `no-progress`) | flags remain that the loop could not fix or answer | Ready `hold`, reason `review: …` |
 | The merge gate refused the contract, the proof or CI | the change is not shown to work | Ready/Merge `hold`, `failed` or `refuse` |
 | A `--max-wait` ended with CI or an approval check still pending | nothing to act on yet | `hold` with the `APPROVAL_WAIT: pending` line |
 

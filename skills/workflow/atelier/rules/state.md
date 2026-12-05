@@ -69,7 +69,7 @@ A change to `card.mjs` or `mascot.mjs` re-renders the cards (`render-cards.mjs`,
 
 ## Checklist
 
-The after-Build checklist (rules/build.md § After Build returns) runs before Build is recorded, so it has no comment to live in; `state.mjs --checkpoint` writes it to `<run dir>/checklist/<owner>-<repo>-<n>.json`, beside the telemetry ledger.
+The after-Build checklist (rules/stage-0-build.md § After Build returns) runs before Build is recorded, so it has no comment to live in; `state.mjs --checkpoint` writes it to `<run dir>/checklist/<owner>-<repo>-<n>.json`, beside the telemetry ledger.
 Steps run in order: `companions` (stores aw's hand-back, holds across heads), `sentinel`, and `early-gate` (each holds only for the head it ran on).
 `state.mjs --resume-step --pr <url> --head <sha>` prints `RESUME: none` (no checkpoint), the first step not done, or `record` (every step done on this head); `--aw-out <f>` writes the stored hand-back back out.
 

@@ -837,7 +837,7 @@ async function main() {
 			// refused above instead of silently accepted.
 			if (a.stage === "build" && a.decision === "proceed" && !a.backfill && a.pr) markBuilt(journalPath(), a.pr);
 			process.stdout.write(`${render(s)}\n`);
-			// Deliver is display-only in the state; its telemetry is the bus event rules/deliver.md names.
+			// Deliver is display-only in the state; its telemetry is the bus event rules/stage-3-deliver.md names.
 			if (STAGES.includes(a.stage) && !a.backfill) {
 				const pr = typeof a.pr === "string" ? a.pr : s.pr;
 				// The PR author, else — only once it is merged and still unknown — the merge commit's author.
