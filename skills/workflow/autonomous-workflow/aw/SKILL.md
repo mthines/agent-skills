@@ -168,6 +168,7 @@ Micro and Lite may collapse it to one line, keeping `Degraded:` and `Not checked
 - Every tier, Micro included: `Delivered:` names a PR only after `verify-comment.mjs --pr <url> --check [--ui]` printed `report complete`, so the PR carries its acceptance criteria and the proof each one holds (the workflow's `rules/phase-6-pr-creation.md` § Publish the criteria). Until then the PR goes under `Needs you: proof — <first problem>`, never as delivered.
 - `Not checked:` stays the last field, after `Needs you:` (atelier reads `Degraded:` up to the next field), and names a concrete gap: a path, input, or platform you did not exercise, and what could go wrong there.
 - Run the exit write of [`rules/lessons.md`](rules/lessons.md) before emitting the block.
+- **A run that opened a PR always ends with this block,** even one that stops early: a caller such as `atelier` records the Build only from it. A continuation phrase (`continue`) on a branch whose `plan.md` exists and whose PR is open resumes at the first unfinished Step 4 sub-step (criteria, verifier, lessons, evidence) and prints the block; it never rebuilds or opens a second PR.
 
 ## Hard rules
 

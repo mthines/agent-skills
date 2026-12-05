@@ -21,7 +21,13 @@ node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/state.mjs" --che
 
 1. **Hand-back.** Find aw's terminal block, the hand-back marker `AW RUN COMPLETE`.
    Take the PR URL from the block's `Delivered:` line, or from the one-line form Micro and Lite may print (`AW RUN COMPLETE — Lite, PR <url>, …`).
-   No block, or no PR URL in either form → Build `failed`, reason = its `Needs you:` line (or `no AW RUN COMPLETE block`); bind `PR` and its head sha otherwise.
+   No block → Build never left `aw`: resume it once, in the branch's worktree, with `Skill("aw", "continue")`. `aw` picks up its own `plan.md` and open PR, finishes the steps it skipped, and prints the block. Never hand-record the Build, never write the block yourself, and never skip Build as `existing PR`.
+   Still no block after that one resume, or a block with no PR URL in either form → Build `failed`, reason = its `Needs you:` line (or `no AW RUN COMPLETE block after resume`); bind `PR` and its head sha otherwise.
+
+   ```text
+   ✗ aw opened the PR but printed no block → record Build failed, or do Ready by hand        # the flow stops, or leaves aw
+   ✓ aw opened the PR but printed no block → Skill("aw", "continue") in its worktree → block → continue the checklist
+   ```
    A fresh PR has no atelier comment yet: post the placeholder now, before step 2 starts, not at step 5's `--record` — the whole point of `--init` is that the comment exists the instant the PR does, never 900 messages into the checklist below:
 
    ```bash

@@ -44,7 +44,7 @@ Nothing here is disproportionate, out of scope for one turn, or too heavy for a 
 
 The scripts refuse the specific shortcuts seen in real runs, so you do not have to remember to avoid them — but know them, because a refusal reads as a script error unless you recognize it as the gate doing its job:
 
-- **Hand-building instead of delegating Build to `aw`.** `state.mjs --record --stage build --decision proceed` is refused without `--aw-file` naming a real `AW RUN COMPLETE` hand-back ([`rules/stage-0-build.md`](./rules/stage-0-build.md)).
+- **Hand-building instead of delegating Build to `aw`.** `state.mjs --record --stage build --decision proceed` is refused without `--aw-file` naming a real `AW RUN COMPLETE` hand-back ([`rules/stage-0-build.md`](./rules/stage-0-build.md)). When `aw` opened the PR but printed no block, resume it once with `Skill("aw", "continue")` in the branch's worktree; never finish Build by hand.
 - **Recording a PR you just built as `skipped — existing PR`.** `state.mjs` checks this run's own journal (`journal.mjs`) and the PR's real `createdAt`; a PR this run built, or one created after this run started, cannot honestly be "existing" ([`rules/stages.md`](./rules/stages.md)).
 - **Recording Ready `proceed` without live proof.** `state.mjs` fetches the PR's verify report itself and refuses the record until every criterion is proven — never from a flag or a file you could pass by habit ([`rules/stage-1-ready.md` § Proof](./rules/stage-1-ready.md#proof)).
 - **Recording a stage before the one before it.** `state.mjs --record` refuses Ready before Build is done, and Merge before Ready is done, on the comment itself — not from your memory of having run the earlier stage.
