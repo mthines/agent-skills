@@ -338,7 +338,7 @@ export function record(state, { stage, decision, head, reason = "", pr = null, c
 	}
 	s.stages[stage] = entry;
 	// An earlier stage recorded again means something moved since a later stage held: that hold's count starts over.
-	for (const later of RECORDABLE.slice(RECORDABLE.indexOf(stage) + 1)) delete s.stages[later]?.repeat;
+	for (const later of RECORDABLE.slice(RECORDABLE.indexOf(stage) + 1)) if (s.stages[later]?.decision === "hold") s.stages[later].repeat = 0;
 	s.stage = stage;
 	s.refusal = decision === "refuse" ? reason : null;
 	return s;
@@ -889,7 +889,9 @@ function selfTest() {
 	const verifiedState = { v: 1, pr: "https://github.com/acme/web/pull/41", stage: "ready", refusal: null, stages: { build: { decision: "proceed", at: "2026-01-01T00:00:00Z", sha: full7, reason: "" }, ready: { decision: "proceed", at: "2026-01-01T00:10:00Z", sha: full7, reason: "", ci: green(full7), threads: clear(full7), proof: { state: "complete", head: full7, problems: [] } } } };
 	const mergeTwice = [1, 2].reduce((st) => record(st, { stage: "merge", decision: "hold", head: full7, reason: "APPROVAL_WAIT: manual — changes were requested: a person has to review" }), verifiedState);
 	const readyAgain = record(mergeTwice, { stage: "ready", decision: "failed", head: full7, reason: "CI: red" });
-	t("✗ a Merge hold recorded twice escalates; Ready recorded again on that head starts its count over", next(mergeTwice, full7) === "escalated" && readyAgain.stages.merge.repeat === undefined && readyAgain.stages.merge.kind === "needs-review" && next(readyAgain, full7) === "ready" && !escalated(readyAgain, "merge", full7));
+	t("✗ a Merge hold recorded twice escalates; Ready recorded again on that head starts its count over", next(mergeTwice, full7) === "escalated" && readyAgain.stages.merge.repeat === 0 && readyAgain.stages.merge.kind === "needs-review" && next(readyAgain, full7) === "ready" && !escalated(readyAgain, "merge", full7));
+	const mergeOnceMore = record(record(readyAgain, { stage: "ready", decision: "proceed", head: full7, reason: "", ci: green(full7), threads: clear(full7), proof: { required: true, head: full7, problems: [] } }), { stage: "merge", decision: "hold", head: full7, reason: "APPROVAL_WAIT: manual — changes were requested: a person has to review" });
+	t("the first Merge hold after that reset counts as one, so Merge runs again before it escalates", mergeOnceMore.stages.merge.repeat === undefined && next(mergeOnceMore, full7) === "merge" && !/×|Held \d+ times/.test(render(mergeOnceMore)), JSON.stringify(mergeOnceMore.stages.merge));
 	const policyHold = render(record(verifiedState, { stage: "merge", decision: "hold", head: full7, reason: "a flag is required: 180 changed UI lines, over the limit of 150", kind: "policy" }));
 	const sizeRefusal = (reason) => render(record(verifiedState, { stage: "merge", decision: "refuse", head: full7, reason }));
 	t("the gate refusing on a size limit alone after a clean Verify says only a policy threshold is open", sizeRefusal("MERGE_GATE: refuse — user-visible diff, a flag is required: 180 changed UI lines, over the limit of 150").includes("Passed at `a1b2c3d`: CI, review threads, proof. Only a policy threshold is open."));
