@@ -23,7 +23,7 @@ metadata:
 
 Sequences existing skills from a request to a merged PR, checks the default-branch pipeline it started, then stops.
 It owns no build, review, verify, or deploy logic: each stage is one delegation, and every decision between stages is a script — never your judgment.
-This file is a short driver: `scripts/state.mjs --next` names the stage to run, and the linked rule file for that stage carries the actual procedure. **Why:** [`references/design.md`](./references/design.md).
+This file is a short driver: `scripts/state.mjs --next` names the stage to run, and the linked rule file for that stage carries the actual procedure. **Why:** [`references/design.md`](./references/design.md). A real failure runs `/create-skill diagnose atelier` against [`rules/diagnostic-surface.md`](./rules/diagnostic-surface.md).
 
 ## Contents
 
