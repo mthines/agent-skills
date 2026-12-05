@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// pipeline.mjs — atelier's post-merge check (rules/deliver.md).
+// pipeline.mjs — atelier's post-merge check (rules/stage-3-deliver.md).
 //
 // Reads the default-branch workflow runs GitHub started for the merge commit and says whether the
 // pipeline that builds and releases the change went green: no required job failed, none was skipped
@@ -9,7 +9,7 @@
 // own deploy pipeline posts once every environment has finished deploying. When declared, this script also
 // waits for that comment on a `cancelled` or `none` PIPELINE result — the two states a concurrency group or
 // a late-registering run can produce even though the change shipped fine — and prints a second
-// `DEPLOY_STATUS: delivered|problem|waiting — <reason>` line; absent, nothing here changes (see rules/deliver.md).
+// `DEPLOY_STATUS: delivered|problem|waiting — <reason>` line; absent, nothing here changes (see rules/stage-3-deliver.md).
 //
 //   node pipeline.mjs --pr <url|n> [--wait <minutes>] [--repo-dir <path>]   merge commit and branch from the PR
 //   node pipeline.mjs --repo <owner/name> --sha <sha> --branch <b> [--wait <m>]

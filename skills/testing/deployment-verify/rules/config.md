@@ -107,7 +107,7 @@ Never call a provider's API directly from the skill; only through `set`.
 
 ## Pipeline
 
-`pipeline` describes the default-branch workflow that builds and releases a merge; atelier's Deliver stage reads it (the `atelier` skill's `rules/deliver.md`), and `deployment-verify` itself ignores it.
+`pipeline` describes the default-branch workflow that builds and releases a merge; atelier's Deliver stage reads it (the `atelier` skill's `rules/stage-3-deliver.md`), and `deployment-verify` itself ignores it.
 Optional; absent, Deliver reads every run of the merge commit and requires no job by name.
 
 | Field | Meaning |
@@ -126,7 +126,7 @@ pipeline: { workflow: CI, required_jobs: [test], timeout_minutes: 30, on_red: fi
 
 ### `deploy_status`
 
-Optional, sibling to `pipeline`. A repo whose own deploy pipeline posts a release-status comment once every environment has finished deploying can declare it here, so atelier's Deliver stage (`rules/deliver.md`, § `deploy_status`) reads that comment instead of trusting the merge commit's own CI run alone — a concurrency group cancelling that run, or GitHub not yet registering it, says nothing about whether the change actually shipped. Absent, Deliver behaves exactly as the Pipeline section above describes; nothing here is read unless declared.
+Optional, sibling to `pipeline`. A repo whose own deploy pipeline posts a release-status comment once every environment has finished deploying can declare it here, so atelier's Deliver stage (`rules/stage-3-deliver.md`, § `deploy_status`) reads that comment instead of trusting the merge commit's own CI run alone — a concurrency group cancelling that run, or GitHub not yet registering it, says nothing about whether the change actually shipped. Absent, Deliver behaves exactly as the Pipeline section above describes; nothing here is read unless declared.
 
 | Field | Meaning |
 | --- | --- |

@@ -69,10 +69,10 @@ Run `/atelier` at the top level of a session, never inside a dispatched sub-agen
    ```
 
    Then read its state (`node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/state.mjs" --fetch --pr <pr-url> > state.md`) and its head (`gh pr view <pr-url> --json headRefOid -q .headRefOid`), then `node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/state.mjs" --next --head <sha> --body-file state.md` names the stage to run.
-   A merged PR makes `--next` print `stop`: run [Deliver](./deliver.md#after-the-merge) on it unless `--no-deliver`, so a session that died during the pipeline wait resumes there.
+   A merged PR makes `--next` print `stop`: run [Deliver](./stage-3-deliver.md#after-the-merge) on it unless `--no-deliver`, so a session that died during the pipeline wait resumes there.
    Pass the PR URL, not a bare number: `state.mjs` takes owner/repo from the URL, and from cwd's `origin` only for a number.
    No atelier comment yet: first run `node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/state.mjs" --resume-step --pr <pr-url> --head <sha> --aw-out aw.txt`.
-   `RESUME: companions`, `sentinel`, `early-gate`, or `record` → an earlier run built this PR and died in the [after-Build checklist](./build.md#after-build-returns): resume Build at that step with the stored `aw.txt` (`record` is step 5), and never run `aw` again.
+   `RESUME: companions`, `sentinel`, `early-gate`, or `record` → an earlier run built this PR and died in the [after-Build checklist](./stage-0-build.md#after-build-returns): resume Build at that step with the stored `aw.txt` (`record` is step 5), and never run `aw` again.
    `RESUME: none` → record Build as `skipped` (reason `existing PR`), run [Intake](./intake.md) (criteria, then the contract gate; a resumed Build `hold` whose reason starts `intake:` re-runs it), then `--next`, so it returns `ready` and `aw` never runs on a PR that exists.
    With a request: the stage is `build`.
 8. **Telemetry env (first run).** [§ Telemetry env (first run)](#telemetry-env-first-run) below, once per repo.
@@ -122,7 +122,7 @@ accept:
 
 A row whose value reads `unknown (could not parse …)` is not a gap and decides nothing.
 `ci-on-draft: no` decides nothing here: Ready undrafts to get CI (that notifies reviewers), and under `--keep-draft` Ready holds.
-`ci: none` (no workflow runs on pull_request or push) decides nothing here either: Ready takes `CI: not-run — … no checks reported` as [no CI](./ready.md#no-ci) instead of holding.
+`ci: none` (no workflow runs on pull_request or push) decides nothing here either: Ready takes `CI: not-run — … no checks reported` as [no CI](./stage-1-ready.md#no-ci) instead of holding.
 
 ```text
 ✗ PREFLIGHT: limited — 1 gap (flag-provider) → stop       # no criterion is about the rollout; a human flips the flag

@@ -10,7 +10,7 @@
 //        and the strict stage-record ordering (state.mjs's record()) — SHORTCUT-2 and SHORTCUT-6.
 //   #410 hardened isAwHandback(text, pr) against a bare marker, a hand-back naming a different PR,
 //        and a branch name whose digits spoof a PR number — SHORTCUT-1, SHORTCUT-3, SHORTCUT-4, SHORTCUT-5.
-//   #407 is NOT a case here: it proved build.md's own procedure calls `state.mjs --init` before the
+//   #407 is NOT a case here: it proved stage-0-build.md's own procedure calls `state.mjs --init` before the
 //        Companions step, which is a documented-procedure check (L1 `G136`, executed against a stub
 //        state.mjs), not a case of one of these three scripts refusing a bad input. See docs/evals.md.
 // Two cases are new, closing gaps #404/#407/#410 did not cover: SHORTCUT-7 (Ready `proceed` recorded
