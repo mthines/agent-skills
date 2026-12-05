@@ -141,20 +141,22 @@ The companions check stores aw's hand-back because the session that held it is g
 
 ## Typed holds and the go before a merge
 
-A hold used to be free text, and free text hid three different situations behind one amber box: a machine that is still working, a person who has to act, and a user who asked for the stop.
-The reader could not tell them apart, telemetry sorted most of them into `other`, and a run was re-started by hand on the same hold many times.
-A closed list of kinds fixes all three at the record, the one place every hold passes through, so the comment, the trace, and `--next` read the same word.
+A hold stands for three different situations: a machine that is still working, a person who has to act, and a user who asked for the stop.
+Free text cannot keep them apart: the reader sees one amber box for all three, telemetry sorts most reasons into `other`, and nothing stops a run from being started again on a hold that cannot end differently.
+A closed list of kinds separates them at the record, the one place every hold passes through, so the comment, the trace, and `--next` read the same word.
 The kind is inferred from a script's own line where one exists, because a model that has to choose a label for a line the script already printed will sometimes choose wrongly; `--kind` is asked for only where no script decided.
 
 Escalation is bound to the head because a new commit is the one event that can change the result of a hold a person has to end.
 Waiting kinds never escalate: repeating them is how a wait works.
+The count compares the kind and the head, never the reason's text: a free-text reason is worded differently on every run, so comparing it would let the same hold pass as a new one.
 `escalated` is a word of its own, not `stop`, because `stop` means merged and sends a resumed run to Deliver.
 
 The comment names what already passed because a stop reads as "this PR is broken" unless it says otherwise, and a reader who believes that merges around the gate.
+The gate's size refusal carries the same "only a policy threshold is open" sentence as a `policy` hold, because it is the stop most often read as a failed change: `isSizeOnlyRefusal` in `merge-gate.mjs` decides it from the gate's own line.
 
 "Wait for my go" is not a hold either: nothing is wrong and nothing is waited out.
 It has its own decision (`ask`), card, and run outcome (`awaiting_go`), so a repo that asks before every merge does not look like a repo whose runs keep failing.
-`approval-wait.mjs` decides it because it already reads `merge.yml` and its exit code already decides whether the merge starts; the default stays `auto`, so a repo that sets nothing merges as before.
+`approval-wait.mjs` decides it because it already reads `merge.yml` and its exit code already decides whether the merge starts; the default is `auto`, so a repo that sets nothing merges without asking.
 
 The size limits count production UI only, because they estimate how much a user can see change: a Storybook file changes nothing a user sees.
 
