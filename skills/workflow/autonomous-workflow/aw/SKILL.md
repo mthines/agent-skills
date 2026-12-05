@@ -48,12 +48,15 @@ Why it is built this way: [`references/dispatcher-rationale.md`](references/disp
 
 0. **Resume an existing brief.** When the request is a continuation phrase (the list in `templates/routing.rule.md`: "execute", "execute the plan", "continue", "proceed", "ship it", "go") and `.agent/{branch}/plan.md` exists in the current worktree, do not re-detect the tier and do not rewrite the brief.
    `checks.lock` beside it marks Full, whatever `tier:` says; a `tier: Full` brief without it is unsealed, so run `aw-create-plan` to seal it first.
-   Full → read [`rules/full-tier.md`](rules/full-tier.md) and continue at Step 2 with the sealed checks.
+   An open PR on the branch already exists → takes precedence over the two lines below; never rebuild and never open a second PR. Full resumes at the first unfinished [`full-tier.md`](rules/full-tier.md) Step 4 sub-step (criteria, verifier, lessons, evidence); Lite and Micro resume at Phase 6's publish-criteria step, then the lessons write. Either way the run ends with the [terminal block](#terminal-contract).
+   Otherwise, Full → read [`rules/full-tier.md`](rules/full-tier.md) and continue at Step 2 with the sealed checks.
    Lite → `Skill("autonomous-workflow")` and continue the Lite path at the first phase whose output is missing.
 
    ```text
    ✗ Wrong — "continue" re-runs tier detection on the word "continue", then aw-create-plan re-seals the brief
    ✓ Right — "continue" + plan.md with tier: Full and checks.lock → full-tier Step 2, checks unchanged
+   ✗ Wrong — "continue" + open PR → work loop and local review again, or a second PR
+   ✓ Right — "continue" + open PR → first unfinished Step 4 sub-step → AW EVIDENCE → AW RUN COMPLETE
    ```
 
 1. Read lessons per [`rules/lessons.md`](rules/lessons.md) — read it now; the matches inform both the tier and the approach.
@@ -168,6 +171,7 @@ Micro and Lite may collapse it to one line, keeping `Degraded:` and `Not checked
 - Every tier, Micro included: `Delivered:` names a PR only after `verify-comment.mjs --pr <url> --check [--ui]` printed `report complete`, so the PR carries its acceptance criteria and the proof each one holds (the workflow's `rules/phase-6-pr-creation.md` § Publish the criteria). Until then the PR goes under `Needs you: proof — <first problem>`, never as delivered.
 - `Not checked:` stays the last field, after `Needs you:` (atelier reads `Degraded:` up to the next field), and names a concrete gap: a path, input, or platform you did not exercise, and what could go wrong there.
 - Run the exit write of [`rules/lessons.md`](rules/lessons.md) before emitting the block.
+- **A run that opened a PR always ends with this block,** even one that stops early: a caller such as `atelier` records the Build only from it. A `continue` on a branch with an open PR resumes per [First actions step 0](#first-actions) and prints the block.
 
 ## Hard rules
 

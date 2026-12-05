@@ -21,7 +21,13 @@ node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/state.mjs" --che
 
 1. **Hand-back.** Find aw's terminal block, the hand-back marker `AW RUN COMPLETE`.
    Take the PR URL from the block's `Delivered:` line, or from the one-line form Micro and Lite may print (`AW RUN COMPLETE — Lite, PR <url>, …`).
-   No block, or no PR URL in either form → Build `failed`, reason = its `Needs you:` line (or `no AW RUN COMPLETE block`); bind `PR` and its head sha otherwise.
+   No block, but `aw` left `.agent/{branch}/plan.md` in the branch's worktree and the branch has an open PR → Build never left `aw`: resume it once, in that worktree, with a bare `Skill("aw", "continue")`. `aw` picks up its own `plan.md` and open PR, finishes the steps it skipped, and prints the block. The resume carries no build suffix and no `--no-confirm`: the suffix would stop `aw` reading `continue` as a continuation phrase, its brief already holds the suffix's decisions, and a resume asks no Phase 0 question. Never hand-record the Build, never write the block yourself, and never skip Build as `existing PR`.
+   No `plan.md` or no open PR, still no block after that one resume, or a block with no PR URL in either form → Build `failed`, reason = its `Needs you:` line (or `no AW RUN COMPLETE block after resume`, or `aw left no plan.md or PR to resume`); bind `PR` and its head sha otherwise.
+
+   ```text
+   ✗ aw opened the PR but printed no block → record Build failed, or do Ready by hand        # the flow stops, or leaves aw
+   ✓ aw opened the PR but printed no block → Skill("aw", "continue") in its worktree → block → continue the checklist
+   ```
    A fresh PR has no atelier comment yet: post the placeholder now, before step 2 starts, not at step 5's `--record` — the whole point of `--init` is that the comment exists the instant the PR does, never 900 messages into the checklist below:
 
    ```bash
