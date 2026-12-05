@@ -435,7 +435,8 @@ function actionBlock(state) {
 	const head = `${title(state.stage)} ${STOP_WORD[e.decision]}`;
 	const list = problems(e.reason || state.refusal);
 	const info = e.decision === "hold" ? KIND_INFO[e.kind] : null;
-	const esc = escalated(state, state.stage, e.sha);
+	// `--next` walks Build, Ready, and Merge only, so a Deliver hold never escalates and never says it did.
+	const esc = STAGES.includes(state.stage) && escalated(state, state.stage, e.sha);
 	const context = [
 		info && `\`${e.kind}\` hold: ${info.what}.`,
 		passed,
@@ -876,6 +877,8 @@ function selfTest() {
 	t("a hold that waits on a machine, or on the user's own word, never escalates", next(waits({ reason: "CI_WAIT: pending — l1 still running" }), "a1b2c3d") === "ready" && next(waits({ reason: "wait until Monday", kind: "user-requested" }), "a1b2c3d") === "ready" && waits({ reason: "wait until Monday", kind: "user-requested" }).stages.ready.repeat === 3);
 	const escBody = render(twice);
 	t("an escalated comment says so, shows the repeat in Run details, and offers --retry", /Held 2 times on `a1b2c3d` for the same reason/.test(escBody) && /> \/atelier <this PR> --retry/.test(escBody) && escBody.includes("held · `needs-review` ×2"), escBody);
+	const deliverTwice = [1, 2].reduce((st) => record(st, { stage: "deliver", decision: "hold", head: "a1b2c3d", reason: "VERIFY: hold — INCONCLUSIVE: too little traffic" }), { v: 1, pr: null, stage: "merge", refusal: null, stages: { merge: { decision: "proceed", at: "2026-01-01T00:20:00Z", sha: "a1b2c3d", reason: "" } } });
+	t("a Deliver hold recorded twice shows its count but claims no escalation, and --next still says stop", deliverTwice.stages.deliver.repeat === 2 && next(deliverTwice, "a1b2c3d") === "stop" && !/will not run this stage again|--retry/.test(render(deliverTwice)) && render(deliverTwice).includes("> Decide, then re-run:"), render(deliverTwice));
 	t("a first hold names its kind and what to do, with the plain re-run command", /`needs-review` hold: a person has to review\./.test(render(once)) && render(once).includes("> Review it, then re-run:") && !/--retry/.test(render(once)));
 	t("--kind and repeat round-trip through the comment", parse(render(twice)).stages.ready.kind === "needs-review" && parse(render(twice)).stages.ready.repeat === 2);
 	// What already passed, and the ask state: Merge can end waiting for the user's go.
