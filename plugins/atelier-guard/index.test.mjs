@@ -158,6 +158,18 @@ async function run() {
 	await call("T-4", "shell_command", { command: `node state.mjs --record --stage build --decision proceed --head abc --pr ${U}` });
 	t("a recorded Build stage is never drift", (await end("T-4", "built it")) === undefined);
 
+	// tool.result: APPROVAL_WAIT: ask leaves the merge to a person; the gate has passed and the merge is
+	// still denied until an approved line for that PR follows (the user's /atelier <pr> --merge run).
+	const WAIT = `node approval-wait.mjs --pr ${U} --head abc1234`;
+	await start("T-ask", `/atelier ${U}`);
+	await result("T-ask", "shell_command", { command: `node merge-gate.mjs --pr ${U}` }, "MERGE_GATE: pass \u2014 every check is green\n");
+	await result("T-ask", "shell_command", { command: WAIT }, "APPROVAL_WAIT: ask \u2014 autonomy: ask (.agents/aw/merge.yml): waiting for your go\n");
+	const askDenied = await call("T-ask", "shell_command", { command: `gh pr merge ${U} --squash` });
+	t("tool.call: after APPROVAL_WAIT: ask, a merge is denied for the ask, naming --merge as the go", askDenied?.action === "reject-and-continue" && /APPROVAL_WAIT: ask/.test(askDenied.message) && /--merge/.test(askDenied.message), JSON.stringify(askDenied));
+	await result("T-ask", "shell_command", { command: `${WAIT} --merge` }, "APPROVAL_WAIT: approved \u2014 the review decision is APPROVED\n");
+	const askLifted = await call("T-ask", "shell_command", { command: `gh pr merge ${U} --squash` });
+	t("tool.call: an approved line for that PR lifts the ask: the merge is judged on threads again", askLifted?.action === "reject-and-continue" && /THREADS: open/.test(askLifted.message), JSON.stringify(askLifted));
+
 	// tool.result: state.mjs --next printing `escalated` ends the run with nothing recorded, and that
 	// stop is the rule, not drift; commands run after it with no record are drift again.
 	const NEXT = "node state.mjs --next --head abc1234 --body-file state.md";

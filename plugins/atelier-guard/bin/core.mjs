@@ -70,6 +70,7 @@ export function startSession(dir, id, pr) {
 		gatePassedFor: prev.gatePassedFor ?? null,
 		awDelegated: prev.awDelegated ?? false,
 		escalatedAt: null,
+		askPendingFor: prev.askPendingFor ?? null,
 	};
 	writeMarker(dir, id, marker);
 	return marker;
@@ -301,6 +302,28 @@ export function noteNextResult(marker, command, outputText) {
 	return { ...marker, escalatedAt: /^escalated\s*$/m.test(String(outputText || "")) ? (marker.toolCalls || 0) : null };
 }
 
+// An approval-wait.mjs result (PostToolUse / tool.result time). `APPROVAL_WAIT: ask` means the repo
+// (`autonomy: ask`) or the run (`--stop-before merge`) leaves the start of the merge to a person. The gate
+// has passed by then, so without this mark the merge guard below would allow `gh pr merge`. The mark names
+// the PR the call was for, as a gate pass does. Only a later `approved` or `merged` line for that PR clears
+// it (the user's `/atelier <pr> --merge` run prints one); `manual`, `pending`, `moved`, and unreadable
+// output change nothing. The script's final line decides, so the last `APPROVAL_WAIT:` line is the one read.
+export function isApprovalWaitCall(command) {
+	const c = String(command || "");
+	return /approval-wait\.mjs\b/.test(c) && !/--self-test\b/.test(c);
+}
+
+export function noteApprovalResult(marker, command, outputText) {
+	if (!isApprovalWaitCall(command)) return marker;
+	const state = [...String(outputText || "").matchAll(/^APPROVAL_WAIT:\s*([a-z]+)\b/gm)].at(-1)?.[1] ?? null;
+	// A `--pr "$PR"` the guard cannot read still names the session's own PR; a call with no --pr names none.
+	const named = prTarget(command) ?? (/--pr\b/.test(String(command)) ? marker.pr : null);
+	const pr = named ? qualifyBareNumber(named) : null;
+	if (state === "ask") return pr ? { ...marker, askPendingFor: pr } : marker;
+	if ((state === "approved" || state === "merged") && marker.askPendingFor && pr && samePr(pr, qualifyBareNumber(marker.askPendingFor))) return { ...marker, askPendingFor: null };
+	return marker;
+}
+
 // The pass is scoped to the exact PR the gate call named (`prFrom(command)`), never to the session as a
 // whole: a session that checked PR A and then moves to PR B (a later /atelier <PR-B>) must not let PR B's
 // merge ride on PR A's pass — a review of this guard caught exactly that gap before it shipped. A pass with
@@ -365,6 +388,9 @@ export async function lookupCi(pr) {
 
 // ─────────────── Decisions ───────────────
 
+export const ASK_RULE =
+	"Atelier rule: a repo with autonomy: ask, or a run with --stop-before merge, leaves the start of the merge to a person. Record Merge ask and stop with Needs you: /atelier <pr> --merge. The go is the user's --merge: it runs the merge gate and approval-wait.mjs --merge again, and that call's APPROVAL_WAIT: approved line is what unlocks the merge.";
+
 export const threadsLine = (th) => `THREADS: ${th.state} — ${th.reason}`;
 
 // The lines a session start injects: the rule, plus review/CI state once a PR is known.
@@ -397,6 +423,13 @@ export function bashDecision({ command, threads, marker = null }) {
 				what: "Merging",
 				reason: `${GATE_RULE} This session has not seen a real merge-gate.mjs --pr <pr> call print MERGE_GATE: pass for ${rawPr ?? "this PR"} (or the last one for it refused, or it was a different PR). Run it on the live head of ${rawPr ?? "this PR"}, follow its how-to when it refuses — never \"ship it\" or a manual check in its place — and merge only once it passes for this exact PR.`,
 			};
+		}
+	}
+	if (kind === "merge" && marker?.askPendingFor) {
+		const rawPr = prTarget(command) ?? marker.pr ?? null;
+		// A merge that names no PR at all is read as the one waiting for the go: the stricter reading.
+		if (!rawPr || samePr(qualifyBareNumber(rawPr), qualifyBareNumber(marker.askPendingFor))) {
+			return { what: "Merging", reason: `${ASK_RULE} approval-wait.mjs printed APPROVAL_WAIT: ask for ${marker.askPendingFor}, and no APPROVAL_WAIT: approved line for it has followed in this session.` };
 		}
 	}
 	if (!threads || threads.state !== "open") return null;

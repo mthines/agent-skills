@@ -37,6 +37,7 @@ import {
 	markerPath,
 	noteBashCall,
 	noteBashResult,
+	noteApprovalResult,
 	noteGateResult,
 	noteNextResult,
 	noteSkillCall,
@@ -101,6 +102,7 @@ export async function handle(event, input, { dir = markerDir(), threads = lookup
 		if (isGhPrCreate(command)) marker = noteBashResult(marker, command, output);
 		if (isRealGateCall(command)) marker = noteGateResult(marker, command, output);
 		marker = noteNextResult(marker, command, output);
+		marker = noteApprovalResult(marker, command, output);
 		writeMarker(dir, id, marker);
 		return null;
 	}
@@ -251,6 +253,17 @@ async function selfTest() {
 	for (let i = 0; i < 6; i++) await bash("s11", `echo step ${i}`);
 	await bash("s11", `node state.mjs --record --stage build --decision proceed --head abc --pr ${U}`);
 	t("a recorded Build stage is not drift, even with nothing else recorded yet", (await handle("Stop", { session_id: "s11", stop_hook_active: false }, opts)) === null);
+
+	// APPROVAL_WAIT: ask leaves the merge to a person: the gate has passed, and the merge is still denied
+	// until an approved line for that PR follows (the user's /atelier <pr> --merge run).
+	const WAIT = `node approval-wait.mjs --pr ${U} --head abc1234`;
+	await handle("UserPromptSubmit", { session_id: "s-ask", prompt: `/atelier ${U}` }, opts);
+	await bashResult("s-ask", `node merge-gate.mjs --pr ${U}`, "MERGE_GATE: pass \u2014 every check is green\n");
+	await bashResult("s-ask", WAIT, "APPROVAL_WAIT: ask \u2014 autonomy: ask (.agents/aw/merge.yml): waiting for your go\n");
+	const askDenied = await bash("s-ask", `gh pr merge ${U} --squash`);
+	t("after APPROVAL_WAIT: ask, a merge is denied for the ask, naming --merge as the go", denied(askDenied) && /APPROVAL_WAIT: ask/.test(askDenied.hookSpecificOutput.permissionDecisionReason) && /--merge/.test(askDenied.hookSpecificOutput.permissionDecisionReason), JSON.stringify(askDenied));
+	await bashResult("s-ask", `${WAIT} --merge`, "APPROVAL_WAIT: approved \u2014 the review decision is APPROVED\n");
+	t("an approved line for that PR lifts the ask: the merge is judged on threads again", /THREADS: open/.test((await bash("s-ask", `gh pr merge ${U} --squash`)).hookSpecificOutput.permissionDecisionReason));
 
 	// state.mjs --next printing `escalated` ends the run with nothing recorded: that stop is the rule, not drift.
 	const NEXT = "node state.mjs --next --head abc1234 --body-file state.md";

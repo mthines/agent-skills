@@ -38,6 +38,7 @@ import {
 	lookupThreads,
 	noteBashCall,
 	noteBashResult,
+	noteApprovalResult,
 	noteGateResult,
 	noteNextResult,
 	prFromPrompt,
@@ -95,6 +96,7 @@ export default function (amp: PluginAPI) {
 		if (isGhPrCreate(sh.command)) marker = noteBashResult(marker, sh.command, extractOutputText(event.output))
 		if (isRealGateCall(sh.command)) marker = noteGateResult(marker, sh.command, extractOutputText(event.output))
 		marker = noteNextResult(marker, sh.command, extractOutputText(event.output))
+		marker = noteApprovalResult(marker, sh.command, extractOutputText(event.output))
 		writeMarker(dir, id, marker)
 	})
 
