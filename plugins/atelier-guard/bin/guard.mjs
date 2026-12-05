@@ -252,6 +252,18 @@ async function selfTest() {
 	await bash("s11", `node state.mjs --record --stage build --decision proceed --head abc --pr ${U}`);
 	t("a recorded Build stage is not drift, even with nothing else recorded yet", (await handle("Stop", { session_id: "s11", stop_hook_active: false }, opts)) === null);
 
+	// state.mjs --next printing `escalated` ends the run with nothing recorded: that stop is the rule, not drift.
+	const NEXT = "node state.mjs --next --head abc1234 --body-file state.md";
+	await handle("UserPromptSubmit", { session_id: "s-escalated", prompt: `/atelier ${U}` }, opts);
+	for (let i = 0; i < 6; i++) await bash("s-escalated", `echo step ${i}`);
+	await bash("s-escalated", NEXT);
+	await bashResult("s-escalated", NEXT, "escalated\n");
+	t("a --next result of escalated reaches the marker through PostToolUse", readMarker(dir, "s-escalated")?.escalatedAt === readMarker(dir, "s-escalated")?.toolCalls);
+	t("stopping right after --next printed escalated is not drift", (await handle("Stop", { session_id: "s-escalated", stop_hook_active: false }, opts)) === null);
+	for (let i = 0; i < 4; i++) await bash("s-escalated", `echo after ${i}`);
+	const ranOn = await handle("Stop", { session_id: "s-escalated", stop_hook_active: false }, opts);
+	t("… but commands run after it with nothing recorded are drift again", ranOn?.decision === "block" && /printed escalated/.test(ranOn.reason), JSON.stringify(ranOn));
+
 	writeFileSync(join(dir, "old.json"), "{}");
 	rmSync(dir, { recursive: true, force: true });
 	console.log(`atelier-guard self-test: ${pass} passed, ${fail} failed`);
