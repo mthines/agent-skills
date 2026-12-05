@@ -442,7 +442,7 @@ function actionBlock(state) {
 	const context = [
 		info && `\`${e.kind}\` hold: ${info.what}.`,
 		passed,
-		esc && `Held ${e.repeat} times on \`${e.sha.slice(0, 7)}\` for the same reason, so atelier will not run this stage again by itself.`,
+		esc && `Held ${e.repeat} times on \`${e.sha.slice(0, 7)}\`, so atelier will not run this stage again by itself.`,
 	].filter(Boolean).join(" ");
 	const then = esc ? "Push a fix (a new commit resumes the run), or, once the cause is gone, re-run with `--retry`:" : info?.then ?? "Then re-run:";
 	const cmd = command(state, esc ? "--retry" : "");
@@ -874,11 +874,12 @@ function selfTest() {
 	t("a new head, or the user's --retry, returns the stage again", next(twice, "ffff000") === "ready" && next(twice, "a1b2c3d", { retry: true }) === "ready");
 	t("a third record after --retry stays escalated", next(holdAt(twice, { reason: "review: Stop reason: cap-reached" }), "a1b2c3d") === "escalated");
 	t("a hold of another kind, or on another head, starts the count again", holdAt(once, { reason: "the size limit", kind: "policy" }).stages.ready.repeat === undefined && record(once, { stage: "ready", decision: "hold", head: "ffff000", reason: "review: Stop reason: cap-reached" }).stages.ready.repeat === undefined);
+	t("the count compares the kind and the head, never the reason's wording", holdAt(holdAt(built1, { reason: "intake: door unclear" }), { reason: "intake: no ticket named" }).stages.ready.repeat === 2);
 	t("a failed in between starts the count again", holdAt(record(once, { stage: "ready", decision: "failed", head: "a1b2c3d", reason: "CI: red" }), { reason: "review: Stop reason: cap-reached" }).stages.ready.repeat === undefined);
 	const waits = (extra) => [1, 2, 3].reduce((st) => holdAt(st, extra), built1);
 	t("a hold that waits on a machine, or on the user's own word, never escalates", next(waits({ reason: "CI_WAIT: pending — l1 still running" }), "a1b2c3d") === "ready" && next(waits({ reason: "wait until Monday", kind: "user-requested" }), "a1b2c3d") === "ready" && waits({ reason: "wait until Monday", kind: "user-requested" }).stages.ready.repeat === 3);
 	const escBody = render(twice);
-	t("an escalated comment says so, shows the repeat in Run details, and offers --retry", /Held 2 times on `a1b2c3d` for the same reason/.test(escBody) && /> \/atelier <this PR> --retry/.test(escBody) && escBody.includes("held · `needs-review` ×2"), escBody);
+	t("an escalated comment says so, shows the repeat in Run details, and offers --retry", /Held 2 times on `a1b2c3d`, so atelier will not run this stage again by itself\./.test(escBody) && /> \/atelier <this PR> --retry/.test(escBody) && escBody.includes("held · `needs-review` ×2"), escBody);
 	const deliverTwice = [1, 2].reduce((st) => record(st, { stage: "deliver", decision: "hold", head: "a1b2c3d", reason: "VERIFY: hold — INCONCLUSIVE: too little traffic" }), { v: 1, pr: null, stage: "merge", refusal: null, stages: { merge: { decision: "proceed", at: "2026-01-01T00:20:00Z", sha: "a1b2c3d", reason: "" } } });
 	t("a Deliver hold recorded twice shows its count but claims no escalation, and --next still says stop", deliverTwice.stages.deliver.repeat === 2 && next(deliverTwice, "a1b2c3d") === "stop" && !/will not run this stage again|--retry/.test(render(deliverTwice)) && render(deliverTwice).includes("> Decide, then re-run:"), render(deliverTwice));
 	t("a first hold names its kind and what to do, with the plain re-run command", /`needs-review` hold: a person has to review\./.test(render(once)) && render(once).includes("> Review it, then re-run:") && !/--retry/.test(render(once)));

@@ -538,7 +538,7 @@ State: [`ready-escalated.json`](ready-escalated.json)
 > [!WARNING]
 > **Verify held: review: Stop reason: cap-reached.**
 >
-> `needs-review` hold: a person has to review. Held 2 times on `8e0b152` for the same reason, so atelier will not run this stage again by itself.
+> `needs-review` hold: a person has to review. Held 2 times on `8e0b152`, so atelier will not run this stage again by itself.
 >
 > Push a fix (a new commit resumes the run), or, once the cause is gone, re-run with `--retry`:
 >
@@ -578,7 +578,7 @@ Re-run `/atelier https://github.com/mthines/reaper-mcp/pull/195` to resume at th
 > [!WARNING]
 > **Verify held: review: Stop reason: cap-reached.**
 >
-> `needs-review` hold: a person has to review. Held 2 times on `8e0b152` for the same reason, so atelier will not run this stage again by itself.
+> `needs-review` hold: a person has to review. Held 2 times on `8e0b152`, so atelier will not run this stage again by itself.
 >
 > Push a fix (a new commit resumes the run), or, once the cause is gone, re-run with `--retry`:
 >
