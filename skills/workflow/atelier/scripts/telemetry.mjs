@@ -343,7 +343,7 @@ export function buildRun(records, now = nowNs()) {
 			const extra = { decision: r.decision, reason: r.reason || "", recordedAs: r.stage, sha: r.sha || null, holdKind: r.kind || null, holdRepeat: r.repeat || null };
 			if (open.name === "companions" && r.stage === "build") {
 				const build = [...run.stages].reverse().find((s) => s.name === "build");
-				if (build && !build.decision) Object.assign(build, { decision: r.decision, reason: r.reason || "", recordedAs: "build", sha: r.sha || null });
+				if (build && !build.decision) Object.assign(build, extra); // r.stage is "build" here, so the hold kind and its repeat ride along too
 			}
 			close(ns, extra);
 			if (r.pr) Object.assign(run.facts, prFacts(r.pr, run.facts.repo));
@@ -1018,6 +1018,16 @@ async function selfTest() {
 	const run = buildRun(ledger);
 	t("stages are contiguous: preflight, build, companions, ready", run.stages.map((s) => s.name).join() === "preflight,build,companions,ready", run.stages.map((s) => s.name).join());
 	t("Build's decision lands on build and on companions", run.stages[1].decision === "proceed" && run.stages[2].decision === "proceed" && run.stages[2].recordedAs === "build");
+	{
+		const held = buildRun([
+			rec({ t: "run", run_id: "r-hold", facts: { repo: "acme/web" } }, 0),
+			rec({ t: "stage", name: "build" }, 2),
+			rec({ t: "stage", name: "companions" }, 1000),
+			rec({ t: "decision", stage: "build", decision: "hold", reason: "skipped: review-loop", kind: "needs-decision", repeat: 2, sha: "abc1234", pr }, 1100),
+		]);
+		const [b, c] = held.stages;
+		t("a Build hold recorded during companions carries its kind and repeat on both spans", b.name === "build" && b.holdKind === "needs-decision" && b.holdRepeat === 2 && c.name === "companions" && c.holdKind === "needs-decision" && c.holdRepeat === 2, held.stages.map((x) => `${x.name}:${x.holdKind}:${x.holdRepeat}`).join());
+	}
 	t("a hold ends the run as held at ready", run.outcome === "held" && run.stageReached === "ready");
 	t("the wait is booked to ready, and active + wait = total", run.waitS === 300 && run.totalS === 1600);
 	t("PR facts come from the decision's URL", run.facts.pr_number === 41 && run.facts.pr_url === pr && run.facts.head_sha === "abc1234");
