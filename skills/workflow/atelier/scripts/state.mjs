@@ -334,6 +334,8 @@ export function record(state, { stage, decision, head, reason = "", pr = null, c
 		throw new Error(`Ready proceed needs the PR's verify report complete at ${String(head || "?").slice(0, 7)}: run /aw-verify (run preview|checks <pr>) until \`verify-comment.mjs --pr <pr> --check --proven\` prints "report complete", then record again; got ${got}`);
 	}
 	s.stages[stage] = entry;
+	// An earlier stage recorded again means something moved since a later stage held: that hold's count starts over.
+	for (const later of RECORDABLE.slice(RECORDABLE.indexOf(stage) + 1)) delete s.stages[later]?.repeat;
 	s.stage = stage;
 	s.refusal = decision === "refuse" ? reason : null;
 	return s;
@@ -876,6 +878,9 @@ function selfTest() {
 	// What already passed, and the ask state: Merge can end waiting for the user's go.
 	const full7 = "a1b2c3d";
 	const verifiedState = { v: 1, pr: "https://github.com/acme/web/pull/41", stage: "ready", refusal: null, stages: { build: { decision: "proceed", at: "2026-01-01T00:00:00Z", sha: full7, reason: "" }, ready: { decision: "proceed", at: "2026-01-01T00:10:00Z", sha: full7, reason: "", ci: green(full7), threads: clear(full7), proof: { state: "complete", head: full7, problems: [] } } } };
+	const mergeTwice = [1, 2].reduce((st) => record(st, { stage: "merge", decision: "hold", head: full7, reason: "APPROVAL_WAIT: manual — changes were requested: a person has to review" }), verifiedState);
+	const readyAgain = record(mergeTwice, { stage: "ready", decision: "failed", head: full7, reason: "CI: red" });
+	t("✗ a Merge hold recorded twice escalates; Ready recorded again on that head starts its count over", next(mergeTwice, full7) === "escalated" && readyAgain.stages.merge.repeat === undefined && readyAgain.stages.merge.kind === "needs-review" && next(readyAgain, full7) === "ready" && !escalated(readyAgain, "merge", full7));
 	const policyHold = render(record(verifiedState, { stage: "merge", decision: "hold", head: full7, reason: "a flag is required: 180 changed UI lines, over the limit of 150", kind: "policy" }));
 	t("a policy hold after a clean Verify names the three passed checks and says only a policy threshold is open", policyHold.includes("Passed at `a1b2c3d`: CI, review threads, proof. Only a policy threshold is open."), policyHold);
 	const refusedBody = render(record(verifiedState, { stage: "merge", decision: "refuse", head: full7, reason: "MERGE_GATE: refuse — no contract" }));
@@ -964,8 +969,9 @@ async function main() {
 			if (state) await markNext({ stage, state, pr: typeof a.pr === "string" ? a.pr : null, author: prAuthor(pr) });
 			// No stage runs after `escalated`, so the run ends here, naming the hold it would have repeated.
 			if (stage === "escalated") {
-				const held = state.stages[state.stage];
-				await markEscalated({ stage: state.stage, kind: held.kind, repeat: held.repeat });
+				const at = STAGES.find((s) => escalated(state, s, a.head));
+				const held = state.stages[at];
+				await markEscalated({ stage: at, kind: held.kind, repeat: held.repeat });
 			}
 		}
 		else if (a.companions) {
