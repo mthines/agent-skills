@@ -986,9 +986,9 @@ async function main() {
 			if (state) await markNext({ stage, state, pr: typeof a.pr === "string" ? a.pr : null, author: prAuthor(pr) });
 			// No stage runs after `escalated`, so the run ends here, naming the hold it would have repeated.
 			if (stage === "escalated") {
-				const at = STAGES.find((s) => escalated(state, s, a.head));
-				const held = state.stages[at];
-				await markEscalated({ stage: at, kind: held.kind, repeat: held.repeat });
+				const heldStage = STAGES.find((s) => escalated(state, s, a.head));
+				const held = state.stages[heldStage];
+				await markEscalated({ stage: heldStage, kind: held.kind, repeat: held.repeat });
 			}
 		}
 		else if (a.companions) {

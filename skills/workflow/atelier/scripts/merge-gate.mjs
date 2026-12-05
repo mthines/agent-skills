@@ -325,10 +325,9 @@ export const DEFAULT_BILLING_AUTH_GLOBS = ["**/payments/**", "**/permissions/**"
 // this list does not recognize, same as `classifyMigration`'s "unknown" never guessing additive.
 const CODE_EXT_RE = /\.(mjs|cjs|jsx?|tsx?|py|rb|go|java|kt|kts|rs|php|cs|scala)$/i;
 
-// A matched UI file that is Storybook-only (a `*.stories.*` file, or Storybook's own `.storybook/` config)
-// carries no production UI change, so it counts against no size limit and `gate.story_lines` carries its
-// lines. A folder merely named `stories/` or `storybook/` is not enough: a product can have a "stories"
-// feature, and a file wrongly read as Storybook would escape the limits.
+// A Storybook-only UI file (`*.stories.*`, or Storybook's own `.storybook/` config) changes no production UI:
+// it counts against no size limit, and `gate.story_lines` carries its lines. A folder merely named `stories/`
+// is not enough: a product can have a "stories" feature, and its files must not escape the limits.
 const STORY_RE = /\.stories\.[^/]+$|(?:^|\/)\.storybook\//i;
 
 // A refusal whose only open trigger is a size limit (the two `sizeHits` lines `flagTriggers` writes): the change
