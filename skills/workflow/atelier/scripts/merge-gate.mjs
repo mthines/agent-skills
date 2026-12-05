@@ -341,7 +341,13 @@ export const DEFAULT_OUTWARD_GLOBS = ["**/emails/**", "**/mailers/**", "**/webho
 export const DEFAULT_FLAG_POLICY = {
 	maxUnflaggedLines: 150,
 	maxNewUiFiles: 2,
-	routeGlobs: ["**/app/**/page.tsx", "**/app/**/page.ts", "**/app/**/page.jsx", "**/app/**/page.js", "**/pages/**"],
+	// Next.js App Router page files only. A bare "**/pages/**" used to sit here for the old Pages
+	// Router convention, but it matches any directory literally named "pages" anywhere in a repo —
+	// including a feature-folder convention unrelated to routing (dash0hq/dash0's
+	// `pages/agent0-page/components/...`) — and false-flagged an added test file there as a new
+	// route. A repo still on the Pages Router declares its own narrower pattern in
+	// `.agents/aw/merge.yml`'s `flag_policy.route_globs`.
+	routeGlobs: ["**/app/**/page.tsx", "**/app/**/page.ts", "**/app/**/page.jsx", "**/app/**/page.js"],
 	alwaysFlag: [],
 	oneWayGlobs: DEFAULT_ONE_WAY_GLOBS,
 	migrationGlobs: DEFAULT_MIGRATION_GLOBS,
@@ -1642,6 +1648,14 @@ async function selfTest() {
 	t("(c) a removed API route handler is its own trigger, named for its callers (programs), not folded into \"removed route\"", r.decision === "refuse" && /API route app\/api\/orders\/route\.ts removed or moved, a one-way door for its callers/.test(r.reason) && !/removed route app/.test(r.reason), r.reason);
 	r = await gate({ files: ["src/app/billing/page.tsx"], body: mark("refactor: add a new page"), repoDir: empty, stats: stats({ "src/app/billing/page.tsx": ["ADDED", 20, 0] }) });
 	t("an added route is never read as removed — only \"new route\" fires, unaffected by the removed-route check", r.decision === "refuse" && /new route/.test(r.reason) && !/removed route/.test(r.reason), r.reason);
+
+	// A bare "**/pages/**" used to sit in the default route_globs and matched any directory literally
+	// named "pages" anywhere in a repo, not just the old Next.js Pages Router convention — it
+	// false-flagged a new test file under dash0hq/dash0's `pages/agent0-page/components/...` feature
+	// folder (unrelated to routing) as a new route, forcing a flag the diff never needed.
+	const featureFolderFile = stats({ "src/agent0/pages/agent0-page/components/messages/widget.test.tsx": ["ADDED", 30, 0] });
+	r = await gate({ files: ["src/agent0/pages/agent0-page/components/messages/widget.test.tsx"], body: mark("bugfix: add a regression test"), repoDir: empty, stats: featureFolderFile });
+	t("a file under a feature folder merely named \"pages\" is not a route — only the App Router's own page.{tsx,ts,jsx,js} files are", r.decision === "pass", JSON.stringify(r));
 
 	// Author-declared one-way doors (rules/flag-policy.md § Author-declared one-way doors): raises the bar only.
 	const oneWay = (why) => `x\n<!-- atelier:one-way — ${why} -->`;
