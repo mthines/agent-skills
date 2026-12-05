@@ -294,7 +294,7 @@ export function record(state, { stage, decision, head, reason = "", pr = null, c
 	if (stage === "build" && decision === "proceed" && !backfill) {
 		const handback = isAwHandback(aw, pr);
 		if (!handback.ok) {
-			throw new Error(`Build proceed needs aw's own hand-back (--aw-file <path to its "${AW_HANDBACK_MARKER}" block>) for this exact PR: ${handback.reason}. Build delegates to Skill("aw", …) and records what aw returned, never a summary of work done directly. No block because aw stopped early? Resume it once with Skill(\"aw\", \"continue\") in the branch's worktree and pass the block it prints. Implemented by hand? Run it through aw. Never record proceed without the block.`);
+			throw new Error(`Build proceed needs aw's own hand-back (--aw-file <path to its "${AW_HANDBACK_MARKER}" block>) for this exact PR: ${handback.reason}. Build delegates to Skill("aw", …) and records what aw returned, never a summary of work done directly. No block because aw stopped early? Resume it once with Skill("aw", "continue") in the branch's worktree and pass the block it prints; still no block → record Build failed. Implemented by hand? Run it through aw. Never record proceed without the block.`);
 		}
 	}
 	// A hold names what it waits on, from the closed list: the reason's own script line decides it, else --kind.
