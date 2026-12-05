@@ -48,9 +48,9 @@ Why it is built this way: [`references/dispatcher-rationale.md`](references/disp
 
 0. **Resume an existing brief.** When the request is a continuation phrase (the list in `templates/routing.rule.md`: "execute", "execute the plan", "continue", "proceed", "ship it", "go") and `.agent/{branch}/plan.md` exists in the current worktree, do not re-detect the tier and do not rewrite the brief.
    `checks.lock` beside it marks Full, whatever `tier:` says; a `tier: Full` brief without it is unsealed, so run `aw-create-plan` to seal it first.
-   Full → read [`rules/full-tier.md`](rules/full-tier.md) and continue at Step 2 with the sealed checks.
+   An open PR on the branch already exists → takes precedence over the two lines below; never rebuild and never open a second PR. Full resumes at the first unfinished [`full-tier.md`](rules/full-tier.md) Step 4 sub-step (criteria, verifier, lessons, evidence); Lite and Micro resume at Phase 6's publish-criteria step, then the lessons write. Either way the run ends with the [terminal block](#terminal-contract).
+   Otherwise, Full → read [`rules/full-tier.md`](rules/full-tier.md) and continue at Step 2 with the sealed checks.
    Lite → `Skill("autonomous-workflow")` and continue the Lite path at the first phase whose output is missing.
-   An open PR on the branch already exists → never rebuild and never open a second PR: Full resumes at the first unfinished [`full-tier.md`](rules/full-tier.md) Step 4 sub-step (criteria, verifier, lessons, evidence); Lite and Micro resume at Phase 6's publish-criteria step, then the lessons write. Either way the run ends with the [terminal block](#terminal-contract).
 
    ```text
    ✗ Wrong — "continue" re-runs tier detection on the word "continue", then aw-create-plan re-seals the brief
