@@ -424,11 +424,8 @@ export function bashDecision({ command, threads, marker = null }) {
 				reason: `${GATE_RULE} This session has not seen a real merge-gate.mjs --pr <pr> call print MERGE_GATE: pass for ${rawPr ?? "this PR"} (or the last one for it refused, or it was a different PR). Run it on the live head of ${rawPr ?? "this PR"}, follow its how-to when it refuses — never \"ship it\" or a manual check in its place — and merge only once it passes for this exact PR.`,
 			};
 		}
-	}
-	if (kind === "merge" && marker?.askPendingFor) {
-		const rawPr = prTarget(command) ?? marker.pr ?? null;
-		// A merge that names no PR at all is read as the one waiting for the go: the stricter reading.
-		if (!rawPr || samePr(qualifyBareNumber(rawPr), qualifyBareNumber(marker.askPendingFor))) {
+		// The gate passed for this PR; an `ask` for it still leaves the start of the merge to a person.
+		if (marker.askPendingFor && samePr(pr, qualifyBareNumber(marker.askPendingFor))) {
 			return { what: "Merging", reason: `${ASK_RULE} approval-wait.mjs printed APPROVAL_WAIT: ask for ${marker.askPendingFor}, and no APPROVAL_WAIT: approved line for it has followed in this session.` };
 		}
 	}
