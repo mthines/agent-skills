@@ -99,7 +99,7 @@ const KIND_INFO = {
 	"waiting-ci": { what: "CI is still running", then: "Nothing to fix. Re-run once CI has finished:" },
 	"waiting-approval": { what: "an approval check is still running", then: "Nothing to fix. Re-run once the approval check has finished:" },
 	"waiting-pipeline": { what: "a pipeline, a fix, or a rollout is still running", then: "Nothing to fix. Re-run once it has finished:" },
-	policy: { what: "a repo policy stops the run", then: "Meet the policy, or change it in `.agents/aw/merge.yml`, then re-run:" },
+	policy: { what: "a repo policy stops the run", then: "Wait until the policy lifts, or have its owner lift it, then re-run:" },
 	"needs-review": { what: "a person has to review", then: "Review it, then re-run:" },
 	"needs-decision": { what: "a person has to decide", then: "Decide, then re-run:" },
 	"blocked-env": { what: "the environment blocks the run", then: "Fix the environment, then re-run:" },
