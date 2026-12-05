@@ -88,7 +88,7 @@ Such an AC never shows `✅ pass`; its Proof cell in the criteria table names th
 
 ## Placeholders
 
-The layout is [`pr-comment.md § Layout`](./pr-comment.md#layout-criteria-verdict-media-then-collapsed-detail): a green run shows the verdict, one sentence, the metadata line, the worth-a-look checklist when it has items, and a media strip (one recording, then up to two screenshots); the criteria sit above it in the `intent` region; everything else sits in one closed **Details** block.
+The layout is [`pr-comment.md § Layout`](./pr-comment.md#layout-verdict-media-criteria-then-the-footer): the verdict, one sentence, the attention alert when a person is needed, the worth-a-look checklist when it has items, then the proof by promise; one closed **Details** block holds the rest, the criteria sit under it in the `intent` region, and the metadata line comes last.
 
 | Placeholder | Content |
 | --- | --- |
@@ -96,11 +96,11 @@ The layout is [`pr-comment.md § Layout`](./pr-comment.md#layout-criteria-verdic
 | `{{HEADLINE}}` | What the change does, in the user's words; the whole `##` line under 70 characters |
 | `{{SUMMARY}}` | One sentence: what works for the user |
 | `{{ATTENTION}}` | `**Nothing needs your attention.**` under a ✅ with no bullets; otherwise nothing |
-| `{{ATTENTION_PART}}` | Per [`pr-comment.md § Attention line`](./pr-comment.md#attention-line): `#### Why not ✅` under ⚠️, ❌, and ⛔ (`#### Needs you` under a ✅ with bullets), then one `- **<what the user would notice>** (<tag>) → <next step>` bullet per item, a flag left set included, at most five; otherwise nothing |
-| `{{HEAD_SHA7}}` / `{{ENV}}` / `{{FINDING_COUNT}}` | Seven-character head SHA; `local` or `preview`; `<n> findings` (`<n> findings (<k> fixed)` after a fix loop). Never a CI state |
+| `{{ATTENTION_PART}}` | Per [`pr-comment.md § Attention line`](./pr-comment.md#attention-line): one alert, `> [!WARNING]` under ⚠️ and `> [!CAUTION]` under ❌ and ⛔ with `> **Why not ✅**` (`> [!NOTE]` and `> **Needs you**` under a ✅ with bullets), then one `> - **<what the user would notice>** (<tag>) → <next step>` bullet per item, a flag left set included, at most five; otherwise nothing |
+| `{{HEAD_SHA7}}` / `{{ENV}}` / `{{FINDING_COUNT}}` | The template's last line, which the script moves to the report's footer. Seven-character head SHA; `local` or `preview`; `<n> findings` (`<n> findings (<k> fixed)` after a fix loop). Never a CI state |
 | `{{WORTH_A_LOOK}}` | When a criterion is `⏭️` and covered only by tests: `#### Worth a look in the preview`, then one `- [ ] **AC-n:** <what to look at and where>` line each; otherwise nothing. A plain checklist, never a table |
 | `{{UPDATED}}` | Left as is: `verify-comment.mjs` stamps the write time |
-| `{{MEDIA_STRIP}}` | Per [`pr-comment.md § Media strip`](./pr-comment.md#media-strip): one visible recording (caption line, then the bare `.mp4` URL), then one visible row of up to two `<img width="420">` thumbnails, failed checks first, headers under 40 characters; the rest in a closed `+<r> more recordings · +<n> more screenshots` block, recordings first, never more than two columns; nothing when the run has no media. Every caption and alt text ends with its provenance, `· AC-n · <sha>` ([`pr-comment.md § Media provenance`](./pr-comment.md#media-provenance)) |
+| `{{MEDIA_STRIP}}` | Per [`pr-comment.md § Media strip`](./pr-comment.md#media-strip): the whole-flow recording (caption line ending in `<sup> · AC-n · <sha></sup>`, then the bare `.mp4` URL), then one `#### <status> <promise> · <k> of <n> criteria` heading per promise with its `<img width="420">` screenshots under it in tables of at most two columns, word-only headers under 40 characters, and a `*Not pictured: …*` line for a criterion with no picture; up to six screenshots shown, the rest in a closed `+<n> more screenshots` block. A run with no media: the promise table per [`pr-comment.md § Promise table`](./pr-comment.md#promise-table). Every alt text and recording caption carries its provenance, `· AC-n · <sha>` ([`pr-comment.md § Media provenance`](./pr-comment.md#media-provenance)) |
 | `{{SKIPPED_LINE}}` | `⏭️ *Not checked <where>: <what>; <what covers it instead>.*`, or nothing |
 | `{{APPROACH}}` / `{{IMPACT_MAP}}` | One paragraph on how the run tested the feature; the PR's impact map per [`pr-comment.md § Impact map`](./pr-comment.md#impact-map) |
 | `{{PROBE_RESULT}}` / `{{PROBE_LINES}}` | `<n> probes, nothing broke`, `<n> probes, <k> broke`, or `skipped (<reason>)`; one `- what I tried → what happened` line per probe |

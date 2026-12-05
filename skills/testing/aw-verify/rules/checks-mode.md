@@ -36,6 +36,7 @@ The script refuses to render without a reason, the rendered report says the reas
 
 - [Required means verify or fail](#required-means-verify-or-fail)
 - [Steps](#steps)
+- [The report it writes](#the-report-it-writes)
 - [`runs.json`](#runsjson)
 - [Rules](#rules)
 
@@ -52,25 +53,45 @@ Everything goes under `.agent/{branch}/verify/`.
 
    ```bash
    VC="${CLAUDE_SKILL_DIR}/scripts/verify-comment.mjs"; D=.agent/<branch>
-   node "$VC" --checks $D/verify/commands.json --run --base origin/<base> --from-plan $D/plan.md --local $D/verify
+   node "$VC" --checks $D/verify/commands.json --run --base origin/<base> --from-plan $D/plan.md --local $D/verify [--headline "<what the change does>"]
    ```
 
    It runs each command at the head (`after`), then again in a temporary worktree at the merge base with the branch's changed test files laid over it (`before`), with the checkout's `node_modules` linked in. Exit 0 is `pass`, anything else `fail`; `evidence` is the last output line that names no local path. It writes `$D/verify/runs.json` (every run `by: "run"`), `intent.md`, and `report.md`, and removes the worktree.
    A `before` that fails because the base cannot build the test (it imports a new export) still reads `fail`: read its evidence, and when it is a build error rather than the assertion, note it in the PR.
    Pass `--test-files a,b` when the branch's tests are not named like tests (`*.test.*`, `*_test.*`, `test_*.py`, or under `test/`, `tests/`, `__tests__/`, `spec/`).
    The diff has a UI file (`ui-verify`'s `is-ui-diff.mjs` printed `UI_DIFF: yes`), and checks mode is running anyway, only on the explicit opt-out [above](#required-means-verify-or-fail) → also pass `--ui-diff yes --reason "<why>"`; omit both on a diff with no UI file, which is the ordinary case this mode exists for.
-4. **Only when a command cannot run here** (a Windows-only path with no mock), record that AC by hand in `runs.json` as `unsatisfiable`, with `evidence` saying what ran instead, and render without `--run` (`--checks $D/verify/runs.json`). The report labels it `hand` and lists it for a human.
+4. **Only when a command cannot run here** (a Windows-only path with no mock), record that AC by hand in `runs.json` as `unsatisfiable`, with `evidence` saying what ran instead, and render without `--run` (`--checks $D/verify/runs.json`). The report adds a `Recorded by` column, labels the run `hand`, and lists it in the attention alert.
 5. **Gate.**
 
    | When | Render | Gate, until it prints |
    | --- | --- | --- |
    | no PR yet (`/aw` before `create-pr`) | step 3 (`--local $D/verify`) | `node "$VC" --check --local $D/verify` → `local report complete` |
-   | a PR | `node "$VC" --checks $D/verify/runs.json --from-plan $D/plan.md --pr <pr-url> --head <sha>` (the recorded runs, posted) | `node "$VC" --pr <pr-url> --check` → `report complete` |
+   | a PR | `node "$VC" --checks $D/verify/runs.json --from-plan $D/plan.md --pr <pr-url> --head <sha> [--headline "<what the change does>"]` (the recorded runs, posted) | `node "$VC" --pr <pr-url> --check` → `report complete` |
 
-   The render writes both regions: the criteria table ticked from `after` (✅ pass, ❌ fail, ⏭️ unsatisfiable, ⬜ no run) and the aggregate, whose table says who recorded each run (`run`, `run-checks`, or `hand`).
+   The render writes both regions ([The report it writes](#the-report-it-writes)): the criteria table ticked from `after` (✅ pass, ❌ fail, ⏭️ unsatisfiable, ⬜ no run), and the aggregate.
    Verdict: any `fail` → `❌ Not verified`; an AC with no run → `⛔ Blocked`; an `unsatisfiable` run, a `pass` that also passed on the base, or `--ui-diff yes` (browser verification skipped on a diff that has one) → `⚠️ Verified with open items`; otherwise `✅ Verified`.
 6. **Head moved?** Run step 3 again: the merge gate refuses a report recorded on another commit than the PR head.
 7. **Fix loop.** On your own PR, a `fail` re-enters the fix loop ([`fix-loop.md`](./fix-loop.md)): fix, commit, run step 3 again.
+
+## The report it writes
+
+The script writes every part; never edit the rendered regions by hand.
+
+| Part | Holds |
+| --- | --- |
+| Headline | `--headline`'s text under `✅ Verified`; under every other verdict, the count (`1 of 8 criteria failed their recorded run`) |
+| Summary | How many criteria pass on the branch and how many a failing base run backs; under a clean ✅, `**Nothing needs your attention.**` |
+| Attention alert | One bullet per failed, missing, unrunnable, base-passing, or hand-typed run, and the UI-diff skip reason ([`pr-comment.md § Attention line`](./pr-comment.md#attention-line)) |
+| Promise table | One row per brief requirement ([`pr-comment.md § Promise table`](./pr-comment.md#promise-table)) |
+| Details | How the runs were made; the words every command shares, once, in a code line; then `AC`, the rest of the command, `Base (should fail)`, `Branch (should pass)`, `Evidence`, and `Recorded by` only when a run is not `run` |
+| Criteria table | Each `Proven by` cell ends with the run's result: `test: fails → passes`, `test: passes` (no base run), `⚠️ passes on the base too`, `❌ fails on the branch`, or `⏭️ not run here` |
+
+A glyph in a **Details** cell marks a deviation only: `⚠️ passes` on the base, `❌ fails`, `⏭️ not run`, or `⬜ no run` on the branch.
+
+```text
+✗ --headline "8 of 8 criteria proven by recorded test runs"      (the count is already the summary sentence)
+✓ --headline "every hold names one of eight kinds"               (what the change does, under 60 characters)
+```
 
 ## `runs.json`
 
