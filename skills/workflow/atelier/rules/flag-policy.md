@@ -28,6 +28,12 @@ A changed auth/billing/permissions *code path* behind a declared flag reads as f
 ## Large two-way doors
 
 A diff that is honestly two-way but large (over `max_unflagged_lines`/`max_new_ui_files`) still needs the flag path, unless it carries a before/after `deployment-verify:v1` contract naming a touched span, or a fresh [human-verified](#human-verified) signal — size is a blast-radius check, not a reversibility one, so no one-way trigger of any tier is ever cleared this way.
+Both limits count production UI only: a Storybook file (`*.stories.*`, or one under `stories/` or `storybook/`) ships to no user, so neither its lines nor the file itself counts.
+
+```text
+✗ 200 changed lines in Header.stories.tsx + 10 in Header.tsx → "210 changed UI lines, over the limit of 150"
+✓ same diff → 10 changed UI lines → no size trigger; 200 changed lines in Header.tsx alone → the trigger fires
+```
 
 ## The markers
 
