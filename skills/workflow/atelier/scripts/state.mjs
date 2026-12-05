@@ -77,7 +77,7 @@ import { join } from "node:path";
 
 import { ENDINGS, STAGE_TITLE, altText, cardKey, outcomeOf, outcomes, verdict } from "./card.mjs";
 import { companionDecision, isMain, makeTester, parseArgs, parseDegraded, requiredCompanions } from "./lib.mjs";
-import { isNoCiEvidence, proofCheck, proofRequired, repoSurface, userVisible } from "./merge-gate.mjs";
+import { isNoCiEvidence, isSizeOnlyRefusal, proofCheck, proofRequired, repoSurface, userVisible } from "./merge-gate.mjs";
 import { repoHasCi, repoMatchesPr } from "./preflight.mjs";
 import { journalPath, markBuilt, provenance as journalProvenance, readJournal } from "./journal.mjs";
 import { markCheckpoint, markCompanions, markDecision, markEscalated, markNext, parseMemory, resolveRunDir } from "./telemetry.mjs";
@@ -417,7 +417,9 @@ function passedLine(state, e) {
 	const proof = r.proof?.state === "not_required" ? "none" : r.proof?.state === "complete" && here(r.proof.head) ? "passed" : "open";
 	const passed = [ci === "passed" && "CI", threads === "passed" && "review threads", proof === "passed" && "proof"].filter(Boolean);
 	if (!passed.length) return null;
-	const only = e.decision === "hold" && e.kind === "policy" && ![ci, threads, proof].includes("open") ? " Only a policy threshold is open." : "";
+	// A policy hold, or the gate refusing on a size limit alone, with nothing else open: the change is shown to work.
+	const policy = (e.decision === "hold" && e.kind === "policy") || (e.decision === "refuse" && isSizeOnlyRefusal(e.reason));
+	const only = policy && ![ci, threads, proof].includes("open") ? " Only a policy threshold is open." : "";
 	return `Passed at \`${e.sha.slice(0, 7)}\`: ${passed.join(", ")}.${only}`;
 }
 
@@ -888,6 +890,9 @@ function selfTest() {
 	const readyAgain = record(mergeTwice, { stage: "ready", decision: "failed", head: full7, reason: "CI: red" });
 	t("✗ a Merge hold recorded twice escalates; Ready recorded again on that head starts its count over", next(mergeTwice, full7) === "escalated" && readyAgain.stages.merge.repeat === undefined && readyAgain.stages.merge.kind === "needs-review" && next(readyAgain, full7) === "ready" && !escalated(readyAgain, "merge", full7));
 	const policyHold = render(record(verifiedState, { stage: "merge", decision: "hold", head: full7, reason: "a flag is required: 180 changed UI lines, over the limit of 150", kind: "policy" }));
+	const sizeRefusal = (reason) => render(record(verifiedState, { stage: "merge", decision: "refuse", head: full7, reason }));
+	t("the gate refusing on a size limit alone after a clean Verify says only a policy threshold is open", sizeRefusal("MERGE_GATE: refuse — user-visible diff, a flag is required: 180 changed UI lines, over the limit of 150").includes("Passed at `a1b2c3d`: CI, review threads, proof. Only a policy threshold is open."));
+	t("✗ a refusal for a missing flag contract, or a size line beside a new route, does not say so", ["user-visible diff without a flag contract in the PR body", "user-visible diff, a flag is required: new route src/app/x/page.tsx; 180 changed UI lines, over the limit of 150"].every((r) => sizeRefusal(r).includes("Passed at `a1b2c3d`: CI, review threads, proof.") && !sizeRefusal(r).includes("Only a policy threshold")));
 	const bare = structuredClone(verifiedState);
 	bare.stages.ready.ci = { state: "none", ran: false, head: full7, basis: "none", ran_checks: [], reason: "no checks reported", no_ci: true };
 	bare.stages.ready.proof = { state: "not_required", head: full7, problems: [] };

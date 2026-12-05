@@ -32,7 +32,7 @@ const STATES = [
 	["ready-escalated", "Held twice at Ready, escalated", "The same `needs-review` hold was recorded twice on one head, so `--next` prints `escalated` and the comment asks for a fix or `--retry`."],
 	["ready-failed", "Ready failed", "CI stayed red after the one fix attempt."],
 	["merge-refused", "Merge refused", "The merge gate refused a user-visible diff without a flag contract."],
-	["merge-held-policy", "Held at Merge on a policy", "CI, review threads, and proof passed; only a repo policy is open, and the comment says so."],
+	["merge-refused-size", "Merge refused on a size limit alone", "CI, review threads, and proof passed; the gate's size limit is the only thing open, and the comment says so."],
 	["merge-ask", "Ready to merge, waiting for your go", "The gate and the approval passed, and the repo's `autonomy: ask` stops the run before the merge; `--merge` continues it."],
 	["merged", "Merged, delivering", "Squash-merged; Deliver is reading `main`'s pipeline for the merge commit."],
 	["delivered", "Merged and delivered", "`main` went green for the merge commit."],

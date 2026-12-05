@@ -332,6 +332,15 @@ const CODE_EXT_RE = /\.(mjs|cjs|jsx?|tsx?|py|rb|go|java|kt|kts|rs|php|cs|scala)$
 // Storybook-only PR over the line limit is told apart from one that actually grew production UI.
 const STORY_RE = /\.stories\.[^/]+$|(?:^|\/)(?:stories|storybook)\//i;
 
+// A refusal whose only open trigger is a size limit (the two `sizeHits` lines `flagTriggers` writes): the change
+// itself is not in question, a threshold is. state.mjs reads this to say so on the comment; a hard trigger beside
+// the size line, or a one-way reason that merely uses the same words, is never size-only.
+const SIZE_HIT_RE = /^\d+ (?:changed UI lines|new UI files), over the limit of \d+$/;
+export function isSizeOnlyRefusal(reason) {
+	const hits = /^(?:MERGE_GATE: refuse — )?user-visible diff, a flag is required: (.+)$/.exec(String(reason ?? "").trim())?.[1];
+	return Boolean(hits) && hits.split("; ").every((h) => SIZE_HIT_RE.test(h));
+}
+
 // Outward side effects (rules/flag-policy.md § The one-way tiers): an email, a webhook, or data written to
 // another service, where the flag-off merge is as safe as any two-way door but the flip itself needs a human
 // to have looked, because a bad rollout here cannot be un-sent. A repo whose own paths do not match this
@@ -1401,6 +1410,8 @@ async function selfTest() {
 	t("trigger: a new route needs a flag whatever the marker says", r.decision === "refuse" && /a flag is required: new route src\/app\/billing\/page\.tsx/.test(r.reason) && /"flag"/.test(r.how) && !/atelier:no-flag/.test(r.how), JSON.stringify(r));
 	r = await gate({ files: [HDR], body: mark("refactor: split the header"), repoDir: empty, stats: stats({ [HDR]: ["MODIFIED", 120, 60] }) });
 	t("trigger: a diff over the line limit needs a flag", r.decision === "refuse" && /180 changed UI lines, over the limit of 150/.test(r.reason), r.reason);
+	t("a refusal with only the line limit open is size-only, with or without the MERGE_GATE prefix", isSizeOnlyRefusal(r.reason) && isSizeOnlyRefusal(`MERGE_GATE: refuse — ${r.reason}`), r.reason);
+	t("✗ a hard trigger beside the size line, a missing marker, or a one-way reason using the same words is not size-only", !isSizeOnlyRefusal("user-visible diff, a flag is required: new route src/app/x/page.tsx; 180 changed UI lines, over the limit of 150") && !isSizeOnlyRefusal("user-visible diff without a flag contract; a flag is required: 180 changed UI lines, over the limit of 150") && !isSizeOnlyRefusal("user-visible diff, a flag is required: this changed UI lines, over the limit of what a human reviewed") && !isSizeOnlyRefusal("") && !isSizeOnlyRefusal(null));
 	t("gate() surfaces which rule fired and the full UI line count when nothing is Storybook", r.trigger_kinds === "size_lines" && r.ui_lines === 180 && r.story_lines === 0, JSON.stringify(r));
 	const routeAndSize = stats({ "src/app/billing/page.tsx": ["ADDED", 20, 0], [HDR]: ["MODIFIED", 120, 60] });
 	r = await gate({ files: ["src/app/billing/page.tsx", HDR], body: mark("internal: a page plus a big header edit"), repoDir: empty, stats: routeAndSize });
@@ -1424,6 +1435,7 @@ async function selfTest() {
 	const three = stats({ "src/components/A.tsx": ["ADDED", 5, 0], "src/components/B.tsx": ["ADDED", 5, 0], "src/components/C.tsx": ["ADDED", 5, 0] });
 	r = await gate({ files: Object.keys(three), body: mark("internal: extract"), repoDir: empty, stats: three });
 	t("trigger: more than two new UI files needs a flag", r.decision === "refuse" && /3 new UI files, over the limit of 2/.test(r.reason), r.reason);
+	t("a refusal with only the new-file limit open is size-only", isSizeOnlyRefusal(r.reason), r.reason);
 	const noType = diffStats(Object.keys(three).map((path) => ({ path, additions: 5, deletions: 0 })));
 	r = await gate({ files: Object.keys(three), body: mark("internal: extract"), repoDir: empty, stats: noType });
 	t("a file with no change type is unknown, so the marker is refused (fails closed)", r.decision === "refuse" && /size is unknown/.test(r.reason) && r.flag_triggers === null, JSON.stringify(r));

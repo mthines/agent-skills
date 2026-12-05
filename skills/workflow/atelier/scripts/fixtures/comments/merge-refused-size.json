@@ -36,14 +36,13 @@
       }
     },
     "merge": {
-      "decision": "hold",
+      "decision": "refuse",
       "at": "2026-11-25T13:30:00.000Z",
       "sha": "8e0b152270c509ca9634c6cd3363da87f98bd0ad",
-      "reason": "a flag is required: 180 changed UI lines, over the limit of 150",
-      "kind": "policy"
+      "reason": "user-visible diff, a flag is required: 180 changed UI lines, over the limit of 150"
     }
   },
   "preflight": "PREFLIGHT: ok — 0 gaps",
   "stage": "merge",
-  "refusal": null
+  "refusal": "user-visible diff, a flag is required: 180 changed UI lines, over the limit of 150"
 }
