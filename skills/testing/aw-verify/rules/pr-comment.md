@@ -126,6 +126,7 @@ A reviewer reads top-down and stops once they trust the result, so the report op
 A **promise** is one requirement of the brief and the criteria that cover it (`(covers: R-n)`); the criteria table and the proof use the same promise names, in the same order.
 The acceptance criteria sit once, under the verdict, in the collapsed `intent` region ([`intent.md § Step 6`](./intent.md#step-6--publish-the-criteria-on-the-pr)); the report never repeats them.
 The metadata line closes the report, in the footer the script writes.
+Every state, rendered as GitHub shows it: [`scripts/fixtures/report/README.md`](../scripts/fixtures/report/README.md); after changing what the script writes, rebuild it with `node scripts/gallery.mjs`.
 
 ```markdown
 ## ✅ Verified — a saved view can be renamed in place
