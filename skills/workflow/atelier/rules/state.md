@@ -67,6 +67,7 @@ A hold of the same kind recorded again on the same head counts up in `repeat`.
 The count compares the kind and the head, never the reason's wording: a reworded reason is the same hold.
 At `repeat: 2`, a kind that escalates makes `--next` print `escalated` instead of the stage: run no stage, and end the run with the hold's reason and `/atelier <pr-url> --retry` under `Needs you:`.
 A new head returns the stage by itself; `--next --retry` returns it on the same head, and only the user passes `--retry`.
+The user's `--accept-skip` or `--merge` on an escalated run is that word too: pass `--retry` to `--next` with it, because a waiver that cannot reach its stage waives nothing.
 
 ```text
 ✗ --next → escalated → run Ready once more "to see if it clears"     # the third identical run of a hold a person has to end
