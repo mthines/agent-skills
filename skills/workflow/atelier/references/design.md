@@ -14,6 +14,7 @@ tags: [atelier, design, rationale]
 - [Preflight](#preflight)
 - [A skipped companion holds Build](#a-skipped-companion-holds-build)
 - [State in the PR](#state-in-the-pr)
+- [Typed holds and the go before a merge](#typed-holds-and-the-go-before-a-merge)
 - [Orb preview](#orb-preview)
 - [Ground truth](#ground-truth)
 - [Out of scope](#out-of-scope)
@@ -130,13 +131,32 @@ Running `/atelier` at the top level prevents most skips: the nested context is w
 
 The PR outlives the session, the worktree, and the machine that started the run.
 A sticky comment marked `<!-- atelier:v1 -->` lets any later `/atelier <pr>` resume where the last one stopped, and shows a reviewer the same table the machine reads.
-The comment leads with a pre-rendered status card because GitHub cannot draw an image per comment, and a fixed set of 28 states × 2 themes keeps every run's comment identical in shape; the table stays, collapsed, for the details.
+The comment leads with a pre-rendered status card because GitHub cannot draw an image per comment, and a fixed set of 30 states × 2 themes keeps every run's comment identical in shape; the table stays, collapsed, for the details.
 The card follows the last recorded stage, not the furthest, because a re-run (Ready after a refused merge) leaves later entries behind; `record()` refuses a stage and decision pair with no card, and a Deliver before a merge.
 Ready is re-run when the head moved because a pushed fix can turn CI red or open a thread; a green result on an older head says nothing about the new one.
 
 The after-Build checklist runs before Build is recorded, so it cannot live in the comment: the card set has no state for "PR open, nothing recorded".
 Its checkpoints go beside the telemetry ledger, keyed by the PR URL, so a resume on the same clone starts at the step that did not finish, and a run resumed with the PR URL no longer records Build `skipped` over a checklist that never ran.
 The companions check stores aw's hand-back because the session that held it is gone; the sentinel and the early gate hold only for their head, because a push after them can break either.
+
+## Typed holds and the go before a merge
+
+A hold used to be free text, and free text hid three different situations behind one amber box: a machine that is still working, a person who has to act, and a user who asked for the stop.
+The reader could not tell them apart, telemetry sorted most of them into `other`, and a run was re-started by hand on the same hold many times.
+A closed list of kinds fixes all three at the record, the one place every hold passes through, so the comment, the trace, and `--next` read the same word.
+The kind is inferred from a script's own line where one exists, because a model that has to choose a label for a line the script already printed will sometimes choose wrongly; `--kind` is asked for only where no script decided.
+
+Escalation is bound to the head because a new commit is the one event that can change the result of a hold a person has to end.
+Waiting kinds never escalate: repeating them is how a wait works.
+`escalated` is a word of its own, not `stop`, because `stop` means merged and sends a resumed run to Deliver.
+
+The comment names what already passed because a stop reads as "this PR is broken" unless it says otherwise, and a reader who believes that merges around the gate.
+
+"Wait for my go" is not a hold either: nothing is wrong and nothing is waited out.
+It has its own decision (`ask`), card, and run outcome (`awaiting_go`), so a repo that asks before every merge does not look like a repo whose runs keep failing.
+`approval-wait.mjs` decides it because it already reads `merge.yml` and its exit code already decides whether the merge starts; the default stays `auto`, so a repo that sets nothing merges as before.
+
+The size limits count production UI only, because they estimate how much a user can see change: a Storybook file changes nothing a user sees.
 
 ## Orb preview
 

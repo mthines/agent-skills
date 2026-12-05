@@ -65,6 +65,7 @@ Speculative categories were intentionally not pre-populated beyond F1 (a real, a
 ### F1 — resolution applied
 
 `routeGlobs`'s default dropped `"**/pages/**"`, keeping only the precise Next.js App Router patterns (`**/app/**/page.{tsx,ts,jsx,js}`); a repo still on the Pages Router declares its own narrower pattern in `.agents/aw/merge.yml`'s `flag_policy.route_globs`. A regression case was added to `merge-gate.mjs --self-test` pinning that a file under a `pages/`-named feature folder, outside `app/`, is never read as a route. This closes the *mechanical* half of F1; the *human-reads-a-policy-refusal-as-a-correctness-refusal* half is still open — see the hard invariant below and the gap this leaves in [`merge-gate.md`](./merge-gate.md)'s refusal message, which names the trigger but not which of "this looks broken" vs. "this is just a number" it is.
+The sticky comment now narrows that half: a stop at Verify or Merge names which of CI, review threads, and proof passed on that head (`Passed at <sha>: …`), a `policy` hold says only a policy threshold is open ([`state.md` § Hold kinds](./state.md#hold-kinds)), and the size trigger counts production UI lines only.
 
 ---
 

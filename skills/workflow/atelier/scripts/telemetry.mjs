@@ -52,8 +52,10 @@ export const SUMMARY_FILE = "telemetry-summary.json";
 export const SERVICE = "atelier";
 export const SCOPE_NAME = "agent-skills/atelier";
 export const STAGES = Object.freeze(["preflight", "setup", "build", "companions", "ready", "merge"]);
-export const DECISIONS = Object.freeze(["proceed", "skipped", "refuse", "hold", "failed"]);
-export const OUTCOMES = Object.freeze(["merged", "held", "refused", "failed", "stopped", "abandoned"]);
+export const DECISIONS = Object.freeze(["proceed", "skipped", "refuse", "hold", "failed", "ask"]);
+// `awaiting_go`: the gate and the approval passed and the run stopped before the merge because the repo or the
+// run asked it to (Merge `ask`); kept apart from `held`, since nothing is wrong and nothing is waited out.
+export const OUTCOMES = Object.freeze(["merged", "held", "refused", "failed", "stopped", "abandoned", "awaiting_go"]);
 export const WAIT_KINDS = Object.freeze(["ci", "review", "human", "other"]);
 export const PR_OUTCOMES = Object.freeze(["clean", "reverted", "hotfixed"]);
 export const RUN_STATES = Object.freeze(["active", ...WAIT_KINDS.map((k) => `waiting_${k}`), ...OUTCOMES]);
@@ -61,7 +63,7 @@ export const STATE_GAUGE = "atelier.run.state";
 export const RUN_COUNTER = "atelier.runs";
 export const MERGED_COUNTER = "atelier.prs.merged";
 export const OUTCOME_COUNTER = "atelier.outcomes";
-const RUN_ENDING = new Set(["refuse", "hold", "failed"]);
+const RUN_ENDING = new Set(["refuse", "hold", "failed", "ask"]);
 const NEXT_STAGE = { build: "ready", ready: "merge" };
 const COUNTER_STEP_NS = 30n * 1_000_000_000n;
 const COUNTER_MAX_POINTS = 480;
@@ -216,12 +218,16 @@ export function hostFacts(env = process.env, cwd = process.cwd()) {
 export const REASON_BUCKETS = Object.freeze([
 	"none", "merged", "superseded", "duplicate", "existing_pr", "accepted_skip", "companions_skipped", "ci_not_run_draft", "ci_not_run", "ci_pending",
 	"ci_red", "gate_contract", "gate_ci", "gate_proof", "proof_missing", "proof_incomplete", "automerge_neutral", "automerge_protected", "human_hold",
-	"approval_wait", "checks_failed", "no_handback", "prepare_blocked", "preflight_gap", "other",
+	"approval_wait", "checks_failed", "no_handback", "prepare_blocked", "preflight_gap", "other", "awaiting_go", "escalated",
 ]);
 
 export function reasonBucket(reason) {
 	const r = String(reason ?? "").trim();
 	if (!r) return "none";
+	// approval-wait.mjs's own `ask` line (the repo's `autonomy: ask`, or `--stop-before merge`), and state.mjs's
+	// `escalated` stop: both are exact script lines, read first so no broader pattern below claims them.
+	if (/^APPROVAL_WAIT: ask\b/.test(r)) return "awaiting_go";
+	if (/^escalated:/.test(r)) return "escalated";
 	if (/^merged\b/i.test(r)) return "merged";
 	if (/^superseded\b/i.test(r)) return "superseded";
 	if (/existing PR/i.test(r)) return "existing_pr";
@@ -275,7 +281,7 @@ export function parseMemory(s) {
 export function outcomeOf(decision) {
 	if (!decision) return "stopped";
 	if (decision.stage === "merge" && decision.decision === "proceed") return "merged";
-	return { refuse: "refused", hold: "held", failed: "failed" }[decision.decision] ?? "stopped";
+	return { refuse: "refused", hold: "held", failed: "failed", ask: "awaiting_go" }[decision.decision] ?? "stopped";
 }
 
 // ───────────────────────────── the run ─────────────────────────────
@@ -334,7 +340,7 @@ export function buildRun(records, now = nowNs()) {
 		} else if (r.t === "decision") {
 			// A decision closes the open span; with none open (a resume with no --next) it spans from the last boundary.
 			if (!open) open = { name: r.stage, startNs: boundary, endNs: null, attrs: {}, decision: null, reason: "" };
-			const extra = { decision: r.decision, reason: r.reason || "", recordedAs: r.stage, sha: r.sha || null };
+			const extra = { decision: r.decision, reason: r.reason || "", recordedAs: r.stage, sha: r.sha || null, holdKind: r.kind || null, holdRepeat: r.repeat || null };
 			if (open.name === "companions" && r.stage === "build") {
 				const build = [...run.stages].reverse().find((s) => s.name === "build");
 				if (build && !build.decision) Object.assign(build, { decision: r.decision, reason: r.reason || "", recordedAs: "build", sha: r.sha || null });
@@ -342,7 +348,7 @@ export function buildRun(records, now = nowNs()) {
 			close(ns, extra);
 			if (r.pr) Object.assign(run.facts, prFacts(r.pr, run.facts.repo));
 			if (r.sha) run.facts.head_sha = r.sha;
-			run.decisions.push({ stage: r.stage, decision: r.decision, reason: r.reason || "", ns });
+			run.decisions.push({ stage: r.stage, decision: r.decision, reason: r.reason || "", kind: r.kind || null, repeat: r.repeat || null, ns });
 			if (!RUN_ENDING.has(r.decision) && !(r.stage === "merge" && r.decision === "proceed") && NEXT_STAGE[r.stage]) start(NEXT_STAGE[r.stage], ns);
 		} else if (r.t === "finish") {
 			run.finish = { ...r, ns };
@@ -358,6 +364,9 @@ export function buildRun(records, now = nowNs()) {
 	run.outcome = run.finish?.outcome && OUTCOMES.includes(run.finish.outcome) ? run.finish.outcome : outcomeOf(last);
 	run.stageReached = [...run.stages].reverse().find((s) => s.name !== "setup")?.name ?? "preflight";
 	run.lastDecision = last;
+	// What a held run waits on: the closing hold's kind, or the one `--next` refused to repeat (markEscalated).
+	run.holdKind = (last?.decision === "hold" ? last.kind : null) ?? run.attrs["hold.kind"] ?? null;
+	run.holdRepeat = (last?.decision === "hold" ? last.repeat : null) ?? run.attrs["hold.repeat"] ?? null;
 	const total = Number(run.endNs - run.startNs) / 1e9;
 	const waitS = run.waits.reduce((a, w) => a + Number(w.endNs - w.startNs) / 1e9, 0);
 	run.totalS = total;
@@ -386,6 +395,7 @@ export function addStateGauge(ex, run, atNs) {
 		"atelier.stage.name": run.stageReached,
 		"atelier.run.state": stateOf(run),
 		"atelier.reason_bucket": bucket,
+		"atelier.hold_kind": terminal ? run.holdKind : null,
 		"atelier.pr.author": run.facts.author || null,
 		...(run.facts.smoke === true ? { "atelier.smoke": true } : {}),
 	}, "s");
@@ -513,6 +523,8 @@ export function toExporter(run, env, otlp) {
 			"atelier.run.reason": String(lastReason).slice(0, 300) || null,
 			"atelier.run.reason_bucket": run.duplicate ? "duplicate" : reasonBucket(lastReason),
 			"atelier.run.duplicate": run.duplicate ? true : null,
+			"atelier.run.hold_kind": run.holdKind,
+			"atelier.run.hold_repeat": run.holdRepeat,
 			"atelier.run.duration_s": Math.round(run.totalS),
 			"atelier.run.wait_s": Math.round(run.waitS),
 			"atelier.run.active_s": Math.round(run.totalS - run.waitS),
@@ -537,6 +549,8 @@ export function toExporter(run, env, otlp) {
 				"atelier.stage.decision": s.decision,
 				"atelier.stage.reason": s.reason ? String(s.reason).slice(0, 300) : null,
 				"atelier.stage.reason_bucket": s.decision ? reasonBucket(s.reason) : null,
+				"atelier.stage.hold_kind": s.holdKind || null,
+				"atelier.stage.hold_repeat": s.holdRepeat || null,
 				"atelier.stage.recorded_as": s.recordedAs && s.recordedAs !== s.name ? s.recordedAs : null,
 				"vcs.ref.head.revision": s.sha || id["vcs.ref.head.revision"],
 				...prefixed(s.attrs),
@@ -574,9 +588,10 @@ export function summarize(run) {
 	const r1 = (n) => Math.round(n * 10) / 10;
 	return {
 		run_id: run.runId, trace_id: traceIdFor(run.runId), outcome: run.outcome, stage_reached: run.stageReached,
+		...(run.holdKind ? { hold_kind: run.holdKind, ...(run.holdRepeat > 1 ? { hold_repeat: run.holdRepeat } : {}) } : {}),
 		pr: run.facts.pr_url ?? null, work_ref: workRef(run.facts), total_s: r1(run.totalS), wait_s: r1(run.waitS), active_s: r1(run.totalS - run.waitS),
 		stages: run.stages.map((s) => ({
-			name: s.name, duration_s: r1(Number(s.endNs - s.startNs) / 1e9), ...(s.decision ? { decision: s.decision, reason_bucket: reasonBucket(s.reason) } : {}),
+			name: s.name, duration_s: r1(Number(s.endNs - s.startNs) / 1e9), ...(s.decision ? { decision: s.decision, reason_bucket: reasonBucket(s.reason), ...(s.holdKind ? { hold_kind: s.holdKind } : {}) } : {}),
 		})),
 		waits: run.waits.map((w) => ({ kind: w.kind, duration_s: r1(Number(w.endNs - w.startNs) / 1e9) })),
 		memory: run.memory,
@@ -813,7 +828,7 @@ export const markGate = guarded(async ({ result, contractOnly, early = false, pr
 });
 
 /** state.mjs --record: close the open stage with the decision; a decision that ends the run finishes and exports it. */
-export const markDecision = guarded(async ({ stage, decision, reason = "", head = null, pr = null, author = null, memory = null, cwd = process.cwd(), runDir } = {}, env = process.env) => {
+export const markDecision = guarded(async ({ stage, decision, reason = "", head = null, pr = null, author = null, memory = null, kind = null, repeat = null, cwd = process.cwd(), runDir } = {}, env = process.env) => {
 	let dir = activeRunDir({ runDir });
 	if (!dir) {
 		// A record with no run (preflight skipped, or ATELIER_RUN_DIR unset in this shell) starts one here.
@@ -826,10 +841,18 @@ export const markDecision = guarded(async ({ stage, decision, reason = "", head 
 	}
 	if (memory && Object.keys(memory).length) appendRecord(dir, { t: "memory", memory });
 	if (author) appendRecord(dir, { t: "facts", facts: { author } });
-	appendRecord(dir, { t: "decision", stage, decision, reason, sha: head, pr });
+	appendRecord(dir, { t: "decision", stage, decision, reason, sha: head, pr, ...(kind ? { kind } : {}), ...(repeat > 1 ? { repeat } : {}) });
 	if (RUN_ENDING.has(decision) || (stage === "merge" && decision === "proceed")) return finishRun(dir, {}, env);
 	await emitState(dir, env);
 	return null;
+});
+
+/** state.mjs --next printed `escalated`: no stage runs, so the run ends here as held, naming the hold it would have repeated. */
+export const markEscalated = guarded(async ({ stage, kind, repeat = null, runDir } = {}, env = process.env) => {
+	const dir = activeRunDir({ runDir });
+	if (!dir) return null;
+	appendRecord(dir, { t: "attr", target: "run", attrs: { "hold.kind": kind, "hold.repeat": repeat, "hold.escalated": true } });
+	return finishRun(dir, { outcome: "held", reason: `escalated: the same ${kind} hold at ${stage} was recorded ${repeat ?? "several"} times on this head` }, env);
 });
 
 /** outcomes.mjs: one small trace per PR whose outcome changed, plus the outcomes counter. */
@@ -1190,6 +1213,35 @@ async function selfTest() {
 		t("✓ a --record with a PR URL and no origin remote is a real run for the PR's repo", nf.smoke !== true && nf.repo === "acme/web" && nf.pr_number === 9, JSON.stringify(nf));
 		await markDecision({ stage: "build", decision: "proceed", cwd: dir, runDir: join(dir, "no-origin-no-pr") }, {});
 		t("✗ no origin and no PR stays a scratch run", buildRun(readLedger(join(dir, "no-origin-no-pr"))).facts.smoke_reason === "no-remote");
+		// Hold kinds and the ask state: what a held run waits on is typed, and waiting for the user's go is not a hold.
+		const prUrl = "https://github.com/acme/web/pull/9";
+		const nh = received.length;
+		const heldOut = await markDecision({ stage: "merge", decision: "hold", kind: "policy", repeat: 2, reason: "a flag is required: 180 changed UI lines, over the limit of 150", pr: prUrl, cwd: dir, runDir: join(dir, "held-policy") }, env);
+		const heldRun = buildRun(readLedger(join(dir, "held-policy")));
+		t("a hold's kind and repeat reach the run, its stage, and the summary", heldRun.outcome === "held" && heldRun.holdKind === "policy" && heldRun.holdRepeat === 2 && heldRun.stages.at(-1).holdKind === "policy"
+			&& heldOut.hold_kind === "policy" && heldOut.hold_repeat === 2 && heldOut.stages.at(-1).hold_kind === "policy", JSON.stringify(heldOut));
+		const heldSpans = received.slice(nh).find((r) => r.path === "/v1/traces")?.body?.resourceSpans?.[0]?.scopeSpans?.[0]?.spans ?? [];
+		const sAttr = (span, k) => span?.attributes?.find((x) => x.key === k)?.value;
+		const heldRoot = heldSpans.find((x) => x.name === "atelier.run");
+		const heldStage = heldSpans.find((x) => x.name === "atelier.stage merge");
+		t("the exported run and stage spans carry the hold kind, beside the unchanged reason bucket", sAttr(heldRoot, "atelier.run.hold_kind")?.stringValue === "policy" && Number(sAttr(heldRoot, "atelier.run.hold_repeat")?.intValue) === 2
+			&& sAttr(heldStage, "atelier.stage.hold_kind")?.stringValue === "policy" && sAttr(heldRoot, "atelier.run.outcome")?.stringValue === "held" && typeof sAttr(heldRoot, "atelier.run.reason_bucket")?.stringValue === "string", JSON.stringify(heldRoot?.attributes));
+		const heldGauge = received.slice(nh).filter((r) => r.path === "/v1/metrics").flatMap((r) => r.body?.resourceMetrics?.[0]?.scopeMetrics?.[0]?.metrics ?? []).filter((m) => m.name === STATE_GAUGE).flatMap((m) => m.gauge.dataPoints).at(-1);
+		t("the state gauge names the hold kind once the run has ended", heldGauge?.attributes?.find((x) => x.key === "atelier.hold_kind")?.value?.stringValue === "policy", JSON.stringify(heldGauge));
+		const plainOut = await markDecision({ stage: "ready", decision: "hold", reason: "waiting for a look", pr: prUrl, cwd: dir, runDir: join(dir, "held-legacy") }, {});
+		t("a hold recorded with no kind exports none", plainOut.outcome === "held" && !("hold_kind" in plainOut) && buildRun(readLedger(join(dir, "held-legacy"))).holdKind === null);
+		const askOut = await markDecision({ stage: "merge", decision: "ask", reason: "APPROVAL_WAIT: ask — the review decision is APPROVED; autonomy: ask (.agents/aw/merge.yml): waiting for your go", pr: prUrl, cwd: dir, runDir: join(dir, "ask") }, {});
+		t("Merge ask ends the run as awaiting_go, never held, with its own bounded reason", askOut.outcome === "awaiting_go" && !("hold_kind" in askOut) && askOut.stages.at(-1).reason_bucket === "awaiting_go"
+			&& OUTCOMES.includes("awaiting_go") && RUN_STATES.includes("awaiting_go") && DECISIONS.includes("ask") && isFinished(readLedger(join(dir, "ask"))), JSON.stringify(askOut));
+		t("the new reasons have their own buckets, both in the enum, and the older ones are unchanged", reasonBucket("escalated: the same needs-review hold at ready was recorded 2 times on this head") === "escalated"
+			&& ["awaiting_go", "escalated"].every((b) => REASON_BUCKETS.includes(b)) && reasonBucket("APPROVAL_WAIT: manual — changes were requested: a person has to review") === "approval_wait" && reasonBucket("CI_WAIT: pending — l1") === "ci_pending");
+		// `--next` printed escalated: no stage runs, and the run ends as held, naming the hold it would have repeated.
+		await markPreflight({ startNs: nowNs(), status: "ok", pr });
+		await markNext({ stage: "escalated", state: { pr, stage: "ready", stages: { ready: { decision: "hold", kind: "needs-review", repeat: 2, at: new Date().toISOString(), reason: "review: Stop reason: cap-reached" } } } });
+		const escOut = await markEscalated({ stage: "ready", kind: "needs-review", repeat: 2 });
+		const escRun = buildRun(readLedger(dir));
+		t("an escalated --next ends the run as held with the hold's kind, opening no stage for it", escOut?.outcome === "held" && escOut.hold_kind === "needs-review" && escOut.hold_repeat === 2
+			&& reasonBucket(escRun.finish.reason) === "escalated" && !escRun.stages.some((x) => x.name === "escalated"), JSON.stringify(escOut));
 		// A run left open is exported as abandoned when the next one begins.
 		await markPreflight({ startNs: nowNs(), status: "ok", pr });
 		await markNext({ stage: "ready", state: { pr, stage: "ready", stages: { ready: { decision: "hold", at: new Date(Date.now() - 3600_000).toISOString(), reason: "CI not run: draft" } } } });

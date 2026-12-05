@@ -68,7 +68,8 @@ Run `/atelier` at the top level of a session, never inside a dispatched sub-agen
    ✓ /atelier <someone else's PR> → PR by <author> … re-run with 'review'               # one explicit word picks the mode
    ```
 
-   Then read its state (`node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/state.mjs" --fetch --pr <pr-url> > state.md`) and its head (`gh pr view <pr-url> --json headRefOid -q .headRefOid`), then `node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/state.mjs" --next --head <sha> --body-file state.md` names the stage to run.
+   Then read its state (`node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/state.mjs" --fetch --pr <pr-url> > state.md`) and its head (`gh pr view <pr-url> --json headRefOid -q .headRefOid`), then `node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/state.mjs" --next --head <sha> --body-file state.md` names the stage to run (add `--retry` only when the user passed it).
+   `escalated` → run no stage: end with the terminal contract, the held stage's reason and `/atelier <pr-url> --retry` under `Needs you:` ([`rules/state.md` § Hold kinds](./state.md#hold-kinds)).
    A merged PR makes `--next` print `stop`: run [Deliver](./stage-3-deliver.md#after-the-merge) on it unless `--no-deliver`, so a session that died during the pipeline wait resumes there.
    Pass the PR URL, not a bare number: `state.mjs` takes owner/repo from the URL, and from cwd's `origin` only for a number.
    No atelier comment yet: first run `node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/state.mjs" --resume-step --pr <pr-url> --head <sha> --aw-out aw.txt`.

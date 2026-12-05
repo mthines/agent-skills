@@ -20,8 +20,11 @@ The layout contract is [`rules/state.md`](../../../rules/state.md).
 - [Build failed, two problems](#build-failed-two-problems)
 - [Build refused](#build-refused)
 - [Held at Ready](#held-at-ready)
+- [Held twice at Ready, escalated](#held-twice-at-ready-escalated)
 - [Ready failed](#ready-failed)
 - [Merge refused](#merge-refused)
+- [Held at Merge on a policy](#held-at-merge-on-a-policy)
+- [Ready to merge, waiting for your go](#ready-to-merge-waiting-for-your-go)
 - [Merged, delivering](#merged-delivering)
 - [Merged and delivered](#merged-and-delivered)
 - [Deliver failed and reverted](#deliver-failed-and-reverted)
@@ -174,7 +177,7 @@ Re-run `/atelier https://github.com/mthines/reaper-mcp/pull/195` to resume at th
 
 ## Held at Build
 
-A required companion did not run, so Build holds and names it.
+A required companion did not run, so Build holds, names it, and says a person has to decide.
 
 State: [`build-held.json`](build-held.json)
 
@@ -189,7 +192,9 @@ State: [`build-held.json`](build-held.json)
 > [!WARNING]
 > **Build & review held: skipped: review-loop.**
 >
-> Then re-run:
+> `needs-decision` hold: a person has to decide.
+>
+> Decide, then re-run:
 >
 > ```text
 > /atelier https://github.com/mthines/reaper-mcp/pull/195
@@ -202,7 +207,7 @@ State: [`build-held.json`](build-held.json)
 
 | | Stage | Outcome | Head | When | Why |
 | :-: | --- | --- | --- | --- | --- |
-| ⏸️ | Build & review | held | `8e0b152` | <relative-time datetime="2026-11-25T13:02:10.000Z">Nov 25, 2026 1:02pm</relative-time> | skipped: review-loop |
+| ⏸️ | Build & review | held · `needs-decision` | `8e0b152` | <relative-time datetime="2026-11-25T13:02:10.000Z">Nov 25, 2026 1:02pm</relative-time> | skipped: review-loop |
 | ⚪ | Verify | not reached | | | |
 | ⚪ | Merge | not reached | | | |
 | ⚪ | Deliver | not reached | | | |
@@ -213,7 +218,7 @@ Re-run `/atelier https://github.com/mthines/reaper-mcp/pull/195` to resume at th
 
 </details>
 
-<!-- atelier:v1:state {"v":1,"pr":"https://github.com/mthines/reaper-mcp/pull/195","stages":{"build":{"decision":"hold","at":"2026-11-25T13:02:10.000Z","sha":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","reason":"skipped: review-loop"}},"preflight":"PREFLIGHT: ok — 0 gaps","stage":"build","refusal":null} -->
+<!-- atelier:v1:state {"v":1,"pr":"https://github.com/mthines/reaper-mcp/pull/195","stages":{"build":{"decision":"hold","at":"2026-11-25T13:02:10.000Z","sha":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","reason":"skipped: review-loop","kind":"needs-decision"}},"preflight":"PREFLIGHT: ok — 0 gaps","stage":"build","refusal":null} -->
 
 <details>
 <summary>Markdown source</summary>
@@ -227,7 +232,9 @@ Re-run `/atelier https://github.com/mthines/reaper-mcp/pull/195` to resume at th
 > [!WARNING]
 > **Build & review held: skipped: review-loop.**
 >
-> Then re-run:
+> `needs-decision` hold: a person has to decide.
+>
+> Decide, then re-run:
 >
 > ```text
 > /atelier https://github.com/mthines/reaper-mcp/pull/195
@@ -240,7 +247,7 @@ Re-run `/atelier https://github.com/mthines/reaper-mcp/pull/195` to resume at th
 
 | | Stage | Outcome | Head | When | Why |
 | :-: | --- | --- | --- | --- | --- |
-| ⏸️ | Build & review | held | `8e0b152` | <relative-time datetime="2026-11-25T13:02:10.000Z">Nov 25, 2026 1:02pm</relative-time> | skipped: review-loop |
+| ⏸️ | Build & review | held · `needs-decision` | `8e0b152` | <relative-time datetime="2026-11-25T13:02:10.000Z">Nov 25, 2026 1:02pm</relative-time> | skipped: review-loop |
 | ⚪ | Verify | not reached | | | |
 | ⚪ | Merge | not reached | | | |
 | ⚪ | Deliver | not reached | | | |
@@ -251,7 +258,7 @@ Re-run `/atelier https://github.com/mthines/reaper-mcp/pull/195` to resume at th
 
 </details>
 
-<!-- atelier:v1:state {"v":1,"pr":"https://github.com/mthines/reaper-mcp/pull/195","stages":{"build":{"decision":"hold","at":"2026-11-25T13:02:10.000Z","sha":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","reason":"skipped: review-loop"}},"preflight":"PREFLIGHT: ok — 0 gaps","stage":"build","refusal":null} -->
+<!-- atelier:v1:state {"v":1,"pr":"https://github.com/mthines/reaper-mcp/pull/195","stages":{"build":{"decision":"hold","at":"2026-11-25T13:02:10.000Z","sha":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","reason":"skipped: review-loop","kind":"needs-decision"}},"preflight":"PREFLIGHT: ok — 0 gaps","stage":"build","refusal":null} -->
 ````
 
 </details>
@@ -428,7 +435,7 @@ Re-run `/atelier https://github.com/mthines/reaper-mcp/pull/195` to resume at th
 
 ## Held at Ready
 
-CI never ran on the draft, so Ready holds instead of passing on skipped checks.
+CI never ran on the draft the user asked to keep, so Ready holds instead of passing on skipped checks.
 
 State: [`ready-held.json`](ready-held.json)
 
@@ -443,7 +450,9 @@ State: [`ready-held.json`](ready-held.json)
 > [!WARNING]
 > **Verify held: CI not run: draft — every required check skipped (4).**
 >
-> Then re-run:
+> `user-requested` hold: you asked for it.
+>
+> When you are ready, re-run:
 >
 > ```text
 > /atelier https://github.com/mthines/reaper-mcp/pull/195
@@ -457,7 +466,7 @@ State: [`ready-held.json`](ready-held.json)
 | | Stage | Outcome | Head | When | Why |
 | :-: | --- | --- | --- | --- | --- |
 | ✅ | Build & review | done | `8e0b152` | <relative-time datetime="2026-11-25T13:02:10.000Z">Nov 25, 2026 1:02pm</relative-time> | aw Full: draft PR, review-loop converged |
-| ⏸️ | Verify | held | `8e0b152` | <relative-time datetime="2026-11-25T13:20:00.000Z">Nov 25, 2026 1:20pm</relative-time> | CI not run: draft — every required check skipped (4) |
+| ⏸️ | Verify | held · `user-requested` | `8e0b152` | <relative-time datetime="2026-11-25T13:20:00.000Z">Nov 25, 2026 1:20pm</relative-time> | CI not run: draft — every required check skipped (4) |
 | ⚪ | Merge | not reached | | | |
 | ⚪ | Deliver | not reached | | | |
 
@@ -467,7 +476,7 @@ Re-run `/atelier https://github.com/mthines/reaper-mcp/pull/195` to resume at th
 
 </details>
 
-<!-- atelier:v1:state {"v":1,"pr":"https://github.com/mthines/reaper-mcp/pull/195","stages":{"build":{"decision":"proceed","at":"2026-11-25T13:02:10.000Z","sha":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","reason":"aw Full: draft PR, review-loop converged"},"ready":{"decision":"hold","at":"2026-11-25T13:20:00.000Z","sha":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","reason":"CI not run: draft — every required check skipped (4)"}},"preflight":"PREFLIGHT: ok — 0 gaps","stage":"ready","refusal":null} -->
+<!-- atelier:v1:state {"v":1,"pr":"https://github.com/mthines/reaper-mcp/pull/195","stages":{"build":{"decision":"proceed","at":"2026-11-25T13:02:10.000Z","sha":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","reason":"aw Full: draft PR, review-loop converged"},"ready":{"decision":"hold","at":"2026-11-25T13:20:00.000Z","sha":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","reason":"CI not run: draft — every required check skipped (4)","kind":"user-requested"}},"preflight":"PREFLIGHT: ok — 0 gaps","stage":"ready","refusal":null} -->
 
 <details>
 <summary>Markdown source</summary>
@@ -481,7 +490,9 @@ Re-run `/atelier https://github.com/mthines/reaper-mcp/pull/195` to resume at th
 > [!WARNING]
 > **Verify held: CI not run: draft — every required check skipped (4).**
 >
-> Then re-run:
+> `user-requested` hold: you asked for it.
+>
+> When you are ready, re-run:
 >
 > ```text
 > /atelier https://github.com/mthines/reaper-mcp/pull/195
@@ -495,7 +506,7 @@ Re-run `/atelier https://github.com/mthines/reaper-mcp/pull/195` to resume at th
 | | Stage | Outcome | Head | When | Why |
 | :-: | --- | --- | --- | --- | --- |
 | ✅ | Build & review | done | `8e0b152` | <relative-time datetime="2026-11-25T13:02:10.000Z">Nov 25, 2026 1:02pm</relative-time> | aw Full: draft PR, review-loop converged |
-| ⏸️ | Verify | held | `8e0b152` | <relative-time datetime="2026-11-25T13:20:00.000Z">Nov 25, 2026 1:20pm</relative-time> | CI not run: draft — every required check skipped (4) |
+| ⏸️ | Verify | held · `user-requested` | `8e0b152` | <relative-time datetime="2026-11-25T13:20:00.000Z">Nov 25, 2026 1:20pm</relative-time> | CI not run: draft — every required check skipped (4) |
 | ⚪ | Merge | not reached | | | |
 | ⚪ | Deliver | not reached | | | |
 
@@ -505,7 +516,95 @@ Re-run `/atelier https://github.com/mthines/reaper-mcp/pull/195` to resume at th
 
 </details>
 
-<!-- atelier:v1:state {"v":1,"pr":"https://github.com/mthines/reaper-mcp/pull/195","stages":{"build":{"decision":"proceed","at":"2026-11-25T13:02:10.000Z","sha":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","reason":"aw Full: draft PR, review-loop converged"},"ready":{"decision":"hold","at":"2026-11-25T13:20:00.000Z","sha":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","reason":"CI not run: draft — every required check skipped (4)"}},"preflight":"PREFLIGHT: ok — 0 gaps","stage":"ready","refusal":null} -->
+<!-- atelier:v1:state {"v":1,"pr":"https://github.com/mthines/reaper-mcp/pull/195","stages":{"build":{"decision":"proceed","at":"2026-11-25T13:02:10.000Z","sha":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","reason":"aw Full: draft PR, review-loop converged"},"ready":{"decision":"hold","at":"2026-11-25T13:20:00.000Z","sha":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","reason":"CI not run: draft — every required check skipped (4)","kind":"user-requested"}},"preflight":"PREFLIGHT: ok — 0 gaps","stage":"ready","refusal":null} -->
+````
+
+</details>
+
+## Held twice at Ready, escalated
+
+The same `needs-review` hold was recorded twice on one head, so `--next` prints `escalated` and the comment asks for a fix or `--retry`.
+
+State: [`ready-escalated.json`](ready-escalated.json)
+
+> [!NOTE]
+> Rendered as GitHub shows it; times read as a fixed date here and as "2 minutes ago" on a PR.
+
+<!-- atelier:v1 -->
+<img src="../../../assets/mascot/held.png" width="20" height="20" alt=""> **<a href="https://github.com/mthines/agent-skills/blob/main/skills/workflow/atelier/README.md">Atelier</a>** · Held at Verify
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../../assets/cards/done-hold-pending-pending-dark.png"><img src="../../../assets/cards/done-hold-pending-pending-light.png" width="700" alt="Atelier: Held at Verify. Needs you. Build & review done, Verify needs you, Merge not reached, Deliver not reached."></picture>
+
+> [!WARNING]
+> **Verify held: review: Stop reason: cap-reached.**
+>
+> `needs-review` hold: a person has to review. Held 2 times on `8e0b152` for the same reason, so atelier will not run this stage again by itself.
+>
+> Push a fix (a new commit resumes the run), or, once the cause is gone, re-run with `--retry`:
+>
+> ```text
+> /atelier https://github.com/mthines/reaper-mcp/pull/195 --retry
+> ```
+
+<sub>head <code>8e0b152</code> · updated <relative-time datetime="2026-11-25T14:05:00.000Z">Nov 25, 2026 2:05pm</relative-time></sub>
+
+<details>
+<summary>Run details</summary>
+
+| | Stage | Outcome | Head | When | Why |
+| :-: | --- | --- | --- | --- | --- |
+| ✅ | Build & review | done | `8e0b152` | <relative-time datetime="2026-11-25T13:02:10.000Z">Nov 25, 2026 1:02pm</relative-time> | aw Full: draft PR, review-loop converged |
+| ⏸️ | Verify | held · `needs-review` ×2 | `8e0b152` | <relative-time datetime="2026-11-25T14:05:00.000Z">Nov 25, 2026 2:05pm</relative-time> | review: Stop reason: cap-reached |
+| ⚪ | Merge | not reached | | | |
+| ⚪ | Deliver | not reached | | | |
+
+**Preflight:** `ok — 0 gaps`
+
+Re-run `/atelier https://github.com/mthines/reaper-mcp/pull/195` to resume at the first incomplete stage.
+
+</details>
+
+<!-- atelier:v1:state {"v":1,"pr":"https://github.com/mthines/reaper-mcp/pull/195","stages":{"build":{"decision":"proceed","at":"2026-11-25T13:02:10.000Z","sha":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","reason":"aw Full: draft PR, review-loop converged"},"ready":{"decision":"hold","at":"2026-11-25T14:05:00.000Z","sha":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","reason":"review: Stop reason: cap-reached","kind":"needs-review","repeat":2}},"preflight":"PREFLIGHT: ok — 0 gaps","stage":"ready","refusal":null} -->
+
+<details>
+<summary>Markdown source</summary>
+
+````markdown
+<!-- atelier:v1 -->
+<img src="https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/assets/mascot/held.png" width="20" height="20" alt=""> **<a href="https://github.com/mthines/agent-skills/blob/main/skills/workflow/atelier/README.md">Atelier</a>** · Held at Verify
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/assets/cards/done-hold-pending-pending-dark.png"><img src="https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/assets/cards/done-hold-pending-pending-light.png" width="700" alt="Atelier: Held at Verify. Needs you. Build & review done, Verify needs you, Merge not reached, Deliver not reached."></picture>
+
+> [!WARNING]
+> **Verify held: review: Stop reason: cap-reached.**
+>
+> `needs-review` hold: a person has to review. Held 2 times on `8e0b152` for the same reason, so atelier will not run this stage again by itself.
+>
+> Push a fix (a new commit resumes the run), or, once the cause is gone, re-run with `--retry`:
+>
+> ```text
+> /atelier https://github.com/mthines/reaper-mcp/pull/195 --retry
+> ```
+
+<sub>head <code>8e0b152</code> · updated <relative-time datetime="2026-11-25T14:05:00.000Z">Nov 25, 2026 2:05pm</relative-time></sub>
+
+<details>
+<summary>Run details</summary>
+
+| | Stage | Outcome | Head | When | Why |
+| :-: | --- | --- | --- | --- | --- |
+| ✅ | Build & review | done | `8e0b152` | <relative-time datetime="2026-11-25T13:02:10.000Z">Nov 25, 2026 1:02pm</relative-time> | aw Full: draft PR, review-loop converged |
+| ⏸️ | Verify | held · `needs-review` ×2 | `8e0b152` | <relative-time datetime="2026-11-25T14:05:00.000Z">Nov 25, 2026 2:05pm</relative-time> | review: Stop reason: cap-reached |
+| ⚪ | Merge | not reached | | | |
+| ⚪ | Deliver | not reached | | | |
+
+**Preflight:** `ok — 0 gaps`
+
+Re-run `/atelier https://github.com/mthines/reaper-mcp/pull/195` to resume at the first incomplete stage.
+
+</details>
+
+<!-- atelier:v1:state {"v":1,"pr":"https://github.com/mthines/reaper-mcp/pull/195","stages":{"build":{"decision":"proceed","at":"2026-11-25T13:02:10.000Z","sha":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","reason":"aw Full: draft PR, review-loop converged"},"ready":{"decision":"hold","at":"2026-11-25T14:05:00.000Z","sha":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","reason":"review: Stop reason: cap-reached","kind":"needs-review","repeat":2}},"preflight":"PREFLIGHT: ok — 0 gaps","stage":"ready","refusal":null} -->
 ````
 
 </details>
@@ -611,6 +710,8 @@ State: [`merge-refused.json`](merge-refused.json)
 > [!CAUTION]
 > **Merge refused: user-visible diff without a flag contract in the PR body.**
 >
+> Passed at `8e0b152`: CI, review threads.
+>
 > Then re-run:
 >
 > ```text
@@ -651,6 +752,8 @@ Re-run `/atelier https://github.com/mthines/reaper-mcp/pull/195` to resume at th
 > [!CAUTION]
 > **Merge refused: user-visible diff without a flag contract in the PR body.**
 >
+> Passed at `8e0b152`: CI, review threads.
+>
 > Then re-run:
 >
 > ```text
@@ -678,6 +781,194 @@ Re-run `/atelier https://github.com/mthines/reaper-mcp/pull/195` to resume at th
 </details>
 
 <!-- atelier:v1:state {"v":1,"pr":"https://github.com/mthines/reaper-mcp/pull/195","stages":{"build":{"decision":"proceed","at":"2026-11-25T13:02:10.000Z","sha":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","reason":"aw Full: draft PR, review-loop converged"},"ready":{"decision":"proceed","at":"2026-11-25T13:27:43.081Z","sha":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","reason":"reviewed (WARN, no findings); mergeable, no open threads; CI green at head","ci":{"state":"green","ran":true,"head":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","basis":"required","ran_checks":["test"],"reason":"1 required check ran and passed at 8e0b152"},"threads":{"state":"clear","head":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","count":0,"reason":"every review thread resolved at 8e0b152 (2)"}},"merge":{"decision":"refuse","at":"2026-11-25T13:30:00.000Z","sha":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","reason":"user-visible diff without a flag contract in the PR body"}},"preflight":"PREFLIGHT: ok — 0 gaps","stage":"merge","refusal":"user-visible diff without a flag contract in the PR body"} -->
+````
+
+</details>
+
+## Held at Merge on a policy
+
+CI, review threads, and proof passed; only a repo policy is open, and the comment says so.
+
+State: [`merge-held-policy.json`](merge-held-policy.json)
+
+> [!NOTE]
+> Rendered as GitHub shows it; times read as a fixed date here and as "2 minutes ago" on a PR.
+
+<!-- atelier:v1 -->
+<img src="../../../assets/mascot/held.png" width="20" height="20" alt=""> **<a href="https://github.com/mthines/agent-skills/blob/main/skills/workflow/atelier/README.md">Atelier</a>** · Held at Merge
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../../assets/cards/done-done-hold-pending-dark.png"><img src="../../../assets/cards/done-done-hold-pending-light.png" width="700" alt="Atelier: Held at Merge. Needs you. Build & review done, Verify done, Merge needs you, Deliver not reached."></picture>
+
+> [!WARNING]
+> **Merge held: a flag is required: 180 changed UI lines, over the limit of 150.**
+>
+> `policy` hold: a repo policy stops the run. Passed at `8e0b152`: CI, review threads, proof. Only a policy threshold is open.
+>
+> Meet the policy, or change it in `.agents/aw/merge.yml`, then re-run:
+>
+> ```text
+> /atelier https://github.com/mthines/reaper-mcp/pull/195
+> ```
+
+<sub>head <code>8e0b152</code> · updated <relative-time datetime="2026-11-25T13:30:00.000Z">Nov 25, 2026 1:30pm</relative-time></sub>
+
+<details>
+<summary>Run details</summary>
+
+| | Stage | Outcome | Head | When | Why |
+| :-: | --- | --- | --- | --- | --- |
+| ✅ | Build & review | done | `8e0b152` | <relative-time datetime="2026-11-25T13:02:10.000Z">Nov 25, 2026 1:02pm</relative-time> | aw Full: draft PR, review-loop converged |
+| ✅ | Verify | done | `8e0b152` | <relative-time datetime="2026-11-25T13:27:43.081Z">Nov 25, 2026 1:27pm</relative-time> | reviewed (WARN, no findings); mergeable, no open threads; CI green at head |
+| ⏸️ | Merge | held · `policy` | `8e0b152` | <relative-time datetime="2026-11-25T13:30:00.000Z">Nov 25, 2026 1:30pm</relative-time> | a flag is required: 180 changed UI lines, over the limit of 150 |
+| ⚪ | Deliver | not reached | | | |
+
+**CI at `8e0b152`:** 🟢 1 required check ran and passed at 8e0b152 (`test`)
+**Review threads at `8e0b152`:** 🟢 every review thread resolved at 8e0b152 (2)
+**Proof at `8e0b152`:** 🟢 report complete
+**Preflight:** `ok — 0 gaps`
+
+Re-run `/atelier https://github.com/mthines/reaper-mcp/pull/195` to resume at the first incomplete stage.
+
+</details>
+
+<!-- atelier:v1:state {"v":1,"pr":"https://github.com/mthines/reaper-mcp/pull/195","stages":{"build":{"decision":"proceed","at":"2026-11-25T13:02:10.000Z","sha":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","reason":"aw Full: draft PR, review-loop converged"},"ready":{"decision":"proceed","at":"2026-11-25T13:27:43.081Z","sha":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","reason":"reviewed (WARN, no findings); mergeable, no open threads; CI green at head","ci":{"state":"green","ran":true,"head":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","basis":"required","ran_checks":["test"],"reason":"1 required check ran and passed at 8e0b152"},"threads":{"state":"clear","head":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","count":0,"reason":"every review thread resolved at 8e0b152 (2)"},"proof":{"state":"complete","head":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","problems":[]}},"merge":{"decision":"hold","at":"2026-11-25T13:30:00.000Z","sha":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","reason":"a flag is required: 180 changed UI lines, over the limit of 150","kind":"policy"}},"preflight":"PREFLIGHT: ok — 0 gaps","stage":"merge","refusal":null} -->
+
+<details>
+<summary>Markdown source</summary>
+
+````markdown
+<!-- atelier:v1 -->
+<img src="https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/assets/mascot/held.png" width="20" height="20" alt=""> **<a href="https://github.com/mthines/agent-skills/blob/main/skills/workflow/atelier/README.md">Atelier</a>** · Held at Merge
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/assets/cards/done-done-hold-pending-dark.png"><img src="https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/assets/cards/done-done-hold-pending-light.png" width="700" alt="Atelier: Held at Merge. Needs you. Build & review done, Verify done, Merge needs you, Deliver not reached."></picture>
+
+> [!WARNING]
+> **Merge held: a flag is required: 180 changed UI lines, over the limit of 150.**
+>
+> `policy` hold: a repo policy stops the run. Passed at `8e0b152`: CI, review threads, proof. Only a policy threshold is open.
+>
+> Meet the policy, or change it in `.agents/aw/merge.yml`, then re-run:
+>
+> ```text
+> /atelier https://github.com/mthines/reaper-mcp/pull/195
+> ```
+
+<sub>head <code>8e0b152</code> · updated <relative-time datetime="2026-11-25T13:30:00.000Z">Nov 25, 2026 1:30pm</relative-time></sub>
+
+<details>
+<summary>Run details</summary>
+
+| | Stage | Outcome | Head | When | Why |
+| :-: | --- | --- | --- | --- | --- |
+| ✅ | Build & review | done | `8e0b152` | <relative-time datetime="2026-11-25T13:02:10.000Z">Nov 25, 2026 1:02pm</relative-time> | aw Full: draft PR, review-loop converged |
+| ✅ | Verify | done | `8e0b152` | <relative-time datetime="2026-11-25T13:27:43.081Z">Nov 25, 2026 1:27pm</relative-time> | reviewed (WARN, no findings); mergeable, no open threads; CI green at head |
+| ⏸️ | Merge | held · `policy` | `8e0b152` | <relative-time datetime="2026-11-25T13:30:00.000Z">Nov 25, 2026 1:30pm</relative-time> | a flag is required: 180 changed UI lines, over the limit of 150 |
+| ⚪ | Deliver | not reached | | | |
+
+**CI at `8e0b152`:** 🟢 1 required check ran and passed at 8e0b152 (`test`)
+**Review threads at `8e0b152`:** 🟢 every review thread resolved at 8e0b152 (2)
+**Proof at `8e0b152`:** 🟢 report complete
+**Preflight:** `ok — 0 gaps`
+
+Re-run `/atelier https://github.com/mthines/reaper-mcp/pull/195` to resume at the first incomplete stage.
+
+</details>
+
+<!-- atelier:v1:state {"v":1,"pr":"https://github.com/mthines/reaper-mcp/pull/195","stages":{"build":{"decision":"proceed","at":"2026-11-25T13:02:10.000Z","sha":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","reason":"aw Full: draft PR, review-loop converged"},"ready":{"decision":"proceed","at":"2026-11-25T13:27:43.081Z","sha":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","reason":"reviewed (WARN, no findings); mergeable, no open threads; CI green at head","ci":{"state":"green","ran":true,"head":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","basis":"required","ran_checks":["test"],"reason":"1 required check ran and passed at 8e0b152"},"threads":{"state":"clear","head":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","count":0,"reason":"every review thread resolved at 8e0b152 (2)"},"proof":{"state":"complete","head":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","problems":[]}},"merge":{"decision":"hold","at":"2026-11-25T13:30:00.000Z","sha":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","reason":"a flag is required: 180 changed UI lines, over the limit of 150","kind":"policy"}},"preflight":"PREFLIGHT: ok — 0 gaps","stage":"merge","refusal":null} -->
+````
+
+</details>
+
+## Ready to merge, waiting for your go
+
+The gate and the approval passed, and the repo's `autonomy: ask` stops the run before the merge; `--merge` continues it.
+
+State: [`merge-ask.json`](merge-ask.json)
+
+> [!NOTE]
+> Rendered as GitHub shows it; times read as a fixed date here and as "2 minutes ago" on a PR.
+
+<!-- atelier:v1 -->
+<img src="../../../assets/mascot/ready.png" width="20" height="20" alt=""> **<a href="https://github.com/mthines/agent-skills/blob/main/skills/workflow/atelier/README.md">Atelier</a>** · Ready to merge, waiting for your go
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../../assets/cards/done-done-ask-pending-dark.png"><img src="../../../assets/cards/done-done-ask-pending-light.png" width="700" alt="Atelier: Ready to merge. Waiting for your go. Build & review done, Verify done, Merge your go, Deliver not reached."></picture>
+
+> [!NOTE]
+> **Ready to merge, waiting for your go.**
+>
+> Passed at `8e0b152`: CI, review threads, proof. The merge gate passed.
+>
+> To merge:
+>
+> ```text
+> /atelier https://github.com/mthines/reaper-mcp/pull/195 --merge
+> ```
+
+<sub>head <code>8e0b152</code> · updated <relative-time datetime="2026-11-25T13:30:00.000Z">Nov 25, 2026 1:30pm</relative-time></sub>
+
+<details>
+<summary>Run details</summary>
+
+| | Stage | Outcome | Head | When | Why |
+| :-: | --- | --- | --- | --- | --- |
+| ✅ | Build & review | done | `8e0b152` | <relative-time datetime="2026-11-25T13:02:10.000Z">Nov 25, 2026 1:02pm</relative-time> | aw Full: draft PR, review-loop converged |
+| ✅ | Verify | done | `8e0b152` | <relative-time datetime="2026-11-25T13:27:43.081Z">Nov 25, 2026 1:27pm</relative-time> | reviewed (WARN, no findings); mergeable, no open threads; CI green at head |
+| ✋ | Merge | waiting for your go | `8e0b152` | <relative-time datetime="2026-11-25T13:30:00.000Z">Nov 25, 2026 1:30pm</relative-time> | APPROVAL_WAIT: ask — no review is required; autonomy: ask (.agents/aw/merge.yml): waiting for your go |
+| ⚪ | Deliver | not reached | | | |
+
+**CI at `8e0b152`:** 🟢 1 required check ran and passed at 8e0b152 (`test`)
+**Review threads at `8e0b152`:** 🟢 every review thread resolved at 8e0b152 (2)
+**Proof at `8e0b152`:** 🟢 report complete
+**Preflight:** `ok — 0 gaps`
+
+Re-run `/atelier https://github.com/mthines/reaper-mcp/pull/195` to resume at the first incomplete stage.
+
+</details>
+
+<!-- atelier:v1:state {"v":1,"pr":"https://github.com/mthines/reaper-mcp/pull/195","stages":{"build":{"decision":"proceed","at":"2026-11-25T13:02:10.000Z","sha":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","reason":"aw Full: draft PR, review-loop converged"},"ready":{"decision":"proceed","at":"2026-11-25T13:27:43.081Z","sha":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","reason":"reviewed (WARN, no findings); mergeable, no open threads; CI green at head","ci":{"state":"green","ran":true,"head":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","basis":"required","ran_checks":["test"],"reason":"1 required check ran and passed at 8e0b152"},"threads":{"state":"clear","head":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","count":0,"reason":"every review thread resolved at 8e0b152 (2)"},"proof":{"state":"complete","head":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","problems":[]}},"merge":{"decision":"ask","at":"2026-11-25T13:30:00.000Z","sha":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","reason":"APPROVAL_WAIT: ask — no review is required; autonomy: ask (.agents/aw/merge.yml): waiting for your go"}},"preflight":"PREFLIGHT: ok — 0 gaps","stage":"merge","refusal":null} -->
+
+<details>
+<summary>Markdown source</summary>
+
+````markdown
+<!-- atelier:v1 -->
+<img src="https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/assets/mascot/ready.png" width="20" height="20" alt=""> **<a href="https://github.com/mthines/agent-skills/blob/main/skills/workflow/atelier/README.md">Atelier</a>** · Ready to merge, waiting for your go
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/assets/cards/done-done-ask-pending-dark.png"><img src="https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/assets/cards/done-done-ask-pending-light.png" width="700" alt="Atelier: Ready to merge. Waiting for your go. Build & review done, Verify done, Merge your go, Deliver not reached."></picture>
+
+> [!NOTE]
+> **Ready to merge, waiting for your go.**
+>
+> Passed at `8e0b152`: CI, review threads, proof. The merge gate passed.
+>
+> To merge:
+>
+> ```text
+> /atelier https://github.com/mthines/reaper-mcp/pull/195 --merge
+> ```
+
+<sub>head <code>8e0b152</code> · updated <relative-time datetime="2026-11-25T13:30:00.000Z">Nov 25, 2026 1:30pm</relative-time></sub>
+
+<details>
+<summary>Run details</summary>
+
+| | Stage | Outcome | Head | When | Why |
+| :-: | --- | --- | --- | --- | --- |
+| ✅ | Build & review | done | `8e0b152` | <relative-time datetime="2026-11-25T13:02:10.000Z">Nov 25, 2026 1:02pm</relative-time> | aw Full: draft PR, review-loop converged |
+| ✅ | Verify | done | `8e0b152` | <relative-time datetime="2026-11-25T13:27:43.081Z">Nov 25, 2026 1:27pm</relative-time> | reviewed (WARN, no findings); mergeable, no open threads; CI green at head |
+| ✋ | Merge | waiting for your go | `8e0b152` | <relative-time datetime="2026-11-25T13:30:00.000Z">Nov 25, 2026 1:30pm</relative-time> | APPROVAL_WAIT: ask — no review is required; autonomy: ask (.agents/aw/merge.yml): waiting for your go |
+| ⚪ | Deliver | not reached | | | |
+
+**CI at `8e0b152`:** 🟢 1 required check ran and passed at 8e0b152 (`test`)
+**Review threads at `8e0b152`:** 🟢 every review thread resolved at 8e0b152 (2)
+**Proof at `8e0b152`:** 🟢 report complete
+**Preflight:** `ok — 0 gaps`
+
+Re-run `/atelier https://github.com/mthines/reaper-mcp/pull/195` to resume at the first incomplete stage.
+
+</details>
+
+<!-- atelier:v1:state {"v":1,"pr":"https://github.com/mthines/reaper-mcp/pull/195","stages":{"build":{"decision":"proceed","at":"2026-11-25T13:02:10.000Z","sha":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","reason":"aw Full: draft PR, review-loop converged"},"ready":{"decision":"proceed","at":"2026-11-25T13:27:43.081Z","sha":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","reason":"reviewed (WARN, no findings); mergeable, no open threads; CI green at head","ci":{"state":"green","ran":true,"head":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","basis":"required","ran_checks":["test"],"reason":"1 required check ran and passed at 8e0b152"},"threads":{"state":"clear","head":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","count":0,"reason":"every review thread resolved at 8e0b152 (2)"},"proof":{"state":"complete","head":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","problems":[]}},"merge":{"decision":"ask","at":"2026-11-25T13:30:00.000Z","sha":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","reason":"APPROVAL_WAIT: ask — no review is required; autonomy: ask (.agents/aw/merge.yml): waiting for your go"}},"preflight":"PREFLIGHT: ok — 0 gaps","stage":"merge","refusal":null} -->
 ````
 
 </details>
@@ -922,7 +1213,7 @@ Re-run `/atelier https://github.com/mthines/reaper-mcp/pull/195` to resume at th
 
 ## Every card
 
-All 28 reachable states; the file name is `<build>-<ready>-<merge>-<deliver>-<theme>.png`.
+All 30 reachable states; the file name is `<build>-<ready>-<merge>-<deliver>-<theme>.png`.
 
 **`pending-pending-pending-pending`**
 
@@ -976,6 +1267,10 @@ All 28 reachable states; the file name is `<build>-<ready>-<merge>-<deliver>-<th
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="../../../assets/cards/done-done-done-pending-dark.png"><img src="../../../assets/cards/done-done-done-pending-light.png" width="560" alt="Atelier: Merged. Delivering… Build & review done, Verify done, Merge done, Deliver not reached."></picture>
 
+**`done-done-ask-pending`**
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../../assets/cards/done-done-ask-pending-dark.png"><img src="../../../assets/cards/done-done-ask-pending-light.png" width="560" alt="Atelier: Ready to merge. Waiting for your go. Build & review done, Verify done, Merge your go, Deliver not reached."></picture>
+
 **`done-done-hold-pending`**
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="../../../assets/cards/done-done-hold-pending-dark.png"><img src="../../../assets/cards/done-done-hold-pending-light.png" width="560" alt="Atelier: Held at Merge. Needs you. Build & review done, Verify done, Merge needs you, Deliver not reached."></picture>
@@ -991,6 +1286,10 @@ All 28 reachable states; the file name is `<build>-<ready>-<merge>-<deliver>-<th
 **`skipped-done-done-pending`**
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="../../../assets/cards/skipped-done-done-pending-dark.png"><img src="../../../assets/cards/skipped-done-done-pending-light.png" width="560" alt="Atelier: Merged. Delivering… Build & review skipped, Verify done, Merge done, Deliver not reached."></picture>
+
+**`skipped-done-ask-pending`**
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../../assets/cards/skipped-done-ask-pending-dark.png"><img src="../../../assets/cards/skipped-done-ask-pending-light.png" width="560" alt="Atelier: Ready to merge. Waiting for your go. Build & review skipped, Verify done, Merge your go, Deliver not reached."></picture>
 
 **`skipped-done-hold-pending`**
 

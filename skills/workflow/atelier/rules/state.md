@@ -12,7 +12,9 @@ The run's state is one PR comment that starts with `<!-- atelier:v1 -->`, edited
 
 ## Shape
 
-Per stage (`build`, `ready`, `merge`, and display-only `deliver`): `decision` (`proceed | skipped | refuse | hold | failed`), `at` (ISO 8601), `sha` (head the stage ran on), `reason`.
+Per stage (`build`, `ready`, `merge`, and display-only `deliver`): `decision` (`proceed | skipped | refuse | hold | failed | ask`), `at` (ISO 8601), `sha` (head the stage ran on), `reason`.
+A `hold` also carries `kind` ([Hold kinds](#hold-kinds)) and, from its second recording on one head, `repeat`.
+Only Merge can be `ask`: the gate and the approval passed, and the repo or the run wants a person's go before the merge ([`stage-2-merge.md` § The go before a merge](./stage-2-merge.md#the-go-before-a-merge)).
 A Ready `proceed` also carries `ci`: the `prepare` helper `ci-ran.mjs`'s verdict (`state`, `ran`, `head`, `reason`), passed as `--record … --ci-file ci.json`, and `threads`: `prepare`'s `threads.mjs` verdict (`state`, `head`, `count`, `reason`), passed as `--threads-file threads.json`, which must be `clear` at the recorded head.
 `--record` refuses Ready `proceed` (exit 2) unless that verdict is `green` with `ran: true` at `--head`.
 The preflight line is stored at the top level of the state by the first `--record … --preflight "<line>"` and kept by every later record.
@@ -33,6 +35,43 @@ A stage entry written with `--backfill` carries `backfilled: true`: Run details 
 ✓ node ci-ran.mjs --pr <pr-url> --head b56dfb5 > ci.json   # CI: not-run → record Ready hold instead
 ```
 
+## Hold kinds
+
+Every `hold` names what it waits on, from one closed list; `--record` refuses a hold with another kind or with none (exit 2).
+A reason that starts with a script's own line, or with one of the fixed prefixes below, decides the kind itself: pass `--kind` only with a free-text reason, and a `--kind` that contradicts the line is refused.
+**Why:** [`../references/design.md` § Typed holds and the go before a merge](../references/design.md#typed-holds-and-the-go-before-a-merge).
+
+| Kind | The run waits on | A reason starting with this decides it | Escalates |
+| --- | --- | --- | --- |
+| `waiting-ci` | CI that is still running | `CI_WAIT: pending`, `CI: pending`, `MERGE_GATE: refuse — CI pending` | no |
+| `waiting-approval` | an approval check that is still running | `APPROVAL_WAIT: pending` | no |
+| `waiting-pipeline` | a pipeline, a fix or revert PR, or a rollout that is still running | `PIPELINE: pending`, `PIPELINE: cancelled`, `DEPLOY_STATUS: waiting`, `verifying`, `VERIFY: hold — verifying`, `fix PR <url>`, `revert PR <url>` | no |
+| `policy` | a repo policy that stops a change which otherwise passed | none: pass `--kind policy` | yes |
+| `needs-review` | a person's review | `APPROVAL_WAIT: manual`, `THREADS: open`, `review:` | yes |
+| `needs-decision` | a person's decision | `skipped:`, `intake:`, `VERIFY: hold`, `PIPELINE: none`, `no pipeline run for`, `revert needs a human`, `APPROVAL_WAIT: moved` | yes |
+| `blocked-env` | an environment the run cannot fix (no CI run, no sign-in, an expired secret) | `CI not run`, `CI_WAIT: not-run`, `CI: not-run`, `MERGE_GATE: refuse — CI not run`, `proof: sign-in` | yes |
+| `user-requested` | the user's own word | `CI not run: draft` (`--keep-draft`) | no |
+
+```text
+✗ --decision hold --reason "waiting for a final look"                                    # refused: no kind, and the reason is no script line
+✗ --decision hold --kind policy --reason "CI_WAIT: pending — l1 still running"           # refused: the line says waiting-ci
+✓ --decision hold --reason "CI_WAIT: pending — l1 still running"                         # waiting-ci, from the line itself
+✓ --decision hold --kind blocked-env --reason "the deploy secret expired: rotate DEPLOY_TOKEN"
+```
+
+No kind fits → the stage did not hold: record `failed` (it needs a fix) or `refuse` (the gate said no).
+A stop the user asked for before the merge is never a hold: it is Merge `ask`.
+
+**The same hold does not run a third time.**
+A hold of the same kind recorded again on the same head counts up in `repeat`.
+At `repeat: 2`, a kind that escalates makes `--next` print `escalated` instead of the stage: run no stage, and end the run with the hold's reason and `/atelier <pr-url> --retry` under `Needs you:`.
+A new head returns the stage by itself; `--next --retry` returns it on the same head, and only the user passes `--retry`.
+
+```text
+✗ --next → escalated → run Ready once more "to see if it clears"     # the third identical run of a hold a person has to end
+✓ --next → escalated → terminal contract, Needs you: <the hold's reason>; /atelier <pr-url> --retry once it is fixed
+```
+
 ## Comment
 
 `render()` writes, in order:
@@ -42,7 +81,9 @@ A stage entry written with `--backfill` carries `backfilled: true`: Run details 
 2. The status card, its stages titled by `card.mjs`'s `STAGE_TITLE` ("Build & review", "Verify", "Merge", "Deliver"); the stored stage keys stay `build`, `ready`, `merge`, and `deliver`, so `--next`, `--record`, and old comments are unchanged: `assets/cards/<build>-<ready>-<merge>-<deliver>-<light|dark>.png` in a `<picture>` at `width="700"` (its design width; GitHub caps it at the comment width on narrow screens), picked by `card.mjs` from the last recorded stage (`state.stage`), linked from `main` on `raw.githubusercontent.com`.
    The card is the pipeline alone on a transparent background: one node per stage with its icon, a status badge, the stage name, and a status word, so the state never rests on colour alone.
    Nothing run-specific goes in the card: one PNG serves every PR in that state, so the head and the time stay text.
-3. The action, only when the last stage stopped: one GitHub alert, `[!CAUTION]` after `failed` or `refuse`, `[!WARNING]` after `hold`.
+3. The action, only when a person must act: one GitHub alert, `[!CAUTION]` after `failed` or `refuse`, `[!WARNING]` after `hold`, `[!NOTE]` after Merge `ask`.
+   A `hold` names its kind and what to do about it; a stop at Verify or Merge adds `Passed at <sha>:` with whichever of CI, review threads, and proof passed on that head, and a `policy` hold with all three says only a policy threshold is open.
+   An escalated hold says how often it was held and shows the command with `--retry`; Merge `ask` says the gate passed and shows the command with `--merge`.
    A run that is moving on or done shows no alert, since the title and card already say so; its `**Next:**` or `**Done:**` line opens Run details.
    A stop leads with a bold `<Stage> <outcome>: <reason>.`, or `<Stage> <outcome>: fix N things, then re-run.` and one numbered line per problem when the reason holds several, then the re-run command on its own fenced line with the PR's URL.
    Preflight never shows above the footer: a gap that caused the stop is already a problem in the reason (Step 0's preflight table puts it there), and any other gap is in Run details.
@@ -86,6 +127,8 @@ Steps run in order: `companions` (stores aw's hand-back, holds across heads), `s
 | --- | --- |
 | no comment | `build` (or `ready` once Build is recorded `skipped` for an existing PR) |
 | a stage with no entry, or `refuse` / `hold` / `failed` | that stage |
+| a `hold` of an escalating [kind](#hold-kinds) recorded twice on the current head | `escalated`; the stage with `--retry`, or on a new head |
+| merge `ask` | `merge`; `ready` when the head moved |
 | Ready `proceed` on a head other than the current one, merge not done | `ready` |
 | Ready `proceed` with no `ci` evidence, or evidence that is not `green` on the current head | `ready` |
 | merge `proceed` | `stop` |

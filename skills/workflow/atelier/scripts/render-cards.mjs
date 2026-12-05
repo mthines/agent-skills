@@ -4,6 +4,8 @@
 // Chrome. Run it after changing card.mjs or mascot.mjs and commit the output; state.mjs links these files.
 //
 //   node render-cards.mjs            render everything (needs Chrome: $CHROME, macOS Chrome, or google-chrome on PATH)
+//   node render-cards.mjs --missing  render only the images that do not exist yet: a new state adds its cards
+//                                    and leaves every committed image byte-identical
 //   node render-cards.mjs --check    exit 1 when a reachable state has no card (no Chrome needed)
 
 import { execFileSync } from "node:child_process";
@@ -45,12 +47,15 @@ function shoot(bin, html, png, size) {
 	if (!existsSync(png)) throw new Error(`Chrome wrote no ${png}`);
 }
 
-function render() {
+function render({ onlyMissing = false } = {}) {
 	const bin = chrome();
+	const wanted = (png) => !onlyMissing || !existsSync(png);
+	let cards = 0;
 	const tmp = mkdtempSync(join(tmpdir(), "atelier-cards-"));
 	mkdirSync(CARDS_DIR, { recursive: true });
 	mkdirSync(join(ASSETS, "mascot"), { recursive: true });
 	for (const mood of Object.keys(MOODS)) {
+		if (!wanted(join(ASSETS, "mascot", `${mood}.png`))) continue;
 		writeFileSync(join(ASSETS, "mascot", `${mood}.svg`), svg(mood));
 		const html = join(tmp, `${mood}.html`);
 		writeFileSync(html, `<style>html,body{margin:0;background:transparent}svg{display:block;width:96px;height:96px}</style>${svg(mood)}`);
@@ -58,11 +63,13 @@ function render() {
 	}
 	for (const key of allKeys())
 		for (const theme of THEMES) {
+			if (!wanted(join(CARDS_DIR, `${key}-${theme}.png`))) continue;
 			const html = join(tmp, `${key}-${theme}.html`);
 			writeFileSync(html, card(key.split("-"), theme));
 			shoot(bin, html, join(CARDS_DIR, `${key}-${theme}.png`), CARD_SIZE.join(","));
+			cards++;
 		}
-	console.log(`rendered ${allKeys().length * THEMES.length} cards to ${CARDS_DIR}`);
+	console.log(`rendered ${cards} cards to ${CARDS_DIR}`);
 }
 
 if (isMain(import.meta.url) && process.argv[2] === "--check") {
@@ -72,4 +79,4 @@ if (isMain(import.meta.url) && process.argv[2] === "--check") {
 		process.exit(1);
 	}
 	console.log(`cards: ${allKeys().length * THEMES.length}/${allKeys().length * THEMES.length} present`);
-} else if (isMain(import.meta.url)) render();
+} else if (isMain(import.meta.url)) render({ onlyMissing: process.argv[2] === "--missing" });

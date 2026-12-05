@@ -6,7 +6,8 @@
       "decision": "hold",
       "at": "2026-11-25T13:02:10.000Z",
       "sha": "8e0b152270c509ca9634c6cd3363da87f98bd0ad",
-      "reason": "skipped: review-loop"
+      "reason": "skipped: review-loop",
+      "kind": "needs-decision"
     }
   },
   "preflight": "PREFLIGHT: ok — 0 gaps",
