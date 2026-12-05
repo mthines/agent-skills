@@ -128,7 +128,8 @@ Both hosts now track, per session/thread:
 - which stages (`build`, `ready`, `merge`, `deliver`) the session actually recorded with
   `state.mjs --record`;
 - whether its last `state.mjs --next` printed `escalated`: that run ends with no stage run and
-  nothing recorded, by atelier's own rule, so it is never drift.
+  nothing recorded, by atelier's own rule, so its stop is not drift. The exemption lasts for fewer
+  than `DRIFT_MIN_TOOL_CALLS` further commands: more than that with no record is drift again.
 
 At `Stop` (Claude) / `agent.end` (Amp), when the session has a PR, did enough work to plausibly
 have reached a decision, and recorded zero stages, the hook blocks once: `decision: "block"` /

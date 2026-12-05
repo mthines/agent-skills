@@ -69,7 +69,7 @@ export function startSession(dir, id, pr) {
 		driftBlocked: prev.driftBlocked ?? false,
 		gatePassedFor: prev.gatePassedFor ?? null,
 		awDelegated: prev.awDelegated ?? false,
-		escalated: false,
+		escalatedAt: null,
 	};
 	writeMarker(dir, id, marker);
 	return marker;
@@ -293,11 +293,12 @@ export function noteBashResult(marker, command, outputText) {
 // an earlier pass went stale (a new commit, a second refusal the session then argued past, dash0hq/dash0#31309).
 // `state.mjs --next` printing `escalated`: the same hold already ran twice on this head, so the run ends
 // with no stage run and nothing recorded. That stop is the rule working, never drift; a later `--next` that
-// names a stage (the user's --retry, a new head) clears it again.
+// names a stage (the user's --retry, a new head) clears it again. The mark is the command count at that
+// moment, so the exemption covers the stop itself and not a stage run by hand after it.
 export function noteNextResult(marker, command, outputText) {
 	const c = String(command || "");
 	if (!/state\.mjs\b/.test(c) || !/--next\b/.test(c)) return marker;
-	return { ...marker, escalated: /^escalated\s*$/m.test(String(outputText || "")) };
+	return { ...marker, escalatedAt: /^escalated\s*$/m.test(String(outputText || "")) ? (marker.toolCalls || 0) : null };
 }
 
 // The pass is scoped to the exact PR the gate call named (`prFrom(command)`), never to the session as a
@@ -432,7 +433,9 @@ export function stopThreadsDecision(marker, threads) {
 export function driftDecision(marker) {
 	if (!marker?.pr || marker.driftBlocked) return null;
 	if ((marker.recordedStages || []).length > 0) return null;
-	if (marker.escalated) return null; // `--next` said escalated: stopping without a record is the rule
+	const sinceEscalated = marker.escalatedAt == null ? null : (marker.toolCalls || 0) - marker.escalatedAt;
+	if (sinceEscalated !== null && sinceEscalated < DRIFT_MIN_TOOL_CALLS) return null; // stopping without a record is the rule there
 	if ((marker.toolCalls || 0) < DRIFT_MIN_TOOL_CALLS) return null;
+	if (sinceEscalated !== null) return { reason: `${DRIFT_RULE} state.mjs --next printed escalated for ${marker.pr}, which runs no stage, yet this session ran ${sinceEscalated} more commands and recorded nothing. If they only wrote the report, stop again. If a stage ran, record its outcome with state.mjs --record so the PR's atelier comment shows it.` };
 	return { reason: `${DRIFT_RULE} This session has ${marker.pr}, but never recorded Build, Ready, or Merge. Resume with /atelier ${marker.pr} to record state and continue, or if the run should stop here, record the stopping stage's outcome (hold, refuse, or failed) with a reason so the PR's atelier comment shows why.` };
 }

@@ -247,9 +247,11 @@ t("driftDecision: too little work yet, no premature nudge", driftDecision({ pr: 
 	const NEXT = 'node "$A/state.mjs" --next --head abc1234 --body-file state.md';
 	const base = { pr: U, toolCalls: 99, recordedStages: [] };
 	const esc = noteNextResult(base, NEXT, "escalated\n");
-	t("noteNextResult: --next printing escalated marks the session, and its stop is not drift", esc.escalated === true && driftDecision(esc) === null);
-	t("noteNextResult: --next naming a stage clears the mark, so a silent stop after it is drift again", noteNextResult(esc, NEXT, "ready\n").escalated === false && driftDecision(noteNextResult(esc, NEXT, "ready\n")) !== null);
-	t("noteNextResult: the word in another command's output, or inside a longer line, marks nothing", noteNextResult(base, "cat state.md", "escalated\n").escalated === undefined && noteNextResult(base, NEXT, "ready (not escalated)\n").escalated === false);
+	t("noteNextResult: --next printing escalated marks the session, and its stop is not drift", esc.escalatedAt === 99 && driftDecision(esc) === null && driftDecision({ ...esc, toolCalls: 99 + DRIFT_MIN_TOOL_CALLS - 1 }) === null);
+	const ranOn = driftDecision({ ...esc, toolCalls: 99 + DRIFT_MIN_TOOL_CALLS });
+	t("✗ real work after escalated with no record is drift again, and the block says a stage must not have run", ranOn && /printed escalated/.test(ranOn.reason) && ranOn.reason.includes(U), JSON.stringify(ranOn));
+	t("noteNextResult: --next naming a stage clears the mark, so a silent stop after it is drift again", noteNextResult(esc, NEXT, "ready\n").escalatedAt === null && driftDecision(noteNextResult(esc, NEXT, "ready\n")) !== null);
+	t("noteNextResult: the word in another command's output, or inside a longer line, marks nothing", noteNextResult(base, "cat state.md", "escalated\n").escalatedAt === undefined && noteNextResult(base, NEXT, "ready (not escalated)\n").escalatedAt === null);
 }
 t("driftDecision: already blocked once, no second block", driftDecision({ pr: U, toolCalls: 99, recordedStages: [], driftBlocked: true }) === null);
 
