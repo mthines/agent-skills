@@ -79,7 +79,7 @@
         "spec": {
           "display": {
             "name": "Merge rate",
-            "description": "Share of runs that ended merged."
+            "description": "Share of runs that ended merged. A run that stopped for the user's go (awaiting_go) is left out: the --merge run that follows is the one counted."
           },
           "plugin": {
             "kind": "StatChart",
@@ -97,7 +97,7 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "sum(increase({otel_metric_name=\"atelier.prs.merged\", service_name=\"atelier\", atelier_smoke=\"\"}[$__range] anchored)) / sum(increase({otel_metric_name=\"atelier.runs\", service_name=\"atelier\", atelier_smoke=\"\"}[$__range] anchored))"
+                    "query": "sum(increase({otel_metric_name=\"atelier.prs.merged\", service_name=\"atelier\", atelier_smoke=\"\"}[$__range] anchored)) / sum(increase({otel_metric_name=\"atelier.runs\", service_name=\"atelier\", atelier_smoke=\"\", atelier_run_outcome!=\"awaiting_go\"}[$__range] anchored))"
                   }
                 }
               }

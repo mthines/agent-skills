@@ -222,10 +222,11 @@ A run whose session ended with no run-ending record is closed by the next `prefl
 | `atelier.run.duplicate` | `true` when it recorded no decision and was active ≤ 20 s (`DUPLICATE_MAX_ACTIVE_S`); its bucket is then `duplicate` |
 
 A duplicate is a double invocation or a dropped start, not lost work: every throughput panel filters `atelier_run_duplicate=""`, the merge rate in its denominator too.
+A run that ended `awaiting_go` is the first half of a merge the user's `--merge` run finishes: the merge rate leaves it out of its denominator with `atelier_run_outcome!="awaiting_go"`.
 
 ```promql
-# correct: duplicates leave the denominator; a merged run is never a duplicate
-sum(increase({otel_metric_name="atelier.prs.merged", service_name="atelier", atelier_smoke=""}[$__range] anchored)) / sum(increase({otel_metric_name="atelier.runs", service_name="atelier", atelier_smoke="", atelier_run_duplicate=""}[$__range] anchored))
+# correct: duplicates and awaiting_go runs leave the denominator; a merged run is neither
+sum(increase({otel_metric_name="atelier.prs.merged", service_name="atelier", atelier_smoke=""}[$__range] anchored)) / sum(increase({otel_metric_name="atelier.runs", service_name="atelier", atelier_smoke="", atelier_run_duplicate="", atelier_run_outcome!="awaiting_go"}[$__range] anchored))
 
 # incorrect: nine 3 s double invocations halve the merge rate
 sum(increase({otel_metric_name="atelier.prs.merged", service_name="atelier", atelier_smoke=""}[$__range] anchored)) / sum(increase({otel_metric_name="atelier.runs", service_name="atelier", atelier_smoke=""}[$__range] anchored))
