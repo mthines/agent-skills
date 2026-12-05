@@ -9,7 +9,7 @@ description: >
   contract or an opt-out) — then reads the default-branch
   pipeline, fixes a red one once, verifies a no-flag change on the deploy with
   deployment-verify, and says what a human does next. Resumable from a sticky PR comment; invoke with /atelier.
-argument-hint: 'setup | review <pr-url|#n> | <request> | <pr-url|#n> [--ticket <id|url>] [--unattended] [--keep-draft] [--accept-gaps] [--accept-skip <name,…>] [--no-deliver]'
+argument-hint: 'setup | review <pr-url|#n> | <request> | <pr-url|#n> [--ticket <id|url>] [--unattended] [--keep-draft] [--accept-gaps] [--accept-skip <name,…>] [--stop-before merge] [--merge] [--retry] [--no-deliver]'
 license: MIT
 disable-model-invocation: true
 metadata:
