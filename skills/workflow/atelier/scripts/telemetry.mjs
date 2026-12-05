@@ -365,8 +365,8 @@ export function buildRun(records, now = nowNs()) {
 	run.stageReached = [...run.stages].reverse().find((s) => s.name !== "setup")?.name ?? "preflight";
 	run.lastDecision = last;
 	// What a held run waits on: the closing hold's kind, or the one `--next` refused to repeat (markEscalated).
-	run.holdKind = (last?.decision === "hold" ? last.kind : null) ?? run.attrs["hold.kind"] ?? null;
-	run.holdRepeat = (last?.decision === "hold" ? last.repeat : null) ?? run.attrs["hold.repeat"] ?? null;
+	run.holdKind = (last?.decision === "hold" ? last.kind : null) ?? run.attrs["run.hold_kind"] ?? null;
+	run.holdRepeat = (last?.decision === "hold" ? last.repeat : null) ?? run.attrs["run.hold_repeat"] ?? null;
 	const total = Number(run.endNs - run.startNs) / 1e9;
 	const waitS = run.waits.reduce((a, w) => a + Number(w.endNs - w.startNs) / 1e9, 0);
 	run.totalS = total;
@@ -851,7 +851,9 @@ export const markDecision = guarded(async ({ stage, decision, reason = "", head 
 export const markEscalated = guarded(async ({ stage, kind, repeat = null, runDir } = {}, env = process.env) => {
 	const dir = activeRunDir({ runDir });
 	if (!dir) return null;
-	appendRecord(dir, { t: "attr", target: "run", attrs: { "hold.kind": kind, "hold.repeat": repeat, "hold.escalated": true } });
+	// The held stage is where the run stopped, though it did not run again: without it the run would read as ending at preflight.
+	if (STAGES.includes(stage)) appendRecord(dir, { t: "stage", name: stage });
+	appendRecord(dir, { t: "attr", target: "run", attrs: { "run.hold_kind": kind, "run.hold_repeat": repeat, "hold.escalated": true } });
 	return finishRun(dir, { outcome: "held", reason: `escalated: the same ${kind} hold at ${stage} was recorded ${repeat ?? "several"} times on this head` }, env);
 });
 
@@ -1240,7 +1242,7 @@ async function selfTest() {
 		await markNext({ stage: "escalated", state: { pr, stage: "ready", stages: { ready: { decision: "hold", kind: "needs-review", repeat: 2, at: new Date().toISOString(), reason: "review: Stop reason: cap-reached" } } } });
 		const escOut = await markEscalated({ stage: "ready", kind: "needs-review", repeat: 2 });
 		const escRun = buildRun(readLedger(dir));
-		t("an escalated --next ends the run as held with the hold's kind, opening no stage for it", escOut?.outcome === "held" && escOut.hold_kind === "needs-review" && escOut.hold_repeat === 2
+		t("an escalated --next ends the run as held at the held stage with the hold's kind, and no stage named escalated", escOut?.outcome === "held" && escOut.stage_reached === "ready" && escOut.hold_kind === "needs-review" && escOut.hold_repeat === 2 && !Object.keys(escRun.attrs).some((k) => /^hold\.(kind|repeat)$/.test(k))
 			&& reasonBucket(escRun.finish.reason) === "escalated" && !escRun.stages.some((x) => x.name === "escalated"), JSON.stringify(escOut));
 		// A run left open is exported as abandoned when the next one begins.
 		await markPreflight({ startNs: nowNs(), status: "ok", pr });
