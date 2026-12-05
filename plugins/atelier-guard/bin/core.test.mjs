@@ -19,6 +19,7 @@ import {
 	buildContextLines,
 	classify,
 	driftDecision,
+	noteNextResult,
 	extractOutputText,
 	gateVerdict,
 	isAtelierPrompt,
@@ -241,6 +242,14 @@ t("driftDecision: too little work yet, no premature nudge", driftDecision({ pr: 
 {
 	const d = driftDecision({ pr: U, toolCalls: DRIFT_MIN_TOOL_CALLS, recordedStages: [] });
 	t("driftDecision: a PR, real work, and zero recorded stages flags it, naming the PR and the fix", d && d.reason.includes(U) && /resume with \/atelier/i.test(d.reason), JSON.stringify(d));
+}
+{
+	const NEXT = 'node "$A/state.mjs" --next --head abc1234 --body-file state.md';
+	const base = { pr: U, toolCalls: 99, recordedStages: [] };
+	const esc = noteNextResult(base, NEXT, "escalated\n");
+	t("noteNextResult: --next printing escalated marks the session, and its stop is not drift", esc.escalated === true && driftDecision(esc) === null);
+	t("noteNextResult: --next naming a stage clears the mark, so a silent stop after it is drift again", noteNextResult(esc, NEXT, "ready\n").escalated === false && driftDecision(noteNextResult(esc, NEXT, "ready\n")) !== null);
+	t("noteNextResult: the word in another command's output, or inside a longer line, marks nothing", noteNextResult(base, "cat state.md", "escalated\n").escalated === undefined && noteNextResult(base, NEXT, "ready (not escalated)\n").escalated === false);
 }
 t("driftDecision: already blocked once, no second block", driftDecision({ pr: U, toolCalls: 99, recordedStages: [], driftBlocked: true }) === null);
 

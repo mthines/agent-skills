@@ -39,6 +39,7 @@ import {
 	noteBashCall,
 	noteBashResult,
 	noteGateResult,
+	noteNextResult,
 	prFromPrompt,
 	prTarget,
 	readMarker,
@@ -93,6 +94,7 @@ export default function (amp: PluginAPI) {
 		if (!marker) return
 		if (isGhPrCreate(sh.command)) marker = noteBashResult(marker, sh.command, extractOutputText(event.output))
 		if (isRealGateCall(sh.command)) marker = noteGateResult(marker, sh.command, extractOutputText(event.output))
+		marker = noteNextResult(marker, sh.command, extractOutputText(event.output))
 		writeMarker(dir, id, marker)
 	})
 

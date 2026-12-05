@@ -38,6 +38,7 @@ import {
 	noteBashCall,
 	noteBashResult,
 	noteGateResult,
+	noteNextResult,
 	noteSkillCall,
 	prCreateDecision,
 	prFromPrompt,
@@ -99,6 +100,7 @@ export async function handle(event, input, { dir = markerDir(), threads = lookup
 		const output = extractOutputText(input.tool_response);
 		if (isGhPrCreate(command)) marker = noteBashResult(marker, command, output);
 		if (isRealGateCall(command)) marker = noteGateResult(marker, command, output);
+		marker = noteNextResult(marker, command, output);
 		writeMarker(dir, id, marker);
 		return null;
 	}

@@ -126,7 +126,9 @@ Both hosts now track, per session/thread:
 - how many Bash/shell commands ran (`DRIFT_MIN_TOOL_CALLS` in `core.mjs`, currently 4 — enough
   that a session that is still only reading code is never flagged);
 - which stages (`build`, `ready`, `merge`, `deliver`) the session actually recorded with
-  `state.mjs --record`.
+  `state.mjs --record`;
+- whether its last `state.mjs --next` printed `escalated`: that run ends with no stage run and
+  nothing recorded, by atelier's own rule, so it is never drift.
 
 At `Stop` (Claude) / `agent.end` (Amp), when the session has a PR, did enough work to plausibly
 have reached a decision, and recorded zero stages, the hook blocks once: `decision: "block"` /

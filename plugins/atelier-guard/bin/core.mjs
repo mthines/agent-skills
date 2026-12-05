@@ -69,6 +69,7 @@ export function startSession(dir, id, pr) {
 		driftBlocked: prev.driftBlocked ?? false,
 		gatePassedFor: prev.gatePassedFor ?? null,
 		awDelegated: prev.awDelegated ?? false,
+		escalated: false,
 	};
 	writeMarker(dir, id, marker);
 	return marker;
@@ -290,6 +291,15 @@ export function noteBashResult(marker, command, outputText) {
 // A merge-gate.mjs result (PostToolUse / tool.result time): only a real gate call's own verdict moves
 // the merge guard below, and a refusal re-locks it — so a later `gh pr merge` is still caught even after
 // an earlier pass went stale (a new commit, a second refusal the session then argued past, dash0hq/dash0#31309).
+// `state.mjs --next` printing `escalated`: the same hold already ran twice on this head, so the run ends
+// with no stage run and nothing recorded. That stop is the rule working, never drift; a later `--next` that
+// names a stage (the user's --retry, a new head) clears it again.
+export function noteNextResult(marker, command, outputText) {
+	const c = String(command || "");
+	if (!/state\.mjs\b/.test(c) || !/--next\b/.test(c)) return marker;
+	return { ...marker, escalated: /^escalated\s*$/m.test(String(outputText || "")) };
+}
+
 // The pass is scoped to the exact PR the gate call named (`prFrom(command)`), never to the session as a
 // whole: a session that checked PR A and then moves to PR B (a later /atelier <PR-B>) must not let PR B's
 // merge ride on PR A's pass — a review of this guard caught exactly that gap before it shipped. A pass with
@@ -422,6 +432,7 @@ export function stopThreadsDecision(marker, threads) {
 export function driftDecision(marker) {
 	if (!marker?.pr || marker.driftBlocked) return null;
 	if ((marker.recordedStages || []).length > 0) return null;
+	if (marker.escalated) return null; // `--next` said escalated: stopping without a record is the rule
 	if ((marker.toolCalls || 0) < DRIFT_MIN_TOOL_CALLS) return null;
 	return { reason: `${DRIFT_RULE} This session has ${marker.pr}, but never recorded Build, Ready, or Merge. Resume with /atelier ${marker.pr} to record state and continue, or if the run should stop here, record the stopping stage's outcome (hold, refuse, or failed) with a reason so the PR's atelier comment shows why.` };
 }
