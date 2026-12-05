@@ -120,6 +120,7 @@ const KIND_BY_REASON = [
 	[/^APPROVAL_WAIT: moved\b/, "needs-decision"],
 	[/^MERGE_GATE: refuse — CI pending\b/, "waiting-ci"],
 	[/^MERGE_GATE: refuse — CI not run\b/, "blocked-env"],
+	[/^MERGE_GATE: refuse\b/, "needs-decision"],
 	[/^(?:PIPELINE: none|no pipeline run for)\b/, "needs-decision"],
 	[/^revert needs a human\b/, "needs-decision"],
 	[/^PIPELINE: (?:pending|cancelled)\b/, "waiting-pipeline"],
@@ -129,7 +130,7 @@ const KIND_BY_REASON = [
 	[/^(?:fix|revert) PR \S/, "waiting-pipeline"],
 	[/^THREADS: open\b/, "needs-review"],
 	[/^review:/, "needs-review"],
-	[/^skipped:/, "needs-decision"],
+	[/^(?:COMPANIONS: hold — )?skipped:/, "needs-decision"],
 	[/^intake:/, "needs-decision"],
 	[/^proof: sign-in\b/, "blocked-env"],
 ];
@@ -853,7 +854,7 @@ function selfTest() {
 		"VERIFY: hold — INCONCLUSIVE: too little traffic": "needs-decision", "fix PR https://github.com/acme/web/pull/42": "waiting-pipeline", "revert PR https://github.com/acme/web/pull/43": "waiting-pipeline",
 		"THREADS: open — 2 unresolved at 5c786a5": "needs-review", "review: Stop reason: cap-reached": "needs-review", "skipped: review-loop": "needs-decision", "intake: door unclear": "needs-decision", "proof: sign-in — LOGIN: no-hook": "blocked-env",
 		"APPROVAL_WAIT: moved — head moved: expected abc1234, PR is at def5678": "needs-decision", "MERGE_GATE: refuse — CI pending at abc1234: 1 check still running": "waiting-ci",
-		"MERGE_GATE: refuse — CI not run at abc1234: every required check skipped (4)": "blocked-env", "no pipeline run for abc1234": "needs-decision", "revert needs a human (policies.rollback: ask)": "needs-decision",
+		"MERGE_GATE: refuse — CI not run at abc1234: every required check skipped (4)": "blocked-env", "no pipeline run for abc1234": "needs-decision", "MERGE_GATE: refuse — user-visible diff, a flag is required: src/app/page.tsx": "needs-decision", "COMPANIONS: hold — skipped: review-loop": "needs-decision", "revert needs a human (policies.rollback: ask)": "needs-decision",
 	};
 	t("a reason that is a script's own line decides the kind, with no --kind", Object.entries(KIND_OF).every(([reason, kind]) => holdKindFromReason(reason) === kind), Object.entries(KIND_OF).filter(([reason, kind]) => holdKindFromReason(reason) !== kind).map(([r]) => r).join(" | "));
 	t("every inferred kind is a listed kind, and free text infers none", Object.values(KIND_OF).every((k) => HOLD_KINDS.includes(k)) && holdKindFromReason("waiting for Mads") === null && holdKindFromReason("") === null);

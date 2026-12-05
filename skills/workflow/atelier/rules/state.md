@@ -48,7 +48,7 @@ A reason that starts with a script's own line, or with one of the fixed prefixes
 | `waiting-pipeline` | a pipeline, a fix or revert PR, or a rollout that is still running | `PIPELINE: pending`, `PIPELINE: cancelled`, `DEPLOY_STATUS: waiting`, `verifying`, `VERIFY: hold — verifying`, `fix PR <url>`, `revert PR <url>` | no |
 | `policy` | a repo policy that stops a change which otherwise passed | none: pass `--kind policy` | yes |
 | `needs-review` | a person's review | `APPROVAL_WAIT: manual`, `THREADS: open`, `review:` | yes |
-| `needs-decision` | a person's decision | `skipped:`, `intake:`, `VERIFY: hold`, `PIPELINE: none`, `no pipeline run for`, `revert needs a human`, `APPROVAL_WAIT: moved` | yes |
+| `needs-decision` | a person's decision | `skipped:`, `COMPANIONS: hold — skipped:`, `intake:`, `VERIFY: hold`, any other `MERGE_GATE: refuse` (a revert PR's gate), `PIPELINE: none`, `no pipeline run for`, `revert needs a human`, `APPROVAL_WAIT: moved` | yes |
 | `blocked-env` | an environment the run cannot fix (no CI run, no sign-in, an expired secret) | `CI not run`, `CI_WAIT: not-run`, `CI: not-run`, `MERGE_GATE: refuse — CI not run`, `proof: sign-in` | yes |
 | `user-requested` | the user's own word | `CI not run: draft` (`--keep-draft`) | no |
 
