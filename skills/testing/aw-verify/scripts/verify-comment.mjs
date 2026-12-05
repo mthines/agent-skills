@@ -32,7 +32,7 @@
 //   node verify-comment.mjs --check --local <run-dir> [--ui]   the same gate before a PR exists, over <run-dir>/intent.md
 //     and report.md (with --ui, ../specs.md too); exit 1 lists every unmarked or untagged AC and report problem
 //   node verify-comment.mjs --local <run-dir> --marks '{"AC-1":{"status":"✅"}}'   marks intent.md's AC lines in place
-//   node verify-comment.mjs --checks <runs.json|json> --from-plan <plan.md> (--pr <n|url> | --local <run-dir> | --print) [--head <sha>]
+//   node verify-comment.mjs --checks <runs.json|json> --from-plan <plan.md> (--pr <n|url> | --local <run-dir> | --print) [--head <sha>] [--headline <what the change does>]
 //     checks-only proof (rules/checks-mode.md): the brief's criteria ticked from recorded command runs, plus an aggregate
 //     in report.md.template's shape; --pr upserts both regions, --local writes intent.md + report.md for --check --local
 //     add --run [--base <ref>] [--test-files a,b] [--out <runs.json>]: <runs.json> maps each AC to its command, and the
@@ -70,6 +70,11 @@ import { spawnSync } from "node:child_process";
 
 export const MARKER = "<!-- verify:report -->";
 export const SECTIONS = ["intent", "aggregate", "ui", "telemetry"];
+// The order a report shows its regions in: the verdict first, then the criteria it was judged against.
+const RENDER_ORDER = ["aggregate", "intent", "ui", "telemetry"];
+// The script's own last block: the aggregate's metadata line, lifted out on write so commit and time
+// close the report, and joined back onto the aggregate on read so every reader of them is unchanged.
+const FOOTER = "verify:footer";
 const open = (s) => `<!-- verify:section=${s} -->`;
 const close = (s) => `<!-- /verify:section=${s} -->`;
 const HISTORY = "verify:history";
@@ -90,6 +95,17 @@ const HEX = /`([0-9a-f]{7,40})`/;
 // first backticked hex (a legacy headline), so a backticked number in the summary is never read as one.
 const shaOf = (region) => (region.split("\n").find((l) => l.includes("<sub>") && HEX.test(l))?.match(HEX)
   ?? region.match(/\bhead `([0-9a-f]{7,40})`/) ?? region.match(HEX))?.[1]?.slice(0, 7) ?? null;
+// A region's metadata line: its first whole-line `<sub>…</sub>` (commit, environment, findings, time).
+const META_LINE = /^<sub>.*<\/sub>$/;
+const metaLineOf = (region) => (region || "").split("\n").find((l) => META_LINE.test(l.trim()) && !l.includes(STALE)) ?? null;
+// The region without its metadata line, and that line (null when it has none).
+function liftMeta(region) {
+  const meta = metaLineOf(region);
+  if (meta === null) return [region, null];
+  const lines = region.split("\n");
+  lines.splice(lines.indexOf(meta), 1);
+  return [lines.join("\n").replace(/\n{3,}/g, "\n\n").trim(), meta.trim()];
+}
 const headlineOf = (region) => (region.split("\n").find((l) => l.trim() && !l.includes(STALE)) || "");
 // The verdict glyph of a region's headline, or null when it carries none.
 export const verdictOf = (region) => VERDICTS.find((v) => headlineOf(region).includes(v)) ?? null;
@@ -309,7 +325,7 @@ export const CHECK_MARKS = { pass: "✅", fail: "❌", pending: "⬜", unsatisfi
 // `## Acceptance Criteria` section (the tag is optional); a `telemetry:` AC is kind `telemetry` with the span as
 // its target (a `(covers: …)` group on either side of `telemetry:` is skipped), any other untagged AC is kind `check`. Guardrails: the `- ` lines of `## Guardrails`, numbered
 // G-1… by position. Text is copied verbatim, except that a `(covers: …)` group is dropped wherever it sits.
-const PLAN_AC = /^- (?:\[[ xX]\] )?(AC-\d+)(?: \(covers: [^)]*\))?(?: \[(ui|api|worker)(?::([^\]]+))?\])?(?: —| -|:)? (.+)$/;
+const PLAN_AC = /^- (?:\[[ xX]\] )?(AC-\d+)(?: \(covers: ([^)]*)\))?(?: \[(ui|api|worker)(?::([^\]]+))?\])?(?: —| -|:)? (.+)$/;
 const sectionOf = (md, heading) => {
   const lines = md.split("\n");
   const at = lines.findIndex((l) => new RegExp(`^##\\s+${heading}\\b`, "i").test(l));
@@ -317,29 +333,57 @@ const sectionOf = (md, heading) => {
   const end = lines.findIndex((l, i) => i > at && /^##\s/.test(l));
   return lines.slice(at + 1, end < 0 ? undefined : end);
 };
+// A brief's `## Requirements`: its numbered lines up to the first `###` sub-heading, each cut at its
+// ` — [user-stated | inferred]` tag. `n` is the number an AC's `(covers: R<n>)` names.
+const planRequirements = (planMd) => {
+  const lines = sectionOf(planMd, "Requirements");
+  const end = lines.findIndex((l) => /^###\s/.test(l));
+  return (end < 0 ? lines : lines.slice(0, end)).map((l) => /^(\d+)\.\s+(.+)$/.exec(l.trim())).filter(Boolean)
+    .map(([, n, text]) => ({ n: Number(n), text: text.split(/\s+[—–-]\s+\[/)[0].replace(/[.\s]+$/, "").trim() }));
+};
 export function planCriteria(planMd) {
-  const acs = sectionOf(planMd, "Acceptance Criteria").map((l) => PLAN_AC.exec(l.trim())).filter(Boolean).map(([, id, tag, target = "", raw]) => {
+  const acs = sectionOf(planMd, "Acceptance Criteria").map((l) => PLAN_AC.exec(l.trim())).filter(Boolean).map(([, id, covers, tag, target = "", raw]) => {
     // A `(covers: …)` group may sit before or after `telemetry:` in the text; it is never the target, nor criterion text.
     const text = raw.replace(/\s*\(covers:[^)]*\)/g, "").trim();
     // A backticked target is one phrase, spaces and all (`CALL lorekit_x`); a bare one ends at the first space.
     const tele = /^telemetry:\s*(`[^`]+`|\S+)/.exec(text);
-    return { id, kind: tag || (tele ? "telemetry" : "check"), target: tag ? target : tele ? tele[1] : "", text };
+    // The first requirement the AC covers, wherever its `(covers: …)` group sits.
+    const req = /\bR-?(\d+)/.exec(covers ?? raw.match(/\(covers:([^)]*)\)/)?.[1] ?? "");
+    return { id, kind: tag || (tele ? "telemetry" : "check"), target: tag ? target : tele ? tele[1] : "", text, req: req ? Number(req[1]) : null };
   });
   const guardrails = sectionOf(planMd, "Guardrails").map((l) => /^- (.+)$/.exec(l.trim())).filter(Boolean).map((m) => m[1]);
-  return { acs, guardrails };
+  return { acs, guardrails, requirements: planRequirements(planMd) };
 }
+
+// The criteria in the groups a report shows: those covering no listed requirement first (name null),
+// then one group per requirement that has criteria, in the brief's order.
+export function planGroups({ acs, requirements = [] }) {
+  const known = new Set(requirements.map((r) => r.n));
+  const loose = acs.filter((c) => c.req === null || !known.has(c.req));
+  const groups = loose.length ? [{ name: null, acs: loose }] : [];
+  for (const r of requirements) { const mine = acs.filter((c) => c.req === r.n); if (mine.length) groups.push({ name: r.text, acs: mine }); }
+  return groups;
+}
+
+// The one line under the criteria table that says how to read its last column.
+export const PROVEN_BY_LEGEND = "<sub>**Proven by** reads: where the criterion lives (`ui:` a page, `api:` an endpoint, `worker:` a background script, `telemetry:` a recorded signal, `check` no surface of its own), then how it was observed; for a test, its result on the base, then on the branch. [How criteria are written](https://github.com/mthines/agent-skills/blob/main/skills/testing/aw-verify/rules/intent.md#step-3--write-acceptance-criteria-sources-2-and-3-only)</sub>";
 
 // The `intent` region for an `/aw` brief: the same collapsed table `aw-verify` publishes, every row ⬜ unless
 // `statuses` ({ "AC-1": "pass" }, from `run-checks.mjs --statuses`) says otherwise. Throws code 3 with no AC.
-export function intentFromPlan(planMd, { statuses = null } = {}) {
-  const { acs, guardrails } = planCriteria(planMd);
+export function intentFromPlan(planMd, { statuses = null, proofs = null } = {}) {
+  const plan = planCriteria(planMd);
+  const { acs, guardrails } = plan;
   if (!acs.length) throw Object.assign(new Error("no AC in the brief"), { code: 3 });
   const cell = (t) => String(t).replace(/\|/g, "\\|");
+  // `proofs` ({ "AC-1": "test: fails → passes" }) is what a run observed, shown after the kind.
+  const acRow = (c) => `| ${CHECK_MARKS[statuses?.[c.id]] ?? "⬜"}&nbsp;${c.id.replace("-", "\u2011")} | ${cell(c.text)} | ${c.kind}${c.target ? `:${cell(c.target)}` : ""}${proofs?.[c.id] ? ` · ${cell(proofs[c.id])}` : ""} |`;
+  // A group row carries no ID, so the row parser, --marks and the freeze all skip it.
   const rows = [
-    ...acs.map((c) => `| ${CHECK_MARKS[statuses?.[c.id]] ?? "⬜"}&nbsp;${c.id.replace("-", "\u2011")} | ${cell(c.text)} | ${c.kind}${c.target ? `:${cell(c.target)}` : ""} |`),
+    ...planGroups(plan).flatMap((g) => [...(g.name ? [`| | **${cell(g.name)}** | |`] : []), ...g.acs.map(acRow)]),
+    ...(guardrails.length ? ["| | **Guardrails** | |"] : []),
     ...guardrails.map((g, i) => `| 🛡️&nbsp;G\u2011${i + 1} | ${cell(g)} | guardrail |`),
   ];
-  const region = `<details><summary>📋 Acceptance criteria</summary>\n\n| | Criterion | Proof |\n| :-- | :-- | :-- |\n${rows.join("\n")}\n\n</details>`;
+  const region = `<details><summary>📋 Acceptance criteria</summary>\n\n| | Criterion | Proven by |\n| :-- | :-- | :-- |\n${rows.join("\n")}\n\n${PROVEN_BY_LEGEND}\n\n</details>`;
   return refreshSummary(region);
 }
 
@@ -357,9 +401,10 @@ const BEFORE_MARK = { fail: "fails (catches it)", pass: "⚠️ passes (does not
 // is required whenever `uiDiff` is true: a caller with no reason to give has no business rendering this
 // template, and the run-level rule (`rules/auth.md`, `rules/checks-mode.md`) is that it instead ends
 // `⛔ blocked (auth: …)` / `⛔ blocked (browser: …)` with the ordinary `report.md.template`, not this one.
-export function checksReport(planMd, runs, { head = null, updated = "{{UPDATED}}", uiDiff = false, skipReason = null } = {}) {
+export function checksReport(planMd, runs, { head = null, updated = "{{UPDATED}}", uiDiff = false, skipReason = null, headline = null } = {}) {
   if (uiDiff && !skipReason) throw new Error("refused: uiDiff is true (the diff touches a UI file) with no skipReason; checks mode is never a silent fallback for a failed login, missing credentials, or missing browser — either give the reason browser verification did not run, or end the run ⛔ blocked instead (rules/checks-mode.md)");
-  const { acs } = planCriteria(planMd);
+  const plan = planCriteria(planMd);
+  const { acs, guardrails } = plan;
   if (!acs.length) throw Object.assign(new Error("no AC in the brief"), { code: 3 });
   // `pending` (run-checks.mjs --statuses for a check not yet run) is no run: the criterion stays ⬜.
   // An `EC-n` id is a sealed edge-case check (rules/edge-cases.md): never a criterion row, but its fail or skip still sets the verdict.
@@ -388,53 +433,117 @@ export function checksReport(planMd, runs, { head = null, updated = "{{UPDATED}}
   const edgeFailed = edgeIds("fail");
   const edgeSkipped = edgeIds("unsatisfiable");
   const proven = acs.length - failed.length - missing.length - skipped.length;
-  const [verdict, headline] = failed.length ? ["❌ Not verified", `${failed.length} of ${acs.length} criteria failed their recorded run`]
+  const [verdict, countHeadline] = failed.length ? ["❌ Not verified", `${failed.length} of ${acs.length} criteria failed their recorded run`]
     : edgeFailed.length ? ["❌ Not verified", `${edgeFailed.length} edge-case ${edgeFailed.length === 1 ? "check failed its" : "checks failed their"} recorded run`]
     : missing.length ? ["⛔ Blocked", `${missing.length} of ${acs.length} criteria have no recorded run`]
     // A UI diff proven only by checks (browser verification skipped, never silently) never reads as a
     // clean ✅: the promise a `ui:` AC makes is what the user sees, and no command run saw that.
     : uiDiff || skipped.length || blind.length || edgeSkipped.length || edgePending.length ? ["⚠️ Verified with open items", `${proven} of ${acs.length} criteria proven by recorded test runs`]
     : ["✅ Verified", `${acs.length} of ${acs.length} criteria proven by recorded test runs`];
-  const attention = [
-    uiDiff && `Browser verification skipped on a UI diff: ${skipReason}.`,
-    failed.length && `Failed: ${failed.join(", ")}.`,
-    missing.length && `No run recorded: ${missing.join(", ")}.`,
-    skipped.length && `Not run on this machine: ${skipped.join(", ")}.`,
-    edgeFailed.length && `Edge-case checks failed: ${edgeFailed.join(", ")}.`,
-    edgeSkipped.length && `Edge-case checks not run: ${edgeSkipped.join(", ")}.`,
-    edgePending.length && `Edge-case checks with no recorded run: ${edgePending.join(", ")}.`,
-    blind.length && `Passes on the base too, so the run does not show the change: ${blind.join(", ")}.`,
-    byHand.length && `Recorded by hand, not run by the script: ${byHand.join(", ")}.`,
-  ].filter(Boolean).join(" ") || "Nothing needs a human.";
+  const green = verdict === "✅ Verified";
+  const one = (n, single, many) => (n === 1 ? single : many);
+  const nb = (id) => id.replace("-", "‑");
   const cell = (t) => String(t ?? "").replace(/\|/g, "\\|").replace(/\n/g, " ");
+  const tick = (s) => `\`${String(s).replace(/`/g, "'").replace(/\n/g, " ")}\``;
+  // What the run shows, in one sentence: how many pass, and how many of those a failing base run backs.
+  const passed = ids((r) => r?.after === "pass");
+  const caught = ids((r) => r?.after === "pass" && r.before === "fail");
+  const n = acs.length;
+  const summary = caught.length === n
+    ? (n === 1 ? "The criterion passes on the branch, and its test fails on the base, so it catches the change." : `${n === 2 ? "Both" : `All ${n}`} criteria pass on the branch, and each test fails on the base, so each one catches the change.`)
+    : `${passed.length} of ${n} ${one(n, "criterion", "criteria")} ${one(passed.length, "passes", "pass")} on the branch; ${acs.some((c) => norm[c.id]?.before !== undefined) ? `${caught.length} of them ${one(caught.length, "is", "are")} caught by a test that fails on the base` : "none was run on the base"}.`;
+  // One bullet per open item, in rules/pr-comment.md § Attention line's shape and order.
+  const fixRun = (id) => (all[id]?.command ? `fix: make ${tick(all[id].command)} pass` : "fix: make its check pass");
+  const record = "fix: record it with `/aw-verify run checks`";
+  const bullets = [
+    ...failed.map((id) => `**${id} fails on the branch** (failed check) → ${fixRun(id)}`),
+    ...edgeFailed.map((id) => `**Edge-case check ${id} fails on the branch** (failed check) → ${fixRun(id)}`),
+    ...missing.map((id) => `**${id} has no recorded run** (blocked) → ${record}`),
+    ...edgePending.map((id) => `**Edge-case check ${id} has no recorded run** (blocked) → ${record}`),
+    uiDiff && `**Browser verification did not run on this UI diff: ${skipReason}** (not graded) → needs you: check the UI change in a browser`,
+    ...skipped.map((id) => `**${id} could not be run on this machine** (not graded) → needs you: confirm it where it can run`),
+    ...edgeSkipped.map((id) => `**Edge-case check ${id} could not be run on this machine** (not graded) → needs you: confirm it where it can run`),
+    ...blind.map((id) => `**${id} also passes on the base, so its test does not show the change** (inconclusive) → fix: tighten the test until it fails on the base`),
+    ...byHand.filter((id) => !skipped.includes(id)).map((id) => `**${id} was recorded by hand, not run by the script** (not graded) → needs you: re-run it with \`--run\`, or accept the typed result`),
+  ].filter(Boolean);
+  // The alert is the report's only coloured block, so it appears only when a person is needed.
+  const alert = bullets.length ? [
+    `> [!${green ? "NOTE" : verdict.startsWith("⚠️") ? "WARNING" : "CAUTION"}]`,
+    `> **${green ? "Needs you" : "Why not ✅"}**`,
+    ">",
+    ...bullets.slice(0, 5).map((b) => `> - ${b}`),
+    ...(bullets.length > 5 ? [`> - +${bullets.length - 5} more in Details`] : []),
+  ] : null;
+  // One row per promise (a requirement and the criteria covering it): the worst status wins, and trouble sorts first.
+  const RANK = ["❌", "⬜", "⏭️", "⚠️", "✅"];
+  const groups = planGroups(plan);
+  const promiseRows = groups.map((g, i) => {
+    const of = (list) => g.acs.filter((c) => list.includes(c.id)).map((c) => nb(c.id));
+    const f = of(failed), m = of(missing), s = of(skipped), b = of(blind);
+    const st = f.length ? "❌" : m.length ? "⬜" : s.length ? "⏭️" : b.length ? "⚠️" : "✅";
+    const notes = [
+      f.length && `${f.join(", ")} ${one(f.length, "fails", "fail")} on the branch`,
+      m.length && `${m.join(", ")} ${one(m.length, "has", "have")} no run`,
+      s.length && `${s.join(", ")} not run here`,
+      b.length && `${b.join(", ")} ${one(b.length, "passes", "pass")} on the base too`,
+    ].filter(Boolean);
+    const name = g.name ?? (groups.length === 1 ? "All criteria" : "Other criteria");
+    return { st, i, row: `| ${st} | **${cell(name)}** | ${g.acs.length - f.length - m.length - s.length} of ${g.acs.length} · ${notes.length ? notes.join("; ") : g.acs.map((c) => nb(c.id)).join(", ")} |` };
+  }).sort((x, y) => RANK.indexOf(x.st) - RANK.indexOf(y.st) || x.i - y.i).map((g) => g.row);
+  if (guardrails.length) promiseRows.push(`| 🛡️ | Guardrails | ${guardrails.length} declared · ${guardrails.map((_, i) => `G‑${i + 1}`).join(", ")} |`);
+  // What each criterion's Proven by cell says after its kind.
+  const proofs = Object.fromEntries(acs.filter((c) => norm[c.id]).map((c) => {
+    const r = norm[c.id];
+    return [c.id, r.after === "fail" ? "❌ fails on the branch" : r.after === "unsatisfiable" ? "⏭️ not run here" : r.before === "fail" ? "test: fails → passes" : r.before === "pass" ? "⚠️ passes on the base too" : "test: passes"];
+  }));
+  // Details: the words the commands share are written once, and a glyph marks only a cell that deviates.
+  const toks = acs.filter((c) => norm[c.id]?.command).map((c) => String(norm[c.id].command).trim().split(/\s+/));
+  let shared = 0;
+  if (toks.length >= 2) while (toks.every((tk) => tk.length > shared + 1 && tk[shared] === toks[0][shared])) shared++;
+  const prefix = shared ? toks[0].slice(0, shared).join(" ") : null;
+  const tail = (cmd) => (prefix ? String(cmd).trim().split(/\s+/).slice(shared).join(" ") : cmd);
+  const recorded = acs.filter((c) => norm[c.id]);
+  const byCol = recorded.some((c) => byOf(norm[c.id]) !== "run");
+  const BASE_CELL = { fail: "fails", pass: "⚠️ passes", "n/a": "n/a" };
+  const BRANCH_CELL = { pass: "passes", fail: "❌ fails", unsatisfiable: "⏭️ not run" };
   const rows = acs.map((c) => {
     const r = norm[c.id];
-    const id = c.id.replace("-", "‑");
-    if (!r) return `| ${id} | — | — | ⬜ no run | — | — |`;
-    return `| ${id} | ${r.command ? `\`${cell(r.command)}\`` : "—"} | ${BEFORE_MARK[r.before] ?? "—"} | ${RUN_MARK[r.after]} | ${cell(r.evidence) || "—"} | ${byOf(r)} |`;
+    const cols = !r ? ["—", "—", "⬜ no run", "—", "—"]
+      : [r.command ? tick(cell(tail(r.command))) : "—", BASE_CELL[r.before] ?? "—", BRANCH_CELL[r.after], cell(r.evidence) || "—", byOf(r)];
+    return `| ${nb(c.id)} | ${(byCol ? cols : cols.slice(0, 4)).join(" | ")} |`;
   });
+  const how = !recorded.length ? ""
+    : byCol ? " `run` in Recorded by means `verify-comment.mjs --run` executed the command and read its exit code, `run-checks` is a `run-checks.mjs` status, and `hand` means the agent typed the result."
+    : " `verify-comment.mjs --run` executed every command and read its exit code; none was typed by hand.";
   const report = [
-    `## ${verdict} — ${headline}`,
+    `## ${verdict} — ${green && headline ? headline : countHeadline}`,
     "",
-    `Checks-only run: each criterion is a command run on this branch, and on the base first where it can run there. ${attention}`,
+    `${summary}${bullets.length ? "" : " **Nothing needs your attention.**"}`,
     "",
-    `<sub>${head ? `\`${head.slice(0, 7)}\` · ` : ""}checks-only · ${failed.length + edgeFailed.length} ${failed.length + edgeFailed.length === 1 ? "finding" : "findings"} · updated ${updated}</sub>`,
+    ...(alert ? [...alert, ""] : []),
+    "| | Promise | Proven |",
+    "| :-: | :-- | :-- |",
+    ...promiseRows,
     "",
     "<details><summary>Details</summary>",
     "",
     // Computed from `uiDiff`, never a constant: a diff with UI files took this path only on an explicit,
     // named skip, and the report says so instead of the untrue "No UI file in the diff" line.
-    `**How I tested it.** ${uiDiff ? `This diff touches a UI file; browser verification did not run — ${skipReason}.` : "No UI file in the diff, so no browser or environment ran."} A criterion is ✅ only when its command passed on the branch; the Before column is the same command on the base, where a fail shows the test catches the change. \`run\` in Recorded by means \`verify-comment.mjs --run\` executed the command and read its exit code; \`hand\` means the agent typed the result.`,
+    `**How I tested it.** ${uiDiff ? `This diff touches a UI file; browser verification did not run — ${skipReason}.` : "No UI file in the diff, so no browser or environment ran."} Each criterion is one command, run on the branch and again on the base with the branch's tests laid over it; a fail on the base shows the test catches the change.${how}`,
     "",
-    "| AC | Command | Before (base) | After (branch) | Evidence | Recorded by |",
-    "| --- | --- | --- | --- | --- | --- |",
+    ...(prefix ? ["```sh", `${prefix} <case>`, "```", ""] : []),
+    `| AC | ${prefix ? "`<case>`" : "Command"} | Base (should fail) | Branch (should pass) | Evidence |${byCol ? " Recorded by |" : ""}`,
+    `| :-- | :-- | :-- | :-- | :-- |${byCol ? " :-- |" : ""}`,
     ...rows,
     "",
+    ...(bullets.length > 5 ? ["**Every open item**", ...bullets.map((b) => `- ${b}`), ""] : []),
     "Re-run: `/aw-verify run checks`",
     "",
     "</details>",
+    "",
+    `<sub>${head ? `\`${head.slice(0, 7)}\` · ` : ""}checks-only · ${failed.length + edgeFailed.length} ${failed.length + edgeFailed.length === 1 ? "finding" : "findings"} · updated ${updated}</sub>`,
   ].join("\n");
-  return { intent: intentFromPlan(planMd, { statuses }), report, verdict };
+  return { intent: intentFromPlan(planMd, { statuses, proofs }), report, verdict };
 }
 
 // --run: execute each criterion's command instead of trusting a typed result. After runs at the checkout (the head);
@@ -509,6 +618,9 @@ export function parseRegions(body) {
     const legacy = body.slice(MARKER.length).split(`<!-- ${HISTORY} -->`)[0].trim();
     if (legacy) regions.set("aggregate", legacy);
   }
+  const fs = body.indexOf(`<!-- ${FOOTER} -->`), fe = body.indexOf(`<!-- /${FOOTER} -->`);
+  const footer = fs !== -1 && fe > fs ? body.slice(fs + FOOTER.length + 9, fe).trim() : "";
+  if (footer && regions.has("aggregate") && metaLineOf(regions.get("aggregate")) === null) regions.set("aggregate", `${regions.get("aggregate")}\n\n${footer}`);
   return regions;
 }
 
@@ -536,7 +648,7 @@ export function splice(existing, section, content, { replaceAll = false, now = n
     if (!current) throw new Error("refused: --marks needs the intent section and an existing intent region");
     content = applyMarks(current, marks);
   }
-  if (/verify:(report|section=|history|stale|notice|moved)/.test(content)) throw new Error("refused: the region holds a verify marker of its own");
+  if (/verify:(report|section=|history|stale|notice|moved|footer)/.test(content)) throw new Error("refused: the region holds a verify marker of its own");
   const bad = localPathLine(content);
   if (bad) throw new Error(`refused: the region holds a local path a reviewer cannot open: ${bad.trim()}`);
   const hidden = section === "aggregate" ? hiddenMediaLine(content) : null;
@@ -555,6 +667,8 @@ export function splice(existing, section, content, { replaceAll = false, now = n
   }
   const date = now.toISOString().slice(0, 16).replace("T", " ") + " UTC";
   let fresh = normalize(content.replaceAll("{{UPDATED}}", date)).trim();
+  // The aggregate is stored the way it is read back: its metadata line last.
+  if (section === "aggregate") { const [rest, meta] = liftMeta(fresh); if (meta) fresh = `${rest}\n\n${meta}`; }
   const old = parseRegions(existing);
   // A republished intent region (aw-verify's Step 6 writes the template's ⬜ lines every run) keeps the 🚀
   // deployment-verify put on a criterion: production confirmation outlives a re-publish of the text.
@@ -571,18 +685,22 @@ export function splice(existing, section, content, { replaceAll = false, now = n
   // ✅ never reads as the current verdict. Without a known head, the region just written is newest
   // (a late run on an older commit can then mislabel, which is why upsert passes the real head).
   const newest = head ? head.slice(0, 7) : section === "intent" ? null : shaOf(fresh);
-  const parts = SECTIONS.filter((s) => regions.has(s)).map((s) => {
-    const r = regions.get(s);
-    const stale = s !== "intent" && newest && shaOf(r) && shaOf(r) !== newest && (head || s !== section);
+  let footer = null;
+  const parts = RENDER_ORDER.filter((s) => regions.has(s)).map((s) => {
+    const full = regions.get(s);
+    const stale = s !== "intent" && newest && shaOf(full) && shaOf(full) !== newest && (head || s !== section);
+    let r = full;
+    if (s === "aggregate") { const [rest, meta] = liftMeta(full); if (meta) { r = rest; footer = meta; } }
     // The aggregate is the report a reviewer reads: it never folds, because a PR holding only closed
     // sections shows no verdict. On an older commit it keeps its text and gains one visible line.
-    if (stale && s === "aggregate") return `${open(s)}\n> ⚠️ Tested on \`${shaOf(r)}\`; the PR head is now \`${newest}\`. Check the open findings against the newer commits. ${STALE}\n\n${r}\n${close(s)}`;
+    if (stale && s === "aggregate") return `${open(s)}\n> ⚠️ Tested on \`${shaOf(full)}\`; the PR head is now \`${newest}\`. Check the open findings against the newer commits. ${STALE}\n\n${r}\n${close(s)}`;
     if (!stale) return `${open(s)}\n${r}\n${close(s)}`;
     // The wrapper lines carry STALE, so parseRegions drops them on the next read.
     const headline = headlineOf(r).replace(/^#+\s*/, "").replace(/<[^>]+>/g, "").replace(/`([^`]*)`/g, "<code>$1</code>");
     return `${open(s)}\n${STALE}<details><summary>Older run on <code>${shaOf(r)}</code>: ${headline}</summary>\n\n${r}\n\n</details>${STALE}\n${close(s)}`;
   });
   if (history.length) parts.push(`<!-- ${HISTORY} -->\n<details><summary>Previous runs (${history.length})</summary>\n\nEarlier full reports are in this ${where === "body" ? "description" : "comment"}'s edit history.\n\n${history.map((h) => `- ${h}`).join("\n")}\n\n</details>\n<!-- /${HISTORY} -->`);
+  if (footer) parts.push(`<!-- ${FOOTER} -->\n${footer}\n<!-- /${FOOTER} -->`);
   return `${MARKER}\n\n${parts.join("\n\n")}\n`;
 }
 
@@ -950,7 +1068,7 @@ export function provenProblems(prBody, comments = [], { head = null } = {}) {
 export function browserProblems(prBody, comments = [], { head = null } = {}) {
   const agg = parseRegions(bodyBlock(prBody) || comments.find((c) => c.startsWith(MARKER)) || "").get("aggregate");
   if (!agg) return ["no browser report: run aw-verify run preview <pr-url>"];
-  const sub = (agg.split("\n").find((l) => l.includes("<sub>")) || "").replace(/<\/?sub>/g, "");
+  const sub = (metaLineOf(agg) ?? agg.split("\n").find((l) => l.includes("<sub>")) ?? "").replace(/<\/?sub>/g, "");
   const env = sub.split(" · ").map((f) => f.trim()).find((f) => !HEX.test(f)) || "";
   if (env !== "preview") return [`no browser report on the preview: the report ran ${env || "with no environment named"}; run aw-verify run preview <pr-url>`];
   const sha = shaOf(agg);
@@ -1275,7 +1393,7 @@ function selfTest() {
   assert(got.length === 3 && got[0].id === "AC-1" && got[0].kind === "ui" && got[0].target === "/settings/notifications" && got[1].target === "PUT /api/notification-settings" && got[2].kind === "guardrail" && got[2].target === "", "the intent region round-trips through parseIntent");
   assert(intentFrom(withBlock("Intro.", withIntent)).length === 3, "intentFrom reads a PR description");
   const intentThenAgg = splice(withIntent, "aggregate", "## ✅ Verified — x\n\n<sub>`aaaaaaa`</sub>", { now: t, replaceAll: true });
-  assert(intentFrom(intentThenAgg).length === 3 && intentThenAgg.indexOf("section=intent") < intentThenAgg.indexOf("section=aggregate"), "an aggregate rewrite keeps the intent region, first");
+  assert(intentFrom(intentThenAgg).length === 3 && intentThenAgg.indexOf("section=aggregate") < intentThenAgg.indexOf("section=intent"), "an aggregate rewrite keeps the intent region, under the verdict");
   const reAgg = splice(intentThenAgg, "aggregate", "## ❌ Not verified `bbbbbbb`", { now: t, replaceAll: true, head: "bbbbbbb0000" });
   assert(parseHistory(reAgg).length === 1 && !parseHistory(reAgg)[0].includes("intent") && !reAgg.includes("Older run on <code>aaaaaaa</code>: 📋"), "the intent region never enters the history or folds as an older run");
   const intentLate = splice(intentThenAgg, "intent", crit(" (edited)"), { now: t });
@@ -1378,7 +1496,7 @@ function selfTest() {
     const part = checksReport(plan, runsOf("runs-partial.json"));
     assert(part.verdict === "⛔ Blocked" && checkLocal({ intent: part.intent, report: part.report }).some((p) => p.includes("still ⬜") && p.includes("AC-2")), "checks-only: an AC with no run stays ⬜ and fails the gate");
     const blind = checksReport(plan, { "AC-1": { after: "pass", before: "pass" }, "AC-2": "pass" });
-    assert(blind.verdict === "⚠️ Verified with open items" && /does not show the change: AC-1/.test(blind.report), "checks-only: a run that passes on the base too caps the verdict at ⚠️");
+    assert(blind.verdict === "⚠️ Verified with open items" && /\*\*AC-1 also passes on the base, so its test does not show the change\*\* \(inconclusive\)/.test(blind.report) && blind.report.includes("> [!WARNING]"), "checks-only: a run that passes on the base too caps the verdict at ⚠️");
     const skip = checksReport(plan, { "AC-1": "pass", "AC-2": "unsatisfiable" });
     assert(skip.verdict === "⚠️ Verified with open items" && checkLocal({ intent: skip.intent, report: skip.report }).length === 0, "checks-only: a ⏭️ check AC is ⚠️ and passes the gate");
     let threw = "";
@@ -1387,11 +1505,11 @@ function selfTest() {
     const edge = checksReport(plan, { "AC-1": "pass", "AC-2": "pass", "EC-2": "pass" });
     assert(edge.verdict.startsWith("✅") && !/EC.2/.test(edge.intent), "checks-only: a passing sealed EC-n check is never a criterion row or a refusal");
     const edgeFail = checksReport(plan, { "AC-1": "pass", "AC-2": "pass", "EC-2": "fail" });
-    assert(edgeFail.verdict === "❌ Not verified" && /Edge-case checks failed: EC-2/.test(edgeFail.report), "checks-only: a failed EC-n check makes the verdict ❌");
+    assert(edgeFail.verdict === "❌ Not verified" && /\*\*Edge-case check EC-2 fails on the branch\*\* \(failed check\)/.test(edgeFail.report) && edgeFail.report.includes("> [!CAUTION]"), "checks-only: a failed EC-n check makes the verdict ❌");
     const edgeSkip = checksReport(plan, { "AC-1": "pass", "AC-2": "pass", "EC-2": "unsatisfiable" });
-    assert(edgeSkip.verdict === "⚠️ Verified with open items" && /Edge-case checks not run: EC-2/.test(edgeSkip.report), "checks-only: an unsatisfiable EC-n check caps the verdict at ⚠️");
+    assert(edgeSkip.verdict === "⚠️ Verified with open items" && /\*\*Edge-case check EC-2 could not be run on this machine\*\* \(not graded\)/.test(edgeSkip.report), "checks-only: an unsatisfiable EC-n check caps the verdict at ⚠️");
     const edgePend = checksReport(plan, { "AC-1": "pass", "AC-2": "pass", "EC-2": "pending" });
-    assert(edgePend.verdict === "⚠️ Verified with open items" && /no recorded run: EC-2/.test(edgePend.report), "checks-only: a pending EC-n check caps the verdict at ⚠️");
+    assert(edgePend.verdict === "⚠️ Verified with open items" && /\*\*Edge-case check EC-2 has no recorded run\*\* \(blocked\)/.test(edgePend.report), "checks-only: a pending EC-n check caps the verdict at ⚠️");
     assert(/· 1 finding ·/.test(edgeFail.report), "checks-only: a failed EC-n check counts in the footer's findings");
     threw = "";
     try { checksReport(plan, { "AC-1": "pass", "EC-2": "bogus" }); } catch (e) { threw = e.message; }
@@ -1413,7 +1531,7 @@ function selfTest() {
     assert(/uiDiff is true/.test(threw) && /skipReason/.test(threw) && /blocked instead/.test(threw), "checks-only: uiDiff true with no skipReason is refused, naming the blocked alternative");
     const skipped = checksReport(plan, runsOf("runs-pass.json"), { uiDiff: true, skipReason: "missing TESTING_USERNAME/TESTING_PASSWORD" });
     assert(skipped.verdict === "⚠️ Verified with open items", "checks-only: a UI diff proven only by checks is capped at ⚠️, never a clean ✅, however many criteria passed");
-    assert(/Browser verification skipped on a UI diff: missing TESTING_USERNAME\/TESTING_PASSWORD/.test(skipped.report), "checks-only: the skip reason appears verbatim in the report, never silently absorbed");
+    assert(/Browser verification did not run on this UI diff: missing TESTING_USERNAME\/TESTING_PASSWORD/.test(skipped.report), "checks-only: the skip reason appears verbatim in the report, never silently absorbed");
     assert(/This diff touches a UI file; browser verification did not run — missing TESTING_USERNAME\/TESTING_PASSWORD/.test(skipped.report), "checks-only: \"How I tested it\" names the true reason on a UI diff, never the constant \"No UI file in the diff\" line");
     assert(!/No UI file in the diff/.test(skipped.report), "checks-only: a UI diff never gets the \"No UI file in the diff\" text — it is computed, not hardcoded");
     assert(/No UI file in the diff/.test(checksReport(plan, runsOf("runs-pass.json")).report), "checks-only: a diff with no UI file keeps the truthful \"No UI file in the diff\" text (uiDiff defaults to false)");
@@ -1431,7 +1549,7 @@ function selfTest() {
     assert(provenProblems(body(ok), [], { head: "1234567aaa" }).some((p) => p.includes("abcdef1") && p.includes("1234567")), "proven: a report on an older commit is not proof of the head");
     assert(provenProblems(body(skip), [], { head: "1234567aaa" }).some((p) => p.includes("names no commit")), "proven: a report with no commit cannot be tied to the head");
     // --run: provenance shows in the report; the runner reads real exit codes in a real repo.
-    assert(/\| hand \|/.test(ok.report) && /Recorded by hand, not run by the script: AC-1, AC-2/.test(ok.report), "checks-only: a typed result is labelled hand and listed for a human");
+    assert(/\| hand \|/.test(ok.report) && /Recorded by \|/.test(ok.report) && /\*\*AC-1 was recorded by hand, not run by the script\*\*/.test(ok.report) && /\*\*AC-2 was recorded by hand/.test(ok.report), "checks-only: a typed result is labelled hand and listed for a human");
     assert(/\| run-checks \|/.test(skip.report) && !/Recorded by hand/.test(skip.report), "checks-only: a run-checks status is labelled run-checks");
     assert(evidenceOf("\x1b[32m 3 passed\x1b[0m\n", 0) === "3 passed" && evidenceOf("ok\nwrote /tmp/x.log\n", 0) === "ok" && evidenceOf("", 2) === "exit 2" && evidenceOf(" Tests  1 failed | 45 passed (46)\n ⎯⎯⎯⎯[2/2]⎯\n Duration  443ms\n", 1) === "Tests 1 failed | 45 passed (46)" && evidenceOf("FAIL a > b\nTests 1 failed (1)\nFAIL x\n", 1) === "Tests 1 failed (1)", "run: evidence is the runner's summary line, else the last clean line, never a local path");
     const repo = mkdtempSync(join(tmpdir(), "vc-run-"));
@@ -1448,7 +1566,7 @@ function selfTest() {
       assert(runs["AC-1"].before === "fail" && runs["AC-1"].after === "pass" && runs["AC-1"].by === "run" && /base: 1 failed → head: 1 passed/.test(runs["AC-1"].evidence), `run: the new test fails on the base and passes on the head (${JSON.stringify(runs["AC-1"])})`);
       assert(runs["AC-2"].after === "fail" && runs["AC-2"].evidence.includes("exit 3"), "run: a non-zero exit is a fail");
       const rep = checksReport(plan, runs);
-      assert(rep.verdict === "❌ Not verified" && /\| run \|/.test(rep.report) && !/Recorded by hand/.test(rep.report), "run: script-recorded runs are labelled run");
+      assert(rep.verdict === "❌ Not verified" && /executed every command and read its exit code; none was typed by hand/.test(rep.report) && !/Recorded by \|/.test(rep.report) && !/recorded by hand/.test(rep.report), "run: script-recorded runs say so once, with no Recorded by column");
       const after = recordRuns({ "AC-1": "node lib.test.js" }, { cwd: repo });
       assert(after["AC-1"].after === "pass" && after["AC-1"].before === undefined, "run: without --base only the head runs");
       const list = spawnSync("git", ["worktree", "list"], { cwd: repo, encoding: "utf8" }).stdout.trim().split("\n");
@@ -1577,7 +1695,7 @@ function selfTest() {
 
 // Every flag the CLI reads; an unknown one exits 1, so a renamed flag fails loudly instead of being ignored.
 export const FLAGS = ["--pr", "--repo", "--section", "--file", "--replace-all", "--to", "--dry-run", "--existing", "--seed",
-  "--head", "--notice-out", "--comment-url", "--marks", "--from-plan", "--statuses", "--print", "--self-test", "--check", "--ui", "--no-upload", "--local", "--checks", "--proven", "--browser", "--run", "--base", "--test-files", "--out", "--ui-diff", "--reason", "--fold-check", "--body-file", "--media-fresh", "--repo-dir", "--surface-json"];
+  "--head", "--notice-out", "--comment-url", "--marks", "--from-plan", "--statuses", "--print", "--self-test", "--check", "--ui", "--no-upload", "--local", "--checks", "--proven", "--browser", "--run", "--base", "--test-files", "--out", "--ui-diff", "--reason", "--fold-check", "--body-file", "--media-fresh", "--repo-dir", "--surface-json", "--headline"];
 const args = process.argv.slice(2);
 const opt = (k) => { const i = args.indexOf(k); return i === -1 ? undefined : args[i + 1]; };
 const has = (k) => args.includes(k);
@@ -1638,7 +1756,7 @@ else if (isMain) {
       if (uiDiffArg !== undefined && !["yes", "no"].includes(uiDiffArg)) throw new Error(`--ui-diff "${uiDiffArg}" is not yes or no`);
       const uiDiff = uiDiffArg === "yes";
       if (uiDiff && !opt("--reason")) throw new Error("--ui-diff yes needs --reason \"<why browser verification did not run>\" — checks mode is never a silent fallback for a failed login, missing credentials, or missing browser (rules/checks-mode.md)");
-      const { intent, report, verdict } = checksReport(planMd, runs, { head: opt("--head") ?? null, updated: out || has("--print") ? new Date().toISOString().slice(0, 16).replace("T", " ") + " UTC" : "{{UPDATED}}", uiDiff, skipReason: opt("--reason") ?? null });
+      const { intent, report, verdict } = checksReport(planMd, runs, { head: opt("--head") ?? null, updated: out || has("--print") ? new Date().toISOString().slice(0, 16).replace("T", " ") + " UTC" : "{{UPDATED}}", uiDiff, skipReason: opt("--reason") ?? null, headline: opt("--headline") ?? null });
       if (has("--print")) { process.stdout.write(`${intent}\n\n${report}\n`); process.exit(0); }
       if (out) {
         writeFileSync(join(out, "intent.md"), intent + "\n");
