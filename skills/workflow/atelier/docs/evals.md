@@ -50,6 +50,12 @@ To add a case whenever a new gap is found:
 1. Append one row to `SHORTCUTS`: a stable `id`, the `shortcut` slug it belongs to (one of `SKILL.md`'s "No shortcuts" bullets — a new *kind* of shortcut needs its own bullet there first, or `G139` fails), the `origin` (the PR that found it, or `"new"`), and a one-line `name`.
 2. Add the matching `t("✗ <id>: …", …)` block to `runShortcutSuite()`, calling the real exported function the shortcut should be refused by.
 
+### Acceptance cases
+
+[`scripts/holds.test.mjs`](../scripts/holds.test.mjs) holds one named case per acceptance criterion for hold kinds, escalation, the go before a merge, and the size limits, each through a script's exports or its command line.
+`node holds.test.mjs <case>` runs one case, so a PR's proof names the exact command for a criterion; with no argument, or `--self-test`, it runs them all, and `G114` runs it on every PR.
+A case lives outside the script it tests so that `aw-verify`'s checks mode can lay the file over the base and show the case failing there.
+
 ## Layer 3 (deferred) — scheduled end-to-end runs
 
 A third layer is designed but not built: scheduled, full end-to-end Atelier runs against a throwaway sandbox repository, seeded with 4–8 fixed tasks (a mix of Micro, Lite, and Full requests, chosen to exercise each stage and at least one deliberately awkward case per tier) repeated 2–3 times each, so a flaky step shows up as a flaky step rather than a one-off.

@@ -125,8 +125,8 @@ The lane exists because the pipeline broke after review, so the fix gets its own
    | Cause | Do |
    | --- | --- |
    | The merged change broke the build or a test only `main` runs | fix lane below |
-   | A flake, an expired secret, a runner outage, a rate limit | no fix: `hold`, reason = the cause, `Needs you:` names the re-run (`gh run rerun <id> --failed`) or the secret to rotate |
-   | The pipeline's own state: a missing tag, a version already bumped, a protected-branch push, a release that needs credentials | no fix: `hold`, `Needs you:` carries the exact command, never run by atelier |
+   | A flake, an expired secret, a runner outage, a rate limit | no fix: `hold` (`--kind blocked-env`), reason = the cause, `Needs you:` names the re-run (`gh run rerun <id> --failed`) or the secret to rotate |
+   | The pipeline's own state: a missing tag, a version already bumped, a protected-branch push, a release that needs credentials | no fix: `hold` (`--kind needs-decision`), `Needs you:` carries the exact command, never run by atelier |
 
 2. Fix lane: a new branch from the updated default branch, `Skill("aw", "fix the default-branch pipeline failure of <pr-url>: <failing job and step, log excerpt> <build suffix>")`, which opens its own PR.
    After a `revert-first` revert, the default branch no longer holds the change, so the request reads `re-apply the change <pr-url> reverted in <revert PR url>, with a fix for <failing job and step, log excerpt> <build suffix>`.
@@ -153,7 +153,7 @@ The rollback policy decides whether the lane acts: `~/.agents/aw/config.yml` →
 
 | `policies.rollback` | Do |
 | --- | --- |
-| `ask` (default) | Print the `PIPELINE:` or `VERIFY:` line, the cause, and the revert plan, ask once, and revert on yes; on no, `hold` with the revert command under `Needs you:`. Under `--unattended`, do not revert: `hold`, reason `revert needs a human (policies.rollback: ask)` |
+| `ask` (default) | Print the `PIPELINE:` or `VERIFY:` line, the cause, and the revert plan, ask once, and revert on yes; on no, `hold` (`--kind needs-decision`) with the revert command under `Needs you:`. Under `--unattended`, do not revert: `hold`, reason `revert needs a human (policies.rollback: ask)` |
 | `auto` | Revert without asking |
 | `never` | Do not revert: `failed`, reason = the `PIPELINE:` or `VERIFY:` line, with the revert command under `Needs you:` |
 
@@ -170,7 +170,7 @@ When the policy allows it:
    gh pr create --base <base> --title "Revert \"<pr title>\"" --body-file revert-body.md   # "Reverts #<pr-number>: <PIPELINE line>" + the merged PR's contract and ui-verify spec blocks + its atelier:no-flag marker line
    ```
 
-   A conflict in `git revert` means later merges touched the same lines: abort (`git revert --abort`), `hold`, and put the revert command under `Needs you:`.
+   A conflict in `git revert` means later merges touched the same lines: abort (`git revert --abort`), `hold` (`--kind needs-decision`), and put the revert command under `Needs you:`.
 2. Take the revert PR through Ready and Merge with the same gates as the first one (`prepare`, `ci-ran.mjs`, `merge-gate.mjs`); a revert of a user-visible change touches the same UI files, so `revert-body.md` copies the merged PR's `deployment-verify:v1` contract block, its `atelier:no-flag` marker line (a revert of a no-flag change has no flag contract, so without the marker the gate refuses it), and its `ui-verify` spec block when it has them (the proof half asks a UI diff for the spec block), and a gate refusal is a `hold` with the `MERGE_GATE:` line, never a body edit.
    The proof half needs the revert's one criterion proven: write `.agent/revert-<n>/plan.md` with `## Acceptance Criteria` and `- [ ] AC-1 — The revert commit shall undo exactly the change <squash sha> made.`, run `diff <(git diff <squash sha> <squash sha>^) <(git diff <revert sha>^ <revert sha>)` on the revert branch (exit 0; it compares the two changes, so a later merge to the same files does not break it), and publish it with aw-verify's `verify-comment.mjs --checks '{"AC-1":{"command":"diff <(git diff <squash> <squash>^) <(git diff <revert>^ <revert>)","before":"n/a","after":"pass","evidence":"inverse diff identical"}}' --from-plan .agent/revert-<n>/plan.md --pr <revert PR url> --head <revert sha>`.
    Then run `pipeline.mjs` against the revert PR: green records `proceed`, reason `reverted <revert PR url>`; red ends the run as `failed`: once every merged lane PR is reverted, a pipeline that is still red failed for a reason the change did not cause.

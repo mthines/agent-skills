@@ -27,7 +27,7 @@ memory.write {
   kind: "bus", host: "atelier", tags: ["loop::atelier-decisions"], ttl_days: 90,
   value: "<one line: stage, decision, reason>",
   attributes: { event: "decision", repo: "{owner}/{repo}", pr: {n}, stage: "build|ready|merge|deliver",
-                decision: "proceed|refuse|hold|failed", reason: "<r>", user_visible: <bool>,
+                decision: "proceed|refuse|hold|failed|ask", reason: "<r>", user_visible: <bool>,
                 has_flag_contract: <bool>, model: "<your model id>", head_sha: "<sha>" }
 }
 ```

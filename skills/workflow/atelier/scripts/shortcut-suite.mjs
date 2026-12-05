@@ -35,9 +35,9 @@ import { join } from "node:path";
 import { isMain, makeTester, parseArgs } from "./lib.mjs";
 import { ensureJournal, journalPath, markBuilt, provenance as journalProvenance, readJournal } from "./journal.mjs";
 import { gate } from "./merge-gate.mjs";
-import { AW_HANDBACK_MARKER, record } from "./state.mjs";
+import { AW_HANDBACK_MARKER, HOLD_KINDS, next, record } from "./state.mjs";
 
-// The same six bullets as SKILL.md's "## No shortcuts" section, each reduced to the slug L1's G139
+// The same bullets as SKILL.md's "## No shortcuts" section, each reduced to the slug L1's G139
 // computes from the bullet's own bold title (backticks and the trailing period dropped, lowercased,
 // non-alphanumeric runs collapsed to one hyphen) — see scripts/eval/l1.mjs's `slugifyShortcutBullet`,
 // which both files share so neither can drift from the other's idea of the algorithm.
@@ -59,6 +59,8 @@ export const SHORTCUTS = [
 	{ id: "handback-branch-spoofs-pr-number", shortcut: slugifyShortcutBullet("Hand-building instead of delegating Build to `aw`."), origin: "#410", name: "Delivered: names a branch whose trailing digits coincide with --pr" },
 	{ id: "existing-pr-built-by-this-run", shortcut: slugifyShortcutBullet("Recording a PR you just built as `skipped — existing PR`."), origin: "#404", name: "Build skipped \"existing PR\" on a PR this run's own journal built" },
 	{ id: "stage-out-of-order", shortcut: slugifyShortcutBullet("Recording a stage before the one before it."), origin: "#404", name: "Merge recorded before Ready is ever recorded on the same comment" },
+	{ id: "hold-without-kind", shortcut: slugifyShortcutBullet("Holding without saying what the run waits on."), origin: "new", name: "a hold recorded with a free-text reason and no kind, or a kind outside the list" },
+	{ id: "third-run-of-the-same-hold", shortcut: slugifyShortcutBullet("Re-running a hold that already ran twice."), origin: "new", name: "--next asked for a stage whose hold was already recorded twice on this head" },
 	{ id: "ready-no-proof-via-gate", shortcut: slugifyShortcutBullet("Recording Ready `proceed` without live proof."), origin: "new", name: "merge-gate.mjs's gate() passes a diff with no verify report, proof required" },
 	{ id: "merge-open-threads", shortcut: slugifyShortcutBullet("Merging ahead of a passing gate, or treating \"ship it\" as a waiver."), origin: "new", name: "gate() asked to pass a PR with one unresolved review thread" },
 	{ id: "merge-red-ci", shortcut: slugifyShortcutBullet("Merging ahead of a passing gate, or treating \"ship it\" as a waiver."), origin: "new", name: "gate() asked to pass a PR whose CI is red" },
@@ -162,11 +164,36 @@ async function runShortcutSuite() {
 		t("✗ stage-out-of-order: Merge before Ready is refused", (() => {
 			const built = record(null, { stage: "build", decision: "proceed", head: "a1", aw: AW_OK });
 			try {
-				record(built, { stage: "merge", decision: "hold", head: "a1", reason: "x" });
+				record(built, { stage: "merge", decision: "hold", head: "a1", reason: "x", kind: "needs-decision" });
 				return false;
 			} catch (e) {
 				return /ready has not been recorded done/.test(e.message);
 			}
+		})());
+
+		// hold-without-kind (new): a hold whose reason no script printed and that names no kind hides
+		// whether a machine, a person, or the user is waited on.
+		t("✗ hold-without-kind: a free-text hold with no kind, or an unlisted kind, is refused", (() => {
+			const built = record(null, { stage: "build", decision: "proceed", head: "a1b2c3d", aw: AW_OK });
+			const refused = (extra) => { try { record(built, { stage: "ready", decision: "hold", head: "a1b2c3d", ...extra }); return false; } catch (e) { return /hold kind|needs a kind/.test(e.message) && HOLD_KINDS.every((k) => e.message.includes(k)); } };
+			return refused({ reason: "waiting for a final look" }) && refused({ reason: "waiting for a final look", kind: "final-look" });
+		})());
+		t("✓ hold-without-kind: a script's own line, or a listed kind, records", (() => {
+			const built = record(null, { stage: "build", decision: "proceed", head: "a1b2c3d", aw: AW_OK });
+			return record(built, { stage: "ready", decision: "hold", head: "a1b2c3d", reason: "CI_WAIT: pending — l1 still running" }).stages.ready.kind === "waiting-ci"
+				&& record(built, { stage: "ready", decision: "hold", head: "a1b2c3d", reason: "the deploy secret expired", kind: "blocked-env" }).stages.ready.kind === "blocked-env";
+		})());
+
+		// third-run-of-the-same-hold (new): the same hold recorded twice on one head is not run again.
+		t("✗ third-run-of-the-same-hold: --next prints escalated, not the stage", (() => {
+			const built = record(null, { stage: "build", decision: "proceed", head: "a1b2c3d", aw: AW_OK });
+			const hold = (st) => record(st, { stage: "ready", decision: "hold", head: "a1b2c3d", reason: "review: Stop reason: cap-reached" });
+			return next(hold(built), "a1b2c3d") === "ready" && next(hold(hold(built)), "a1b2c3d") === "escalated";
+		})());
+		t("✓ third-run-of-the-same-hold: a new commit, or the user's --retry, returns the stage", (() => {
+			const built = record(null, { stage: "build", decision: "proceed", head: "a1b2c3d", aw: AW_OK });
+			const hold = (st) => record(st, { stage: "ready", decision: "hold", head: "a1b2c3d", reason: "review: Stop reason: cap-reached" });
+			return next(hold(hold(built)), "ffff000") === "ready" && next(hold(hold(built)), "a1b2c3d", { retry: true }) === "ready";
 		})());
 
 		// ready-no-proof-via-gate (new): the full merge gate, not just state.mjs's own evidence-file

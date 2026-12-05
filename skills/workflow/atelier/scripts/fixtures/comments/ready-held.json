@@ -12,7 +12,8 @@
       "decision": "hold",
       "at": "2026-11-25T13:20:00.000Z",
       "sha": "8e0b152270c509ca9634c6cd3363da87f98bd0ad",
-      "reason": "CI not run: draft — every required check skipped (4)"
+      "reason": "CI not run: draft — every required check skipped (4)",
+      "kind": "user-requested"
     }
   },
   "preflight": "PREFLIGHT: ok — 0 gaps",

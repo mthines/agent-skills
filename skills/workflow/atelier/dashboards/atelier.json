@@ -79,7 +79,7 @@
         "spec": {
           "display": {
             "name": "Merge rate",
-            "description": "Share of runs that ended merged."
+            "description": "Share of runs that ended merged. A run that stopped for the user's go (awaiting_go) is left out: the --merge run that follows is the one counted."
           },
           "plugin": {
             "kind": "StatChart",
@@ -97,7 +97,7 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "sum(increase({otel_metric_name=\"atelier.prs.merged\", service_name=\"atelier\", atelier_smoke=\"\"}[$__range] anchored)) / sum(increase({otel_metric_name=\"atelier.runs\", service_name=\"atelier\", atelier_smoke=\"\"}[$__range] anchored))"
+                    "query": "sum(increase({otel_metric_name=\"atelier.prs.merged\", service_name=\"atelier\", atelier_smoke=\"\"}[$__range] anchored)) / sum(increase({otel_metric_name=\"atelier.runs\", service_name=\"atelier\", atelier_smoke=\"\", atelier_run_outcome!=\"awaiting_go\"}[$__range] anchored))"
                   }
                 }
               }
@@ -141,7 +141,7 @@
         "spec": {
           "display": {
             "name": "Runs per day by outcome",
-            "description": "merged · held · refused · failed · stopped (preflight stop) · abandoned (session ended with no record)."
+            "description": "merged · held · refused · failed · stopped (preflight stop) · abandoned (session ended with no record) · awaiting_go (stopped before the merge for the user's go)."
           },
           "plugin": {
             "kind": "TimeSeriesChart",
@@ -629,7 +629,7 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "count by (atelier_stage_name, atelier_run_state) (topk by (atelier_run_id) (1, last_over_time({otel_metric_name=\"atelier.run.state\", service_name=\"atelier\", atelier_smoke=\"\"}[3d])) unless on (atelier_run_id) last_over_time({otel_metric_name=\"atelier.run.state\", service_name=\"atelier\", atelier_smoke=\"\", atelier_run_state=~\"merged|held|refused|failed|stopped|abandoned\"}[3d]))",
+                    "query": "count by (atelier_stage_name, atelier_run_state) (topk by (atelier_run_id) (1, last_over_time({otel_metric_name=\"atelier.run.state\", service_name=\"atelier\", atelier_smoke=\"\"}[3d])) unless on (atelier_run_id) last_over_time({otel_metric_name=\"atelier.run.state\", service_name=\"atelier\", atelier_smoke=\"\", atelier_run_state=~\"merged|held|refused|failed|stopped|abandoned|awaiting_go\"}[3d]))",
                     "seriesNameFormat": "{{atelier_stage_name}} · {{atelier_run_state}}"
                   }
                 }
@@ -662,7 +662,7 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "count by (atelier_work_ref, atelier_stage_name, atelier_run_state) (topk by (atelier_run_id) (1, last_over_time({otel_metric_name=\"atelier.run.state\", service_name=\"atelier\", atelier_smoke=\"\"}[3d])) unless on (atelier_run_id) last_over_time({otel_metric_name=\"atelier.run.state\", service_name=\"atelier\", atelier_smoke=\"\", atelier_run_state=~\"merged|held|refused|failed|stopped|abandoned\"}[3d]))",
+                    "query": "count by (atelier_work_ref, atelier_stage_name, atelier_run_state) (topk by (atelier_run_id) (1, last_over_time({otel_metric_name=\"atelier.run.state\", service_name=\"atelier\", atelier_smoke=\"\"}[3d])) unless on (atelier_run_id) last_over_time({otel_metric_name=\"atelier.run.state\", service_name=\"atelier\", atelier_smoke=\"\", atelier_run_state=~\"merged|held|refused|failed|stopped|abandoned|awaiting_go\"}[3d]))",
                     "seriesNameFormat": "{{atelier_work_ref}} · {{atelier_stage_name}} · {{atelier_run_state}}"
                   }
                 }
@@ -695,7 +695,7 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "count by (atelier_work_ref, atelier_run_state, atelier_stage_name, atelier_reason_bucket) (last_over_time({otel_metric_name=\"atelier.run.state\", service_name=\"atelier\", atelier_smoke=\"\", atelier_run_state=~\"merged|held|refused|failed|stopped|abandoned\"}[$__range]))",
+                    "query": "count by (atelier_work_ref, atelier_run_state, atelier_stage_name, atelier_reason_bucket) (last_over_time({otel_metric_name=\"atelier.run.state\", service_name=\"atelier\", atelier_smoke=\"\", atelier_run_state=~\"merged|held|refused|failed|stopped|abandoned|awaiting_go\"}[$__range]))",
                     "seriesNameFormat": "{{atelier_work_ref}} · {{atelier_run_state}} at {{atelier_stage_name}} · {{atelier_reason_bucket}}"
                   }
                 }

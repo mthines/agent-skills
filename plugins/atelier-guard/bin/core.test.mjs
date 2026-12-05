@@ -19,6 +19,7 @@ import {
 	buildContextLines,
 	classify,
 	driftDecision,
+	noteNextResult,
 	extractOutputText,
 	gateVerdict,
 	isAtelierPrompt,
@@ -29,6 +30,7 @@ import {
 	markerPath,
 	noteBashCall,
 	noteBashResult,
+	noteApprovalResult,
 	noteGateResult,
 	noteSkillCall,
 	prCreateDecision,
@@ -241,6 +243,31 @@ t("driftDecision: too little work yet, no premature nudge", driftDecision({ pr: 
 {
 	const d = driftDecision({ pr: U, toolCalls: DRIFT_MIN_TOOL_CALLS, recordedStages: [] });
 	t("driftDecision: a PR, real work, and zero recorded stages flags it, naming the PR and the fix", d && d.reason.includes(U) && /resume with \/atelier/i.test(d.reason), JSON.stringify(d));
+}
+{
+	const NEXT = 'node "$A/state.mjs" --next --head abc1234 --body-file state.md';
+	const base = { pr: U, toolCalls: 99, recordedStages: [] };
+	const esc = noteNextResult(base, NEXT, "escalated\n");
+	t("noteNextResult: --next printing escalated marks the session, and its stop is not drift", esc.escalatedAt === 99 && driftDecision(esc) === null && driftDecision({ ...esc, toolCalls: 99 + DRIFT_MIN_TOOL_CALLS - 1 }) === null);
+	const ranOn = driftDecision({ ...esc, toolCalls: 99 + DRIFT_MIN_TOOL_CALLS });
+	t("✗ real work after escalated with no record is drift again, and the block says a stage must not have run", ranOn && /printed escalated/.test(ranOn.reason) && ranOn.reason.includes(U), JSON.stringify(ranOn));
+	t("noteNextResult: --next naming a stage clears the mark, so a silent stop after it is drift again", noteNextResult(esc, NEXT, "ready\n").escalatedAt === null && driftDecision(noteNextResult(esc, NEXT, "ready\n")) !== null);
+	t("noteNextResult: the word in another command's output, or inside a longer line, marks nothing", noteNextResult(base, "cat state.md", "escalated\n").escalatedAt === undefined && noteNextResult(base, NEXT, "ready (not escalated)\n").escalatedAt === null);
+}
+{
+	const WAIT = `node "$T" wait review -- node approval-wait.mjs --pr ${U} --head abc1234`;
+	const ASK = `{"state":"ask"}\nAPPROVAL_WAIT: ask \u2014 the review decision is APPROVED; autonomy: ask (.agents/aw/merge.yml): waiting for your go\n`;
+	const OK = `{"state":"approved"}\nAPPROVAL_WAIT: approved \u2014 the review decision is APPROVED\n`;
+	const gatedU = { pr: U, gatePassedFor: U };
+	const asked = noteApprovalResult(gatedU, WAIT, ASK);
+	const merge = (marker, pr = U) => bashDecision({ command: `gh pr merge ${pr} --squash`, threads: CLEAR, marker });
+	t("noteApprovalResult: an ask result marks the PR the call named", asked.askPendingFor === U && asked.gatePassedFor === U);
+	t("bashDecision: after ask, a merge is denied even with a passed gate and clear threads, naming --merge as the go", /APPROVAL_WAIT: ask/.test(merge(asked)?.reason ?? "") && /--merge/.test(merge(asked).reason) && merge(asked).reason.includes(U));
+	t("\u2026 and a merge that names no PR is denied too, while a gated merge of another PR is not", bashDecision({ command: "gh pr merge --squash", threads: CLEAR, marker: asked }) !== null && merge({ ...asked, gatePassedFor: U2 }, U2) === null);
+	t("noteApprovalResult: approved for that PR clears the mark, and the merge is allowed", noteApprovalResult(asked, `${WAIT} --merge`, OK).askPendingFor === null && merge(noteApprovalResult(asked, `${WAIT} --merge`, OK)) === null);
+	t("noteApprovalResult: approved for another PR, or a manual, pending, or unreadable result, clears nothing", [noteApprovalResult(asked, `node approval-wait.mjs --pr ${U2}`, OK), noteApprovalResult(asked, WAIT, "APPROVAL_WAIT: manual \u2014 x\n"), noteApprovalResult(asked, WAIT, "APPROVAL_WAIT: pending \u2014 x\n"), noteApprovalResult(asked, WAIT, "")].every((m) => m.askPendingFor === U));
+	t("noteApprovalResult: the last APPROVAL_WAIT line decides, and the line in another command's output marks nothing", noteApprovalResult(gatedU, WAIT, `APPROVAL_WAIT: pending \u2014 x\n${ASK}`).askPendingFor === U && noteApprovalResult(gatedU, "cat run.log", ASK).askPendingFor === undefined && noteApprovalResult(gatedU, "node approval-wait.mjs --self-test", ASK).askPendingFor === undefined);
+	t("noteApprovalResult: a --pr the guard cannot read names the session's own PR, and a bare number is the same PR", noteApprovalResult(gatedU, 'node approval-wait.mjs --pr "$PR"', ASK).askPendingFor === U && noteApprovalResult({ ...asked, askPendingFor: "41" }, "node approval-wait.mjs --pr 41 --merge", OK).askPendingFor === null);
 }
 t("driftDecision: already blocked once, no second block", driftDecision({ pr: U, toolCalls: 99, recordedStages: [], driftBlocked: true }) === null);
 

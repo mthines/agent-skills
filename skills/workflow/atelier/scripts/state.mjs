@@ -8,8 +8,16 @@
 //                                                              upsert this right after the PR opens, before Build's checklist,
 //                                                              so the comment never goes up for the first time late (adherence
 //                                                              fix plan § 4)
-//   node state.mjs --next   --head <sha> [--body-file <f>]   prints the stage to run: build|ready|merge|stop
+//   node state.mjs --next   --head <sha> [--body-file <f>] [--retry]
+//                                                          prints the stage to run: build|ready|merge|stop, or `escalated`
+//                                                          when the same hold was recorded twice on --head (it does not run a
+//                                                          third time); --retry, the user's word only, returns the stage again
 //   node state.mjs --record --stage <s> --decision <d> --head <sha> [--reason <r>] [--pr <n>] [--body-file <f>]
+//                  [--kind <kind>]                         a `hold` names what it waits on (HOLD_KINDS; rules/state.md § Hold
+//                                                          kinds); a reason that is a script's own line decides the kind itself,
+//                                                          and any other hold without --kind is refused (exit 2)
+//                  --stage merge --decision ask            the gate and the approval passed and the repo or the run asked to
+//                                                          stop before the merge (approval-wait.mjs printed `APPROVAL_WAIT: ask`)
 //                  --stage deliver records Deliver's result for the comment only; --next never reads it
 //                  [--ci-file <f>] [--preflight <line>]    prints the re-rendered comment body; Ready `proceed`
 //                                                          needs --ci-file: prepare's ci-ran.mjs output, green at --head,
@@ -69,10 +77,10 @@ import { join } from "node:path";
 
 import { ENDINGS, STAGE_TITLE, altText, cardKey, outcomeOf, outcomes, verdict } from "./card.mjs";
 import { companionDecision, isMain, makeTester, parseArgs, parseDegraded, requiredCompanions } from "./lib.mjs";
-import { isNoCiEvidence, proofCheck, proofRequired, repoSurface, userVisible } from "./merge-gate.mjs";
+import { isNoCiEvidence, isSizeOnlyRefusal, proofCheck, proofRequired, repoSurface, userVisible } from "./merge-gate.mjs";
 import { repoHasCi, repoMatchesPr } from "./preflight.mjs";
 import { journalPath, markBuilt, provenance as journalProvenance, readJournal } from "./journal.mjs";
-import { markCheckpoint, markCompanions, markDecision, markNext, parseMemory, resolveRunDir } from "./telemetry.mjs";
+import { markCheckpoint, markCompanions, markDecision, markEscalated, markNext, parseMemory, resolveRunDir } from "./telemetry.mjs";
 
 export const MARKER = "<!-- atelier:v1 -->";
 const STATE_RE = /<!-- atelier:v1:state (\{.*?\}) -->/s;
@@ -81,8 +89,57 @@ export const STAGES = ["build", "ready", "merge"];
 export const RECORDABLE = [...STAGES, "deliver"];
 // The pre-rendered cards (render-cards.mjs). Pinned to main so an old comment keeps resolving.
 export const ASSET_BASE = "https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/assets";
-export const DECISIONS = ["proceed", "skipped", "refuse", "hold", "failed"];
+export const DECISIONS = ["proceed", "skipped", "refuse", "hold", "failed", "ask"];
 const DONE = new Set(["proceed", "skipped"]);
+
+// Every hold says what it waits on (rules/state.md § Hold kinds): one closed list for the record, the comment,
+// and telemetry, so "CI is still running" never reads like "a person has to decide".
+export const HOLD_KINDS = ["waiting-ci", "waiting-approval", "waiting-pipeline", "policy", "needs-review", "needs-decision", "blocked-env", "user-requested"];
+const KIND_INFO = {
+	"waiting-ci": { what: "CI is still running", then: "Nothing to fix. Re-run once CI has finished:" },
+	"waiting-approval": { what: "an approval check is still running", then: "Nothing to fix. Re-run once the approval check has finished:" },
+	"waiting-pipeline": { what: "a pipeline, a fix, or a rollout is still running", then: "Nothing to fix. Re-run once it has finished:" },
+	policy: { what: "a repo policy stops the run", then: "Wait until the policy lifts, or have its owner lift it, then re-run:" },
+	"needs-review": { what: "a person has to review", then: "Review it, then re-run:" },
+	"needs-decision": { what: "a person has to decide", then: "Decide, then re-run:" },
+	"blocked-env": { what: "the environment blocks the run", then: "Fix the environment, then re-run:" },
+	"user-requested": { what: "you asked for it", then: "When you are ready, re-run:" },
+};
+// A hold that waits on a machine, or on the user's own word, is expected to repeat; every other kind escalates.
+const NEVER_ESCALATES = new Set(["waiting-ci", "waiting-approval", "waiting-pipeline", "user-requested"]);
+/** How many times the same hold is recorded on one head before `--next` stops returning its stage. */
+export const ESCALATE_AT = 2;
+// A reason that is a script's own line, or one of the fixed prefixes the stage rules name, already says what the
+// run waits on, so the caller never has to pick the kind for it (and cannot pick a different one).
+const KIND_BY_REASON = [
+	[/^(?:CI_WAIT|CI): pending\b/, "waiting-ci"],
+	[/^CI not run: draft\b/, "user-requested"],
+	[/^(?:CI_WAIT: not-run|CI: not-run|CI not run)\b/, "blocked-env"],
+	[/^APPROVAL_WAIT: pending\b/, "waiting-approval"],
+	[/^APPROVAL_WAIT: manual\b/, "needs-review"],
+	[/^APPROVAL_WAIT: moved\b/, "needs-decision"],
+	[/^MERGE_GATE: refuse — CI pending\b/, "waiting-ci"],
+	[/^MERGE_GATE: refuse — CI not run\b/, "blocked-env"],
+	[/^MERGE_GATE: refuse\b/, "needs-decision"],
+	[/^(?:PIPELINE: none|no pipeline run for)\b/, "needs-decision"],
+	[/^revert needs a human\b/, "needs-decision"],
+	[/^PIPELINE: (?:pending|cancelled)\b/, "waiting-pipeline"],
+	[/^DEPLOY_STATUS: waiting\b/, "waiting-pipeline"],
+	// A rollout parked at a `hold_after` step waits for a person's approve or override, not for a machine.
+	[/^(?:VERIFY: hold — )?verifying — .*\bIN PROGRESS \(hold\)/, "needs-decision"],
+	[/^(?:VERIFY: hold — )?verifying\b/, "waiting-pipeline"],
+	[/^VERIFY: hold\b/, "needs-decision"],
+	[/^(?:fix|revert) PR \S/, "waiting-pipeline"],
+	[/^THREADS: open\b/, "needs-review"],
+	[/^review:/, "needs-review"],
+	[/^(?:COMPANIONS: hold — )?skipped:/, "needs-decision"],
+	[/^intake:/, "needs-decision"],
+	[/^proof: sign-in\b/, "blocked-env"],
+];
+export function holdKindFromReason(reason) {
+	const r = String(reason ?? "").trim();
+	return KIND_BY_REASON.find(([re]) => re.test(r))?.[1] ?? null;
+}
 
 export function parse(body) {
 	if (!body || !body.startsWith(MARKER)) return null;
@@ -136,8 +193,7 @@ export function proofEvidenceOk(entry, head) {
 
 // The first stage that has not completed. Ready counts as done only with green CI, clear threads, and a
 // complete (or not-required) verify report on the current head.
-export function next(state, head) {
-	if (!state) return "build";
+function firstOpen(state, head) {
 	const st = state.stages;
 	if (st.merge && DONE.has(st.merge.decision)) return "stop";
 	for (const stage of STAGES) {
@@ -148,6 +204,23 @@ export function next(state, head) {
 		if (stage === "ready" && !proofEvidenceOk(e, head)) return "ready";
 	}
 	return "stop";
+}
+
+// Has `stage`'s hold run out of tries on `head`? The same kind recorded ESCALATE_AT times on the same head, with
+// nothing in between that moved: running it again cannot end differently, so a person is the next step. A hold
+// written before kinds existed carries none and never escalates.
+export function escalated(state, stage, head) {
+	const e = state?.stages?.[stage];
+	if (!e || e.decision !== "hold" || !HOLD_KINDS.includes(e.kind) || NEVER_ESCALATES.has(e.kind)) return false;
+	return (e.repeat ?? 1) >= ESCALATE_AT && sameSha(e.sha, head);
+}
+
+// `escalated` instead of the stage when its hold ran out of tries on this head; `retry` is the user's own word
+// that the cause is gone (--retry), never the agent's.
+export function next(state, head, { retry = false } = {}) {
+	if (!state) return "build";
+	const stage = firstOpen(state, head);
+	return !retry && escalated(state, stage, head) ? "escalated" : stage;
 }
 
 // Build `proceed` is proof that `aw` ran, never a hand-authored record of work done directly: aw's own
@@ -188,7 +261,7 @@ export function isAwHandback(text, pr = null) {
 	return { ok: true, reason: null };
 }
 
-export function record(state, { stage, decision, head, reason = "", pr = null, ci = null, threads = null, proof = null, preflight = null, noCi = false, backfill = false, aw = null, provenance = null, at = new Date().toISOString() }) {
+export function record(state, { stage, decision, head, reason = "", pr = null, ci = null, threads = null, proof = null, preflight = null, noCi = false, backfill = false, aw = null, provenance = null, kind = null, at = new Date().toISOString() }) {
 	if (!RECORDABLE.includes(stage)) throw new Error(`unknown stage ${stage} (want ${RECORDABLE.join("|")})`);
 	if (!DECISIONS.includes(decision)) throw new Error(`unknown decision ${decision} (want ${DECISIONS.join("|")})`);
 	// Every recorded pair has a pre-rendered card (card.mjs ENDINGS); any other would link a missing image.
@@ -224,10 +297,23 @@ export function record(state, { stage, decision, head, reason = "", pr = null, c
 			throw new Error(`Build proceed needs aw's own hand-back (--aw-file <path to its "${AW_HANDBACK_MARKER}" block>) for this exact PR: ${handback.reason}. Build delegates to Skill("aw", …) and records what aw returned, never a summary of work done directly. Implemented this by hand? Re-run it through aw, or if that is truly impossible, record Build failed or hold with the reason, never proceed.`);
 		}
 	}
+	// A hold names what it waits on, from the closed list: the reason's own script line decides it, else --kind.
+	let holdKind = null;
+	if (decision === "hold") {
+		const inferred = holdKindFromReason(reason);
+		const list = HOLD_KINDS.map((k) => `${k} (${KIND_INFO[k].what})`).join(", ");
+		if (kind && !HOLD_KINDS.includes(kind)) throw new Error(`unknown hold kind "${kind}": a hold names one of ${list}`);
+		if (kind && inferred && kind !== inferred) throw new Error(`hold kind "${kind}" contradicts the reason, which is a ${inferred} hold ("${String(reason).slice(0, 60)}"): drop --kind, or correct the reason. The kinds: ${list}`);
+		holdKind = kind || inferred;
+		if (!holdKind) throw new Error(`a hold needs a kind (--kind <kind>): the reason is not a script's own line, so say what the run waits on, one of ${list}. Nothing fits? Then the stage did not hold: record failed (it needs a fix) or refuse (the gate said no).`);
+	} else if (kind) throw new Error(`--kind is for a hold; ${decision} takes none`);
+	// The same hold again on the same head: counted, so `--next` can stop a third run (escalated()).
+	const prior = state?.stages?.[stage];
+	const repeat = holdKind && prior?.decision === "hold" && prior.kind === holdKind && sameSha(prior.sha, head) ? (prior.repeat ?? 1) + 1 : 1;
 	const s = state ? structuredClone(state) : { v: 1, pr: null, stages: {} };
 	if (pr) s.pr = pr;
 	if (preflight) s.preflight = preflight;
-	const entry = { decision, at, sha: head || null, reason, ...(backfill ? { backfilled: true } : {}) };
+	const entry = { decision, at, sha: head || null, reason, ...(holdKind ? { kind: holdKind } : {}), ...(repeat > 1 ? { repeat } : {}), ...(backfill ? { backfilled: true } : {}) };
 	if (ci) entry.ci = { state: ci.state, ran: ci.ran, head: ci.head, basis: ci.basis, ran_checks: (ci.ran_checks || []).slice(0, 5), reason: ci.reason, ...(noCi && isNoCiEvidence(ci) ? { no_ci: true } : {}) };
 	if (threads) entry.threads = { state: threads.state, head: threads.head, count: threads.count ?? 0, reason: threads.reason };
 	if (proof) entry.proof = { state: proof.required === false ? "not_required" : proof.problems?.length ? "incomplete" : "complete", head: proof.head ?? head ?? null, problems: (proof.problems || []).slice(0, 5) };
@@ -251,6 +337,8 @@ export function record(state, { stage, decision, head, reason = "", pr = null, c
 		throw new Error(`Ready proceed needs the PR's verify report complete at ${String(head || "?").slice(0, 7)}: run /aw-verify (run preview|checks <pr>) until \`verify-comment.mjs --pr <pr> --check --proven\` prints "report complete", then record again; got ${got}`);
 	}
 	s.stages[stage] = entry;
+	// An earlier stage recorded again means something moved since a later stage held: that hold's count starts over.
+	for (const later of RECORDABLE.slice(RECORDABLE.indexOf(stage) + 1)) if (s.stages[later]?.decision === "hold") s.stages[later].repeat = 0;
 	s.stage = stage;
 	s.refusal = decision === "refuse" ? reason : null;
 	return s;
@@ -275,8 +363,8 @@ export function clearHumanVerified(state) {
 	return s;
 }
 
-const ICON = { proceed: "✅", skipped: "⏭️", hold: "⏸️", failed: "❌", refuse: "⛔" };
-const WORD = { proceed: "done", skipped: "skipped", hold: "held", failed: "failed", refuse: "refused" };
+const ICON = { proceed: "✅", skipped: "⏭️", hold: "⏸️", failed: "❌", refuse: "⛔", ask: "✋" };
+const WORD = { proceed: "done", skipped: "skipped", hold: "held", failed: "failed", refuse: "refused", ask: "waiting for your go" };
 const STOPPED = new Set(["hold", "failed", "refuse"]);
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const oneLine = (x) => String(x ?? "").replace(/\s*\n\s*/g, " ").trim();
@@ -315,26 +403,59 @@ const rerun = ({ pr }) => {
 	if (/^https:\/\//.test(ref)) return `/atelier ${ref}`;
 	return `/atelier ${ref ? `#${ref.replace(/^#/, "")}` : "<this PR>"}`;
 };
-const command = (state) => ["```text", rerun(state), "```"];
+const command = (state, flag = "") => ["```text", `${rerun(state)}${flag ? ` ${flag}` : ""}`, "```"];
+
+// What already passed on the head the run stopped at, read off Verify's own evidence, so a reader sees at once
+// whether the stop is about the change working or about something else. Evidence for another head is not named.
+function passedLine(state, e) {
+	const r = state.stages.ready;
+	if (!["ready", "merge"].includes(state.stage) || !e?.sha || !r) return null;
+	const here = (h) => sameSha(h, e.sha);
+	// A check the repo does not have (no CI, no proof set up) is never named as passed, and never counts as open.
+	const ci = r.ci && here(r.ci.head) ? (r.ci.no_ci === true ? "none" : r.ci.state === "green" && r.ci.ran === true ? "passed" : "open") : "open";
+	const threads = r.threads?.state === "clear" && here(r.threads.head) ? "passed" : "open";
+	const proof = r.proof?.state === "not_required" ? "none" : r.proof?.state === "complete" && here(r.proof.head) ? "passed" : "open";
+	const passed = [ci === "passed" && "CI", threads === "passed" && "review threads", proof === "passed" && "proof"].filter(Boolean);
+	if (!passed.length) return null;
+	// A policy hold, or the gate refusing on a size limit alone, with nothing else open: the change is shown to work.
+	const policy = (e.decision === "hold" && e.kind === "policy") || (e.decision === "refuse" && isSizeOnlyRefusal(e.reason));
+	const only = policy && ![ci, threads, proof].includes("open") ? " Only a policy threshold is open." : "";
+	return `Passed at \`${e.sha.slice(0, 7)}\`: ${passed.join(", ")}.${only}`;
+}
 
 // The block under the card, only when a human must act: one GitHub alert whose type is the stop,
 // a bold line saying what to do, one problem per line, and the re-run command on its own line.
 // A run that is moving on or done shows no box: the card already says so, and Run details holds the rest.
 function actionBlock(state) {
 	const e = state.stages[state.stage];
-	if (!e || !STOPPED.has(e.decision)) return null;
+	if (!e) return null;
+	const quote = (alert, body) => [`> [!${alert}]`, ...body.map((l) => (l ? `> ${l}` : ">"))].join("\n");
+	const passed = passedLine(state, e);
+	// Not a stop: the gate and the approval passed, and the repo or the run asked for a person's go before the merge.
+	if (e.decision === "ask") return quote("NOTE", ["**Ready to merge, waiting for your go.**", "", `${passed ? `${passed} ` : ""}The merge gate passed.`, "", "To merge:", "", ...command(state, "--merge")]);
+	if (!STOPPED.has(e.decision)) return null;
 	const head = `${title(state.stage)} ${STOP_WORD[e.decision]}`;
 	const list = problems(e.reason || state.refusal);
+	const info = e.decision === "hold" ? KIND_INFO[e.kind] : null;
+	// `--next` walks Build, Ready, and Merge only, so a Deliver hold never escalates and never says it did.
+	const esc = STAGES.includes(state.stage) && escalated(state, state.stage, e.sha);
+	const context = [
+		info && `\`${e.kind}\` hold: ${info.what}.`,
+		passed,
+		esc && `Held ${e.repeat} times on \`${e.sha.slice(0, 7)}\`, so atelier will not run this stage again by itself.`,
+	].filter(Boolean).join(" ");
+	const then = esc ? "Push a fix (a new commit resumes the run), or, once the cause is gone, re-run with `--retry`:" : info?.then ?? "Then re-run:";
+	const cmd = command(state, esc ? "--retry" : "");
 	const body = list.length > 1
-		? [`**${head}: fix ${list.length} things, then re-run.**`, "", ...list.map((p, i) => `${i + 1}. ${p}`), "", ...command(state)]
-		: [`**${head}${list.length ? `: ${list[0].slice(0, -1)}` : ""}.**`, "", "Then re-run:", "", ...command(state)];
-	return [`> [!${ALERT[e.decision]}]`, ...body.map((l) => (l ? `> ${l}` : ">"))].join("\n");
+		? [`**${head}: ${info ? `${list.length} things are open.` : `fix ${list.length} things, then re-run.`}**`, "", ...list.map((p, i) => `${i + 1}. ${p}`), "", ...(context ? [context, ""] : []), ...(info || esc ? [then, ""] : []), ...cmd]
+		: [`**${head}${list.length ? `: ${list[0].slice(0, -1)}` : ""}.**`, "", ...(context ? [context, ""] : []), then, "", ...cmd];
+	return quote(ALERT[e.decision], body);
 }
 
 // One line for Run details on a run that is not stopped: what happens next, or that it is done.
 function statusLine(state) {
 	const e = state.stages[state.stage];
-	if (e && STOPPED.has(e.decision)) return null;
+	if (e && (STOPPED.has(e.decision) || e.decision === "ask")) return null;
 	const d = state.stages.deliver;
 	if (d) return d.decision === "skipped"
 		? `**Done:** merged; Deliver skipped${d.reason ? ` (${cell(d.reason)})` : ""}.`
@@ -358,7 +479,7 @@ export function render(state, { assetBase = ASSET_BASE } = {}) {
 	const rows = RECORDABLE.map((stage) => {
 		const e = state.stages[stage];
 		if (!e) return `| ⚪ | ${title(stage)} | not reached | | | |`;
-		return `| ${ICON[e.decision]} | ${title(stage)} | ${WORD[e.decision]} | ${e.sha ? `\`${e.sha.slice(0, 7)}\`` : ""} | ${when(e.at)} | ${e.backfilled ? "_reconstructed after the fact_ · " : ""}${cell(e.reason)} |`;
+		return `| ${ICON[e.decision]} | ${title(stage)} | ${WORD[e.decision]}${e.kind ? ` · \`${cell(e.kind)}\`` : ""}${e.repeat > 1 ? ` ×${e.repeat}` : ""} | ${e.sha ? `\`${e.sha.slice(0, 7)}\`` : ""} | ${when(e.at)} | ${e.backfilled ? "_reconstructed after the fact_ · " : ""}${cell(e.reason)} |`;
 	});
 	const ci = state.stages.ready?.ci;
 	const ciLine = ci && `**CI at \`${String(ci.head || "").slice(0, 7)}\`:** ${ci.state === "green" ? "🟢" : ci.no_ci ? "⚪ no CI in this repo —" : "🔴"} ${cell(ci.reason)}${ci.ran_checks?.length ? ` (${ci.ran_checks.map((c) => `\`${cell(c)}\``).join(", ")})` : ""}`;
@@ -542,11 +663,11 @@ function selfTest() {
 	// § 4: a stage can't be recorded before the one before it is done on this very comment — not from the
 	// run's own memory of having run it, only from what the comment already shows (adherence fix plan).
 	t("✗ Ready cannot be recorded on a comment with no Build entry yet", (() => { try { record(null, { stage: "ready", decision: "hold", head: "a1" }); return false; } catch (e) { return /build has not been recorded done/.test(e.message); } })());
-	t("✗ Ready cannot be recorded while Build is only hold (not done)", (() => { const s = record(null, { stage: "build", decision: "hold", head: "a1", reason: "x" }); try { record(s, { stage: "ready", decision: "hold", head: "a1" }); return false; } catch (e) { return /build has not been recorded done/.test(e.message); } })());
-	t("✓ Ready records once Build is proceed", (() => { const s = record(null, { stage: "build", decision: "proceed", head: "a1", aw: AW_OK }); return record(s, { stage: "ready", decision: "hold", head: "a1", reason: "x" }).stages.ready.decision === "hold"; })());
-	t("✓ Ready records once Build is skipped (existing PR)", (() => { const s = record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR" }); return record(s, { stage: "ready", decision: "hold", head: "a1", reason: "x" }).stages.ready.decision === "hold"; })());
+	t("✗ Ready cannot be recorded while Build is only hold (not done)", (() => { const s = record(null, { stage: "build", decision: "hold", head: "a1", reason: "x", kind: "needs-decision" }); try { record(s, { stage: "ready", decision: "hold", head: "a1" }); return false; } catch (e) { return /build has not been recorded done/.test(e.message); } })());
+	t("✓ Ready records once Build is proceed", (() => { const s = record(null, { stage: "build", decision: "proceed", head: "a1", aw: AW_OK }); return record(s, { stage: "ready", decision: "hold", head: "a1", reason: "x", kind: "needs-decision" }).stages.ready.decision === "hold"; })());
+	t("✓ Ready records once Build is skipped (existing PR)", (() => { const s = record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR" }); return record(s, { stage: "ready", decision: "hold", head: "a1", reason: "x", kind: "needs-decision" }).stages.ready.decision === "hold"; })());
 	t("✗ Merge cannot be recorded before Ready is done", (() => { const s = record(null, { stage: "build", decision: "proceed", head: "a1", aw: AW_OK }); try { record(s, { stage: "merge", decision: "hold", head: "a1" }); return false; } catch (e) { return /ready has not been recorded done/.test(e.message); } })());
-	t("✓ --backfill is exempt from the ordering check (it exists for exactly this gap)", (() => record(null, { stage: "ready", decision: "hold", head: "a1", reason: "reconstructed", backfill: true }).stages.ready.decision === "hold")());
+	t("✓ --backfill is exempt from the ordering check (it exists for exactly this gap)", (() => record(null, { stage: "ready", decision: "hold", head: "a1", reason: "reconstructed", kind: "needs-decision", backfill: true }).stages.ready.decision === "hold")());
 	// § 3: the "existing PR" skip loophole — a PR this very run built (or that was created after the run
 	// started) cannot honestly be recorded as having pre-existed it.
 	t("✗ Build skipped \"existing PR\" is refused when this run's journal says it built this exact PR", (() => { try { record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance: "BUILT_BY_THIS_RUN" }); return false; } catch (e) { return /this run's own journal shows it built this exact PR/.test(e.message); } })());
@@ -599,7 +720,7 @@ function selfTest() {
 	t("✗ Ready proceed with green CI and no threads evidence is refused", /needs THREADS: clear/.test(threadsErr({})) && /no --threads-file/.test(threadsErr({})), threadsErr({}));
 	t("✗ Ready proceed with open threads is refused, naming them and the fix", /THREADS: open at a1 — 1 unresolved/.test(threadsErr({ threads: openTh("a1") })) && /implement-suggestion --resolve-all/.test(threadsErr({ threads: openTh("a1") })));
 	t("✗ Ready proceed with clear threads from another head is refused", /needs THREADS: clear/.test(threadsErr({ threads: clear("z9") })));
-	t("✓ Ready hold with open threads records, so the run can stop and say Needs you:", record(s, { stage: "ready", decision: "hold", head: "a1", reason: "1 thread needs a human", ci: green("a1"), threads: openTh("a1") }).stages.ready.threads.state === "open");
+	t("✓ Ready hold with open threads records, so the run can stop and say Needs you:", record(s, { stage: "ready", decision: "hold", head: "a1", reason: "1 thread needs a human", kind: "needs-review", ci: green("a1"), threads: openTh("a1") }).stages.ready.threads.state === "open");
 	s = record(s, { stage: "ready", decision: "proceed", head: "a1", ci: green("a1"), threads: clear("a1"), proof: { required: false } });
 	t("the threads evidence round-trips and shows in Run details", parse(render(s)).stages.ready.threads.state === "clear" && render(s).includes("**Review threads at `a1`:** 🟢"));
 	t("the proof evidence round-trips and shows in Run details, not just gates --next", parse(render(s)).stages.ready.proof.state === "not_required" && render(s).includes("**Proof at `a1`:** ⚪ not required"));
@@ -625,7 +746,7 @@ function selfTest() {
 	tampered.stages.ready.ci.head = "b2";
 	t("evidence from a head other than the entry's re-runs ready", next(tampered, "b2") === "ready");
 	const heldBody = render(record(s, { stage: "ready", decision: "hold", head: "a1", reason: "CI not run: draft" }));
-	t("a hold is an amber alert naming its one problem", heldBody.includes("> [!WARNING]\n> **Verify held: CI not run: draft.**") && heldBody.includes("> Then re-run:"));
+	t("a hold is an amber alert naming its one problem", heldBody.includes("> [!WARNING]\n> **Verify held: CI not run: draft.**") && heldBody.includes("> `user-requested` hold: you asked for it.") && heldBody.includes("> When you are ready, re-run:"));
 	const twoBody = render(record({ ...s, pr: "https://github.com/a/b/pull/7" }, { stage: "ready", decision: "failed", head: "a1", reason: "merge gate could not run: GraphQL 403; review-loop cap-reached, last fixes unreviewed" }));
 	t("a failure with two problems is a red alert with a count and one problem per line", twoBody.includes("> [!CAUTION]\n> **Verify failed: fix 2 things, then re-run.**") && twoBody.includes("> 1. merge gate could not run: GraphQL 403.\n> 2. review-loop cap-reached, last fixes unreviewed."));
 	t("the re-run command is its own fenced line with the PR's URL", twoBody.includes("> ```text\n> /atelier https://github.com/a/b/pull/7\n> ```") && !twoBody.includes("<this PR>"));
@@ -670,7 +791,7 @@ function selfTest() {
 	t("a bare number falls back to cwd origin", repoSlug("41", origin) === "other/checkout" && repoSlug("#41", origin) === "other/checkout");
 	t("an https origin parses too", repoSlug(41, () => "https://github.com/a/b.git\n") === "a/b");
 	const p = record(null, { stage: "build", decision: "proceed", head: "a1", preflight: "PREFLIGHT: limited — 1 gap (flag-provider)", aw: AW_OK });
-	const pBody = render(record(p, { stage: "ready", decision: "hold", head: "a1", reason: "x" }));
+	const pBody = render(record(p, { stage: "ready", decision: "hold", head: "a1", reason: "x", kind: "needs-decision" }));
 	t("a limited preflight shows only in Run details and survives later records", !pBody.split("<details>")[0].includes("preflight") && pBody.includes("**Preflight:** `limited — 1 gap (flag-provider)`"));
 	t("a state without preflight renders no preflight line", !render(s).includes("Preflight:"));
 	// Companions: what aw's `Degraded:` line says did not run.
@@ -724,6 +845,77 @@ function selfTest() {
 	const withStages = record(null, { stage: "build", decision: "proceed", head: "a1", aw: AW_OK });
 	const hvOnStages = recordHumanVerified(withStages, { by: "Mads", head: "a1" });
 	t("recordHumanVerified preserves the stage machine already recorded on the PR", hvOnStages.stages.build.decision === "proceed" && next(hvOnStages, "a1") === "ready" && hvOnStages.human_verified.by === "Mads");
+	// Hold kinds (rules/state.md § Hold kinds): every hold says what it waits on, from one closed list.
+	const built1 = record(null, { stage: "build", decision: "proceed", head: "a1b2c3d", aw: AW_OK });
+	const holdAt = (st, extra) => record(st, { stage: "ready", decision: "hold", head: "a1b2c3d", ...extra });
+	t("✗ a hold with no kind and a free-text reason is refused, naming every kind", throws(() => holdAt(built1, { reason: "something looked odd" })) && (() => { try { holdAt(built1, { reason: "something looked odd" }); return false; } catch (e) { return HOLD_KINDS.every((k) => e.message.includes(k)); } })());
+	t("✗ a hold with a kind outside the list is refused", (() => { try { holdAt(built1, { reason: "x", kind: "vibes" }); return false; } catch (e) { return /unknown hold kind "vibes"/.test(e.message); } })());
+	t("✓ a listed kind is stored on the entry", holdAt(built1, { reason: "the size limit", kind: "policy" }).stages.ready.kind === "policy");
+	t("✗ --kind on a decision that is not a hold is refused", throws(() => record(built1, { stage: "ready", decision: "failed", head: "a1b2c3d", reason: "CI red", kind: "policy" })));
+	const KIND_OF = {
+		"CI_WAIT: pending — l1 still running": "waiting-ci", "CI not run: draft — every required check skipped (4)": "user-requested", "CI not run: no checks started after undraft": "blocked-env",
+		"APPROVAL_WAIT: pending — policy-bot is still running": "waiting-approval", "APPROVAL_WAIT: manual — changes were requested: a person has to review": "needs-review",
+		"PIPELINE: cancelled — run 12 was cancelled": "waiting-pipeline", "PIPELINE: pending — run 12": "waiting-pipeline", "verifying — step 2 of 4": "waiting-pipeline", "VERIFY: hold — verifying — step 2 of 4": "waiting-pipeline",
+		"VERIFY: hold — INCONCLUSIVE: too little traffic": "needs-decision", "VERIFY: hold — verifying — deployment-verify IN PROGRESS (hold) — step 10%: HOLD": "needs-decision", "verifying — deployment-verify IN PROGRESS (step) — step 50%": "waiting-pipeline", "fix PR https://github.com/acme/web/pull/42": "waiting-pipeline", "revert PR https://github.com/acme/web/pull/43": "waiting-pipeline",
+		"THREADS: open — 2 unresolved at 5c786a5": "needs-review", "review: Stop reason: cap-reached": "needs-review", "skipped: review-loop": "needs-decision", "intake: door unclear": "needs-decision", "proof: sign-in — LOGIN: no-hook": "blocked-env",
+		"APPROVAL_WAIT: moved — head moved: expected abc1234, PR is at def5678": "needs-decision", "MERGE_GATE: refuse — CI pending at abc1234: 1 check still running": "waiting-ci",
+		"MERGE_GATE: refuse — CI not run at abc1234: every required check skipped (4)": "blocked-env", "no pipeline run for abc1234": "needs-decision", "MERGE_GATE: refuse — user-visible diff, a flag is required: src/app/page.tsx": "needs-decision", "COMPANIONS: hold — skipped: review-loop": "needs-decision", "revert needs a human (policies.rollback: ask)": "needs-decision",
+	};
+	t("a reason that is a script's own line decides the kind, with no --kind", Object.entries(KIND_OF).every(([reason, kind]) => holdKindFromReason(reason) === kind), Object.entries(KIND_OF).filter(([reason, kind]) => holdKindFromReason(reason) !== kind).map(([r]) => r).join(" | "));
+	t("every inferred kind is a listed kind, and free text infers none", Object.values(KIND_OF).every((k) => HOLD_KINDS.includes(k)) && holdKindFromReason("waiting for Mads") === null && holdKindFromReason("") === null);
+	t("✗ a --kind that contradicts the reason's own line is refused; the matching one is accepted", throws(() => holdAt(built1, { reason: "CI_WAIT: pending — l1 still running", kind: "policy" })) && holdAt(built1, { reason: "CI_WAIT: pending — l1 still running", kind: "waiting-ci" }).stages.ready.kind === "waiting-ci");
+	const legacyHold = { v: 1, pr: null, stage: "ready", refusal: null, stages: { build: { decision: "proceed", at: "2026-01-01T00:00:00Z", sha: "a1b2c3d", reason: "" }, ready: { decision: "hold", at: "2026-01-01T00:10:00Z", sha: "a1b2c3d", reason: "waiting for a look" } } };
+	t("a hold written before kinds existed still parses, renders with no kind, and resumes at its stage", JSON.stringify(parse(render(legacyHold))) === JSON.stringify(legacyHold) && !/hold:|undefined/.test(render(legacyHold)) && render(legacyHold).includes("> Then re-run:") && next(legacyHold, "a1b2c3d") === "ready");
+	// Escalation: the same hold twice on one head does not run a third time.
+	const once = holdAt(built1, { reason: "review: Stop reason: cap-reached" });
+	const twice = holdAt(once, { reason: "review: Stop reason: cap-reached" });
+	t("the first hold of a kind carries no repeat and its stage runs again", once.stages.ready.repeat === undefined && next(once, "a1b2c3d") === "ready" && !escalated(once, "ready", "a1b2c3d"));
+	t("✗ the same hold twice on one head: --next prints escalated, not the stage", twice.stages.ready.repeat === 2 && next(twice, "a1b2c3d") === "escalated");
+	t("a new head, or the user's --retry, returns the stage again", next(twice, "ffff000") === "ready" && next(twice, "a1b2c3d", { retry: true }) === "ready");
+	t("a third record after --retry stays escalated", next(holdAt(twice, { reason: "review: Stop reason: cap-reached" }), "a1b2c3d") === "escalated");
+	t("a hold of another kind, or on another head, starts the count again", holdAt(once, { reason: "the size limit", kind: "policy" }).stages.ready.repeat === undefined && record(once, { stage: "ready", decision: "hold", head: "ffff000", reason: "review: Stop reason: cap-reached" }).stages.ready.repeat === undefined);
+	t("the count compares the kind and the head, never the reason's wording", holdAt(holdAt(built1, { reason: "intake: door unclear" }), { reason: "intake: no ticket named" }).stages.ready.repeat === 2);
+	t("a failed in between starts the count again", holdAt(record(once, { stage: "ready", decision: "failed", head: "a1b2c3d", reason: "CI: red" }), { reason: "review: Stop reason: cap-reached" }).stages.ready.repeat === undefined);
+	const waits = (extra) => [1, 2, 3].reduce((st) => holdAt(st, extra), built1);
+	t("a hold that waits on a machine, or on the user's own word, never escalates", next(waits({ reason: "CI_WAIT: pending — l1 still running" }), "a1b2c3d") === "ready" && next(waits({ reason: "wait until Monday", kind: "user-requested" }), "a1b2c3d") === "ready" && waits({ reason: "wait until Monday", kind: "user-requested" }).stages.ready.repeat === 3);
+	const escBody = render(twice);
+	t("an escalated comment says so, shows the repeat in Run details, and offers --retry", /Held 2 times on `a1b2c3d`, so atelier will not run this stage again by itself\./.test(escBody) && /> \/atelier <this PR> --retry/.test(escBody) && escBody.includes("held · `needs-review` ×2"), escBody);
+	const deliverTwice = [1, 2].reduce((st) => record(st, { stage: "deliver", decision: "hold", head: "a1b2c3d", reason: "VERIFY: hold — INCONCLUSIVE: too little traffic" }), { v: 1, pr: null, stage: "merge", refusal: null, stages: { merge: { decision: "proceed", at: "2026-01-01T00:20:00Z", sha: "a1b2c3d", reason: "" } } });
+	t("a Deliver hold recorded twice shows its count but claims no escalation, and --next still says stop", deliverTwice.stages.deliver.repeat === 2 && next(deliverTwice, "a1b2c3d") === "stop" && !/will not run this stage again|--retry/.test(render(deliverTwice)) && render(deliverTwice).includes("> Decide, then re-run:"), render(deliverTwice));
+	t("a first hold names its kind and what to do, with the plain re-run command", /`needs-review` hold: a person has to review\./.test(render(once)) && render(once).includes("> Review it, then re-run:") && !/--retry/.test(render(once)));
+	t("--kind and repeat round-trip through the comment", parse(render(twice)).stages.ready.kind === "needs-review" && parse(render(twice)).stages.ready.repeat === 2);
+	// What already passed, and the ask state: Merge can end waiting for the user's go.
+	const full7 = "a1b2c3d";
+	const verifiedState = { v: 1, pr: "https://github.com/acme/web/pull/41", stage: "ready", refusal: null, stages: { build: { decision: "proceed", at: "2026-01-01T00:00:00Z", sha: full7, reason: "" }, ready: { decision: "proceed", at: "2026-01-01T00:10:00Z", sha: full7, reason: "", ci: green(full7), threads: clear(full7), proof: { state: "complete", head: full7, problems: [] } } } };
+	const mergeTwice = [1, 2].reduce((st) => record(st, { stage: "merge", decision: "hold", head: full7, reason: "APPROVAL_WAIT: manual — changes were requested: a person has to review" }), verifiedState);
+	const readyAgain = record(mergeTwice, { stage: "ready", decision: "failed", head: full7, reason: "CI: red" });
+	t("✗ a Merge hold recorded twice escalates; Ready recorded again on that head starts its count over", next(mergeTwice, full7) === "escalated" && readyAgain.stages.merge.repeat === 0 && readyAgain.stages.merge.kind === "needs-review" && next(readyAgain, full7) === "ready" && !escalated(readyAgain, "merge", full7));
+	const mergeOnceMore = record(record(readyAgain, { stage: "ready", decision: "proceed", head: full7, reason: "", ci: green(full7), threads: clear(full7), proof: { required: true, head: full7, problems: [] } }), { stage: "merge", decision: "hold", head: full7, reason: "APPROVAL_WAIT: manual — changes were requested: a person has to review" });
+	t("the first Merge hold after that reset counts as one, so Merge runs again before it escalates", mergeOnceMore.stages.merge.repeat === undefined && next(mergeOnceMore, full7) === "merge" && !/×|Held \d+ times/.test(render(mergeOnceMore)), JSON.stringify(mergeOnceMore.stages.merge));
+	const policyHold = render(record(verifiedState, { stage: "merge", decision: "hold", head: full7, reason: "a flag is required: 180 changed UI lines, over the limit of 150", kind: "policy" }));
+	const sizeRefusal = (reason) => render(record(verifiedState, { stage: "merge", decision: "refuse", head: full7, reason }));
+	t("the gate refusing on a size limit alone after a clean Verify says only a policy threshold is open", sizeRefusal("MERGE_GATE: refuse — user-visible diff, a flag is required: 180 changed UI lines, over the limit of 150").includes("Passed at `a1b2c3d`: CI, review threads, proof. Only a policy threshold is open."));
+	t("✗ a refusal for a missing flag contract, or a size line beside a new route, does not say so", ["user-visible diff without a flag contract in the PR body", "user-visible diff, a flag is required: new route src/app/x/page.tsx; 180 changed UI lines, over the limit of 150"].every((r) => sizeRefusal(r).includes("Passed at `a1b2c3d`: CI, review threads, proof.") && !sizeRefusal(r).includes("Only a policy threshold")));
+	const bare = structuredClone(verifiedState);
+	bare.stages.ready.ci = { state: "none", ran: false, head: full7, basis: "none", ran_checks: [], reason: "no checks reported", no_ci: true };
+	bare.stages.ready.proof = { state: "not_required", head: full7, problems: [] };
+	const barePolicy = render(record(bare, { stage: "merge", decision: "hold", head: full7, reason: "merge freeze until Monday", kind: "policy" }));
+	t("a repo with no CI and no proof set up names neither as passed, and a policy hold there still says only the policy is open", barePolicy.includes("Passed at `a1b2c3d`: review threads. Only a policy threshold is open.") && !/Passed at[^\n]*(?:CI|proof)/.test(barePolicy), barePolicy);
+	t("a policy hold after a clean Verify names the three passed checks and says only a policy threshold is open", policyHold.includes("Passed at `a1b2c3d`: CI, review threads, proof. Only a policy threshold is open."), policyHold);
+	const refusedBody = render(record(verifiedState, { stage: "merge", decision: "refuse", head: full7, reason: "MERGE_GATE: refuse — no contract" }));
+	t("a refused merge names what passed too, without the policy sentence", refusedBody.includes("> Passed at `a1b2c3d`: CI, review threads, proof.") && !/Only a policy/.test(refusedBody));
+	const otherHead = structuredClone(verifiedState);
+	otherHead.stages.ready.ci.head = "ffff000";
+	otherHead.stages.ready.proof.state = "incomplete";
+	t("✗ evidence for another head, or an incomplete proof, is not named as passed", render(record(otherHead, { stage: "merge", decision: "hold", head: full7, reason: "x", kind: "policy" })).includes("Passed at `a1b2c3d`: review threads.") && !/Only a policy/.test(render(record(otherHead, { stage: "merge", decision: "hold", head: full7, reason: "x", kind: "policy" }))));
+	t("a stop with no Verify evidence names nothing as passed", !/Passed at/.test(render(once)));
+	const askReason = "APPROVAL_WAIT: ask — the review decision is APPROVED; autonomy: ask (.agents/aw/merge.yml): waiting for your go";
+	const asked = record(verifiedState, { stage: "merge", decision: "ask", head: full7, reason: askReason });
+	const askBody = render(asked);
+	t("Merge ask records, keeps merge as the next stage, and is not a refusal", asked.stages.merge.decision === "ask" && next(asked, full7) === "merge" && asked.refusal === null);
+	t("the ask comment is a note with its own card and the --merge command, never a warning", askBody.includes("> [!NOTE]\n> **Ready to merge, waiting for your go.**") && askBody.includes("cards/done-done-ask-pending-light.png") && askBody.includes("> /atelier https://github.com/acme/web/pull/41 --merge") && !/\[!WARNING\]|\*\*Next:\*\*/.test(askBody) && askBody.includes("| ✋ | Merge | waiting for your go |"), askBody);
+	t("✗ only Merge can be recorded ask", throws(() => record(built1, { stage: "ready", decision: "ask", head: full7 })) && throws(() => record(null, { stage: "build", decision: "ask", head: full7 })) && throws(() => record(record(asked, { stage: "merge", decision: "proceed", head: full7, reason: "merged abc" }), { stage: "deliver", decision: "ask", head: full7 })));
+	t("a Merge ask whose head moved goes back to ready, and ask never escalates", next(asked, "ffff000") === "ready" && next(record(asked, { stage: "merge", decision: "ask", head: full7, reason: askReason }), full7) === "merge");
 	t("prAuthor reads the PR author's login", prAuthor("https://github.com/acme/web/pull/41", () => "octocat\n") === "octocat");
 	t("prAuthor is empty with no PR, and on gh's own failure (a deleted account, no gh)", prAuthor(null) === null && prAuthor("https://github.com/acme/web/pull/41", () => {
 		throw new Error("no login");
@@ -790,10 +982,16 @@ async function main() {
 		}
 		else if (a.next) {
 			const state = parse(readBody(a));
-			const stage = next(state, a.head);
+			const stage = next(state, a.head, { retry: !!a.retry });
 			console.log(stage);
 			const pr = typeof a.pr === "string" ? a.pr : (state?.pr ?? null);
 			if (state) await markNext({ stage, state, pr: typeof a.pr === "string" ? a.pr : null, author: prAuthor(pr) });
+			// No stage runs after `escalated`, so the run ends here, naming the hold it would have repeated.
+			if (stage === "escalated") {
+				const heldStage = STAGES.find((s) => escalated(state, s, a.head));
+				const held = state.stages[heldStage];
+				await markEscalated({ stage: heldStage, kind: held.kind, repeat: held.repeat });
+			}
 		}
 		else if (a.companions) {
 			const accept = typeof a["accept-skip"] === "string" ? a["accept-skip"].split(",").map((x) => x.trim()) : [];
@@ -831,7 +1029,7 @@ async function main() {
 				} catch {} // gh unavailable or the PR is gone — provenance falls back to the journal alone
 				provenance = journalProvenance(journal, { pr: a.pr, prCreatedAt: createdAt });
 			}
-			const s = record(parse(readBody(a)), { stage: a.stage, decision: a.decision, head: a.head, reason: a.reason === true ? "" : a.reason || "", pr: a.pr, ci, threads, proof, preflight: typeof a.preflight === "string" ? a.preflight : null, noCi: !!a["no-ci"], backfill: !!a.backfill, aw, provenance });
+			const s = record(parse(readBody(a)), { stage: a.stage, decision: a.decision, head: a.head, reason: a.reason === true ? "" : a.reason || "", pr: a.pr, ci, threads, proof, preflight: typeof a.preflight === "string" ? a.preflight : null, noCi: !!a["no-ci"], backfill: !!a.backfill, aw, provenance, kind: typeof a.kind === "string" ? a.kind : null });
 			// Build proceed through aw is the one honest way a PR enters this run's journal: from here on,
 			// a later skip/existing-PR record for this same PR (a different session, a confused resume) is
 			// refused above instead of silently accepted.
@@ -845,6 +1043,7 @@ async function main() {
 				await markDecision({
 					stage: a.stage, decision: a.decision, reason: a.reason === true ? "" : a.reason || "", head: a.head || null,
 					pr, author, memory: typeof a.memory === "string" ? parseMemory(a.memory) : null,
+					kind: s.stages[a.stage].kind ?? null, repeat: s.stages[a.stage].repeat ?? null,
 				});
 			}
 		}

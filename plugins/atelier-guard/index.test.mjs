@@ -158,6 +158,30 @@ async function run() {
 	await call("T-4", "shell_command", { command: `node state.mjs --record --stage build --decision proceed --head abc --pr ${U}` });
 	t("a recorded Build stage is never drift", (await end("T-4", "built it")) === undefined);
 
+	// tool.result: APPROVAL_WAIT: ask leaves the merge to a person; the gate has passed and the merge is
+	// still denied until an approved line for that PR follows (the user's /atelier <pr> --merge run).
+	const WAIT = `node approval-wait.mjs --pr ${U} --head abc1234`;
+	await start("T-ask", `/atelier ${U}`);
+	await result("T-ask", "shell_command", { command: `node merge-gate.mjs --pr ${U}` }, "MERGE_GATE: pass \u2014 every check is green\n");
+	await result("T-ask", "shell_command", { command: WAIT }, "APPROVAL_WAIT: ask \u2014 autonomy: ask (.agents/aw/merge.yml): waiting for your go\n");
+	const askDenied = await call("T-ask", "shell_command", { command: `gh pr merge ${U} --squash` });
+	t("tool.call: after APPROVAL_WAIT: ask, a merge is denied for the ask, naming --merge as the go", askDenied?.action === "reject-and-continue" && /APPROVAL_WAIT: ask/.test(askDenied.message) && /--merge/.test(askDenied.message), JSON.stringify(askDenied));
+	await result("T-ask", "shell_command", { command: `${WAIT} --merge` }, "APPROVAL_WAIT: approved \u2014 the review decision is APPROVED\n");
+	const askLifted = await call("T-ask", "shell_command", { command: `gh pr merge ${U} --squash` });
+	t("tool.call: an approved line for that PR lifts the ask: the merge is judged on threads again", askLifted?.action === "reject-and-continue" && /THREADS: open/.test(askLifted.message), JSON.stringify(askLifted));
+
+	// tool.result: state.mjs --next printing `escalated` ends the run with nothing recorded, and that
+	// stop is the rule, not drift; commands run after it with no record are drift again.
+	const NEXT = "node state.mjs --next --head abc1234 --body-file state.md";
+	await start("T-escalated", `/atelier ${U}`);
+	for (let i = 0; i < 6; i++) await call("T-escalated", "shell_command", { command: `echo step ${i}` });
+	await call("T-escalated", "shell_command", { command: NEXT });
+	await result("T-escalated", "shell_command", { command: NEXT }, "escalated\n");
+	t("agent.end right after --next printed escalated is not drift", (await end("T-escalated", "escalated; stopping")) === undefined);
+	for (let i = 0; i < 4; i++) await call("T-escalated", "shell_command", { command: `echo after ${i}` });
+	const ranOn = await end("T-escalated", "did more");
+	t("… but commands run after it with nothing recorded are drift again", ranOn?.action === "continue" && /printed escalated/.test(ranOn.userMessage), JSON.stringify(ranOn));
+
 	rmSync(process.env.ATELIER_GUARD_DIR, { recursive: true, force: true });
 	console.log(`atelier-guard amp plugin self-test: ${pass} passed, ${fail} failed`);
 	process.exit(fail === 0 ? 0 : 1);

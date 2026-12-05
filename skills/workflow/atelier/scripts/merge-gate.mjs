@@ -325,12 +325,19 @@ export const DEFAULT_BILLING_AUTH_GLOBS = ["**/payments/**", "**/permissions/**"
 // this list does not recognize, same as `classifyMigration`'s "unknown" never guessing additive.
 const CODE_EXT_RE = /\.(mjs|cjs|jsx?|tsx?|py|rb|go|java|kt|kts|rs|php|cs|scala)$/i;
 
-// A matched UI file that is Storybook-only (a `*.stories.*` file, or one under a stories/storybook
-// directory) carries no production UI change — mirrors is-ui-diff.mjs's own `globs: ["**/*.stories.*"]`
-// and `dirs: [… "stories", "storybook"]` defaults rather than re-deriving a different notion of "story
-// file". A size-triggered hold's `gate.ui_lines`/`gate.story_lines` telemetry splits on this so a
-// Storybook-only PR over the line limit is told apart from one that actually grew production UI.
-const STORY_RE = /\.stories\.[^/]+$|(?:^|\/)(?:stories|storybook)\//i;
+// A Storybook-only UI file (`*.stories.*`, or Storybook's own `.storybook/` config) changes no production UI:
+// it counts against no size limit, and `gate.story_lines` carries its lines. A folder merely named `stories/`
+// is not enough: a product can have a "stories" feature, and its files must not escape the limits.
+const STORY_RE = /\.stories\.[^/]+$|(?:^|\/)\.storybook\//i;
+
+// A refusal whose only open trigger is a size limit (the two `sizeHits` lines `flagTriggers` writes): the change
+// itself is not in question, a threshold is. state.mjs reads this to say so on the comment; a hard trigger beside
+// the size line, or a one-way reason that merely uses the same words, is never size-only.
+const SIZE_HIT_RE = /^\d+ (?:changed UI lines|new UI files), over the limit of \d+$/;
+export function isSizeOnlyRefusal(reason) {
+	const hits = /^(?:MERGE_GATE: refuse — )?user-visible diff, a flag is required: (.+)$/.exec(String(reason ?? "").trim())?.[1];
+	return Boolean(hits) && hits.split("; ").every((h) => SIZE_HIT_RE.test(h));
+}
 
 // Outward side effects (rules/flag-policy.md § The one-way tiers): an email, a webhook, or data written to
 // another service, where the flag-off merge is as safe as any two-way door but the flip itself needs a human
@@ -586,12 +593,12 @@ export function flagTriggers({ files, matched, stats, policy = DEFAULT_FLAG_POLI
 	const sizeHits = [];
 	const sizeKinds = [];
 	const lines = matched.reduce((n, p) => n + stats[p].additions + stats[p].deletions, 0);
-	// `gate.ui_lines`/`gate.story_lines` split this same `matched` total by STORY_RE, so a size hold or a
-	// clean pass both carry which part of the diff was Storybook, not just the combined count.
+	// The size limits are about production UI: a Storybook file (STORY_RE) ships to no user, so neither its
+	// lines nor the file itself count against them. `gate.ui_lines`/`gate.story_lines` carry the split either way.
 	const storyLines = matched.filter((p) => STORY_RE.test(p)).reduce((n, p) => n + stats[p].additions + stats[p].deletions, 0);
 	const uiLines = lines - storyLines;
-	if (lines > policy.maxUnflaggedLines) { sizeHits.push(`${lines} changed UI lines, over the limit of ${policy.maxUnflaggedLines}`); sizeKinds.push("size_lines"); }
-	const added = matched.filter((p) => ["added", "copied"].includes(stats[p].status)).length;
+	if (uiLines > policy.maxUnflaggedLines) { sizeHits.push(`${uiLines} changed UI lines, over the limit of ${policy.maxUnflaggedLines}`); sizeKinds.push("size_lines"); }
+	const added = matched.filter((p) => !STORY_RE.test(p) && ["added", "copied"].includes(stats[p].status)).length;
 	if (added > policy.maxNewUiFiles) { sizeHits.push(`${added} new UI files, over the limit of ${policy.maxNewUiFiles}`); sizeKinds.push("size_files"); }
 	return tagMeta([...hits, ...sizeHits], { sizeCount: sizeHits.length, tiers, kinds: [...kinds, ...sizeKinds], authorDeclared: Boolean(oneWayMarker), uiLines, storyLines });
 }
@@ -1401,6 +1408,8 @@ async function selfTest() {
 	t("trigger: a new route needs a flag whatever the marker says", r.decision === "refuse" && /a flag is required: new route src\/app\/billing\/page\.tsx/.test(r.reason) && /"flag"/.test(r.how) && !/atelier:no-flag/.test(r.how), JSON.stringify(r));
 	r = await gate({ files: [HDR], body: mark("refactor: split the header"), repoDir: empty, stats: stats({ [HDR]: ["MODIFIED", 120, 60] }) });
 	t("trigger: a diff over the line limit needs a flag", r.decision === "refuse" && /180 changed UI lines, over the limit of 150/.test(r.reason), r.reason);
+	t("a refusal with only the line limit open is size-only, with or without the MERGE_GATE prefix", isSizeOnlyRefusal(r.reason) && isSizeOnlyRefusal(`MERGE_GATE: refuse — ${r.reason}`), r.reason);
+	t("✗ a hard trigger beside the size line, a missing marker, or a one-way reason using the same words is not size-only", !isSizeOnlyRefusal("user-visible diff, a flag is required: new route src/app/x/page.tsx; 180 changed UI lines, over the limit of 150") && !isSizeOnlyRefusal("user-visible diff without a flag contract; a flag is required: 180 changed UI lines, over the limit of 150") && !isSizeOnlyRefusal("user-visible diff, a flag is required: this changed UI lines, over the limit of what a human reviewed") && !isSizeOnlyRefusal("") && !isSizeOnlyRefusal(null));
 	t("gate() surfaces which rule fired and the full UI line count when nothing is Storybook", r.trigger_kinds === "size_lines" && r.ui_lines === 180 && r.story_lines === 0, JSON.stringify(r));
 	const routeAndSize = stats({ "src/app/billing/page.tsx": ["ADDED", 20, 0], [HDR]: ["MODIFIED", 120, 60] });
 	r = await gate({ files: ["src/app/billing/page.tsx", HDR], body: mark("internal: a page plus a big header edit"), repoDir: empty, stats: routeAndSize });
@@ -1408,10 +1417,18 @@ async function selfTest() {
 	const STORY = "src/components/Header.stories.tsx";
 	const storySplit = stats({ [HDR]: ["MODIFIED", 100, 0], [STORY]: ["MODIFIED", 80, 0] });
 	r = await gate({ files: [HDR, STORY], body: mark("internal: header plus its story"), repoDir: empty, stats: storySplit });
-	t("gate() splits ui_lines from story_lines so a Storybook-heavy diff is not read as all production UI", r.decision === "refuse" && r.trigger_kinds === "size_lines" && r.ui_lines === 100 && r.story_lines === 80, JSON.stringify(r));
+	t("gate() splits ui_lines from story_lines, and only the production UI lines count against the limit", r.decision === "pass" && r.trigger_kinds === null && r.ui_lines === 100 && r.story_lines === 80, JSON.stringify(r));
+	r = await gate({ files: [HDR, STORY], body: mark("internal: a big header edit plus its story"), repoDir: empty, stats: stats({ [HDR]: ["MODIFIED", 151, 0], [STORY]: ["MODIFIED", 80, 0] }) });
+	t("production UI lines over the limit still need a flag, and the reason counts them alone", r.decision === "refuse" && r.trigger_kinds === "size_lines" && /151 changed UI lines, over the limit of 150/.test(r.reason), JSON.stringify(r));
+	const FEED = "src/components/stories/StoryFeed.tsx";
+	r = await gate({ files: [FEED], body: mark("internal: the stories feed"), repoDir: empty, stats: stats({ [FEED]: ["MODIFIED", 151, 0] }) });
+	t("✗ a product file under a folder named stories/ is production UI and counts against the limit", r.decision === "refuse" && r.trigger_kinds === "size_lines" && r.ui_lines === 151 && r.story_lines === 0, JSON.stringify(r));
 	const storyOnly = stats({ [STORY]: ["ADDED", 200, 0] });
 	r = await gate({ files: [STORY], body: mark("internal: a big new story"), repoDir: empty, stats: storyOnly });
-	t("a Storybook-only diff over the size limit still needs a flag (size is blast-radius, not production-vs-story), but story_lines carries almost all of it", r.decision === "refuse" && r.ui_lines === 0 && r.story_lines === 200, JSON.stringify(r));
+	t("a Storybook-only diff is never over the size limit: its lines and its file are not production UI", r.decision === "pass" && r.trigger_kinds === null && r.ui_lines === 0 && r.story_lines === 200, JSON.stringify(r));
+	const stories = stats({ "src/components/A.stories.tsx": ["ADDED", 5, 0], "src/components/B.stories.tsx": ["ADDED", 5, 0], "src/components/C.stories.tsx": ["ADDED", 5, 0], "src/components/A.tsx": ["ADDED", 5, 0] });
+	r = await gate({ files: Object.keys(stories), body: mark("internal: a component and its stories"), repoDir: empty, stats: stories });
+	t("new Storybook files do not count against the new-UI-file limit", r.decision === "pass" && r.trigger_kinds === null, JSON.stringify(r));
 	r = await gate({ files: ["scripts/worker.mjs"], body: "no contract", repoDir: empty, stats: diffStats([{ path: "scripts/worker.mjs", changeType: "MODIFIED", additions: 3, deletions: 1 }]) });
 	t("a non-UI diff with no trigger records no trigger_kinds, and a zero UI/story line split (no matched UI files to measure)", r.decision === "pass" && r.trigger_kinds === null && r.ui_lines === 0 && r.story_lines === 0, JSON.stringify(r));
 	r = await gate({ files: [HDR], body: mark("copy: fix a typo"), repoDir: empty });
@@ -1419,6 +1436,7 @@ async function selfTest() {
 	const three = stats({ "src/components/A.tsx": ["ADDED", 5, 0], "src/components/B.tsx": ["ADDED", 5, 0], "src/components/C.tsx": ["ADDED", 5, 0] });
 	r = await gate({ files: Object.keys(three), body: mark("internal: extract"), repoDir: empty, stats: three });
 	t("trigger: more than two new UI files needs a flag", r.decision === "refuse" && /3 new UI files, over the limit of 2/.test(r.reason), r.reason);
+	t("a refusal with only the new-file limit open is size-only", isSizeOnlyRefusal(r.reason), r.reason);
 	const noType = diffStats(Object.keys(three).map((path) => ({ path, additions: 5, deletions: 0 })));
 	r = await gate({ files: Object.keys(three), body: mark("internal: extract"), repoDir: empty, stats: noType });
 	t("a file with no change type is unknown, so the marker is refused (fails closed)", r.decision === "refuse" && /size is unknown/.test(r.reason) && r.flag_triggers === null, JSON.stringify(r));

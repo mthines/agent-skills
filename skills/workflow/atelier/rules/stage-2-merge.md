@@ -1,5 +1,5 @@
 ---
-title: Merge — waiting for an approval check, and when a person is needed
+title: Merge — waiting for an approval check, the go before a merge, and when a person is needed
 impact: HIGH
 tags: [atelier, merge, approval, human]
 ---
@@ -21,6 +21,7 @@ approval:
   max_wait_minutes: 30                    # default for --max-wait
   start_grace_minutes: 5                  # how long a named check may take to show up
 manual_merge_paths: ["infra/**", "**/*.pem", ".github/workflows/"]   # globs; a PR changing any is never merged by atelier
+autonomy: auto                          # auto (default): merge once approved; ask: stop before the merge for a person's go
 ```
 
 `manual_merge_paths` is checked first, before any review or approval: a PR whose changed files match (`**` crosses folders, `*` and `?` stay in one; a pattern with no `/` matches at any depth; a trailing `/` is a folder) ends `APPROVAL_WAIT: manual`, even with the review decision `APPROVED`, so a person merges it.
@@ -34,12 +35,13 @@ Pass `--max-wait` only when the user gave it, so `approval.max_wait_minutes` app
 ```bash
 T="${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/telemetry.mjs"
 W="${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/approval-wait.mjs"
-node "$T" wait review -- node "$W" --pr <pr-url> --head "$GATED" [--max-wait <minutes>] [--check <regex>]...
+node "$T" wait review -- node "$W" --pr <pr-url> --head "$GATED" [--max-wait <minutes>] [--check <regex>]... [--stop-before merge] [--merge]
 ```
 
 | Exit | Last line | Do |
 | --- | --- | --- |
 | 0 | `APPROVAL_WAIT: approved` | the review decision is `APPROVED`, or no review is required: run `Skill("prepare", "<pr-url> --merge --single")` right away |
+| 5 | `APPROVAL_WAIT: ask` | approved, and `autonomy: ask` or `--stop-before merge` wants a person's go: Merge `ask`, reason = that line, `Needs you: /atelier <pr-url> --merge`; never merge ([The go before a merge](#the-go-before-a-merge)) |
 | 0 | `APPROVAL_WAIT: merged` | already merged: carry on with [After the merge](./stage-3-deliver.md#after-the-merge) |
 | 1 | `APPROVAL_WAIT: manual` | a named check finished without approving or did not appear, its review never landed, changes were requested, or a review is required and none is configured: Merge `hold`, reason = that line, `Needs you: review and approve <pr-url>`; never use `--admin` or `--force` |
 | 3 | `APPROVAL_WAIT: pending` | a named check was still running, had not started, or its review had not landed when `--max-wait` ended: Merge `hold`, reason = that line, `Needs you: re-run /atelier <pr-url> once the approval check has finished, or review and approve it` |
@@ -58,6 +60,24 @@ Atelier never approves a PR itself and never asks a bot to; it only waits for th
 ✓ gate passed → approval-wait (nothing named) → manual → Merge hold, "Needs you: review <pr>"
 ```
 
+## The go before a merge
+
+Atelier merges by itself once the gate and the approval pass (`autonomy: auto`, the default).
+A repo that wants a person to start every merge sets `autonomy: ask` in `.agents/aw/merge.yml`; one run does the same with `--stop-before merge`.
+Either way the run does everything up to the merge, and `approval-wait.mjs` ends `ask` (exit 5) instead of `approved`: record Merge `ask`, which the comment shows as "Ready to merge, waiting for your go", and stop.
+It is not a hold: nothing is wrong, nothing is waited out, and it never escalates.
+
+`/atelier <pr-url> --merge` is the go: Merge runs again from the gate on the live head, `--merge` goes to `approval-wait.mjs`, and an approval ends `approved` whatever the repo's default.
+Only the user passes `--merge`; a PR that still needs a review stays `manual` with or without it.
+A standing instruction not to merge unless asked (the user's words, or a guidance file such as `AGENTS.md`) is `--stop-before merge` on every run it covers.
+
+```text
+✗ gate passed, the user's AGENTS.md says "do not merge unless asked" → Merge hold "withheld per the user's standing instruction"   # a free-text hold, re-run by hand
+✓ gate passed, same instruction → approval-wait --stop-before merge → APPROVAL_WAIT: ask → Merge ask, Needs you: /atelier <pr-url> --merge
+✗ autonomy: ask, APPROVAL_WAIT: ask → "the user did say ship it earlier" → prepare --merge                                          # the go is --merge, never inferred
+✓ /atelier <pr-url> --merge → gate on the live head → approval-wait --merge → approved → prepare --merge --single
+```
+
 ## When a person is needed
 
 Atelier merges on its own, and a person is needed only where one cannot be replaced:
@@ -71,9 +91,11 @@ Atelier merges on its own, and a person is needed only where one cannot be repla
 | Ready's [`review-loop`](./stage-1-ready.md#review) stopped without resolving every thread (`cap-reached`, `no-progress`) | flags remain that the loop could not fix or answer | Ready `hold`, reason `review: …` |
 | The merge gate refused the contract, the proof or CI | the change is not shown to work | Ready/Merge `hold`, `failed` or `refuse` |
 | A `--max-wait` ended with CI or an approval check still pending | nothing to act on yet | `hold` with the `APPROVAL_WAIT: pending` line |
+| The repo sets `autonomy: ask`, or the run passed `--stop-before merge` | the repo or the user wants to start the merge | Merge `ask`, `APPROVAL_WAIT: ask` |
+| The same hold was recorded twice on one head | running it a third time cannot end differently | `--next` prints `escalated` |
 
 Everything else proceeds without asking: a PR the gate passes, whose review converged, and whose repo requires no review merges at once.
-Never hold a merge for "a final look"; a hold names one row above and prints its `Needs you:`.
+Never hold a merge for "a final look"; a hold names one row above, carries its [kind](./state.md#hold-kinds), and prints its `Needs you:`.
 `/atelier setup` reports which side of the first row a repo is on, so you know before a run.
 
 ```text

@@ -8,7 +8,7 @@
 // a person's job at once: nothing is assumed about the repo.
 //
 //   node approval-wait.mjs --pr <url> [--head <sha>] [--max-wait <minutes>] [--interval <seconds>]
-//                          [--check <regex>]... [--repo-dir <path>]
+//                          [--check <regex>]... [--repo-dir <path>] [--stop-before merge] [--merge]
 //   node approval-wait.mjs --self-test
 //
 //   .agents/aw/merge.yml            (--repo-dir, default cwd; every field optional)
@@ -16,6 +16,7 @@
 //       wait_for: ["Darkplane auto-approval", "policy-bot"]   # regexes, case-insensitive, on check-run / status names; all must pass
 //       max_wait_minutes: 30
 //       start_grace_minutes: 5                                # how long a named check may take to show up
+//     autonomy: auto                                          # auto (default): merge once approved; ask: stop before the merge
 //
 // approved: the review decision is APPROVED, no review is required, or every named check passed.
 // manual:   a named check finished without approving (failure, skipped, cancelled), changes were requested, a named
@@ -23,9 +24,11 @@
 // pending:  a named check is still running when --max-wait ends.
 // moved:    the head is not --head; an approval of another head proves nothing.
 // merged:   the PR is already merged.
+// ask:      approved, and the repo (`autonomy: ask`) or this run (`--stop-before merge`) wants a person's go before
+//           the merge. `--merge` is that go: with it an approval is `approved`, whatever the repo's default.
 //
-// Prints one JSON object, then a final line `APPROVAL_WAIT: approved|manual|pending|moved|merged — <reason>`.
-// Exit: 0 approved or merged, 1 manual, 2 error, 3 pending after --max-wait, 4 moved.
+// Prints one JSON object, then a final line `APPROVAL_WAIT: approved|manual|pending|moved|merged|ask — <reason>`.
+// Exit: 0 approved or merged, 1 manual, 2 error, 3 pending after --max-wait, 4 moved, 5 ask.
 
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -39,6 +42,8 @@ export const DEFAULT_INTERVAL_SECONDS = 30;
 // A named check registers a little after the last required check passes; one that is absent after this is manual.
 export const START_GRACE_MINUTES = 5;
 const MAX_CONSECUTIVE_ERRORS = 3;
+export const AUTONOMY = ["auto", "ask"];
+export const EXIT_CODES = { approved: 0, merged: 0, manual: 1, pending: 3, moved: 4, ask: 5 };
 
 function sameSha(a, b) {
 	const n = Math.min(a.length, b.length, 7);
@@ -106,6 +111,15 @@ export function classify(pr, { checks = [], sinceStartMs = 0, graceMs = START_GR
 	return out("manual", `${names} passed but the review decision is still ${pr.reviewDecision}: a person has to review`);
 }
 
+// Who starts the merge once it is approved. `auto` (the default): atelier does. `ask`, or a run's own
+// `--stop-before merge`: the run ends `ask`, ready to merge, until a person re-runs it with `--merge` (`go`).
+// Only an approval is turned into `ask`: a PR that still needs a review, a wait, or a new gate run says so first.
+export function applyAutonomy(result, { autonomy = "auto", stopBefore = null, go = false } = {}) {
+	if (result.state !== "approved" || go) return result;
+	const why = stopBefore === "merge" ? "--stop-before merge" : autonomy === "ask" ? "autonomy: ask (.agents/aw/merge.yml)" : null;
+	return why ? { ...result, state: "ask", reason: `${result.reason}; ${why}: waiting for your go` } : result;
+}
+
 // The repo's approval settings from .agents/aw/merge.yml, parsed with deployment-verify's YAML reader; absent file → {}.
 export async function loadApprovalConfig(repoDir) {
 	const path = join(repoDir, ".agents", "aw", "merge.yml");
@@ -121,7 +135,10 @@ export async function loadApprovalConfig(repoDir) {
 		if (!Number.isFinite(n) || n < 0) throw new Error(`.agents/aw/merge.yml approval.${label} must be a non-negative number, got ${v}`);
 		return n;
 	};
-	return { ...(manual.length ? { manualMergePaths: manual } : {}), waitFor: list.map(String), maxWaitMinutes: number(a.max_wait_minutes, "max_wait_minutes"), startGraceMinutes: number(a.start_grace_minutes, "start_grace_minutes") };
+	// Absent means `auto` (the caller's default); a value that is neither is a typo, never a silent `auto`.
+	const autonomy = doc.autonomy === undefined || doc.autonomy === null ? null : String(doc.autonomy);
+	if (autonomy !== null && !AUTONOMY.includes(autonomy)) throw new Error(`.agents/aw/merge.yml autonomy must be ${AUTONOMY.join(" or ")}, got ${autonomy}`);
+	return { ...(autonomy ? { autonomy } : {}), ...(manual.length ? { manualMergePaths: manual } : {}), waitFor: list.map(String), maxWaitMinutes: number(a.max_wait_minutes, "max_wait_minutes"), startGraceMinutes: number(a.start_grace_minutes, "start_grace_minutes") };
 }
 
 // Every `--check <regex>` on the command line, in order (parseArgs keeps only the last).
@@ -244,6 +261,21 @@ async function selfTest() {
 	let bad = "";
 	try { await loadApprovalConfig(repo); } catch (e) { bad = e.message; }
 	t("a bad number in merge.yml is an error, not a silent default", /max_wait_minutes must be a non-negative number/.test(bad), bad);
+	// autonomy: who starts the merge once it is approved.
+	writeFileSync(join(repo, ".agents", "aw", "merge.yml"), "version: 1\nautonomy: ask\n");
+	t("merge.yml autonomy: ask is read", (await loadApprovalConfig(repo)).autonomy === "ask");
+	writeFileSync(join(repo, ".agents", "aw", "merge.yml"), "version: 1\nautonomy: sometimes\n");
+	bad = "";
+	try { await loadApprovalConfig(repo); } catch (e) { bad = e.message; }
+	t("✗ an unknown autonomy value is an error, never a silent auto", /autonomy must be auto or ask, got sometimes/.test(bad), bad);
+	const granted = { state: "approved", reason: "the review decision is APPROVED", head: "abc1234" };
+	t("autonomy auto (the default) merges on an approval", applyAutonomy(granted).state === "approved" && applyAutonomy(granted, { autonomy: "auto" }).state === "approved");
+	const asked = applyAutonomy(granted, { autonomy: "ask" });
+	t("autonomy ask turns an approval into ask, naming the setting", asked.state === "ask" && /autonomy: ask \(\.agents\/aw\/merge\.yml\): waiting for your go$/.test(asked.reason) && asked.head === "abc1234", JSON.stringify(asked));
+	t("--stop-before merge asks on one run, whatever the repo's default", applyAutonomy(granted, { autonomy: "auto", stopBefore: "merge" }).state === "ask" && /--stop-before merge: waiting for your go$/.test(applyAutonomy(granted, { stopBefore: "merge" }).reason));
+	t("--merge is the go: an approval merges even under autonomy ask or --stop-before", applyAutonomy(granted, { autonomy: "ask", go: true }).state === "approved" && applyAutonomy(granted, { stopBefore: "merge", go: true }).state === "approved");
+	t("✗ only an approval becomes ask: manual, pending, moved, and merged keep their own state", ["manual", "pending", "moved", "merged"].every((state) => applyAutonomy({ ...granted, state }, { autonomy: "ask" }).state === state));
+	t("ask has its own exit code", EXIT_CODES.ask === 5 && new Set(Object.values(EXIT_CODES)).size === 5 && !Object.values(EXIT_CODES).includes(2));
 	rmSync(repo, { recursive: true, force: true });
 
 	const clock = () => {
@@ -293,13 +325,14 @@ async function main() {
 	if (a["self-test"]) process.exit(await selfTest());
 	try {
 		if (!a.pr || typeof a.pr !== "string") throw new Error("pass --pr <url>");
+		if (a["stop-before"] !== undefined && a["stop-before"] !== "merge") throw new Error(`--stop-before takes "merge", got ${a["stop-before"]}`);
 		const interval = minutes(a.interval, DEFAULT_INTERVAL_SECONDS, "--interval (seconds)");
 		const cfg = await loadApprovalConfig(typeof a["repo-dir"] === "string" ? a["repo-dir"] : process.cwd());
 		const named = checkFlags(process.argv.slice(2));
 		const checks = (named.length ? named : cfg.waitFor ?? []).map((re) => new RegExp(re, "i"));
 		const maxWait = minutes(a["max-wait"], cfg.maxWaitMinutes ?? DEFAULT_MAX_WAIT_MINUTES, "--max-wait (minutes)");
 		const graceMs = (cfg.startGraceMinutes ?? START_GRACE_MINUTES) * 60_000;
-		const result = await waitForApproval({
+		const waited = await waitForApproval({
 			check: async (sinceStartMs, grace) => classify(readPr(a.pr), { checks, sinceStartMs, graceMs: grace, manualMergePaths: cfg.manualMergePaths ?? [] }),
 			expectedHead: typeof a.head === "string" ? a.head : null,
 			maxWaitMs: maxWait * 60_000,
@@ -307,9 +340,11 @@ async function main() {
 			graceMs,
 			sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
 		});
-		console.log(JSON.stringify({ ...result, max_wait_minutes: maxWait }, null, 2));
+		const autonomy = cfg.autonomy ?? "auto";
+		const result = applyAutonomy(waited, { autonomy, stopBefore: a["stop-before"] ?? null, go: !!a.merge });
+		console.log(JSON.stringify({ ...result, autonomy, max_wait_minutes: maxWait }, null, 2));
 		console.log(`APPROVAL_WAIT: ${result.state} — ${result.reason}`);
-		process.exit({ approved: 0, merged: 0, manual: 1, pending: 3, moved: 4 }[result.state] ?? 2);
+		process.exit(EXIT_CODES[result.state] ?? 2);
 	} catch (e) {
 		console.error(`approval-wait.mjs: ${e.message}`);
 		process.exit(2);

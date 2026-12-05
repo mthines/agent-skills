@@ -9,7 +9,7 @@ description: >
   contract or an opt-out) — then reads the default-branch
   pipeline, fixes a red one once, verifies a no-flag change on the deploy with
   deployment-verify, and says what a human does next. Resumable from a sticky PR comment; invoke with /atelier.
-argument-hint: 'setup | review <pr-url|#n> | <request> | <pr-url|#n> [--ticket <id|url>] [--unattended] [--keep-draft] [--accept-gaps] [--accept-skip <name,…>] [--no-deliver]'
+argument-hint: 'setup | review <pr-url|#n> | <request> | <pr-url|#n> [--ticket <id|url>] [--unattended] [--keep-draft] [--accept-gaps] [--accept-skip <name,…>] [--stop-before merge] [--merge] [--retry] [--no-deliver]'
 license: MIT
 disable-model-invocation: true
 metadata:
@@ -49,6 +49,8 @@ The scripts refuse the specific shortcuts seen in real runs, so you do not have 
 - **Recording Ready `proceed` without live proof.** `state.mjs` fetches the PR's verify report itself and refuses the record until every criterion is proven — never from a flag or a file you could pass by habit ([`rules/stage-1-ready.md` § Proof](./rules/stage-1-ready.md#proof)).
 - **Recording a stage before the one before it.** `state.mjs --record` refuses Ready before Build is done, and Merge before Ready is done, on the comment itself — not from your memory of having run the earlier stage.
 - **Letting the sticky comment go stale.** `state.mjs --init --pr <url>` posts the placeholder the instant a PR exists; every later `--record` rewrites the same comment before the next stage's first action, never batched at the end.
+- **Holding without saying what the run waits on.** `state.mjs --record --decision hold` is refused unless the reason is a script's own line or `--kind` names one of the eight hold kinds ([`rules/state.md` § Hold kinds](./rules/state.md#hold-kinds)).
+- **Re-running a hold that already ran twice.** `state.mjs --next` prints `escalated`, never the stage, once the same hold was recorded twice on one head; only a new commit or the user's `--retry` returns the stage.
 - **Merging ahead of a passing gate, or treating "ship it" as a waiver.** The `atelier-guard` plugin denies `gh pr merge` and the merge queue until a real `merge-gate.mjs --pr <pr>` call has printed `MERGE_GATE: pass` for that exact PR in this session.
 
 ```text
@@ -71,6 +73,9 @@ A skip that was genuinely waived by the user still has to be named: the terminal
 | `--keep-draft` | Ready leaves the PR a draft; when CI did not run on the draft (`ci-ran.mjs` prints `CI: not-run`), Ready records `hold` (reason `CI not run: draft — <its reason>`). |
 | `--max-wait <minutes>` | The longest one wait for CI or approval lasts (default 30, [`rules/stage-1-ready.md` § Waiting for CI](./rules/stage-1-ready.md#waiting-for-ci), [`rules/stage-2-merge.md` § Waiting for approval](./rules/stage-2-merge.md#waiting-for-approval)). `0` never waits: pending CI or a pending approval records a `hold`, as before. |
 | `--improve <id>` | The request ships an `improve` hypothesis: Build puts its `<!-- improve:v1 id=<id> -->` marker in the PR body (`improve/rules/hook.md`, § Ship). Set by `/improve ship`, never by hand. |
+| `--stop-before merge` | Run every stage up to the merge, then stop: Merge records `ask` ("ready to merge, waiting for your go"), never a hold. A standing "do not merge unless asked" instruction is this flag; a repo makes it the default with `autonomy: ask` ([`rules/stage-2-merge.md` § The go before a merge](./rules/stage-2-merge.md#the-go-before-a-merge)). |
+| `--merge` | The user's go on a PR waiting at Merge `ask`: the gate runs again on the live head, then the merge. Only the user passes it. |
+| `--retry` | The user's word that the cause of an escalated hold is gone: forwarded to `state.mjs --next`, which then returns the stage again. Only the user passes it; their `--accept-skip` or `--merge` on the same invocation counts as it. |
 | `--no-deliver` | Stop at the merge: skip the Deliver step (the default-branch pipeline read, its one fix, the revert, and the deploy verify, [`rules/stage-3-deliver.md`](./rules/stage-3-deliver.md)). |
 | `--accept-gaps` | The user accepts every preflight gap ([`rules/step0.md` § Preflight](./rules/step0.md#preflight)): Build runs even when a gap leaves a stated criterion unprovable; the gaps ride into `Degraded:`. |
 | `--accept-skip <name,…>` | The user accepts that these companions ([`rules/stage-0-build.md`](./rules/stage-0-build.md)) did not run (`review-loop`, `create-pr`, `quality-pass`, `aw-verify`); only the user passes it, never an agent, and the decision event records it. |
@@ -79,9 +84,10 @@ A skip that was genuinely waived by the user still has to be named: the terminal
 
 1. Run [Step 0](./rules/step0.md) at the top level of a session, never inside a dispatched sub-agent (its own first line explains why). It resolves script paths and the GitHub access path, decides the ticket, runs preflight, probes LoreKit, and — with an existing PR — runs the author guard and reads its state.
 2. `state.mjs --next --head <sha> [--body-file state.md]` names the stage to run: `build`, `ready`, `merge`, or `stop`.
+   `escalated` is not a stage: the same hold already ran twice on this head, so run nothing and end at the terminal contract, with the hold's reason and `/atelier <pr-url> --retry` under `Needs you:`.
 3. Run that stage from [`rules/stages.md`](./rules/stages.md)'s table, which links [`rules/stage-0-build.md`](./rules/stage-0-build.md), [`rules/stage-1-ready.md`](./rules/stage-1-ready.md), and [`rules/stage-2-merge.md`](./rules/stage-2-merge.md) for the full procedure behind each cell.
 4. After every stage decision, record it and write the bus event, in that order — [`rules/stages.md`](./rules/stages.md) gives the exact commands; the record is part of the stage, not an afterword.
-5. A decision of `refuse`, `hold`, or `failed` ends the run here, at the terminal contract below. A `proceed` (or a skipped Build) goes back to step 2.
+5. A decision of `refuse`, `hold`, `failed`, or `ask` ends the run here, at the terminal contract below. A `proceed` (or a skipped Build) goes back to step 2.
 6. Once Merge records `proceed`, run [Deliver](./rules/stage-3-deliver.md) unless `--no-deliver`, then emit the terminal contract with its `Needs you:` line from [`rules/stage-3-deliver.md` § Needs you after the merge](./rules/stage-3-deliver.md#needs-you-after-the-merge).
 
 ## Terminal contract
@@ -92,10 +98,10 @@ Every other run emits this block on every exit:
 ```text
 ATELIER RUN
 - Stage reached: [build | ready | merge | stop]
-- Stages: Build <proceed|skipped|hold|failed|refuse> · Ready <…> · Merge <…> · Deliver <… | not reached>
+- Stages: Build <proceed|skipped|hold|failed|refuse> · Ready <…> · Merge <… | ask> · Deliver <… | not reached>
 - PR: [URL | none]
 - Ticket: [<id> | none — <why>]
-- Merge: [merged <sha> | refused: <reason> | not reached]
+- Merge: [merged <sha> | waiting for your go | refused: <reason> | not reached]
 - Deliver: [green <run url> | verified PASS <run url> | verifying: <reason> | verify failed: <reason> | red: <reason> | fix PR <url> | revert PR <url> | reverted <revert PR url> | skipped: <reason> | not reached]
 - Degraded: [steps skipped and why, or "none"]
 - Needs you: [the next human step, or "nothing"]
@@ -112,7 +118,7 @@ Proof, criteria, and visual tests are reported `not run (not configured for this
 - **No flag flips, no deploys.** Those belong to a human or `/deployment-verify`; Deliver runs `deployment-verify` only on a contract with no flag, where nothing is flipped.
 - **Top level only.** Never dispatch `/atelier` or its Build into a sub-agent; a nested run drops companions.
 - **Telemetry never decides.** The trace records stages; no stage reads it, and a failed export is never a `Degraded:` item.
-- **Only the user waives.** A skipped companion or a blocking preflight gap is overridden only by the user's `--accept-skip` or `--accept-gaps`, never by your judgment ([No shortcuts](#no-shortcuts)).
+- **Only the user waives.** A skipped companion or a blocking preflight gap is overridden only by the user's `--accept-skip` or `--accept-gaps`, never by your judgment ([No shortcuts](#no-shortcuts)); `--merge` and `--retry` are the user's words too.
 - **Human-verified is explicit, never inferred.** Record it with `state.mjs --human-verified` only when a person says by name that they tested the change themselves; a review approval, a quiet thread, or your own read of the diff is never this signal ([`rules/flag-policy.md`](./rules/flag-policy.md)).
 - **"Ship it" finishes stages, never skips them.** It never waives a stage, a companion, the merge gate, or Verify: run whatever stage is still open, in order, and merge only once `merge-gate.mjs` itself prints `pass` on the live head — never a manual stand-in, never `gh pr merge` ahead of it ([`rules/merge-gate.md`](./rules/merge-gate.md); mechanically backed by the `atelier-guard` plugin, which denies `gh pr merge` and the merge queue until a real gate call has passed in the session).
 - **A blocked stage is reported blocked, never routed around.** First try the owning skill's own `setup` (`aw-verify`, `deployment-verify`, `/atelier setup`); only once that fails does the run stop, recording `hold`/`failed` with the real reason under `Needs you:`, never merging.

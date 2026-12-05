@@ -64,7 +64,8 @@ When it needs you, a box appears under the card:
 
 | Box | Means | You do |
 | --- | --- | --- |
-| 🟡 **Warning** | Held: it is waiting on something, like CI or an approval | the listed thing, then paste the command |
+| 🔵 **Note** | Ready to merge, waiting for your go: the gate passed, and the repo (`autonomy: ask`) or the run (`--stop-before merge`) asked to stop before the merge | paste the `--merge` command |
+| 🟡 **Warning** | Held: the box names what it waits on (CI, an approval, a review, a decision, a policy, the environment) and which checks already passed | the listed thing, then paste the command |
 | 🔴 **Caution** | Failed or refused: something must change | fix each numbered item, then paste the command |
 
 Every box ends with the exact command to resume, so you never have to work out where the run stopped:
@@ -80,7 +81,7 @@ See every state in the [comment gallery](./scripts/fixtures/comments/README.md).
 ## The gates it never skips
 
 - **A user-visible change that needs a rollout ships behind a feature flag.**
-  The merge gate refuses a UI diff whose PR body has no `deployment-verify:v1` flag contract when it adds a route, touches an always-flag path, or is large (over 150 changed UI lines or 2 new UI files by default).
+  The merge gate refuses a UI diff whose PR body has no `deployment-verify:v1` flag contract when it adds a route, touches an always-flag path, or is large (over 150 changed UI lines or 2 new UI files by default, Storybook files not counted).
   A small change (a bugfix, copy, style, a11y, refactor, or internal change) may skip the flag with a `<!-- atelier:no-flag — <class>: <why> -->` marker; the gate counts the triggers itself, and in a hosted repo the change still carries the before/after contract, so Deliver watches its deploy.
   A repo sets its own limits and paths under `flag_policy` in `.agents/aw/merge.yml` ([`rules/flag-policy.md`](./rules/flag-policy.md)).
   When a person explicitly records that they tested the change themselves (`state.mjs --human-verified`), the flag is not required either, whatever the trigger: it is never inferred from an approval, a quiet thread, or silence, and it goes stale the moment a later push touches a UI file.
@@ -130,6 +131,9 @@ It never pushes, undrafts, edits the PR body, or merges, and it writes no state 
 | `--unattended` | No human present: a blocking question ends the run instead of waiting |
 | `--keep-draft` | Leave the PR a draft; Verify holds when CI skips drafts |
 | `--max-wait <minutes>` | The longest one wait for CI or an approval lasts (default 30) |
+| `--stop-before merge` | Do everything up to the merge, then wait for your go |
+| `--merge` | Your go on a PR that is waiting for it |
+| `--retry` | Run a stage again after the same hold stopped it twice on one commit |
 | `--no-deliver` | Stop at the merge |
 | `--accept-gaps` | Accept every preflight gap |
 | `--accept-skip <name,…>` | Accept that these companions did not run |
