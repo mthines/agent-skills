@@ -40,6 +40,19 @@ A criterion with no surface of its own (a CLI exit code, an internal rule) is `c
 A `ui:` criterion promises something the user sees, so a unit or component test is a stand-in for it, not proof; letting such a criterion stay `⏭️` under a `✅` verdict let a run check some criteria in the browser and wave the rest through on tests.
 An `api:` or `worker:` criterion has no surface a reviewer would look at, so committed tests remain enough there, listed under **Worth a look in the preview**.
 
+## The verdict leads, the commit closes
+
+A reviewer decides in the first screen whether to keep reading, so the report opens with the verdict and what needs a person; the criteria it was judged against follow, collapsed, and the commit and time come last because they matter only to someone checking freshness.
+The script owns that order: regions are rendered verdict first whatever order they were written in, and the aggregate's metadata line is moved to a footer on write and joined back on read, so the freshness gates keep reading one region and a report with the line still inside the aggregate reads the same.
+The alternative, teaching every gate to look in a second place, would have left two formats to keep in step.
+
+## Proof is grouped by promise
+
+A flat list of criteria and a separate strip of screenshots made the reader match them by `AC-n`, which nobody does at a glance.
+A brief already groups criteria under requirements (`(covers: R-n)`), so the criteria table, the promise table, and the media headings all use those requirements as their groups: a screenshot sits under the promise it shows, and the heading is the correlation.
+Group rows carry no ID, so the row parser, `--marks`, and the merge freeze skip them without knowing they exist.
+The **Proven by** legend exists because `ui:/views · browser` is the gate's grammar, not a reader's; the first token stays machine-read and the words after it are for the reviewer.
+
 ## The gate runs before the PR too
 
 `/aw` runs `aw-verify` with `--no-comment` before the PR exists, and that is where the fix loop decides whether to continue.

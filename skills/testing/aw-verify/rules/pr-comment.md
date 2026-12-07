@@ -40,7 +40,7 @@ Everything a skill writes into the PR description is readable by a reviewer and 
 
 ```text
 ✗ <!-- verify:section=intent -->\n<!-- AC-1 [ui:/x] … -->            (a reader sees nothing)
-✓ <details><summary>📋 Acceptance criteria — 3 criteria · 1 guardrail</summary>\n\n| | Criterion | Proof |\n| ⬜&nbsp;AC‑1 | … | ui:/x · … |\n\n</details>
+✓ <details><summary>📋 Acceptance criteria — 3 criteria · 1 guardrail</summary>\n\n| | Criterion | Proven by |\n| ⬜&nbsp;AC‑1 | … | ui:/x · … |\n\n</details>
 ```
 
 ## Contents
@@ -48,7 +48,7 @@ Everything a skill writes into the PR description is readable by a reviewer and 
 - [Where the report lives](#where-the-report-lives)
 - [Regions and owners](#regions-and-owners)
 - [When to post](#when-to-post)
-- [Layout: criteria, verdict, media, then collapsed detail](#layout-criteria-verdict-media-then-collapsed-detail)
+- [Layout: verdict, media, criteria, then the footer](#layout-verdict-media-criteria-then-the-footer)
 - [Before/after capture](#beforeafter-capture)
 - [Media](#media)
 - [Media provenance](#media-provenance)
@@ -67,12 +67,14 @@ Everything a skill writes into the PR description is readable by a reviewer and 
 A later standalone run adds its region beside the aggregate; each region names the head SHA it verified, so a reader can tell which is newer.
 A comment written before regions existed is kept as the `aggregate` region.
 On a PR whose report is a comment, the PR has one verify comment, whoever's account the run posts from: the script edits the PR's newest marker comment written by an app, by someone with access to the repo (`author_association` `OWNER`, `MEMBER`, or `COLLABORATOR`), or by the account running it (GraphQL `viewer`, so a fork author re-uses their own), so a run from Agent0 (a bot account) and a run from a local session (your own) update the same comment, and a drive-by commenter's fake report is never adopted.
-Before it replaces a region, the script adds one line for the old run (`<sha7> · <section> · <headline> · replaced <date>`) to its own last region, `<!-- verify:history -->`, rendered as a collapsed **Previous runs** list of at most 10 entries; a region author never writes it.
+Before it replaces a region, the script adds one line for the old run (`<sha7> · <section> · <headline> · replaced <date>`) to its own region, `<!-- verify:history -->`, rendered as a collapsed **Previous runs** list of at most 10 entries; a region author never writes it.
 A comment the token may not edit (HTTP 403 or 404) gets a new comment that carries its regions and history forward; any other GitHub failure exits `2` and posts nothing.
 The script also does what a region author must not do by hand:
 
 | It | Because |
 | --- | --- |
+| Renders the `aggregate` region first, then `intent`, `ui`, `telemetry`, and **Previous runs**, whatever order they were written in | A reviewer reads the verdict before the criteria it was judged against |
+| Moves the aggregate's metadata line (its first whole-line `<sub>…</sub>`) into its own last block, `<!-- verify:footer -->` … `<!-- /verify:footer -->`, and reads it back as part of the aggregate | Commit and time close the report, and every gate still reads them from the aggregate; a region author never writes the footer markers |
 | Replaces `{{UPDATED}}` with the write time (`YYYY-MM-DD HH:MM UTC`) | The time a reviewer sees matches **Previous runs** |
 | Adds the blank lines GitHub needs after `</summary>` and before `</details>` | Without them the reviewer sees raw Markdown |
 | Folds a `ui` or `telemetry` region on an older commit than the PR head (read from the PR; the region just written when it cannot be read) into one closed `Older run on <sha7>: <headline>` row, including a late run on an older commit. **The `aggregate` never folds**: on an older commit it stays open and gains one line, `Tested on <sha7>; the PR head is now <sha7>`, because a PR that holds only closed rows shows no verdict. Re-run on the head to clear the line | A stale ✅ never reads as the current verdict, and the aggregate never hides |
@@ -118,46 +120,61 @@ When a hand-written comment already exists, post the real one first, then delete
 ✓ Skill("ui-verify", "run .agent/<branch>/specs.md --env local --url <url> --no-telemetry --no-comment")
 ```
 
-## Layout: criteria, verdict, media, then collapsed detail
+## Layout: verdict, media, criteria, then the footer
 
-A reviewer reads top-down and stops once they trust the result, so a green run shows four things and nothing else: the verdict with one sentence and the metadata line, what is worth a look in the preview, and a media strip (one recording, then up to two screenshot thumbnails).
-The acceptance criteria sit once, above the verdict, in the collapsed `intent` region ([`intent.md § Step 6`](./intent.md#step-6--publish-the-criteria-on-the-pr)); the report never repeats them.
-Everything else is one click away.
+A reviewer reads top-down and stops once they trust the result, so the report opens with the verdict and one sentence, shows what needs a person, then the proof grouped by promise.
+A **promise** is one requirement of the brief and the criteria that cover it (`(covers: R-n)`); the criteria table and the proof use the same promise names, in the same order.
+The acceptance criteria sit once, under the verdict, in the collapsed `intent` region ([`intent.md § Step 6`](./intent.md#step-6--publish-the-criteria-on-the-pr)); the report never repeats them.
+The metadata line closes the report, in the footer the script writes.
+Every state, rendered as GitHub shows it: [`scripts/fixtures/report/README.md`](../scripts/fixtures/report/README.md); after changing what the script writes, rebuild it with `node scripts/gallery.mjs`.
 
 ```markdown
-<details><summary>📋 Acceptance criteria — 18 criteria · 15 ✅ · 3 ⏭️ · 3 guardrails</summary>
+## ✅ Verified — a saved view can be renamed in place
 
-| | Criterion | Proof |
-| :-- | :-- | :-- |
-| ✅&nbsp;AC‑1 | An attached image renders inline where Agent0 places it | ui:/chat · w1 · [trace](https://app.dash0.com/…) |
-| ⏭️&nbsp;AC‑14 | The card shows the artifact it read | ui:/chat · [test](https://github.com/…/card.test.tsx#L40) |
-| 🛡️&nbsp;G‑1 | No other file changes | guardrail |
+Renaming a view saves on Enter, cancels on Escape, and survives a reload. **Nothing needs your attention.**
 
-</details>
-
-## ✅ Verified — images render where Agent0 places them
-
-Agent0 shows an attached image inline wherever its answer places it. **Nothing needs your attention.**
-
-<sub>`076fafc` · preview · 0 findings · updated {{UPDATED}}</sub>
-
-#### Worth a look in the preview
-
-- [ ] **AC-14:** the card shows the artifact it read (covered by tests only)
-
-▶️ ✅ <b>Place an image in the answer</b> → it renders inline · AC-1 · 076fafc
+▶️ ✅ <b>The whole flow: rename a view, then reload</b> → the new name stays <sup> · AC-1,AC-3 · 3e8b1d2</sup>
 
 https://github.com/user-attachments/assets/…
 
-| ✅ Placed → inline | ✅ Made-up id → not shown |
+#### ✅ A view can be renamed in place · 2 of 2 criteria
+
+| ✅ Enter → the new name shows | ✅ Escape → the old name is kept |
 | :---: | :---: |
-| <img src="https://github.com/user-attachments/assets/…" width="420" alt="The chart renders inline in the answer · AC-1 · 076fafc"> | <img src="https://github.com/user-attachments/assets/…" width="420" alt="An unknown id shows an error · AC-1 · 076fafc"> |
+| <img src="https://github.com/user-attachments/assets/…" width="420" alt="The list shows the new name · AC-1 · 3e8b1d2"> | <img src="https://github.com/user-attachments/assets/…" width="420" alt="The row shows the old name again · AC-2 · 3e8b1d2"> |
+
+#### ✅ The new name survives a reload · 2 of 2 criteria
+
+| ✅ Reload → the new name is still there |
+| :---: |
+| <img src="https://github.com/user-attachments/assets/…" width="420" alt="After a reload the list still shows the new name · AC-3 · 3e8b1d2"> |
+
+*Not pictured: the saved name the API returns. Its trace proves it.*
 
 <details><summary>Details</summary>
 
 …
 
 </details>
+
+<details><summary>📋 Acceptance criteria — 4 criteria · 4 ✅ · 1 guardrail</summary>
+
+| | Criterion | Proven by |
+| :-- | :-- | :-- |
+| | **A view can be renamed in place** | |
+| ✅&nbsp;AC‑1 | When the user presses Enter in a view's name field, the list shall show the new name. | ui:/views · seen in the browser |
+| ✅&nbsp;AC‑2 | When the user presses Escape while renaming, the list shall keep the old name. | ui:/views · seen in the browser |
+| | **The new name survives a reload** | |
+| ✅&nbsp;AC‑3 | When the page is reloaded after a rename, the list shall show the new name. | ui:/views · seen in the browser |
+| ✅&nbsp;AC‑4 | When a rename is saved, `PUT /api/views/:id` shall return 200 with the stored name. | api:PUT /api/views/:id · read from its trace |
+| | **Guardrails** | |
+| 🛡️&nbsp;G‑1 | Keep unchanged: the order of the views list. | guardrail |
+
+<sub>**Proven by** reads: where the criterion lives, then how it was observed. …</sub>
+
+</details>
+
+<sub>`3e8b1d2` · preview · 0 findings · updated {{UPDATED}}</sub>
 ```
 
 ### Visible parts, in this order
@@ -166,21 +183,46 @@ https://github.com/user-attachments/assets/…
 | --- | --- | --- | --- |
 | 1 | Headline | `## <emoji> <Verdict> — <what the change does, in the user's words>`, at most 70 characters; verdict words from [`report.md § Verdict`](./report.md#verdict). A standalone `ui` or `telemetry` region uses `###` | An agent name, a SHA, or an environment |
 | 2 | Summary | One sentence on what works for the user; under a clean ✅, `**Nothing needs your attention.**` on the same line (§ Attention line) | The run's reasoning about its environment; an open item, a reason, or a next step |
-| 2b | Attention section | Under every headline but a clean ✅: `#### Why not ✅` (or `#### Needs you` under ✅) and one bullet per item (§ Attention line) | Prose, or a bullet longer than one sentence |
-| 3 | Metadata | One `<sub>` line: seven-character head SHA in backticks, environment, finding count (`<n> findings (<k> fixed)` after a fix loop), `updated {{UPDATED}}` (the script stamps it) | A URL, a time the agent typed, or a CI state |
-| 3b | Worth a look | `#### Worth a look in the preview` and a `- [ ] **AC-n:** …` checklist for each criterion covered only by tests (`⏭️`); omitted when there is none | A table, or a criterion that already passed in the browser |
-| 4 | Media strip | Directly under the verdict, worth-a-look list, and skipped line: one recording, then one row of up to two thumbnails, the rest one click away (§ Media strip) | A full-width screenshot, or a recording or screenshot inside a `<details>` row |
+| 2b | Attention alert | Under every headline but a clean ✅: one GitHub alert holding `**Why not ✅**` (or `**Needs you**` under ✅) and one bullet per item (§ Attention line) | Prose, a bullet longer than one sentence, or a second alert |
+| 3 | Worth a look | `#### Worth a look in the preview` and a `- [ ] **AC-n:** …` checklist for each criterion covered only by tests (`⏭️`); omitted when there is none | A table, or a criterion that already passed in the browser |
+| 4 | Proof by promise | A run with media: the whole-flow recording, then one heading per promise with its screenshots under it (§ Media strip). A run without media: the promise table (§ Promise table) | Both in one report; a screenshot whose promise the reader has to work out |
 | 5 | Skipped line | `⏭️ *Not checked <where>: <what>; <what covers it instead>.*`; omitted when nothing was skipped | A skipped item as its own row |
+| 6 | Details | One closed `<details><summary>Details</summary>` (§ Details) | A second collapsed block beside it |
+| 7 | Metadata | Last in the file, one `<sub>` line on its own: seven-character head SHA in backticks, environment, finding count (`<n> findings (<k> fixed)` after a fix loop), `updated {{UPDATED}}` (the script stamps it and moves the line to the report's footer) | A URL, a time the agent typed, a CI state, or a second whole-line `<sub>` above it |
+
+### Promise table
+
+A report with no screenshot or recording shows one row per promise, so a reviewer sees which promise holds without opening the criteria.
+
+```markdown
+| | Promise | Proven |
+| :-: | :-- | :-- |
+| ❌ | **A checks-only report states the result** | 2 of 3 · AC‑7 fails on the branch |
+| ✅ | **The verdict comes before the criteria** | 1 of 1 · AC‑1 |
+| 🛡️ | Guardrails | 2 declared · G‑1, G‑2 |
+```
+
+1. One row per promise that has criteria; a promise's status is the worst of its criteria, in the order ❌, ⬜, ⏭️, ⚠️, ✅.
+2. Rows that are not ✅ come first, in that order; the rest keep the brief's order.
+3. The **Proven** cell reads `<k> of <n> · <the AC ids>`, or names each exception in words.
+4. The last row is `🛡️ | Guardrails | <n> declared · <the G ids>`, omitted when the brief has none.
+5. Criteria that cover no listed requirement form one row named `All criteria` (alone) or `Other criteria`, listed first.
+
+`verify-comment.mjs --checks` writes this table itself ([`checks-mode.md`](./checks-mode.md)); never hand-write one for a run that has media.
 
 ### Attention line
 
-A reviewer who sees anything but ✅ finds the reasons in the same place, in the same shape, every run: a section directly under the summary sentence, one bullet per reason.
+A reviewer who sees anything but ✅ finds the reasons in the same place, in the same shape, every run: one GitHub alert directly under the summary sentence, one bullet per reason.
+It is the report's only coloured block, so a clean ✅ has none.
 
 | Headline | Renders |
 | --- | --- |
-| ✅, no bullets | `**Nothing needs your attention.**` on the summary's line; no section |
-| ✅ with bullets | A `#### Needs you` section |
-| ⚠️, ❌, ⛔, ⏭️ | A `#### Why not ✅` section, always with at least one bullet |
+| ✅, no bullets | `**Nothing needs your attention.**` on the summary's line; no alert |
+| ✅ with bullets | `> [!NOTE]`, then `> **Needs you**` |
+| ⚠️, ⏭️ | `> [!WARNING]`, then `> **Why not ✅**`, always with at least one bullet |
+| ❌, ⛔ | `> [!CAUTION]`, then `> **Why not ✅**`, always with at least one bullet |
+
+Every line of the alert starts with `>`, the title line and the first bullet are separated by one `>` line, and the alert is followed by a blank line.
 
 **Bullet shape**, every verdict and region:
 
@@ -206,7 +248,7 @@ A reviewer who sees anything but ✅ finds the reasons in the same place, in the
 - At most five bullets; past five, a last bullet `+<n> more in Details`.
 - One sentence per bullet: the evidence, the log line, and the reasoning go in **Details** or **Notes**, never in the bullet.
 - Every other `in_scope: false` finding is a **Notes** line and never moves the verdict ([`report.md § Verdict`](./report.md#verdict)).
-- Never a separate "Open items" block, and never a reason inline in the summary sentence: this section is the only place open items appear above **Details**.
+- Never a separate "Open items" block, and never a reason inline in the summary sentence: this alert is the only place open items appear above **Details**.
 
 ```markdown
 <!-- ✓ -->
@@ -214,9 +256,15 @@ A reviewer who sees anything but ✅ finds the reasons in the same place, in the
 
 Agent0 only gets `testAutomation` when write approval is on, and the card states the 5-runs/30-minutes limit.
 
+> [!WARNING]
+> **Why not ✅**
+>
+> - **Testing a disabled automation fails with a 500 and "contact Dash0 support"** (medium) → fix: let a manual trigger start it, or drop the "runs whether or not enabled" promise and return a 4xx.
+
+<!-- ✗ a heading instead of the alert: nothing sets the reasons apart from the proof below -->
 #### Why not ✅
 
-- **Testing a disabled automation fails with a 500 and "contact Dash0 support"** (medium) → fix: let a manual trigger start it, or drop the "runs whether or not enabled" promise and return a 4xx.
+- **Testing a disabled automation fails with a 500** (medium) → fix: …
 
 <!-- ✗ reasons inline after the summary, several findings and the evidence packed into one bullet -->
 Agent0 only gets `testAutomation` when write approval is on. **Why not ✅:**
@@ -230,45 +278,46 @@ A message typed while Agent0 works is read inside the same turn. **Nothing needs
 
 ### Media strip
 
-A recording shows the change working in a few seconds, so it leads; thumbnails make the rest scannable without a click.
+A screenshot proves a criterion only when the reader can tell which promise it belongs to, so each promise heads its own media.
 
-1. **Order:** failed checks first, then the brief's acceptance criteria in order, then probes; within that order, recordings before screenshots.
-2. **Visible recording:** the first recording in that order, as one caption line `▶️ <emoji> <b><what I did></b> → <what happened> · <provenance>` and, on the next line, its bare `.mp4` URL. GitHub renders a bare URL on its own line as a player and a URL in a table cell as a plain link, so a recording never goes in a table.
-3. **Visible screenshots:** one table of at most two columns, the first two screenshots. Never more than two columns: a narrower thumbnail is too small to read without opening it. Header cell: `<emoji> <short action → outcome>`, under 40 characters so it does not wrap. Body cell: `<img src="<url>" width="420" alt="<caption> · <provenance>">`. Align columns `:---:`. `<provenance>` is `AC-n[,AC-n…] · <sha>` (§ Media provenance) and is mandatory: `verify-comment.mjs` refuses to write any `aggregate` or `ui` region holding an image or recording whose caption or alt text lacks it.
-4. **The rest,** directly under it: one closed `<details><summary>+<r> more recordings · +<n> more screenshots</summary>`, holding the other recordings first (caption line, then URL), then tables of two columns in the same shape. Drop the half of the summary that is zero.
-5. **A pair travels together.** A `ui-verify` theme pair (its `rules/recording.md` § Theme pair capture) or a before/after pair (§ Before/after capture, below) is one visible row, not two separate entries competing for the cap: its two images share one table row, captioned `(light)` / `(dark)` or `Before` / `After` in the header cells, and the cap (§ Media) counts the pair as one item. Never split a pair across the visible row and the collapsed rest — a reviewer who sees only the "after" half of a before/after, or only one theme of a pair, learns nothing a single screenshot would not have told them.
-
-| Media | Shown |
-| --- | --- |
-| 1 recording, ≤ 2 screenshots (or 1 pair) | All visible |
-| More | One recording and one row of two visible (or one pair); the rest under `+<r> more recordings · +<n> more screenshots` |
+1. **The whole-flow recording leads.** The first recording (failed checks first, then the brief's criteria in order) goes directly under the summary, alert, and worth-a-look list, as one caption line `▶️ <emoji> <b><what I did></b> → <what happened> <sup> · <provenance></sup>` and, on the next line, its bare `.mp4` URL. GitHub renders a bare URL on its own line as a player and a URL in a table cell as a plain link, so a recording never goes in a table.
+2. **One heading per promise,** in the order of the criteria table, a promise with a failed criterion first: `#### <status> <promise> · <k> of <n> criteria`. `<status>` is the worst status of its criteria, and `<promise>` is the group row's text, verbatim. Criteria with no promise (no brief, or no `covers`) share one heading named after the headline's change.
+3. **Its screenshots sit directly under the heading,** in tables of at most two columns. Never more than two columns: a narrower thumbnail is too small to read without opening it. Header cell: `<emoji> <short action → outcome>`, words only, under 40 characters, never an `AC-n`. Body cell: `<img src="<url>" width="420" alt="<what the reader should notice> · <provenance>">`. Align columns `:---:`.
+4. **Any other recording** sits under its promise's heading, above that promise's screenshots, in the caption-then-URL shape of item 1.
+5. **A criterion with no picture is named,** under its promise: `*Not pictured: <what>. <What proves it instead>.*`
+6. **Show up to six screenshots.** Past six, the rest go in one closed `<details><summary>+<n> more screenshots</summary>` under the last promise, each table led by a `**<promise>**` line. A `ui-verify` theme pair or a before/after pair (§ Before/after capture) is one row captioned `(light)` / `(dark)` or `Before` / `After`, counts as one screenshot, and is never split across the visible part and the fold.
+7. **Provenance is mandatory and out of the way.** `<provenance>` is `AC-n[,AC-n…] · <sha>` (§ Media provenance): in a screenshot's `alt`, and inside `<sup>` at the end of a recording's caption line. `verify-comment.mjs` refuses to write any `aggregate` or `ui` region holding an image or recording without it. Never `<sub>` (the script reads the first whole-line `<sub>` as the metadata line) and never `<small>` (GitHub strips it).
+8. **No media link in the criteria region,** and no `Seen in` column: the heading above a screenshot is what ties it to its criteria.
 
 ```markdown
 <!-- ✓ -->
-▶️ ❌ <b>Use a made-up image id</b> → it is fetched (404) · AC-2 · abc1234
+▶️ ❌ <b>Use a made-up image id</b> → it is fetched (404) <sup> · AC-2 · abc1234</sup>
 
 https://github.com/user-attachments/assets/…
 
-| ❌ Made-up id → fetched | ✅ Placed → inline |
+#### ❌ An unknown image id is never fetched · 0 of 1 criteria
+
+| ❌ Made-up id → fetched |
+| :---: |
+| <img src="https://github.com/user-attachments/assets/…" width="420" alt="A request for an unknown id · AC-2 · abc1234"> |
+
+#### ✅ An image renders where the answer places it · 1 of 1 criteria
+
+| ✅ Placed → inline (light) | ✅ Placed → inline (dark) |
 | :---: | :---: |
-| <img src="https://github.com/user-attachments/assets/…" width="420" alt="A request for an unknown id · AC-1 · abc1234"> | <img src="https://github.com/user-attachments/assets/…" width="420" alt="The chart renders inline · AC-1 · abc1234"> |
+| <img src="https://github.com/user-attachments/assets/…" width="420" alt="The chart renders inline, light theme · AC-1 · abc1234"> | <img src="https://github.com/user-attachments/assets/…" width="420" alt="The chart renders inline, dark theme · AC-1 · abc1234"> |
 
-<details><summary>+1 more recording · +6 more screenshots</summary>
-
-▶️ ✅ <b>Reload the chat</b> → the image stays in place · AC-1 · abc1234
-
-https://github.com/user-attachments/assets/…
-
-| ✅ Turn ends → collapse | … |
+<!-- ✗ one strip above a separate table: the reader cannot tell which screenshot proves which promise -->
+| ✅ AC-1 | ❌ AC-2 |
 | :---: | :---: |
-| <img src="https://github.com/user-attachments/assets/…" width="420" alt="Tool rows collapsed · AC-1 · abc1234"> | … |
-
-</details>
 
 <!-- ✗ the recording inside a <details> row: closed by default, so nobody sees it -->
 <details><summary>✅ <b>Reload the chat</b> → …</summary>
 
 https://github.com/user-attachments/assets/…
+
+<!-- ✗ three screenshots folded away under "+3 more" when only five exist -->
+<details><summary>+3 more screenshots</summary>
 
 <!-- ✗ four columns: each thumbnail is too small to read without opening it -->
 | ❌ Made-up id | ✅ Placed | ✅ Never placed | ✅ Own message |
@@ -286,7 +335,7 @@ Use this recipe whenever the acceptance criteria describe a visual change to som
 2. **Capture "before" from a second worktree checked out on the base branch**, not by stashing or checking the PR branch out in place: `git worktree add ../<repo>-before <base-branch>` (or `origin/<base>` when the base branch has no local copy), start whatever serves the UI there (a second Storybook, a second dev server, on a different port), and shoot the identical target — the same story id, the same route, the same viewport — from that worktree.
    Never `git stash` or `git checkout <base>` in the PR's own worktree to grab the "before" shot: the stash stack and the checked-out ref are shared across every worktree on the same clone, so a parallel capture, a background process, or the run itself can collide with its own baseline mid-shot.
 3. **Upload both in one call** so they land together: `node "${SCREENCAST_DIR:-$HOME/.claude/skills/screencast}/scripts/annotate.mjs" …` or the plain capture tool for each, then one `attach-media` (or `upload.mjs`-equivalent) call naming both files.
-4. **Embed as a pair**, two columns, `Before` then `After`, the same shape the media strip already uses for any two-column row (§ Media strip, item 5):
+4. **Embed as a pair**, two columns, `Before` then `After`, the same shape the media strip already uses for any two-column row (§ Media strip, item 6):
 
    ```markdown
    | Before | After |
@@ -336,7 +385,7 @@ None → the line `No impact map on this PR (/impact-map <pr> --body draws one).
    ```
 
    `attach-media` opens every image before upload and skips one that shows a secret or personal data; it re-encodes a video over 10 MB and skips what still does not fit.
-4. **Embed** each returned URL once, in the strip (§ Media strip); a recording that covers several checks is captioned with the first, and the others name it.
+4. **Embed** each returned URL once, under its promise (§ Media strip); a recording that covers several criteria names them all in its provenance.
 5. A file `attach-media` skipped or could not upload → **Details** says `<screenshot | recording> not attached (<reason>)`, and the terminal lists the file's absolute path; the comment never does.
 6. **The tested commit is the PR head, or the report says so.** The `<sub>` line carries the commit you tested. When the head moved during the run, say which commit each result was seen on, and re-run what the newer commits touch.
 7. **Recordings are never silently missing.** When the region holds no recording, **Details** says why: `recordings: not attached (<reason>)` — `--no-recording`, `no UI criterion`, `screencast not installed`, the runner's `notes` line, or the upload failure.
@@ -350,10 +399,10 @@ None → the line `No impact map on this PR (/impact-map <pr> --body draws one).
 
 ## Media provenance
 
-A region's one `<sub>` line names the commit the *report* was run on; it says nothing about which commit each individual screenshot or recording was *captured* on.
+A region's metadata line names the commit the *report* was run on; it says nothing about which commit each individual screenshot or recording was *captured* on.
 Re-stamping a report onto a new head (a rebase, a fix loop that re-probed only one criterion, a wording-only re-run) does not recapture every image that report still shows — see [`../references/design.md` § Media provenance](../references/design.md#media-provenance) for the incident this closes (dash0hq/dash0#30978, #30955, #30951: a `<sub>` line that advanced to the new head while its screenshots still showed the old UI).
 
-**Every image and recording in an `aggregate` or `ui` region carries its own provenance**, in the caption or alt text a reviewer already reads, no click required:
+**Every image and recording in an `aggregate` or `ui` region carries its own provenance**, in a screenshot's alt text and at the end of a recording's caption line (inside `<sup>`), no click required:
 
 ```text
 <what the reader sees> · <AC-n[,AC-n…]> · <sha>[ · crit:<hash8>]
@@ -408,7 +457,7 @@ node "$VC" --pr <pr-url> --section <aggregate|ui|telemetry> --file <run dir>/com
 | Exit | Meaning | Do |
 | --- | --- | --- |
 | `0` | Prints the PR URL (report in the description) or the comment URL | Report it |
-| `1` | Refused: a local path, a relative image or recording path, an aggregate that is only collapsed blocks, a verify marker, or a screenshot or recording a reviewer must click to see | Replace the path with its uploaded URL or `not attached (<reason>)`; move media into the strip under the verdict (an impact-map `<picture>` in Details is allowed); then write once more |
+| `1` | Refused: a local path, a relative image or recording path, an aggregate that is only collapsed blocks, a verify marker, or a screenshot or recording a reviewer must click to see | Replace the path with its uploaded URL or `not attached (<reason>)`; move media under its promise heading, outside any closed block but `+<n> more screenshots` (an impact-map `<picture>` in Details is allowed); then write once more |
 | `2` | `gh` failed | `comment: failed (<stderr first line>)`; never retry in a loop |
 
 Pass `--to body` or `--to comment` only when the user asks for that place; the default picks it (§ Where the report lives).
