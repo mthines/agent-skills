@@ -394,8 +394,6 @@ export function intentFromPlan(planMd, { statuses = null, proofs = null } = {}) 
 // the same intent region and an aggregate in report.md.template's shape, so `--check` judges it like any other run.
 // `runs` is { "AC-1": { after: "pass"|"fail"|"unsatisfiable", before?: "fail"|"pass"|"n/a", command?, evidence? } };
 // a bare string is `after` alone (run-checks.mjs --statuses). An AC with no run stays ⬜ and blocks the verdict.
-const RUN_MARK = { pass: "✅ pass", fail: "❌ fail", unsatisfiable: "⏭️ not run" };
-const BEFORE_MARK = { fail: "fails (catches it)", pass: "⚠️ passes (does not catch it)", "n/a": "n/a" };
 // `uiDiff: true` means the diff this run is proving DOES touch a UI file (computed by the caller with
 // `is-ui-diff.mjs`, never guessed here). Checks mode is correct, truthful proof only for a diff with no
 // UI file; on a UI diff it is a deliberate skip of browser verification, which `rules/checks-mode.md`
