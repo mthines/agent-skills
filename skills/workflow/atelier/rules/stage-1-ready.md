@@ -9,7 +9,8 @@ tags: [atelier, ready, review-loop, aw-verify, ci]
 ## Review
 
 Build's `review-loop` judged Build's head; every commit Ready pushes after it (`prepare`'s `ci-auto-fix` and `implement-suggestion` fixes) and every comment a reviewer posts once the PR leaves draft lands after that review.
-So after `prepare` returns, and before the [CI evidence](#ci-evidence) and the proof, run `Skill("review-loop", "<pr-url>")` at the top level of this session, never with `--force` or `--merge`.
+So after `prepare` returns, and before the [CI evidence](#ci-evidence) and the proof, run `Skill("review-loop", "<pr-url> [--cap <n>]")` at the top level of this session, never with `--force` or `--merge`.
+Cap the iteration budget to the tier Build ran (`state.mjs --build-tier`, [§ Proof](#proof) below reads the same line): `TIER: Micro` or `TIER: Lite` → `--cap 2`; `TIER: Full` or `TIER: unknown` → the default 5, unchanged. A real tiny diff converges in one or two rounds or not at all; a third through fifth round on a Micro fix is rarely new findings, it is the loop re-reading the same small diff — so a Micro/Lite PR that still has open threads after two rounds surfaces to a person two rounds sooner, instead of spending three more dispatches to reach the same hold.
 It reviews only the commits since its last review, resolves every open thread through `implement-suggestion --resolve-all`, and stops at once as `already-reviewed` when the head is unchanged and no thread is open.
 Read its `Stop reason:` line: `all-threads-resolved` or `already-reviewed` → continue; `ci-red` → Ready `failed`, reason `review: <the line>`, so the next Ready's `prepare` fixes CI, as on every other red-CI path; `cap-reached` or `no-progress` → Ready `hold`, reason `review: <the line>`, `Needs you: resolve the open threads on <pr-url>, then re-run /atelier <pr-url>`; `skipped (nested dispatch …)` → Ready `hold`, reason `review: <the line>`, `Needs you: run /atelier <pr-url> at the top level of a session`; anything else (`ci-error`, `reviewer-refused`, another `skipped …`) → Ready `hold`, reason `review: <the line>`, `Needs you: <the line>`.
 Run it before the proof, never after: a fix it pushes after the verify report leaves the report on an older head.
@@ -36,7 +37,17 @@ VC="${AW_VERIFY_DIR:-$HOME/.claude/skills/aw-verify}/scripts/verify-comment.mjs"
 node "$VC" --pr <pr-url> --check --proven [--ui]   # --ui when the gate's user_visible is true; last line: report complete
 ```
 
-Then ask the repo's path rules which environment proves this PR (aw-verify's `rules/config.md` § verify), from the PR's checkout:
+**Size the proof to the tier Build actually ran**, first: `node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/state.mjs" --build-tier --body-file state.md` prints `TIER: Micro|Lite|Full|unknown` — the tier aw's own hand-back named when Build recorded `proceed` ([`rules/state.md`](./state.md)).
+`TIER: Micro` → the exit-1 run below is always `run checks <pr-url>`, never `run local` or `run preview`, whatever a repo's `verify:` path rule would otherwise route this diff to: a Micro change proves by recorded test runs, the same contract `verify-env.mjs --tier micro` already enforces when `aw` calls it during Build (aw-verify's `rules/config.md` § verify), so Ready never re-escalates a Micro PR into a local stack or a browser run it never needed.
+This is proof sized to risk, not proof skipped: Micro still needs its criteria proven, just by the cheapest proof that actually proves them.
+`TIER: Lite`, `TIER: Full`, or `TIER: unknown` (an older or backfilled run with no stored tier) → the rest of this section decides the run, exactly as before.
+
+```text
+✗ a one-line Micro fix under a monorepo path rule that routes to `local` → run local <pr-url> → a Mac/Xcode stack boots for a typo
+✓ TIER: Micro → run checks <pr-url>, whatever the path rule says — the criteria still get proven, by the right-sized run
+```
+
+Then, when the tier is not Micro, ask the repo's path rules which environment proves this PR (aw-verify's `rules/config.md` § verify), from the PR's checkout:
 
 ```bash
 node "${AW_VERIFY_DIR:-$HOME/.claude/skills/aw-verify}/scripts/verify-env.mjs" --base origin/<base>   # last line: VERIFY_ENV: …
@@ -122,7 +133,7 @@ No new check within 5 minutes → Ready `hold`, reason `CI not run: no checks st
 
 ## Waiting for CI
 
-A run that stops at `CI: pending` leaves the user to resume it, so atelier waits for the checks itself, up to `--max-wait` minutes per wait, and carries on.
+A run that stops at `CI: pending` leaves the user to resume it, so atelier gives the checks a short chance to settle itself, up to `--max-wait` minutes (default 5 — a settle-check, not a substitute for ending the turn), before it holds and lets a subscription bring the thread back instead of polling in it.
 `ci-wait.mjs` polls `ci-ran.mjs` (the same "CI ran" rule as everywhere else) every 30 seconds; run it through the telemetry wrapper so the trace books the time as waiting:
 
 ```bash
@@ -136,10 +147,31 @@ node "$T" wait ci -- node "$W" --pr <pr-url> --head "$SHA" --max-wait <minutes> 
 | 0 | `CI_WAIT: green` | carry on: Ready `proceed` with `--ci-file ci.json --threads-file threads.json`, or the gate again before a merge |
 | 1 | `CI_WAIT: red` | Ready `failed`, reason = that line; `prepare` fixes it on the next Ready |
 | 1 | `CI_WAIT: not-run` | no check started within 5 minutes: Ready `hold`, reason = its `CI not run …` text |
-| 3 | `CI_WAIT: pending` | still running after `--max-wait`: Ready `hold`, reason = that line, `Needs you: re-run /atelier <pr-url> when CI finishes` |
+| 3 | `CI_WAIT: pending` | still running after `--max-wait`: Ready `hold`, reason = that line, `Needs you: re-run /atelier <pr-url> when CI finishes` ([Wake on CI instead of polling](#wake-on-ci-instead-of-polling)) |
 | 4 | `CI_WAIT: moved` | the head changed while waiting: read it again, then re-run the stage on the new head |
 | 2 | stderr | `failed`, reason = stderr |
 
 `--head` is the sha the evidence is for, so a push during the wait is never mistaken for green.
 Deliver has its own bounded wait (`pipeline.mjs --wait`); this one covers PR CI.
+
+### Wake on CI instead of polling
+
+`--max-wait`'s default is short on purpose: a wait that polls for the usual 10–20 minutes of a real CI run, with a telemetry-wrapped shell call every 30 seconds, re-reads the whole session's context on every poll for no new information — the exact pattern that left orbs up for hours across review rounds and CI waits.
+So on an Amp host (a `create_github_subscription`-shaped tool is available), the moment `ci-wait.mjs` exits `CI_WAIT: pending` (exit 3), subscribe this thread to that exact head before recording the hold, then end the turn.
+`automatic: true` with `filter_kind: "ci"` needs the exact pushed branch, not only the commit, so read it first:
+
+```text
+BRANCH=$(gh pr view <pr-url> --json headRefName -q .headRefName)
+amp.create_github_subscription({ title: "CI for <sha>", repository: "<owner>/<name>", filter_kind: "ci", commit_sha: "<sha>", branch: "<BRANCH>", automatic: true })
+```
+
+The call succeeding (no thrown error) is what earns the lighter `Needs you:`: on success, the hold's `Needs you:` reads `nothing — this thread resumes itself once CI finishes at <sha>`; on a thrown error (bad sha, permissions, rate limit — not just the tool being absent) or on a host with no such tool at all, keep the old wording (`re-run /atelier <pr-url> when CI finishes`) instead — never write the lighter line without a subscription that actually exists, which would strand the PR with nothing to wake it.
+Never raise `--max-wait` to cover a slow CI run instead of subscribing — a longer poll is strictly more expensive than a subscription and wakes the thread no sooner.
+
+```text
+✗ CI_WAIT: pending after 5 minutes → --max-wait 30 → keep polling in this turn          # 25 more minutes of re-read context for nothing new
+✓ CI_WAIT: pending after 5 minutes → subscribe (commit_sha + branch), automatic → Ready hold, Needs you: nothing — resumes on its own
+✗ create_github_subscription throws (bad sha) → Needs you: nothing anyway            # the PR is now stuck with no subscription and no re-run instruction
+✓ create_github_subscription throws → Needs you: re-run /atelier <pr-url> when CI finishes   # the old, always-true fallback
+```
 

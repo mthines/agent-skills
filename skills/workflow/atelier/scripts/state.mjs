@@ -63,6 +63,10 @@
 //                  --human-verified --clear                 removes a recorded signal (the diff moved on, or it was a mistake)
 //                                                          (rules/flag-policy.md § Human-verified)
 //   node state.mjs --parse  [--body-file <f>]               prints the state JSON, or null
+//   node state.mjs --build-tier [--body-file <f>]           prints `TIER: Micro|Lite|Full|unknown`, the tier aw's hand-back
+//                                                          named when Build was recorded proceed (stored on the entry so a
+//                                                          later Ready, in the same run or a resumed one, can size its own
+//                                                          proof to it: verify-env.mjs --tier, rules/stage-1-ready.md § Proof)
 //   node state.mjs --fetch  --pr <url|n>                    prints the existing comment body via gh (empty when none)
 //   node state.mjs --upsert --pr <url|n> --body-file <f>    edits the sticky comment in place, or creates it (gh)
 // --fetch/--upsert take owner/repo from a PR URL; with a bare number they use cwd's `origin`,
@@ -314,6 +318,13 @@ export function record(state, { stage, decision, head, reason = "", pr = null, c
 	if (pr) s.pr = pr;
 	if (preflight) s.preflight = preflight;
 	const entry = { decision, at, sha: head || null, reason, ...(holdKind ? { kind: holdKind } : {}), ...(repeat > 1 ? { repeat } : {}), ...(backfill ? { backfilled: true } : {}) };
+	// Build's own hand-back already named its tier (aw's `- Tier: …` line); keep it on the entry so a later
+	// Ready — in this run or a resumed one, possibly a different session — can size its own proof to it
+	// instead of treating every PR as Full (rules/stage-1-ready.md § Proof, verify-env.mjs --tier).
+	if (stage === "build" && decision === "proceed" && aw) {
+		const tier = parseDegraded(aw).tier;
+		if (tier) entry.tier = tier;
+	}
 	if (ci) entry.ci = { state: ci.state, ran: ci.ran, head: ci.head, basis: ci.basis, ran_checks: (ci.ran_checks || []).slice(0, 5), reason: ci.reason, ...(noCi && isNoCiEvidence(ci) ? { no_ci: true } : {}) };
 	if (threads) entry.threads = { state: threads.state, head: threads.head, count: threads.count ?? 0, reason: threads.reason };
 	if (proof) entry.proof = { state: proof.required === false ? "not_required" : proof.problems?.length ? "incomplete" : "complete", head: proof.head ?? head ?? null, problems: (proof.problems || []).slice(0, 5) };
@@ -680,6 +691,9 @@ function selfTest() {
 	t("✗ Build proceed with no aw hand-back is refused (implemented directly, recorded by hand)", (() => { try { record(null, { stage: "build", decision: "proceed", head: "a1" }); return false; } catch (e) { return /aw's own hand-back/.test(e.message) && /--aw-file/.test(e.message); } })());
 	t("✗ Build proceed with unrelated text is still refused — the marker, not just any file, proves aw ran", (() => { try { record(null, { stage: "build", decision: "proceed", head: "a1", aw: "did the work myself, tests pass" }); return false; } catch { return true; } })());
 	t("✓ Build proceed with aw's real hand-back records", record(null, { stage: "build", decision: "proceed", head: "a1", aw: AW_OK }).stages.build.decision === "proceed");
+	t("Build proceed stores the tier aw's hand-back named, for Ready's proof step to size itself to", record(null, { stage: "build", decision: "proceed", head: "a1", aw: AW_OK }).stages.build.tier === "Full");
+	t("a Micro build stores Micro, not a default Full", record(null, { stage: "build", decision: "proceed", head: "a1", aw: "AW RUN COMPLETE — Micro, PR https://x/pull/7, Degraded: none, Needs you: nothing" }).stages.build.tier === "Micro");
+	t("a backfilled Build proceed stores no tier (no aw file to read it from)", record(null, { stage: "build", decision: "proceed", head: "a1", reason: "ran", backfill: true }).stages.build.tier === undefined);
 	t("✓ a backfilled Build proceed needs no aw file (a merge that already happened)", record(null, { stage: "build", decision: "proceed", head: "a1", reason: "ran", backfill: true }).stages.build.decision === "proceed");
 	let s = record(null, { stage: "build", decision: "proceed", head: "a1", pr: "https://x/pull/7", at: "2026-01-01T00:00:00Z", aw: AW_OK });
 	let body = render(s);
@@ -965,6 +979,7 @@ async function main() {
 			process.stdout.write(c ? c.body : "");
 		} else if (a.upsert) upsert(a.pr, a["body-file"]);
 		else if (a.parse) console.log(JSON.stringify(parse(readBody(a)), null, 2));
+		else if (a["build-tier"]) console.log(`TIER: ${parse(readBody(a))?.stages?.build?.tier ?? "unknown"}`);
 		else if (a.checkpoint) {
 			const path = checklistPath(a.pr);
 			const aw = typeof a["aw-file"] === "string" ? readFileSync(a["aw-file"], "utf8") : null;
@@ -1051,7 +1066,7 @@ async function main() {
 			const prior = parse(readBody(a));
 			const s = a.clear ? clearHumanVerified(prior) : recordHumanVerified(prior, { by: a.by, head: a.head, note: typeof a.note === "string" ? a.note : "" });
 			process.stdout.write(`${render(s)}\n`);
-		} else throw new Error("pass one of --init, --next, --record, --companions, --checkpoint, --resume-step, --human-verified, --parse, --fetch, --upsert, --self-test");
+		} else throw new Error("pass one of --init, --next, --record, --companions, --checkpoint, --resume-step, --human-verified, --parse, --build-tier, --fetch, --upsert, --self-test");
 	} catch (e) {
 		console.error(`state: ${e.message}`);
 		process.exit(2);

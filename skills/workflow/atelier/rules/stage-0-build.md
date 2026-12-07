@@ -81,7 +81,7 @@ node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/state.mjs" --che
    ✗ early gate --contract-only passes a PR with no verify report → 5 h later, Ready fails "no intent region"
    ✓ early gate --early → refused_by proof → aw-verify run checks <pr> → gate passes → Ready
    ```
-5. **Record** Build `proceed` (or the decision above) on the PR, passing `--preflight "<PREFLIGHT line>"`, write the bus event with this gate JSON's `user_visible` and `has_flag_contract`, then run Ready.
+5. **Record** Build `proceed` (or the decision above) on the PR, passing `--preflight "<PREFLIGHT line>"` and the same `--aw-file aw.txt` step 2 wrote (`state.mjs` reads aw's tier off it and stores it on the entry, so Ready's proof step can size itself to it — [`rules/stage-1-ready.md` § Proof](./stage-1-ready.md#proof)), write the bus event with this gate JSON's `user_visible` and `has_flag_contract`, then run Ready.
 
 A resumed `build` on a PR that exists (the state comment shows Build `refuse` or `failed` after a PR URL was bound) skips `aw` and starts at step 4, so a contract a human added is gated, not rebuilt.
 A resumed Build `hold` whose reason starts `skipped:` continues at step 3 only when the user's `--accept-skip` names every listed companion (reason `accepted skip: <names> (user)`); otherwise it records the same hold again.
