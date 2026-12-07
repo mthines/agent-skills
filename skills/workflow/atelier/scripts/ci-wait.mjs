@@ -7,7 +7,8 @@
 //   node ci-wait.mjs --pr <url> [--head <sha>] [--max-wait <minutes>] [--interval <seconds>] [--out <file>]
 //   node ci-wait.mjs --self-test
 //
-// green and red end the wait at once. pending waits until --max-wait (default 30). not-run waits only a short
+// green and red end the wait at once. pending waits until --max-wait (default 5, a settle-check — SKILL.md § --max-wait;
+// a caller wanting a longer in-thread wait passes it explicitly). not-run waits only a short
 // grace (checks register a little after a push or an undraft), then ends. A head that is not --head ends it as
 // `moved`, because evidence for another head proves nothing. A transient read error is retried before it fails.
 //
@@ -22,7 +23,12 @@ import { pathToFileURL } from "node:url";
 
 import { isMain, makeTester, parseArgs, skillDir } from "./lib.mjs";
 
-export const DEFAULT_MAX_WAIT_MINUTES = 30;
+// Short on purpose (SKILL.md § --max-wait): this is a quick settle-check for CI that is about to finish, not a
+// substitute for a subscription. A wait past this budget is cheaper ended than polled — rules/stage-1-ready.md
+// § Waiting for CI has the caller create a CI subscription for this exact head and hold, instead of looping here
+// for the 30 minutes earlier versions defaulted to (an orb stayed up, polling every 30s, for CI that was really
+// just queued behind other jobs).
+export const DEFAULT_MAX_WAIT_MINUTES = 5;
 export const DEFAULT_INTERVAL_SECONDS = 30;
 // Checks appear a short time after a push or an undraft; a head that still has none after this has none to wait for.
 export const NOT_RUN_GRACE_MINUTES = 5;
