@@ -130,7 +130,7 @@ It never pushes, undrafts, edits the PR body, or merges, and it writes no state 
 | `--ticket <id\|url>` | Link this ticket instead of asking |
 | `--unattended` | No human present: a blocking question ends the run instead of waiting |
 | `--keep-draft` | Leave the PR a draft; Verify holds when CI skips drafts |
-| `--max-wait <minutes>` | The longest one wait for CI or an approval lasts (default 30) |
+| `--max-wait <minutes>` | The longest one settle-check for CI or an approval lasts before the run subscribes and holds instead of polling (default 5) |
 | `--stop-before merge` | Do everything up to the merge, then wait for your go |
 | `--merge` | Your go on a PR that is waiting for it |
 | `--retry` | Run a stage again after the same hold stopped it twice on one commit |

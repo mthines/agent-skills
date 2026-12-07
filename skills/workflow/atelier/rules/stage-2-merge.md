@@ -18,7 +18,7 @@ The repo names them in `.agents/aw/merge.yml` (committed, no secrets; every fiel
 version: 1
 approval:
   wait_for: ["Darkplane auto-approval"]   # regexes, case-insensitive, on check-run or status names; all must pass
-  max_wait_minutes: 30                    # default for --max-wait
+  max_wait_minutes: 30                    # overrides --max-wait's own default of 5
   start_grace_minutes: 5                  # how long a named check may take to show up
 manual_merge_paths: ["infra/**", "**/*.pem", ".github/workflows/"]   # globs; a PR changing any is never merged by atelier
 autonomy: auto                          # auto (default): merge once approved; ask: stop before the merge for a person's go
