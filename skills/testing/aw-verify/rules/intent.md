@@ -168,8 +168,9 @@ The classes, the row format, and what graceful means per surface are in [`edge-c
 Whenever a PR resolves, every run, every surface, a UI diff or not: publish the criteria so `deployment-verify`, `telemetry-verify`, and a later session read the same list after `.agent/{branch}/` is gone.
 This is not optional and does not depend on the push policy: it is the `intent` region of the PR's verify report, written by the same script and under the same trust rules as the report ([`pr-comment.md § Where the report lives`](./pr-comment.md#where-the-report-lives)); on anyone else's PR where posting needs a yes, ask once for both.
 
-1. Render [`templates/intent-block.md.template`](../templates/intent-block.md.template) from `intent.md`: a collapsed `<details>` holding one table row per criterion, `| ⬜&nbsp;AC‑n | <criterion verbatim> | <kind> |` (the ID with a non-breaking hyphen, the Proof cell starting `<kind>:<target>` for every kind: `ui:/settings`, `api:PUT /api/x`, `worker:<component>`, `telemetry:<span>`), then each guardrail from the brief as `| 🛡️&nbsp;G‑n | <text> | guardrail |`. Write it to `.agent/{branch}/verify/comment-intent.md`.
+1. Render [`templates/intent-block.md.template`](../templates/intent-block.md.template) from `intent.md`: a collapsed `<details>` holding a table headed `| | Criterion | Proven by |`, one row per criterion, `| ⬜&nbsp;AC‑n | <criterion verbatim> | <kind> |` (the ID with a non-breaking hyphen, the Proven by cell starting `<kind>:<target>` for every kind: `ui:/settings`, `api:PUT /api/x`, `worker:<component>`, `telemetry:<span>`), each brief requirement heading the criteria that cover it as a group row `| | **<requirement>** | |`, then `| | **Guardrails** | |` and each guardrail from the brief as `| 🛡️&nbsp;G‑n | <text> | guardrail |`, and the template's legend line under the table. Write it to `.agent/{branch}/verify/comment-intent.md`.
 2. `node "$VC" --pr <pr-url> --section intent --file .agent/{branch}/verify/comment-intent.md`
+   The script renders the region under the verdict, whichever was written first.
 3. Exit `1` with `the PR is merged, so its criteria are frozen` → keep the PR's criteria, note `criteria: frozen (merged)`, and compare yours against them in `intent.md` as a `spec-drift` finding when they differ.
 4. A criterion added by this run (sources 2 and 3, or a `criterion-quality` rewrite of a derived one) is published as written; an `/aw` brief's criteria are published verbatim, their `criterion-quality` findings staying in `findings.jsonl`.
 
@@ -182,8 +183,8 @@ This is not optional and does not depend on the push policy: it is the `intent` 
 ### An `/aw` brief is published by `/aw`, with the same script
 
 `/aw` opens the PR before `aw-verify` can post, so it publishes the brief's criteria itself, with `verify-comment.mjs --from-plan .agent/{branch}/plan.md --statuses "$(run-checks.mjs --statuses)"` (`/aw`'s side of this is its `rules/phase-6-pr-creation.md § Publish the criteria`).
-The rows are the brief's text verbatim: an AC tagged `[ui:/x]`, `[api:PUT /x]`, or `[worker:c]` keeps that tag in its Proof cell, a `telemetry:` AC reads `telemetry:<span>`, and an untagged one reads `check`.
-This run's Step 6 then adds the surfaces and Proof it found: `--from-plan <plan.md> --print > comment-intent.md`, edit the Proof cells in that file (a `check` row may become `ui:/x`), and publish it with `--file comment-intent.md`; its **Status** call then ticks every row from the final results.
+The rows are the brief's text verbatim: an AC tagged `[ui:/x]`, `[api:PUT /x]`, or `[worker:c]` keeps that tag in its Proven by cell, each requirement heads the criteria that name it in `(covers: R-n)`, a `telemetry:` AC reads `telemetry:<span>`, and an untagged one reads `check`.
+This run's Step 6 then adds the surfaces and proof it found: `--from-plan <plan.md> --print > comment-intent.md`, edit the Proven by cells in that file (a `check` row may become `ui:/x`), and publish it with `--file comment-intent.md`; its **Status** call then ticks every row from the final results.
 A run-checks `✅` can rest on a `grep` or `command` check, so `aw-verify`'s result replaces it.
 
 ```text
@@ -203,9 +204,9 @@ Each criterion row carries a leading status that says where it stands, so a revi
 | `⏭️` | `not verified on target` | `aw-verify`, end of every run |
 | `🚀` | Confirmed on production traffic | `deployment-verify` after a `PASS`, only for criteria a contract root span watches |
 
-After the report renders (and after each fix-loop re-verify), fill each row's Proof cell and set the statuses, in two steps.
+After the report renders (and after each fix-loop re-verify), fill each row's Proven by cell and set the statuses, in two steps.
 
-**Proof.** Re-publish the region with every Proof cell completed: `<kind>:<target> · <witnesses> · <link>` (keep the target exactly as published; a Proof cell without it makes `deployment-verify` read the criterion as unwatched), where the witnesses are `browser`, `telemetry`, or `tests`, and the link is the strongest proof the run has: a Dash0 deep link to the trace or traces explorer, else a SHA-pinned link to the committed test file, else a screenshot. Reword nothing else. A merged PR freezes the rows, so fill Proof before the merge.
+**Proven by.** Re-publish the region with every Proven by cell completed: `<kind>:<target> · <how it was observed> · <link>` (keep the target exactly as published; a cell without it makes `deployment-verify` read the criterion as unwatched), where the observation is in words (`seen in the browser`, `read from its trace`, `covered by tests`), never a media link, and the link is the strongest proof the run has: a Dash0 deep link to the trace or traces explorer, else a SHA-pinned link to the committed test file, else a screenshot. Reword nothing else, and keep every group row and the legend line. A merged PR freezes the rows, so fill the cells before the merge.
 
 **Status.** Write the marks from the final results, one call for all criteria:
 
@@ -213,7 +214,7 @@ After the report renders (and after each fix-loop re-verify), fill each row's Pr
 node "$VC" --pr <pr-url> --section intent --marks '{"AC-1":{"status":"✅"},"AC-2":{"status":"❌"},"AC-3":{"status":"⏭️"}}'
 ```
 
-`--marks` changes only the leading marks of existing rows, never their text, and refreshes the counts in the summary (`18 criteria · 15 ✅ · 3 ⏭️ · 3 guardrails`); an unknown ID or status exits `1`.
+`--marks` changes only the leading marks of existing rows, never their text, a group row, or the legend, and refreshes the counts in the summary (`18 criteria · 15 ✅ · 3 ⏭️ · 3 guardrails`); an unknown ID or status exits `1`.
 The older line form (`- ⬜ AC-1 [ui:/x] text`) is still read and marked, so a PR written by an earlier version keeps working.
 A merged PR freezes the criteria text and still takes marks.
 With no PR yet, mark the run directory's `intent.md` the same way, `node "$VC" --local .agent/<branch>/verify --marks '<json>'`, before `--check --local` ([run card Step 7](../SKILL.md#run-card)); an AC line there with no mark counts as not run.

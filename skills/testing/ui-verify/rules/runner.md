@@ -390,7 +390,7 @@ Region body, in the `aw-verify` skill's `rules/pr-comment.md` § Layout shape, a
 
 <One sentence: what works for the user.> <under a ✅ with nothing open: **Nothing needs your attention.**>
 
-<the attention section, per the `aw-verify` skill's `rules/pr-comment.md` § Attention line: `#### Why not ✅` under ⚠️ and ❌ (`#### Needs you` under a ✅ with an open critical/high adversarial finding), then one `- **<what the user would notice>** (<tag>) → <next step>` bullet per failing spec (`failed check`), the inconclusive reason from the runner's `notes:` line (`inconclusive`), then each open critical/high adversarial finding; omitted under a ✅ with nothing open>
+<the attention section, per the `aw-verify` skill's `rules/pr-comment.md` § Attention line: a `> [!WARNING]` (⚠️) or `> [!CAUTION]` (❌) alert titled `**Why not ✅**` (`> [!NOTE]` and `**Needs you**` under a ✅ with an open critical/high adversarial finding), then one `- **<what the user would notice>** (<tag>) → <next step>` bullet per failing spec (`failed check`), the inconclusive reason from the runner's `notes:` line (`inconclusive`), then each open critical/high adversarial finding; omitted under a ✅ with nothing open>
 
 <sub>`<head-sha7>` · <env> · <pass>/<total> specs · updated {{UPDATED}}</sub>
 

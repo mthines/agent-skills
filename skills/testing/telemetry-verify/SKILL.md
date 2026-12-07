@@ -140,7 +140,7 @@ Region body, in the `aw-verify` skill's `rules/pr-comment.md` § Layout shape, a
 
 <One sentence: which journeys were recorded end to end.> <under a ✅ with nothing open: **Nothing needs your attention.**>
 
-<the attention section, per the `aw-verify` skill's `rules/pr-comment.md` § Attention line: `#### Why not ✅` under ⚠️, ❌, and ⏭️ (`#### Needs you` under a ✅ with an open critical/high finding), then one `- **<what the user would notice>** (<tag>) → <next step>` bullet per `contradicts` journey (`failed check`), ambiguous journey and what would settle it (`ambiguous`), or reason it was not graded and the fix (`not graded`), then each open critical/high finding; omitted under a ✅ with nothing open>
+<the attention section, per the `aw-verify` skill's `rules/pr-comment.md` § Attention line: a `> [!WARNING]` (⚠️, ⏭️) or `> [!CAUTION]` (❌) alert titled `**Why not ✅**` (`> [!NOTE]` and `**Needs you**` under a ✅ with an open critical/high finding), then one `- **<what the user would notice>** (<tag>) → <next step>` bullet per `contradicts` journey (`failed check`), ambiguous journey and what would settle it (`ambiguous`), or reason it was not graded and the fix (`not graded`), then each open critical/high finding; omitted under a ✅ with nothing open>
 
 <sub>`<head-sha7>` · <env> · window <from> → <to> · updated {{UPDATED}}</sub>
 
