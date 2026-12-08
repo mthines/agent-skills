@@ -1098,7 +1098,7 @@ async function main() {
 				// The PR author, else — only once it is merged and still unknown — the merge commit's author.
 				const author = prAuthor(pr) || (a.stage === "merge" && a.decision === "proceed" ? commitAuthor(pr, a.head) : null);
 				await markDecision({
-					stage: a.stage, decision: a.decision, reason: a.reason === true ? "" : a.reason || "", head: a.head || null,
+					stage: a.stage, decision: a.decision, reason: s.stages[a.stage].reason ?? "", head: a.head || null,
 					pr, author, memory: typeof a.memory === "string" ? parseMemory(a.memory) : null,
 					kind: s.stages[a.stage].kind ?? null, repeat: s.stages[a.stage].repeat ?? null,
 				});
