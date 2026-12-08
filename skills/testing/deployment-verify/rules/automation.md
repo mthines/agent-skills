@@ -53,6 +53,43 @@ A clean rollout then costs a few seconds of CI per tick and no model tokens.
 The `deployment_status` trigger starts the rollout the moment production finishes deploying instead of at the next scheduled tick.
 Keep the schedule: it drives every later step, and it catches a missed or failed deployment event.
 
+## Events only: tick when the main CI finishes
+
+A repo that does not want a schedule yet can tick on events alone, for example when its main CI completes on the default branch:
+
+```yaml
+# .github/workflows/deployment-verify.yml
+on:
+  workflow_run:
+    workflows: ["Main CI"]          # the repo's main pipeline, as release.yml → pipeline.workflow names it
+    types: [completed]
+    branches: [main]
+jobs:
+  tick:
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    permissions: { contents: read, pull-requests: write, issues: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: mthines/agent-skills, path: .agent-skills }
+      - run: node .agent-skills/skills/testing/deployment-verify/scripts/tick.mjs --all
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DASH0_AUTH_TOKEN: ${{ secrets.DASH0_AUTH_TOKEN }}
+```
+
+`--all` ticks only merged PRs that carry the `deployment-verify` label, so the event costs one `gh pr list` for everyone else.
+With events only, a wait that no event ends advances only on the next event: the deploy going live, a step's traffic window, a flip PR's merge and its config sync.
+In a busy repository the next main CI run comes soon; in a quiet one a rollout can sit for hours, so add the schedule above once the rollouts matter.
+
+```yaml
+# ✗ Wrong — the tick runs on every main CI run, including failed ones, and reads a pipeline that did not finish
+on: { workflow_run: { workflows: ["Main CI"], types: [requested] } }
+# ✓ Right — completed runs on the default branch, gated on success
+on: { workflow_run: { workflows: ["Main CI"], types: [completed], branches: [main] } }
+```
+
 ## Alternative: Dash0 Agent0 runs every tick
 
 Every tick is then an agent run and consumes Agent0 credits, including ticks with nothing due.

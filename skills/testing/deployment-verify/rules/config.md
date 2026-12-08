@@ -47,6 +47,7 @@ Take the first row that matches `environments.<env>.deploy.detect`:
 | --- | --- |
 | `{ attribute: <key>, equals: merge_sha }` | Spans of `service` carry `<key>` = the PR's merge commit SHA, or a later commit or release tag that contains it (`gh api repos/{owner}/{repo}/compare/<merge>...<live>` → `ahead` or `identical`) |
 | `{ attribute: <key>, equals: <literal> }` | Spans carry that value |
+| `{ command: <sh> }` | The command exits 0; exit 1 is not live yet, any other exit stops the tick with an error. `{sha}` is the merge commit. For a change no version attribute shows, such as a config value a GitOps repo syncs: windows are then split by time only, and `live_values` is empty |
 | `manual` | The caller passes `--deployed-at <ISO>`; local stacks, where a restart is the deploy |
 
 A serving value that is a release tag (`v2.0.4541` or `2.0.4541`) resolves to a git ref: try `v<n>` then `<n>`, or only `<tag_prefix><n>` when `detect.tag_prefix` is set.
@@ -57,6 +58,10 @@ Every serving value that contains the merge is recorded as `live_values`; the no
 detect: { attribute: service.version, equals: merge_sha }
 # ✓ Right — tags carry another prefix
 detect: { attribute: service.version, equals: merge_sha, tag_prefix: "rel-" }
+# ✗ Wrong — a command that prints "not live" and exits 0 reads as live
+detect: { command: "echo not live" }
+# ✓ Right — the verdict is the exit code
+detect: { command: "node scripts/argocd-synced.mjs {sha}" }
 ```
 
 Any `detect` other than `manual` on `production` also makes the repo *hosted* for the `atelier` skill: its merge gate then wants a contract or a `deployment-verify:none` opt-out on every PR, and its Deliver step runs this controller on a no-flag contract.
@@ -81,6 +86,10 @@ detect: { attribute: vercel.sha, equals: merge_sha }
 | `set` | Command; `{flag}`, `{value}` (a percent, or `true`/`false` for `boolean`), `{env}`. Idempotent, non-zero exit on failure. Absent for `pr` |
 | `flip` | `pr` only, required: the file (or list of files) the flip PR edits; `release.yml` fails to load without it |
 | `propagation_seconds` | How long a change takes to reach traffic (a cache TTL, a redeploy) |
+| `open` | `pr` only, optional: command that opens the flip PR itself; `{flag}`, `{value}` (`true`, or `false` for the revert), `{env}`; prints the PR's URL. Scoped to the repo's internal targets — an `open` command must never target customers |
+| `detect` | `pr` with `open`, required: when the flipped value is live — `{ command }` ([Deploy detection](#deploy-detection)) or `{ attribute, equals }` with a literal value, never `merge_sha` |
+| `merge_timeout_minutes` | `pr` with `open`: wait this long for the flip PR to merge (default 1440), then `ESCALATE` |
+| `live_timeout_minutes` | `pr` with `open`: after the merge, wait this long for `detect` (default 60), then `ESCALATE` |
 
 A provider that needs a redeploy to change a value (an environment variable read at start) is `rollout: boolean` with `propagation_seconds` set to a deploy's length.
 
@@ -91,8 +100,33 @@ A flag compiled into the code (a repo-local registry no command can change at ru
 3. A human opens a follow-up PR that only changes the flag's value in `flip`, with a contract that has no `flag`.
 4. `/deployment-verify <flip-pr>` measures that PR before and after its deploy ([`loop.md` § No flag](./loop.md#no-flag--before-and-after)).
 
-No script opens the flip PR: turning a feature on for everyone is a human's decision.
+No script opens a flip PR that turns a feature on for everyone: that is a human's decision.
+A provider with `open` replaces steps 2–4 for the repo's internal targets (its own organizations, a staff cohort):
+
+1. The feature PR's flag-off deploy is verified before/after, as a no-flag change.
+2. On PASS, the tick runs `open {flag} true {env}` and records the flip PR's URL in the report.
+3. It waits for the merge (an approver bot may merge it): closed unmerged, or past `merge_timeout_minutes`, ends `ESCALATE` with the flag off.
+4. After the merge it runs `detect` each tick until live; past `live_timeout_minutes` it ends `ESCALATE`.
+5. It measures the flip before/after the moment it went live, with probes when `probes.yml` covers a root span; the probes' before side is taken while the flip PR is still open.
+6. On a ROLLBACK verdict it runs `open {flag} false {env}` and ends `ESCALATE` naming the revert PR, which merges like the flip did.
+
+An `open` command must never target customers: widening a flag past the internal targets stays a human's PR.
 **Why:** [`../references/design.md` § Flags a PR flips](../references/design.md#flags-a-pr-flips).
+
+```yaml
+# ✗ Wrong — open writes the flag for every organization: the tick would ship the feature to customers unreviewed
+- name: config
+  rollout: pr
+  flip: feature-flags/production.yaml
+  open: "scripts/flip.sh {flag} {value} --all-orgs"
+# ✓ Right — open scopes the flip to the internal organizations; detect sees the synced value
+- name: config
+  covers: ["components/api/**"]
+  rollout: pr
+  flip: feature-flags/production.yaml
+  open: "node .agents/aw/scripts/flags/config-flip-pr.mjs {flag} {value} {env}"
+  detect: { command: "node .agents/aw/scripts/flags/config-live.mjs {flag} {value} {env}" }
+```
 
 ```yaml
 # ✗ Wrong — a set command that edits the registry and cuts a release: "idempotent and instant" is a lie, and nobody reviews the flip

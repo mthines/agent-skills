@@ -525,6 +525,24 @@
           "const": "manual"
         },
         {
+          "description": "Live when a shell command exits 0; exit 1 means not live yet, any other exit is an error. For a change no version attribute shows, such as a config value a GitOps repo syncs. Windows are then split by time only.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "command"
+          ],
+          "properties": {
+            "command": {
+              "description": "The shell command. In deploy.detect, {sha} is the merge commit; in a provider's detect, {flag}, {value} and {env}.",
+              "type": "string",
+              "minLength": 1,
+              "examples": [
+                "node .agents/aw/scripts/flags/config-live.mjs {flag} {value} {env}"
+              ]
+            }
+          }
+        },
+        {
           "description": "Live when the spans carry the attribute with the expected value.",
           "type": "object",
           "additionalProperties": false,
@@ -635,6 +653,30 @@
           "type": "number",
           "minimum": 0,
           "default": 0
+        },
+        "open": {
+          "description": "rollout: pr only: the shell command that opens the flip PR itself, scoped to the repo's internal targets and never to customers. {flag}, {value} (true, or false for the revert PR), {env}. It prints the PR's URL. Needs detect. Absent: a human opens the flip PR.",
+          "type": "string",
+          "minLength": 1,
+          "examples": [
+            "node .agents/aw/scripts/flags/config-flip-pr.mjs {flag} {value} {env}"
+          ]
+        },
+        "detect": {
+          "description": "rollout: pr with open only: when the flipped value is live. A command ({flag}, {value}, {env}) or an attribute with a literal equals; never merge_sha, which names the feature PR's commit.",
+          "$ref": "#/$defs/detect"
+        },
+        "merge_timeout_minutes": {
+          "description": "rollout: pr with open only: how long after opening to wait for the flip PR to merge before the rollout ends ESCALATE.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 1440
+        },
+        "live_timeout_minutes": {
+          "description": "rollout: pr with open only: how long after the flip PR merges to wait for detect to report live before the rollout ends ESCALATE.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 60
         }
       },
       "anyOf": [
