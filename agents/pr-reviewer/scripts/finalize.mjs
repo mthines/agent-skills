@@ -2288,7 +2288,7 @@ async function selfTest() {
 
   // AC-10 case: defer band edges (t-15, the 50 floor, t).
   {
-    const judgments = { candidates: [mkCandidate({ final: 65, prefix: "issue", verdict: "plausible" })], gates: { gate1: { status: "PASS", details: "" }, gate4: { precandidate_dispositions: [], ai_stub_findings: [] }, gate5: { status: "PASS", details: "" } }, threads: [], memory: { relevance_rules: [], lessons_used: [] }, summary: "" };
+    const judgments = { candidates: [mkCandidate({ final: 65, prefix: "issue", verdict: "ambiguous" })], gates: { gate1: { status: "PASS", details: "" }, gate4: { precandidate_dispositions: [], ai_stub_findings: [] }, gate5: { status: "PASS", details: "" } }, threads: [], memory: { relevance_rules: [], lessons_used: [] }, summary: "" };
     const r = finalizeReview({ context: baseContext, judgments });
     check("defer band lower edge (final == threshold-15) is deferred, not dropped or cleared", r.advisoryDeferred.length === 1 && r.inline.length === 0);
     const confirmed = finalizeReview({ context: baseContext, judgments: { ...judgments, candidates: [mkCandidate({ final: 65, prefix: "issue", verdict: "confirmed" })] } });
@@ -2383,7 +2383,7 @@ async function selfTest() {
   // selects the bar. One medium finding at 72 sits between assertive's 70 and balanced's 80.
   {
     const judgments = {
-      candidates: [mkCandidate({ final: 72, verdict: "plausible" })],
+      candidates: [mkCandidate({ final: 72, verdict: "ambiguous" })],
       gates: { gate1: { status: "PASS", details: "" }, gate4: { precandidate_dispositions: [], ai_stub_findings: [] }, gate5: { status: "PASS", details: "" } },
       threads: [], memory: { relevance_rules: [], lessons_used: [] }, summary: "",
     };

@@ -96,7 +96,7 @@ export function deferFloor(threshold) {
 
 /**
  * A claim-prefix finding the verifier CONFIRMED clears down to the defer floor: the near-miss band
- * defers only findings the verifier did not confirm (`plausible`, or never verified). A confirmed
+ * defers only findings the verifier did not confirm (`ambiguous`, or never verified). A confirmed
  * finding's score says how sure the reviewer is of its impact, not whether the claim is true, so
  * the bar's cliff must not hide a checked claim in the report table.
  * @param {{ final: number, threshold: number, prefix: string, agreementPromoted?: boolean, verdict?: string }} args
@@ -178,7 +178,8 @@ async function selfTest() {
   check("a near-miss issue: (not praise/question/nitpick) defers instead of dropping", dispose({ final: 70, threshold: 80, prefix: "issue" }) === "defer");
   check("a near-miss CONFIRMED issue clears instead of deferring", dispose({ final: 70, threshold: 80, prefix: "issue", verdict: "confirmed" }) === "clear");
   check("a near-miss CONFIRMED suggestion at the low-tier bar clears (77.5 of 85, floor 70)", dispose({ final: 77.5, threshold: 85, prefix: "suggestion", verdict: "confirmed" }) === "clear");
-  check("a near-miss PLAUSIBLE issue still defers", dispose({ final: 70, threshold: 80, prefix: "issue", verdict: "plausible" }) === "defer");
+  check("a near-miss UNOBTAINABLE issue still defers", dispose({ final: 70, threshold: 80, prefix: "issue", verdict: "unobtainable" }) === "defer");
+  check("a near-miss AMBIGUOUS issue still defers", dispose({ final: 70, threshold: 80, prefix: "issue", verdict: "ambiguous" }) === "defer");
   check("a CONFIRMED finding under the defer floor still drops", dispose({ final: 64, threshold: 80, prefix: "issue", verdict: "confirmed" }) === "drop");
   check("a near-miss CONFIRMED question is still dropped (non-claim prefix)", dispose({ final: 70, threshold: 80, prefix: "question", verdict: "confirmed" }) === "drop");
 

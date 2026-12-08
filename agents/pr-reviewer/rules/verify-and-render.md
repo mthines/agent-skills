@@ -107,10 +107,11 @@ The **threshold** the score is compared against still lives in
 `agents/shared/rules/per-comment-confidence.md`, which owns the per-type bar, the severity fan-out,
 the defer band, the path-instruction injection, and the `(blocking)` decoration. Apply its
 § Drop vs. defer unchanged: at or above the bar the finding clears; a near-miss `issue`/`suggestion`
-(score in `[max(threshold − 15, 50), threshold)`) is **deferred** to the `Low-confidence findings`
+(score in `[max(threshold − 15, 50), threshold)`) whose verdict is `confirmed` also clears and posts
+inline, and one with any other verdict is **deferred** to the `Low-confidence findings`
 advisory body section (`LOW_CONFIDENCE_SECTION` in Step 4) rather than dropped; a
 `question`/`nitpick` below threshold, or anything below the defer floor, is dropped. Advisory
-findings never post inline, never enter `INLINE_COMMENTS_JSON`, never affect a gate or the verdict,
+findings (the unconfirmed near-miss band) never post inline, never enter `INLINE_COMMENTS_JSON`, never affect a gate or the verdict,
 and are not carried forward. Track the deferred count as `CADV`
 (`Confidence-deferred (advisory)`); it is **excluded** from the `<CL> − <DEF> == <F>` identity.
 

@@ -132,8 +132,8 @@ For a finding that survived `finding-grounding.md` (2.6) and `verification-recei
 | Final score | `issue` / `suggestion` | `question` / `nitpick` |
 | --- | --- | --- |
 | `>= threshold` | **clears** — eligible to post inline (2.8 → 2.9 → 2.9b) | **clears** |
-| `defer_floor <= Final < threshold`, verdict `confirmed` | **clears** — posts inline like any other finding, sorted after the above-bar ones so any cap overflow falls to it first | **drop** |
-| `defer_floor <= Final < threshold`, any other verdict | **defer** to the review body's `Low-confidence findings` advisory section — never inline, never dropped | **drop** (a low-confidence nitpick/question is genuinely not worth surfacing) |
+| `defer_floor <= Final < threshold`, verdict `confirmed` | **clears** — posts inline like any other finding; placement ranks it by prefix, materiality and score like the rest, so a lower score overflows a cap before a higher-scoring finding of the same prefix | **drop** |
+| `defer_floor <= Final < threshold`, any other verdict (`ambiguous`, `unobtainable`, or none) | **defer** to the review body's `Low-confidence findings` advisory section — never inline, never dropped | **drop** (a low-confidence nitpick/question is genuinely not worth surfacing) |
 | `Final < defer_floor` | **drop** | **drop** |
 
 A `confirmed` verdict means the verifier re-derived the claim from the code and found it true; the score then only measures how sure the reviewer is about its impact, so a hard cliff at the bar must not hide a checked claim in a table. Only `issue` and `suggestion` clear or defer in the band — they are the finding types whose loss actually costs the author. A sub-threshold `question` or `nitpick` is still dropped, because a hedged nitpick surfaced anywhere is noise.
