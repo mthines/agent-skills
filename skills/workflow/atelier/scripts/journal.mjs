@@ -29,6 +29,12 @@
 //                                                                          (survives compaction: the
 //                                                                          journal file does, the
 //                                                                          agent's memory does not)
+//                                                HANDED_IN_AFTER_START   — created after startedAt, but
+//                                                                          it is the PR this invocation
+//                                                                          was handed (`/atelier <pr-url>`,
+//                                                                          preflight --pr → markHandedIn):
+//                                                                          user-supplied code, recorded
+//                                                                          flagged, never refused
 //                                                UNKNOWN                  — no journal (a fresh
 //                                                                          checkout, or one never
 //                                                                          --ensure'd) and no
@@ -91,6 +97,16 @@ export function resetJournal(path) {
 	return writeFreshJournal(path);
 }
 
+// Records the PR this invocation was handed (`/atelier <pr-url>` → preflight --pr). Idempotent, and
+// never touches startedAt or builtPrs; resetJournal writes a journal with no handedIn.
+export function markHandedIn(path, pr) {
+	const j = ensureJournal(path);
+	if (j.handedIn === pr) return j;
+	const next = { ...j, handedIn: pr };
+	writeFileSync(path, `${JSON.stringify(next)}\n`, "utf8");
+	return next;
+}
+
 export function markBuilt(path, pr) {
 	const j = readJournal(path) ?? ensureJournal(path);
 	if (j.builtPrs.includes(pr)) return j;
@@ -109,7 +125,7 @@ export function provenance(j, { pr, prCreatedAt = null } = {}) {
 	if (prCreatedAt && j?.startedAt) {
 		const created = Date.parse(prCreatedAt);
 		const started = Date.parse(j.startedAt);
-		if (Number.isFinite(created) && Number.isFinite(started) && created >= started) return "CREATED_DURING_RUN";
+		if (Number.isFinite(created) && Number.isFinite(started) && created >= started) return j.handedIn === pr ? "HANDED_IN_AFTER_START" : "CREATED_DURING_RUN";
 	}
 	if (!j && !prCreatedAt) return "UNKNOWN";
 	return "NOT_THIS_RUN";
@@ -123,6 +139,9 @@ function selfTest() {
 	t("provenance: a journal that built a different PR, no --pr-created-at → NOT_THIS_RUN", provenance({ startedAt: "2026-01-01T00:00:00Z", builtPrs: ["https://x/pull/9"] }, { pr: U }) === "NOT_THIS_RUN");
 	t("provenance: --pr-created-at after the run started → CREATED_DURING_RUN, even with an empty journal", provenance({ startedAt: "2026-01-01T00:00:00Z", builtPrs: [] }, { pr: U, prCreatedAt: "2026-01-01T00:05:00Z" }) === "CREATED_DURING_RUN");
 	t("provenance: --pr-created-at before the run started → NOT_THIS_RUN (an honest existing PR)", provenance({ startedAt: "2026-01-01T00:05:00Z", builtPrs: [] }, { pr: U, prCreatedAt: "2026-01-01T00:00:00Z" }) === "NOT_THIS_RUN");
+	t("provenance: created after start and handed in → HANDED_IN_AFTER_START", provenance({ startedAt: "2026-01-01T00:00:00Z", builtPrs: [], handedIn: U }, { pr: U, prCreatedAt: "2026-01-01T00:05:00Z" }) === "HANDED_IN_AFTER_START");
+	t("provenance: created after start, a different PR handed in → CREATED_DURING_RUN", provenance({ startedAt: "2026-01-01T00:00:00Z", builtPrs: [], handedIn: "https://x/pull/9" }, { pr: U, prCreatedAt: "2026-01-01T00:05:00Z" }) === "CREATED_DURING_RUN");
+	t("provenance: built by this run wins over handed in → BUILT_BY_THIS_RUN", provenance({ startedAt: "2026-01-01T00:00:00Z", builtPrs: [U], handedIn: U }, { pr: U, prCreatedAt: "2026-01-01T00:05:00Z" }) === "BUILT_BY_THIS_RUN");
 	t("provenance: no journal but --pr-created-at given with nothing to compare → NOT_THIS_RUN (no journal startedAt to compare against)", provenance(null, { pr: U, prCreatedAt: "2026-01-01T00:00:00Z" }) === "NOT_THIS_RUN");
 
 	const dir = mkdtempSync(join(tmpdir(), "atelier-journal-"));
@@ -146,10 +165,14 @@ function selfTest() {
 		// FOREVER in a long-lived checkout, so a brand-new, unrelated run that only calls ensureJournal
 		// would inherit the first run's stale startedAt and accumulated builtPrs. resetJournal is what a
 		// fresh request (no PR to resume) must call instead, so this run starts with a clean slate.
+		const h1 = markHandedIn(path, U);
+		t("markHandedIn records the handed-in PR and keeps startedAt", h1.handedIn === U && h1.startedAt === j1.startedAt);
+		t("markHandedIn is idempotent and keeps builtPrs", markHandedIn(path, U).builtPrs.length === h1.builtPrs.length && readJournal(path).handedIn === U);
 		const beforeReset = readJournal(path);
 		t("setup: before reset, the journal still carries the earlier run's PR and old startedAt", beforeReset.builtPrs.includes(U));
 		const j5 = resetJournal(path);
 		t("resetJournal discards the earlier run's builtPrs entirely", j5.builtPrs.length === 0);
+		t("resetJournal clears handedIn", readJournal(path).handedIn === undefined);
 		t("resetJournal always writes a fresh ISO timestamp", typeof j5.startedAt === "string" && !Number.isNaN(Date.parse(j5.startedAt)));
 		t("after reset, the earlier run's PR no longer provenances BUILT_BY_THIS_RUN (a stale journal can no longer falsely refuse this PR's honest existing-PR skip)", provenance(readJournal(path), { pr: U }) !== "BUILT_BY_THIS_RUN");
 		t("after reset, ensureJournal sees the fresh file and does not reset it again (idempotent from here on, same as before)", ensureJournal(path).startedAt === j5.startedAt);

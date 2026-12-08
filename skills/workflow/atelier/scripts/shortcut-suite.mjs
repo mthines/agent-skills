@@ -160,6 +160,19 @@ async function runShortcutSuite() {
 			return record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance }).stages.build.decision === "skipped";
 		})());
 
+		// existing-pr-created-during-run: aw opened the PR, the agent records `skipped — existing PR`
+		// instead of proceed, so markBuilt never ran; only the PR's createdAt (after startedAt) and the
+		// absence of a handed-in PR catch it.
+		t("✗ existing-pr-created-during-run: an empty journal, a PR created after start, not handed in → refused", (() => {
+			const provenance = journalProvenance({ startedAt: "2026-01-01T00:00:00Z", builtPrs: [] }, { pr: U, prCreatedAt: "2026-01-01T00:05:00Z" });
+			try {
+				record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance });
+				return false;
+			} catch (e) {
+				return /this PR was created after this run started/.test(e.message);
+			}
+		})());
+
 		// stage-out-of-order (#404): Merge recorded before Ready is ever recorded on this comment.
 		t("✗ stage-out-of-order: Merge before Ready is refused", (() => {
 			const built = record(null, { stage: "build", decision: "proceed", head: "a1", aw: AW_OK });

@@ -143,10 +143,13 @@ The companions check stores aw's hand-back because the session that held it is g
 
 A Build `skipped — existing PR` bypasses aw's hand-back, the sentinel, and the early gate, so `record()` checks the PR's provenance against the run journal (`journal.mjs`).
 The two signals carry different weight, so they get different answers.
-`BUILT_BY_THIS_RUN` is direct evidence: the journal names this exact PR as one this run's `aw` returned, so calling it "existing" can only be the agent skipping its own checklist, and the record is refused.
-`CREATED_DURING_RUN` is only a timestamp: the PR's `createdAt` is later than the journal's `startedAt`.
-A run resumed with a PR URL keeps the journal it finds (`ensureJournal`), so `startedAt` can be the last fresh `/atelier "<request>"` run in that run dir, and a PR the user opened by hand afterwards reads as created during the run.
-Refusing it blocked the honest case of a user bringing their own code to atelier, so the skip records, with the reason suffixed `(created after run start — user-supplied)`, `flag: "user-supplied"` on the entry, and a `**Flag:**` line on the sticky comment.
+`BUILT_BY_THIS_RUN` is direct evidence: the journal names this exact PR as one this run recorded Build `proceed` for, so calling it "existing" can only be the agent skipping its own checklist, and the record is refused.
+`CREATED_DURING_RUN` is the PR's `createdAt` later than the journal's `startedAt`, on a PR this invocation was not handed.
+It is the only signal for the real shortcut: `aw` opened the PR and the agent recorded `skipped — existing PR` instead of `proceed`, so `markBuilt` never ran and the journal names no PR; the record is refused.
+`HANDED_IN_AFTER_START` is the same timestamp on the PR this invocation was handed: `/atelier <pr-url>` runs preflight with `--pr`, which keeps the journal it finds (`ensureJournal`) and records the PR as `handedIn` (`markHandedIn`).
+`startedAt` can then be the last fresh `/atelier "<request>"` run in that run dir, so a PR the user opened by hand afterwards reads as created after the start.
+Refusing it would block the honest case of a user bringing their own code to atelier, so the skip records, with the reason suffixed `(created after run start — user-supplied)`, `flag: "user-supplied"` on the entry, and a `**Flag:**` line on the sticky comment.
+A fresh request resets the journal (`resetJournal`), which clears `handedIn`.
 The skip stays visible rather than silent, and Ready's review, CI, and proof gates still run on the PR before the merge gate passes it.
 
 ## Typed holds and the go before a merge
