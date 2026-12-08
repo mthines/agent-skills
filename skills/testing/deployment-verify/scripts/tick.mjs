@@ -612,6 +612,12 @@ export async function tick(state, { contract, config, sha, mergedAt, deployedAt,
 
 		if (s.phase === "flip") {
 			if (!s.flip.pr) {
+				// Before opening: an approver bot can merge the flip PR before the next tick, and the flag is surely off until it is opened.
+				if (probing && !s.flip.probe_before) {
+					const r = await probeOnce();
+					if (r.auth) return authStop(r.auth);
+					s.flip.probe_before = { routes: r.routes, at: iso(io.now()), source: "live, flag off" };
+				}
 				try {
 					s.flip.pr = await io.openFlip(flipVars(true));
 				} catch (e) {
@@ -625,12 +631,6 @@ export async function tick(state, { contract, config, sha, mergedAt, deployedAt,
 			if (pr.state !== "MERGED") {
 				const minutes = provider.merge_timeout_minutes ?? 1440;
 				if (now - Date.parse(s.flip.opened_at) > minutes * 60_000) return end("ESCALATE", `flip PR ${s.flip.pr} not merged in ${minutes} min — ${contract.flag.key} stays off`);
-				// Nothing is flipped before the merge: the old value serves, so this is the flip's before side.
-				if (probing && !s.flip.probe_before) {
-					const r = await probeOnce();
-					if (r.auth) return authStop(r.auth);
-					s.flip.probe_before = { routes: r.routes, at: iso(io.now()), source: "live, flag off" };
-				}
 				return s;
 			}
 			s.flip.merged_at = pr.mergedAt || iso(now);
@@ -1882,7 +1882,7 @@ async function selfTest() {
 		const flipProvider = { name: "cfg", rollout: "pr", flip: "feature-flags/production.yaml", open: "open-flip {flag} {value} {env}", detect: { command: "flip-live {flag}" }, propagation_seconds: 0 };
 		const flipConfig = { ...base, environment: { dataset: "x", deploy: { detect: { command: "deployed {sha}" } }, ingest_wait_seconds: 0 }, flags: { providers: [flipProvider] }, steps: [100] };
 		const flipContract = { service: "api", root_spans: ["GET /x"], flag: { key: "newPath", provider: "cfg" }, reversibility: "redeploy" };
-		function flipWorld({ closed = false, regress = false } = {}) {
+		function flipWorld({ closed = false, regress = false, mergeAfter = 120_000 } = {}) {
 			let clock = T0;
 			const deployAt = T0 + 120_000;
 			let openedAt = null, liveAt = null;
@@ -1908,9 +1908,9 @@ async function selfTest() {
 				},
 				flipStatus: async () => {
 					if (closed) return { state: "CLOSED", mergedAt: null };
-					if (clock < openedAt + 120_000) return { state: "OPEN", mergedAt: null };
+					if (clock < openedAt + mergeAfter) return { state: "OPEN", mergedAt: null };
 					liveAt ??= clock + 120_000;
-					return { state: "MERGED", mergedAt: new Date(openedAt + 120_000).toISOString() };
+					return { state: "MERGED", mergedAt: new Date(openedAt + mergeAfter).toISOString() };
 				},
 				sql: async (query, { from }) => {
 					const bad = regress && liveAt !== null && Date.parse(from) >= liveAt;
@@ -1944,22 +1944,22 @@ async function selfTest() {
 			await fw.io.sleep(60_000);
 		}
 		line("rollout AC-7 a deploy.detect command exiting 0 marks the deploy live with no version filter", s.deploy_live_at === "2026-11-11T10:02:00Z" && Array.isArray(s.live_values) && !s.live_values.length && fw.detects[0] === 'deployed {sha} {"sha":"m"}', null);
-		for (const [tagged, expected] of [[30, "PASS"], [0, "INCONCLUSIVE"]]) {
-			fw = flipWorld();
+		for (const [tagged, expected, mergeAfter] of [[30, "PASS"], [0, "INCONCLUSIVE"], [30, "PASS", 0]]) {
+			fw = flipWorld({ mergeAfter });
 			const realSql = fw.io.sql;
 			fw.io.sql = async (q, o) => (/AS tagged/.test(q) ? [{ tagged }] : realSql(q, o));
 			fw.io.probe = { spanFilter: SF, run: async () => ({ routes: { "/x": { n: 20, errors: 0, avg_ms: 5, p95: 6 } } }) };
 			s = await driveFlip(fw);
 			const ok = s.outcome === expected && s.flip.probe_before?.source === "live, flag off"
 				&& (expected === "PASS" ? /on via .*every probed route held against its own before side \(live, flag off\)/.test(s.reason) && /flag on \(30 tagged spans\)/.test(s.probe_after.served_by) : /no tagged span found for the probes after the flip/.test(s.reason));
-			line(`flip with probes: before side probed while the flip PR is open; ${tagged} tagged spans after → ${expected}`, ok, s);
+			line(`flip with probes: before side probed ${mergeAfter === 0 ? "before a flip PR that merges at once" : "before the flip PR is opened"}; ${tagged} tagged spans after → ${expected}`, ok, s);
 		}
 		const noOpen = { ...flipConfig, flags: { providers: [{ ...flipProvider, open: undefined }] } };
 		const badDetect = checkProviders({ flags: { providers: [{ ...flipProvider, detect: undefined }] } });
 		const shaDetect = checkProviders({ flags: { providers: [{ ...flipProvider, detect: { attribute: "x", equals: "merge_sha" } }] } });
 		line("rollout: pr without open still stops the feature PR; open needs a detect that names the flip", /follow-up PR/.test(flipFollowUp(flipContract, noOpen) || "") && /open needs detect/.test(badDetect || "") && /merge_sha/.test(shaDetect || "") && checkProviders(flipConfig) === null, null);
 	}
-	const total = 82;
+	const total = 83;
 	console.log(failed ? `${failed}/${total} failed` : `${total}/${total} passed`);
 	process.exit(failed ? 1 : 0);
 }

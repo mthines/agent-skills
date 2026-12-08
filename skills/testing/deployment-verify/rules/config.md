@@ -107,7 +107,7 @@ A provider with `open` replaces steps 2–4 for the repo's internal targets (its
 2. On PASS, the tick runs `open {flag} true {env}` and records the flip PR's URL in the report.
 3. It waits for the merge (an approver bot may merge it): closed unmerged, or past `merge_timeout_minutes`, ends `ESCALATE` with the flag off.
 4. After the merge it runs `detect` each tick until live; past `live_timeout_minutes` it ends `ESCALATE`.
-5. It measures the flip before/after the moment it went live, with probes when `probes.yml` covers a root span; the probes' before side is taken while the flip PR is still open.
+5. It measures the flip before/after the moment it went live, with probes when `probes.yml` covers a root span; the probes' before side is taken just before the flip PR is opened, so a PR an approver bot merges at once keeps it.
 6. On a ROLLBACK verdict it runs `open {flag} false {env}` and ends `ESCALATE` naming the revert PR, which merges like the flip did.
 
 An `open` command must never target customers: widening a flag past the internal targets stays a human's PR.
