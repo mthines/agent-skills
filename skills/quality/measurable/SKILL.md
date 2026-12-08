@@ -46,9 +46,8 @@ every time.
 > [dash0 agent-skills repo](https://github.com/dash0hq/agent-skills)) when
 > installed — invoked via `Skill()`, otherwise skipped with a one-line report, with
 > [`rules/backend-instrumentation.md`](./rules/backend-instrumentation.md) as
-> the built-in fallback. Persistence for the Observability Profile is
-> [`persistent-memory`](../../authoring/persistent-memory/SKILL.md)'s
-> `project-shared` tier — this skill never invents its own storage layer.
+> the built-in fallback. The Observability Profile is one committed file,
+> `.agents/aw/observability-profile.md`, beside the repo's other agent config.
 > [OpenTelemetry Weaver](https://github.com/open-telemetry/weaver) is an
 > external CLI rather than a skill, so
 > [`rules/weaver-schema.md`](./rules/weaver-schema.md) owns it end to end and
@@ -202,8 +201,8 @@ First-time (or repo-onboarding) interview that records durable project
 facts so every later `guide`/`implement`/`audit` run stops re-deriving them.
 
 1. Follow [`rules/setup-profile.md`](./rules/setup-profile.md) end to end:
-   interview, monorepo package map, write via `persistent-memory`
-   (`project-shared` tier), confirm.
+   interview, monorepo package map, confirm, write
+   `.agents/aw/observability-profile.md`.
 2. Re-run any time the stack changes or a new package is added — `setup` is
    idempotent and updates the existing profile rather than duplicating it.
 
@@ -243,7 +242,7 @@ Load on demand — do not preload.
    dashboards, alerts, or SLOs directly — those are proposed through Dash0
    chat (the `dash0` agent) so a human reviews and creates them there.
 6. **Companions never block, and never skip silently.** `rum-tracking`, `otel-instrumentation`,
-   `otel-semantic-conventions`, `persistent-memory`, and the `weaver` CLI are
+   `otel-semantic-conventions`, and the `weaver` CLI are
    all optional — degrade to the built-in rule files and say so in one line
    (`<name> — skipped (<reason>)`), never block.
 7. **The signal's name is part of its contract.** A renamed metric or

@@ -9,11 +9,11 @@ recommending a RUM event for a cron job).
 Look for a committed profile before inferring anything from file paths:
 
 ```text
-<repo>/memory/observability-profile/INDEX.md
+<repo>/.agents/aw/observability-profile.md        # read this first
+<repo>/memory/observability-profile/INDEX.md      # legacy location; read only when the first is absent
 ```
 
-(the `project-shared` tier of `persistent-memory`, written by this skill's
-`setup` mode — see [`setup-profile.md`](./setup-profile.md)).
+(written by this skill's `setup` mode — see [`setup-profile.md`](./setup-profile.md)).
 
 If it exists, read the **Package Map** table in it first. It maps path
 globs to `kind` (`web`, `mobile`, `api`, `worker`, `infra`, `shared-lib`) and

@@ -1,8 +1,7 @@
 # Observability Profile
 
-> Written by `measurable` `setup` mode. Committed via
-> `persistent-memory` (`project-shared` tier). Re-run setup to update —
-> see [`../rules/setup-profile.md`](../rules/setup-profile.md).
+> `.agents/aw/observability-profile.md`, written by `measurable` `setup`
+> mode. Committed; no secrets. Re-run `/measurable setup` to update.
 
 Last updated: <yyyy-mm-dd>
 
