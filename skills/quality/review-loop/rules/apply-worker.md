@@ -53,9 +53,11 @@ Local mode replaces steps 1 and 3 with the local apply:
 You are review-loop's local apply worker on branch <branch>, iteration <N>. Work in <worktree path>.
 1. Apply every open finding in <BUS path> per <absolute path to rules/local-mode.md> § "Sub-step B — apply":
    highest severity first, one commit per finding, append applied / declined / flagged to the bus.
-2. Unless --no-simplify: run Skill("polish", "simplify"). Never any other polish mode.
+2. Run Skill("polish", "simplify"). Never any other polish mode.
 Never push. Reply with exactly the report block below and nothing else.
 ```
+
+Under `--no-simplify`, delete step 2 from the prompt before sending it; the worker never sees the flag.
 
 ## Report block
 
