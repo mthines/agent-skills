@@ -319,7 +319,8 @@ export function fromLegacy(merge = {}, preflight = {}) {
 		for (const [k, v] of Object.entries(merge.flag_policy)) {
 			const isList = Array.isArray(v) || (typeof v === "string" && k.endsWith("globs")) || ["always_flag", "classes", "public_url_params"].includes(k);
 			// An empty legacy list switched a built-in glob list off; atelier.yml cannot, so the stricter default stays.
-			if (isList && !list(v)?.length) continue;
+			// An empty classes list is itself the strictest setting (no class passes), so it migrates as is.
+			if (isList && !list(v)?.length && k !== "classes") continue;
 			fp[k] = isList ? list(v) : ["max_unflagged_lines", "max_new_ui_files"].includes(k) ? Math.floor(Number(v)) : v;
 		}
 		stages.merge.flag_policy = fp;
@@ -595,6 +596,9 @@ async function selfTest() {
 	t("legacy 0, fractions and an empty glob list migrate to a valid atelier.yml, on the stricter side",
 		validate(schema, odd).length === 0 && odd.stages.merge.approval.max_wait_minutes === 0 && odd.stages.merge.approval.start_grace_minutes === 3
 			&& odd.stages.merge.flag_policy.max_unflagged_lines === 99 && !("one_way_globs" in odd.stages.merge.flag_policy), JSON.stringify([odd, validate(schema, odd)]));
+	const noClasses = fromLegacy({ flag_policy: { classes: [] } });
+	t("legacy classes: [] migrates as [], so no no-flag class passes",
+		validate(schema, noClasses).length === 0 && JSON.stringify(noClasses.stages.merge.flag_policy.classes) === "[]", JSON.stringify(noClasses));
 	const { NO_FLAG_CLASSES } = await import("./merge-gate.mjs");
 	t("the schema's no-flag classes are merge-gate.mjs's NO_FLAG_CLASSES",
 		JSON.stringify([...schema.$defs.flagPolicy.properties.classes.items.enum].sort()) === JSON.stringify([...NO_FLAG_CLASSES].sort()));
