@@ -12,7 +12,9 @@ tags:
 
 Read this file once per run, before iteration 1, when `.agents/aw/merge-gate-bot.yml` exists at the target repo's root.
 Its absence means this sub-step never runs: no new read, no new post, and every other part of `review-loop` behaves exactly as [`SKILL.md`](../SKILL.md) describes.
-Template: [`templates/merge-gate-bot.yml`](../templates/merge-gate-bot.yml).
+Template: [`templates/merge-gate-bot.yml`](../templates/merge-gate-bot.yml); a filled-in example: [`merge-gate-bot.example.yml`](../merge-gate-bot.example.yml).
+Schema: [`merge-gate-bot.schema.json`](../merge-gate-bot.schema.json) — every key, its type and its default.
+A written config starts with `# yaml-language-server: $schema=https://raw.githubusercontent.com/mthines/agent-skills/main/skills/quality/review-loop/merge-gate-bot.schema.json`.
 
 A merge-gate bot is any external approver or review bot a repo trusts as a merge gate — it posts its own approve/decline verdict on a PR, separate from the ordinary review comments `pr-reviewer` and human teammates leave.
 This file adds it to the loop as **one more feedback source**, the same way the `--ui` lane adds `ui-verify`'s findings ([`rules/ui-lane.md`](./ui-lane.md)): it never fixes code itself, and the fix always runs through the two-gate validation (`/critical` + `/confidence`) `implement-suggestion` already applies to every other comment — the one thing that keeps a fix "good on its own merits" rather than a change made only to satisfy the bot.

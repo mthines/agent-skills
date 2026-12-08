@@ -402,6 +402,7 @@ export function draftProbes(contract, criteria = []) {
 		return { id: c.id, method, path };
 	});
 	const lines = [
+		"# yaml-language-server: $schema=https://raw.githubusercontent.com/mthines/agent-skills/main/skills/testing/deployment-verify/probes.schema.json",
 		"# Draft from the contract's root_spans and the PR's api: criteria — review before committing (rules/probes.md).",
 		"version: 1",
 		"defaults:",

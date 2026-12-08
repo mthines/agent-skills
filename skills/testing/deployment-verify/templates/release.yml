@@ -1,5 +1,6 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mthines/agent-skills/main/skills/testing/deployment-verify/release.schema.json
 # .agents/aw/release.yml — deployment-verify. Committed; no secrets.
-# Field reference: the deployment-verify skill's rules/config.md. Written by /deployment-verify setup.
+# Field reference: release.schema.json and the deployment-verify skill's rules/config.md. Written by /deployment-verify setup.
 # Personal policy (rollback: ask | auto | never) goes in ~/.agents/aw/config.yml → policies.
 version: 1
 telemetry:
@@ -12,7 +13,7 @@ environments:
   production:
     dataset: default                    # telemetry dataset; the MCP server comes from telemetry.yml
     deploy:
-      # How to tell the merged commit is serving. First matching row wins in rules/deploy.md.
+      # How to tell the merged commit is serving. First matching row wins in rules/config.md § Deploy detection.
       detect: { attribute: vercel.sha, equals: merge_sha }   # or { attribute: service.version, equals: merge_sha }
       timeout_minutes: 60
     traffic: real                       # real | <command that sends requests; {n} = count>

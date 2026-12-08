@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mthines/agent-skills/main/skills/quality/review-loop/merge-gate-bot.schema.json
+# .agents/aw/merge-gate-bot.yml — review-loop. Committed; no secrets.
+# An example for a bot that approves with a PR review and declines with an issue comment.
+# Field reference: skills/quality/review-loop/rules/merge-gate-bot.md
+version: 1
+login: "dash0-app[bot]"
+
+approve:
+  source: review
+  review_state: APPROVED
+
+decline:
+  source: comment
+  contains: "did not approve this pull request"
+
+human_required:
+  contains:
+    - "requires human review"
+    - "protected path"
+    - "/blast radius (high|critical)/"
+
+re_request:
+  method: comment
+  body: "/review-pr"
+
+max_rounds: 2

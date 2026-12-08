@@ -1,0 +1,659 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/mthines/agent-skills/main/skills/testing/deployment-verify/release.schema.json",
+  "title": "deployment-verify release configuration (.agents/aw/release.yml)",
+  "description": "Says how deployment-verify watches a merged change in production: how to query telemetry, how to tell the merged commit is serving (deploy detection), which flag systems can step a feature flag, how to roll back, the rollout steps and the verdict thresholds. atelier also reads it: the pipeline and deploy_status blocks for its Deliver stage, the flag providers for its merge gate and preflight, and production deploy detection to decide if the repo is hosted. `/deployment-verify setup` writes it from templates/release.yml; a re-run fills a missing pipeline block. The file is committed and holds no secrets: name an environment variable or an MCP server instead of a token. A release.json beside it, with the same shape, wins when present. Personal overlay: tick.mjs deep-merges ~/.agents/aw/config.yml → repos.<owner>/<name>.release over this file when it knows the repo slug (maps merge key by key; a list or a plain value replaces the committed one). Personal policy is not in this file: policies.rollback (ask | auto | never, default ask) comes from ~/.agents/aw/config.yml → policies, then repos.<owner>/<name>.policies, then the --rollback flag. pipeline.mjs and signal.mjs read the committed release.yml only, without the overlay. Check the file with `node scripts/tick.mjs --check-config` (it loads production). The file is parsed with yaml-lite, a YAML subset: block and flow maps and lists, quoted strings, numbers, booleans, null and comments. Anchors, tags and multi-line strings fail with the line number.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "environments"
+  ],
+  "properties": {
+    "version": {
+      "description": "Format version of this file. Always 1. No script reads it today; the template writes it.",
+      "const": 1,
+      "default": 1
+    },
+    "telemetry": {
+      "description": "How tick.mjs runs SQL against your telemetry backend. Default when missing: kind dash0-mcp with no server, which fails until you set mcp_server or url.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "description": "The backend. dash0-mcp: tick.mjs calls the Dash0 MCP server's sql tool over HTTP. command: tick.mjs runs the run command for each query. Any value other than command is treated as dash0-mcp.",
+          "enum": [
+            "dash0-mcp",
+            "command"
+          ],
+          "default": "dash0-mcp"
+        },
+        "mcp_server": {
+          "description": "kind dash0-mcp: the name of an MCP server in the project's .mcp.json, else in ~/.claude.json (this project's entry, then the user-wide one). tick.mjs uses its url and its Authorization: Bearer header, so it reuses the agent's connection with no extra secret. A name that is not found is an error.",
+          "type": "string",
+          "examples": [
+            "dash0"
+          ]
+        },
+        "url": {
+          "description": "kind dash0-mcp: the MCP endpoint URL. Overrides the url of mcp_server. One of url or mcp_server must give a URL.",
+          "type": "string",
+          "examples": [
+            "https://api.eu-west-1.aws.dash0.com/mcp"
+          ]
+        },
+        "token_env": {
+          "description": "kind dash0-mcp: the name of an environment variable that holds a Dash0 auth token. When that variable is set, its token wins over the mcp_server header. Write the variable name, never the token.",
+          "type": "string",
+          "default": "DASH0_AUTH_TOKEN"
+        },
+        "run": {
+          "description": "kind command: a shell command. It gets the SQL on stdin and FROM, TO and DATASET as environment variables, and must print the result rows as a JSON array.",
+          "type": "string",
+          "examples": [
+            "node .agents/aw/scripts/telemetry-sql.mjs"
+          ]
+        }
+      }
+    },
+    "on_exception": {
+      "description": "A shell command tick.mjs runs once when a rollout ends ROLLED_BACK, ESCALATE or INCONCLUSIVE, and once when it reaches a hold (AWAITING_APPROVAL). {event} is replaced with the path of a JSON file that holds the outcome, reason, PR, contract and state. Point it at an agent, for example an Agent0 webhook. Empty or missing: nothing runs.",
+      "type": "string",
+      "default": "",
+      "examples": [
+        "curl -sS -X POST \"$AGENT0_WEBHOOK_URL\" -H \"Content-Type: application/json\" --data @{event}"
+      ]
+    },
+    "environments": {
+      "description": "One entry per environment a rollout can run in. tick.mjs loads the environment named by --env, else the contract's env, else production; a missing one stops with `release.yml has no environment \"<name>\"`. Keep production even in a repo with no hosted service (deploy: { detect: manual }): a contract with no env loads it, and atelier's merge gate refuses every flag contract without it.",
+      "type": "object",
+      "required": [
+        "production"
+      ],
+      "propertyNames": {
+        "description": "The environment name, for example production, preview or local.",
+        "minLength": 1
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/environment"
+      }
+    },
+    "flags": {
+      "description": "The flag systems deployment-verify can step. Read by tick.mjs, and by atelier's merge gate and preflight. A missing flags block means setup never asked; an explicit providers: [] means the repo has no flag system and a human flips flags.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "providers": {
+          "description": "One entry per flag system. A PR contract's flag.provider names one of these by name. Empty list: a human flips flags, and atelier reads that as decided, not as missing setup.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/provider"
+          }
+        }
+      }
+    },
+    "pipeline": {
+      "description": "The default-branch workflow that builds and releases a merge. Only atelier's Deliver stage reads it (scripts/pipeline.mjs and rules/stage-3-deliver.md); deployment-verify itself ignores it. Missing: Deliver reads every run of the merge commit and requires no job by name, and atelier preflight reports MANUAL: pipeline.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "workflow": {
+          "description": "The workflow's name: value. Only its runs count. Empty or missing: every run started for the merge commit counts. The --workflow flag of pipeline.mjs overrides it.",
+          "type": "string",
+          "default": "",
+          "examples": [
+            "CI"
+          ]
+        },
+        "required_jobs": {
+          "description": "Job names that must conclude success. Name only jobs that run on every merge: a required job that is skipped or missing reads as red, so a job gated on a release condition reads red when nothing is due. A failed job is red without being listed. The --required flag of pipeline.mjs overrides it.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "description": "One job name, exactly as GitHub shows it.",
+            "type": "string",
+            "minLength": 1
+          },
+          "examples": [
+            [
+              "test"
+            ]
+          ]
+        },
+        "timeout_minutes": {
+          "description": "How long Deliver waits for the run to finish, in minutes. 0 reads the run once and does not wait. The --wait flag of pipeline.mjs overrides it.",
+          "type": "number",
+          "minimum": 0,
+          "default": 20
+        },
+        "on_red": {
+          "description": "What Deliver does first when the merged change turns the pipeline red. fix-first: open a fix PR, and revert only when that fix is red too. revert-first: revert at once, then fix forward. A revert follows the personal policies.rollback. Read by the agent from rules/stage-3-deliver.md, not by a script.",
+          "enum": [
+            "fix-first",
+            "revert-first"
+          ],
+          "default": "fix-first"
+        }
+      }
+    },
+    "deploy_status": {
+      "description": "Optional. A release-status comment that the repo's own deploy pipeline posts on the merged PR once every environment has finished deploying. atelier's Deliver stage (scripts/pipeline.mjs) then reads that comment instead of trusting the merge commit's own CI run alone. A comment counts only when its last edit is after the PR's mergedAt. Missing: Deliver reads the pipeline only.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "comment_marker",
+        "author",
+        "ok_pattern"
+      ],
+      "properties": {
+        "comment_marker": {
+          "description": "Literal text that the bot's comment body always contains, such as an HTML comment or a heading. Required.",
+          "type": "string",
+          "minLength": 1,
+          "examples": [
+            "<!-- my-deploy-status -->"
+          ]
+        },
+        "author": {
+          "description": "The GitHub login whose comments count. Comments by anyone else never count. Required.",
+          "type": "string",
+          "minLength": 1,
+          "examples": [
+            "github-actions[bot]"
+          ]
+        },
+        "ok_pattern": {
+          "description": "A regular expression, as a string. Every environment row of the comment must match it for Deliver to read the change as delivered. It is an unanchored substring match, so prefer a symbol such as ✅ over a word that can appear inside its own negation (\"Deployed\" also matches \"Not Deployed\"). Required.",
+          "type": "string",
+          "minLength": 1,
+          "examples": [
+            "✅"
+          ]
+        },
+        "fail_pattern": {
+          "description": "A regular expression, as a string. A row that matches it makes the comment a real problem. Optional: without it, only ok_pattern decides.",
+          "type": "string",
+          "examples": [
+            "❌|⚠️"
+          ]
+        },
+        "timeout_minutes": {
+          "description": "How long Deliver waits for a matching comment, in minutes. Default: pipeline.timeout_minutes, or 20.",
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "rollback": {
+      "description": "How tick.mjs reverses a change that has no flag, after a ROLLBACK verdict. Entries are tried in order; each must be safe to run twice. tick.mjs runs the first kind: platform entry that has a run command; with none, the rollout ends ESCALATE and a human opens the revert PR. A change with a flag is always rolled back by setting the flag off instead.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "description": "One rollback method.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "description": "platform: run the run command (a platform rollback, such as vercel rollback). revert-pr: a revert PR of the merge commit; always available, slowest, and never merged by the skill.",
+            "enum": [
+              "platform",
+              "revert-pr"
+            ]
+          },
+          "run": {
+            "description": "kind platform: the shell command that rolls the deploy back. An empty string means the entry is skipped.",
+            "type": "string",
+            "examples": [
+              "vercel rollback --yes",
+              "kubectl rollout undo deploy/web"
+            ]
+          }
+        }
+      }
+    },
+    "steps": {
+      "description": "The rollout percentages for a percent flag provider, in order. A boolean or pr provider always uses [100]. A PR contract's steps, or the --steps flag, overrides it.",
+      "type": "array",
+      "minItems": 1,
+      "default": [
+        1,
+        10,
+        50,
+        100
+      ],
+      "items": {
+        "description": "A percentage of traffic, more than 0 and at most 100. The last step is normally 100.",
+        "type": "number",
+        "exclusiveMinimum": 0,
+        "maximum": 100
+      }
+    },
+    "step_window_minutes": {
+      "description": "Production: how long each step is watched before it is measured, in minutes. Also the length of the baseline window.",
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "default": 10
+    },
+    "max_hold_minutes": {
+      "description": "How long one step may stay on a HOLD verdict (too little traffic), in minutes. After that the flag returns to the last passed step and the rollout ends INCONCLUSIVE.",
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "default": 30
+    },
+    "hold_after": {
+      "description": "A human hold: after this step passes, the rollout waits for `tick.mjs --pr <n> --approve` or `--override` (rules/hold.md). It must be one of steps except the last, or the file fails to load. Missing: no hold.",
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "examples": [
+        10
+      ]
+    },
+    "promotion": {
+      "description": "The earned-autonomy rule (rules/autonomy.md). It only shapes the AUTO or HUMAN recommendation printed at a hold; nothing advances or flips a flag because of it. Read by tick.mjs, promote.mjs and signal.mjs. Missing: every recommendation is HUMAN and no signal is written.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "min_agree_streak": {
+          "description": "Approvals in a row needed per level: level n needs n × min_agree_streak. Must be a positive integer; without it every recommendation is HUMAN and the level never rises.",
+          "type": "integer",
+          "minimum": 1,
+          "examples": [
+            5
+          ]
+        },
+        "min_review_seconds": {
+          "description": "An approval faster than this many seconds counts neither way, so a rubber stamp earns nothing.",
+          "type": "number",
+          "minimum": 0,
+          "default": 60
+        },
+        "risk_classes": {
+          "description": "The PR risk classes that may be recommended AUTO. Every other class is HUMAN.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "description": "A risk class from promote.mjs, highest risk first: critical, data, api, config, ui, other.",
+            "enum": [
+              "critical",
+              "data",
+              "api",
+              "config",
+              "ui",
+              "other"
+            ]
+          },
+          "examples": [
+            [
+              "ui",
+              "config"
+            ]
+          ]
+        },
+        "max_level": {
+          "description": "The highest level the signal may reach. 0 turns AUTO off.",
+          "type": "integer",
+          "minimum": 0,
+          "default": 1
+        }
+      }
+    },
+    "thresholds": {
+      "description": "The verdict thresholds decide.mjs uses. A missing key takes its default. A PR contract's thresholds may only tighten these; a contract that names a key not listed here is refused.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "min_test_requests": {
+          "description": "The fewest requests the test side (flag on, or after the deploy) needs before a verdict. Fewer: HOLD.",
+          "type": "number",
+          "minimum": 0,
+          "default": 20
+        },
+        "min_reference_requests": {
+          "description": "The fewest requests the reference side (control cohort or baseline) needs before a verdict.",
+          "type": "number",
+          "minimum": 0,
+          "default": 20
+        },
+        "max_error_rate_delta_pp": {
+          "description": "The largest allowed rise in error rate, in percentage points, of the test side over the reference. More: ROLLBACK.",
+          "type": "number",
+          "minimum": 0,
+          "default": 5
+        },
+        "max_latency_ratio": {
+          "description": "The largest allowed ratio of test to reference average latency. More (and also more than min_latency_delta_ms slower): ROLLBACK.",
+          "type": "number",
+          "minimum": 0,
+          "default": 3
+        },
+        "min_latency_delta_ms": {
+          "description": "A latency rise smaller than this many milliseconds never counts as a regression, whatever the ratio.",
+          "type": "number",
+          "minimum": 0,
+          "default": 50
+        }
+      }
+    },
+    "notify": {
+      "description": "Where each outcome is sent, besides the PR comment, which is always updated. The agent reads it (rules/notify.md), not a script. Each entry fires once per outcome per rollout. Missing: PR comment only, and the report says notify: not configured.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "description": "One route: the outcomes in on, and one or more targets (slack, linear, run).",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "on"
+        ],
+        "properties": {
+          "on": {
+            "description": "The outcomes this route fires on.",
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "description": "An outcome name. AWAITING_APPROVAL fires only when hold_after is set.",
+              "enum": [
+                "PASS",
+                "ROLLED_BACK",
+                "INCONCLUSIVE",
+                "ESCALATE",
+                "AWAITING_APPROVAL",
+                "OVERRIDDEN",
+                "STOPPED"
+              ]
+            }
+          },
+          "slack": {
+            "description": "Post to Slack through the connected Slack tool whose name ends in send_message.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "channel"
+            ],
+            "properties": {
+              "channel": {
+                "description": "The Slack channel to post in.",
+                "type": "string",
+                "minLength": 1,
+                "examples": [
+                  "#deploys"
+                ]
+              },
+              "mention": {
+                "description": "Who to mention. Logins are mapped to Slack users through people; an unmapped login is written as plain text.",
+                "type": "array",
+                "default": [],
+                "items": {
+                  "description": "pr_author: the PR's author. codeowners: each CODEOWNERS login of the changed paths.",
+                  "enum": [
+                    "pr_author",
+                    "codeowners"
+                  ]
+                }
+              }
+            }
+          },
+          "linear": {
+            "description": "Create a Linear issue through the connected Linear tool: title `Rolled back: <PR title>`, body = the report.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "team"
+            ],
+            "properties": {
+              "team": {
+                "description": "The Linear team key or name.",
+                "type": "string",
+                "minLength": 1,
+                "examples": [
+                  "ENG"
+                ]
+              },
+              "labels": {
+                "description": "Labels to put on the issue.",
+                "type": "array",
+                "default": [],
+                "items": {
+                  "description": "One label name.",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "run": {
+            "description": "A shell command. {pr}, {outcome} and {report} (a temp file holding the report) are filled in. A failed run is retried at most once.",
+            "type": "string",
+            "examples": [
+              ".agents/aw/scripts/page.sh {pr} {outcome}"
+            ]
+          }
+        }
+      }
+    },
+    "people": {
+      "description": "GitHub login to Slack user ID, for mentions in notify. Missing or empty: logins are written as plain text.",
+      "type": "object",
+      "default": {},
+      "propertyNames": {
+        "description": "A GitHub login."
+      },
+      "additionalProperties": {
+        "description": "The Slack user ID for that login.",
+        "type": "string",
+        "examples": [
+          "U0123456789"
+        ]
+      }
+    },
+    "posting": {
+      "description": "Rules for text the agent posts anywhere (Slack, Linear, the PR).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "forbidden": {
+          "description": "Strings that trigger other automations in your organization. Each is replaced with [redacted] before anything is posted.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "description": "One literal string to redact.",
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "environment": {
+      "description": "One environment: where its telemetry is, how to tell the merged commit is serving, and where its traffic comes from. Read by tick.mjs; production's deploy.detect is also read by atelier's merge gate.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dataset": {
+          "description": "The telemetry dataset the queries run against. Passed as DATASET to a command backend. Set a local dataset in the personal overlay.",
+          "type": "string",
+          "examples": [
+            "default"
+          ]
+        },
+        "deploy": {
+          "description": "How tick.mjs tells that the merged code is serving. The flag never moves before that.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "detect": {
+              "$ref": "#/$defs/detect"
+            },
+            "timeout_minutes": {
+              "description": "How long after the PR's mergedAt to keep looking for the deploy, in minutes. After that the rollout ends `STOPPED — deploy not detected in <n> min`.",
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "default": 60
+            }
+          }
+        },
+        "traffic": {
+          "description": "Where a step's traffic comes from. real (or missing or empty): real users; each step waits step_window_minutes. Any other value is a shell command that sends synthetic requests; {n} is the number to send. Use a command for local and preview.",
+          "type": "string",
+          "default": "real",
+          "examples": [
+            "real",
+            "for i in $(seq 1 {n}); do curl -s -o /dev/null http://localhost:3000/api/health; done"
+          ]
+        },
+        "ingest_wait_seconds": {
+          "description": "How long to wait after a window ends before its telemetry is queried, in seconds, so the spans are ingested.",
+          "type": "number",
+          "minimum": 0,
+          "default": 45
+        },
+        "url": {
+          "description": "Not read by any script. Older files and atelier's self-tests set it; it is ignored. Base URLs for probes come from .agents/aw/environments.yml.",
+          "type": "string",
+          "deprecated": true
+        }
+      }
+    },
+    "detect": {
+      "description": "Deploy detection. manual: the caller passes --deployed-at <ISO> (local stacks, where a restart is the deploy). A map: tick.mjs queries the spans of the contract's service and is live when the attribute's value matches. Any value other than manual on production makes the repo hosted for atelier: its merge gate then wants a contract or a deployment-verify:none opt-out on every PR. Missing on production: the repo is not hosted.",
+      "oneOf": [
+        {
+          "description": "The deploy time is given by hand with --deployed-at.",
+          "const": "manual"
+        },
+        {
+          "description": "Live when the spans carry the attribute with the expected value.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "attribute",
+            "equals"
+          ],
+          "properties": {
+            "attribute": {
+              "description": "The resource attribute that carries the serving version. On Vercel use vercel.sha (service.version there is the deployment ID).",
+              "type": "string",
+              "minLength": 1,
+              "examples": [
+                "vercel.sha",
+                "service.version"
+              ]
+            },
+            "equals": {
+              "description": "merge_sha: live when the value is the PR's merge commit, or a later commit or release tag that contains it (checked with gh api compare). Any other string: live when the value equals it.",
+              "type": "string",
+              "minLength": 1,
+              "examples": [
+                "merge_sha"
+              ]
+            },
+            "tag_prefix": {
+              "description": "When the serving value is a release tag number (2.0.4541), the git tag is <tag_prefix><number>. Missing: try v<number>, then <number>.",
+              "type": "string",
+              "examples": [
+                "cli-v",
+                "rel-"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "provider": {
+      "description": "One flag system. tick.mjs steps a flag only through its set command, never through the provider's API directly. A rollout: pr provider needs flip, or the file fails to load.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "description": "The name a PR contract's flag.provider uses.",
+          "type": "string",
+          "minLength": 1,
+          "examples": [
+            "posthog"
+          ]
+        },
+        "covers": {
+          "description": "Globs of the paths whose flags this provider serves. setup uses them to suggest a provider for a change.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "description": "One path glob.",
+            "type": "string",
+            "minLength": 1
+          },
+          "examples": [
+            [
+              "apps/web/**"
+            ]
+          ]
+        },
+        "rollout": {
+          "description": "percent: set takes a percentage and the rollout follows steps. boolean: only on or off, so steps become [100]; use it also for a flag that needs a redeploy to change, with propagation_seconds set to a deploy's length. pr: a flag compiled into the code; a follow-up PR that edits flip turns it on, so there is no set and tick.mjs stops before step 1.",
+          "enum": [
+            "percent",
+            "boolean",
+            "pr"
+          ],
+          "default": "percent"
+        },
+        "set": {
+          "description": "The shell command that sets the flag. {flag} is the flag key, {value} a percentage (or true/false for boolean), {env} the environment name. It must be idempotent and exit non-zero on failure. Not used for rollout: pr.",
+          "type": "string",
+          "examples": [
+            ".agents/aw/scripts/flags/set.sh {flag} {value} {env}"
+          ]
+        },
+        "flip": {
+          "description": "rollout: pr only, and required there: the file, or list of files, that a flip PR edits.",
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "description": "One file path.",
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          ],
+          "examples": [
+            "Sources/App/FeatureFlagRegistry.swift"
+          ]
+        },
+        "propagation_seconds": {
+          "description": "How long a flag change takes to reach traffic, in seconds (a cache TTL, a redeploy).",
+          "type": "number",
+          "minimum": 0,
+          "default": 0
+        }
+      },
+      "anyOf": [
+        {
+          "properties": {
+            "rollout": {
+              "description": "Any rollout other than pr needs no flip.",
+              "not": {
+                "const": "pr"
+              }
+            }
+          }
+        },
+        {
+          "required": [
+            "flip"
+          ]
+        }
+      ]
+    }
+  }
+}

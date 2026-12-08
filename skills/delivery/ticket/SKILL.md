@@ -69,7 +69,7 @@ Interactive only. Writes `.agents/aw/tracker.yml` once, validates it on re-runs.
 
 1. Detect: Linear MCP tools present (`save_issue`, `list_teams`), `gh` authenticated for the repo's `origin`, and an existing `tracker.yml`.
 2. Ask in one batched question: the provider (`linear`, `github`, `none`); for Linear the team (from `list_teams`) and an optional project; `require` (`ask` recommended, `always` when every change must have a ticket, `never`); labels; and an optional `skills.create` pointer (for example `project-management:linear-planning`).
-3. Write `tracker.yml` per [`rules/config.md`](./rules/config.md) with only the keys that differ from the defaults; put a personal value (another workspace's team, a token variable) in `~/.agents/aw/config.yml` → `repos.<owner/repo>.tracker`.
+3. Write `tracker.yml` per [`rules/config.md`](./rules/config.md) and [`tracker.schema.json`](./tracker.schema.json) with only the keys that differ from the defaults, its first line `# yaml-language-server: $schema=https://raw.githubusercontent.com/mthines/agent-skills/main/skills/delivery/ticket/tracker.schema.json`; put a personal value (another workspace's team, a token variable) in `~/.agents/aw/config.yml` → `repos.<owner/repo>.tracker`.
 4. Validate: `node "$T" --check` prints `tracker.yml ok: …`. Commit nothing; print the path for the user to review.
 
 ### `search`

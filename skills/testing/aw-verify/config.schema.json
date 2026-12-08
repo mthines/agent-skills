@@ -1,0 +1,146 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/mthines/agent-skills/main/skills/testing/aw-verify/config.schema.json",
+  "title": "Personal suite configuration (~/.agents/aw/config.yml)",
+  "description": "Your own settings for the aw verification suite: run policies, where the fixture test user's login comes from, a fallback media upload, and per-repo overlays for the committed .agents/aw/ files. It lives in your home directory and is never committed; it holds no secrets (tokens stay in .mcp.json or env variables). `/aw-verify setup` writes it (Phase D: merge, never drop another repo's block). Readers: every suite skill when it resolves its config (aw-verify rules/config.md § Resolve and § Personal keys); ticket's scripts/ticket.mjs (repos.<slug>.tracker only); atelier's scripts/config.mjs and deployment-verify's scripts/tick.mjs (policies.rollback, repos.<slug>.release, repos.<slug>.policies); ui-verify (credentials.provider); the caller of aw-verify's scripts/verify-comment.mjs (media.*, exported as AW_MEDIA_UPLOAD_COMMAND and AW_MEDIA_DELETE_COMMAND). Resolve order: a skill reads the committed file, drops every personal key from it, then deep-merges repos.<slug>.<file stem> over it (maps merge key by key, a list or a scalar replaces). Policies come from `policies`, overridden by repos.<slug>.policies, overridden by a command-line flag. Every key is optional; a missing key means the default named on it. The file is parsed with a YAML subset (deployment-verify's yaml-lite.mjs; ticket.mjs reads only the repos.<slug>.tracker block with its own line reader): block and flow maps and lists, quoted strings, numbers, booleans and comments. Do not use anchors, aliases, tags, multi-line strings (`|`, `>`) or a flow list that spans several lines.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "description": "Format version of this file. Always 1. No script reads it today; keep it so a later format can be told apart.",
+      "const": 1,
+      "default": 1
+    },
+    "policies": {
+      "$ref": "#/$defs/policies"
+    },
+    "credentials": {
+      "description": "Where the fixture test user's login comes from. Personal: the same key in a committed file is ignored.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "description": "The source of the fixture test user's login (aw-verify rules/auth.md). env: the E2E_EMAIL and E2E_PASSWORD env variables. bitwarden: `bw get` (unlock first: export BW_SESSION=$(bw unlock --raw), then `bw sync`). 1password: `op item get`. The item name for bitwarden and 1password is the committed auth.credentials.item in environments.yml. ui-verify exports this value as AUTH_CREDENTIALS_PROVIDER for the login commands.",
+          "enum": ["env", "bitwarden", "1password"],
+          "default": "env"
+        }
+      }
+    },
+    "media": {
+      "$ref": "#/$defs/media"
+    },
+    "repos": {
+      "description": "Per-repo overlays, keyed by the repo slug <owner>/<name> from `git remote get-url origin` (no origin: local/<checkout dir name>). Each value holds partial copies of the repo's .agents/aw/ files, keyed by file stem, deep-merged over the committed file. Merge other repos' blocks; never drop one. Example: { acme/shop: { telemetry: { mcp_server: dash0-dev, environments: { local: { dataset: alice-local } } } } }.",
+      "type": "object",
+      "default": {},
+      "propertyNames": {
+        "description": "A repo slug: <owner>/<name>, exactly as the origin URL spells it (case matters). Example: acme/shop.",
+        "type": "string",
+        "pattern": "^[^/\\s]+/[^/\\s]+$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/repo"
+      }
+    }
+  },
+  "$defs": {
+    "policies": {
+      "description": "Run policies: how a run treats a stack, your PR, and a failed deploy. Read from `policies`, overridden key by key by repos.<slug>.policies, overridden by a command-line flag. Personal: the same keys in a committed file are ignored.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "foreign_stack": {
+          "description": "What aw-verify does with a running local stack this run did not start (aw-verify rules/local-stack.md). teardown: say what it stops, then stop it (data volumes kept). ask: ask once, tear down or abort. abort: stop with `blocked — stack bound to <checkout or pid>`. `--foreign-stack` wins; aw passes abort.",
+          "enum": ["teardown", "ask", "abort"],
+          "default": "ask"
+        },
+        "cleanup": {
+          "description": "What aw-verify does with the local stack when the run ends. leave: leave it running and print what runs. teardown: stop what this run started (the whole stack after a takeover). `--keep-stack` means leave. A flag the run set is restored either way.",
+          "enum": ["leave", "teardown"],
+          "default": "leave"
+        },
+        "push": {
+          "description": "Whether aw-verify pushes its fix commits (aw-verify rules/fix-loop.md § Push). always: git push. own-prs: push only to your own PR; with no PR yet, keep the commits local. never: keep the commits local. `--no-push` means never.",
+          "enum": ["always", "own-prs", "never"],
+          "default": "own-prs"
+        },
+        "pr_comment": {
+          "description": "Whether the standalone ui-verify and telemetry-verify regions are posted to the PR's verify report (aw-verify rules/pr-comment.md § When to post). always: post. own-prs: post only on a trusted PR (yours, or a bot's in trusted_bots). never: do not post. It never stops aw-verify's aggregate region, which posts on trusted PRs without asking, nor a ui-verify `--post-findings` run.",
+          "enum": ["always", "own-prs", "never"],
+          "default": "always"
+        },
+        "trusted_bots": {
+          "description": "Bot logins whose PRs count as yours: aw-verify posts its aggregate report to them without asking, and pr_comment: own-prs posts to them. Logins are compared in lower case, with a leading app/ and a trailing [bot] removed on both sides. Default: none. Example: [dash0-app].",
+          "type": "array",
+          "default": [],
+          "items": {
+            "description": "One bot login, written without app/ and without [bot]. Example: dash0-app.",
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "rollback": {
+          "description": "What happens on a rollback verdict or a red default-branch pipeline after a merge. Read by deployment-verify's tick.mjs (a flag rollback) and atelier's config.mjs when atelier.yml stages.deliver.rollback is `inherit` or there is no atelier.yml (a code revert PR). ask: show the verdict and evidence, ask once, act on yes; an unattended run holds. auto: act at once (deployment-verify: only when the contract says reversibility: flag, else as ask; atelier: open a revert PR through the same gates). never: report only, print the revert command. `--rollback` wins. Missing: deployment-verify and atelier's `inherit` use ask; with no atelier.yml, atelier uses auto. Any other value makes config.mjs exit with an error.",
+          "enum": ["ask", "auto", "never"],
+          "default": "ask"
+        }
+      }
+    },
+    "media": {
+      "description": "Fallback commands for the PR report's screenshots and recordings, for a host where GitHub's own upload endpoint fails (attach-media rules/upload-ladder.md § Rung 2.5). The caller exports them as AW_MEDIA_UPLOAD_COMMAND and AW_MEDIA_DELETE_COMMAND before it runs verify-comment.mjs. Read from `media`, overridden by repos.<slug>.media. Personal.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "upload_command": {
+          "description": "A shell command, run from the checkout root, tried when GitHub's upload fails (a 404, a 403, or no token). {file} is replaced with the file's absolute path and {content_type} with its MIME type. It must print one http(s) URL on its first stdout line and exit 0; anything else means no fallback. Missing: no fallback, the media stays `not attached`. Example: 'my-upload-tool --file \"{file}\" --content-type \"{content_type}\"'.",
+          "type": "string",
+          "minLength": 1
+        },
+        "delete_command": {
+          "description": "A shell command that deletes an upload a newer report replaced; {url} is replaced with its URL. Missing: a replaced upload is only dropped from every region and stays reachable by its link (GitHub user-attachments have no delete API), and verify-comment.mjs says so. Example: 'amp files delete \"{url}\"'.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "overlay": {
+      "description": "A partial copy of one committed .agents/aw/ file, deep-merged over it: maps merge key by key, a list or a scalar replaces. Write only the keys you change, at the same path the committed file uses.",
+      "type": "object"
+    },
+    "repo": {
+      "description": "The overlays for one repo, keyed by the .agents/aw/ file stem they merge over, plus that repo's policies and media.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "environments": {
+          "$ref": "#/$defs/overlay",
+          "description": "Overlay for .agents/aw/environments.yml; keys as in environments.schema.json. The file's own top-level `environments` key is kept, so an environment's value sits at environments.environments.<env>. The personal sign_in_host goes here: environments.environments.<env>.auth.sign_in_host (the one host where the agent may sign in itself as the repo's test user). Example: { environments: { local: { auth: { sign_in_host: shop-test.accounts.dev } } } }."
+        },
+        "ui": {
+          "$ref": "#/$defs/overlay",
+          "description": "Overlay for .agents/aw/ui.yml; keys as in ui.schema.json. Example: { driver: playwright }."
+        },
+        "telemetry": {
+          "$ref": "#/$defs/overlay",
+          "description": "Overlay for .agents/aw/telemetry.yml; keys as in telemetry.schema.json. The usual place for your MCP server key and your own dataset. Example: { mcp_server: dash0-dev, environments: { local: { dataset: alice-local } } }."
+        },
+        "release": {
+          "$ref": "#/$defs/overlay",
+          "description": "Overlay for .agents/aw/release.yml, read by deployment-verify's tick.mjs; keys as in ../deployment-verify/release.schema.json. Example: { environments: { local: { dataset: alice-local } } }."
+        },
+        "tracker": {
+          "$ref": "#/$defs/overlay",
+          "description": "Overlay for .agents/aw/tracker.yml, read by ticket's scripts/ticket.mjs; keys as in ../../delivery/ticket/tracker.schema.json. ticket.mjs reads maps, scalars, [a, b] lists and `- x` scalar lists here, and refuses a list of maps. Example: { require: always, skills: { create: project-management:linear-planning } }."
+        },
+        "policies": {
+          "$ref": "#/$defs/policies",
+          "description": "This repo's run policies; each key wins over the same key in the top-level `policies`. Keys as in the top-level policies."
+        },
+        "media": {
+          "$ref": "#/$defs/media",
+          "description": "This repo's media commands; each key wins over the same key in the top-level `media`."
+        }
+      }
+    }
+  }
+}

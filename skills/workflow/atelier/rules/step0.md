@@ -60,7 +60,7 @@ Run `/atelier` at the top level of a session, never inside a dispatched sub-agen
    Absent or failing → one line `Degraded: lorekit unreachable — decision log and outcomes skipped`, and every LoreKit step below is a no-op; no stage waits on it.
 6. Run the outcome sweep in [`rules/decision-log.md` § Outcomes](./decision-log.md#outcomes) once, before any stage.
 7. With a PR and a first argument that is not `review`, run the **author guard** before anything is recorded: `gh pr view <pr-url> --json author -q .author.login` against `gh api user -q .login`.
-   A different login (a bot in `.agents/aw/ui.yml` `policies.trusted_bots` passes) → print `PR by <author>: atelier would merge it; re-run with 'review' to review only (/atelier review <pr-url>)`, record nothing, and end with the terminal contract (`Stage reached: build`, that line under `Needs you:`).
+   A different login (a bot in `~/.agents/aw/config.yml` `policies.trusted_bots` passes) → print `PR by <author>: atelier would merge it; re-run with 'review' to review only (/atelier review <pr-url>)`, record nothing, and end with the terminal contract (`Stage reached: build`, that line under `Needs you:`).
    Atelier never guesses a mode from the author: a wrong guess in the merge direction merges a teammate's PR.
 
    ```text
@@ -100,6 +100,7 @@ Once the file exists, this step is a single `--check` and nothing else: never as
 Preflight never blocks on its own; a gap blocks only when it leaves a criterion the request (or the existing PR's brief or intent spec) states unprovable.
 A gap the repo accepts in its committed `.agents/aw/preflight.yml` (`accept: { <check>: "<why>" }`, a known check and a non-empty reason) is not counted: the line reads `PREFLIGHT: ok — 0 gaps; 1 accepted (flag-provider)`, and its table row says `accepted`.
 An accepted gap still blocks a stated criterion that needs it, since accepting a gap never makes the criterion provable; never name an accepted gap under `Degraded:`.
+Schema: [`preflight.schema.json`](../preflight.schema.json) — every key, its type and its default.
 
 ```yaml
 # .agents/aw/preflight.yml — committed, no secrets; written by a human, never by a run

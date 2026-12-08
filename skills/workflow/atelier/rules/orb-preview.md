@@ -74,6 +74,8 @@ service:
 | `service.command` | A shell command that listens on `$PORT`. Copy it from `.agents/aw/environments.yml`'s `local.stack.commands[].run` when the repo already has one — same shape, same command, one less thing to keep in sync |
 | `service.cwd`, `service.title`, `service.description` | Forwarded to `amp orb service start --cwd/--title/--description` on the first start; a restart reuses what the first start recorded |
 
+Schema: [`orb-preview.schema.json`](../orb-preview.schema.json) — every key, its type and its default.
+
 A gap here is never a reason to hold or fail a run: this file is an opt-in amenity, not a capability `preflight.mjs` tracks, so it never appears in the `PREFLIGHT:` line or `Degraded:`.
 
 ```text

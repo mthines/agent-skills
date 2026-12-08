@@ -1,0 +1,753 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/mthines/agent-skills/main/skills/testing/aw-verify/environments.schema.json",
+  "title": "Verification environments (.agents/aw/environments.yml)",
+  "description": "Says where the verification suite runs and how it gets in: for each environment (usually local and preview) the URL, how the local stack starts, how the test user signs in, how a run sets a feature flag, and the seed data. `/aw-verify setup` writes this file; nothing else writes it. It is committed and holds no secret: it names env vars and commands, never a value. Readers: the aw-verify, ui-verify, telemetry-verify, aw-tester and aw skills (by their rules), aw-verify's scripts/login-hook.mjs (auth.refresh, auth.storage_state, url), deployment-verify's scripts/probe.mjs (url, mcp_url, auth.bypass_header, auth.identities), atelier's scripts/preflight.mjs (auth.strategy of local and preview), and verify-env.mjs, merge-gate.mjs and state.mjs (only whether the file exists: a missing file means the suite is not set up, so a run falls back to checks mode and the merge gate does not require proof). Personal overlay: a skill that follows aw-verify's rules/config.md § Resolve first drops the personal keys (auth.sign_in_host) from this file, then deep-merges ~/.agents/aw/config.yml → repos.<owner>/<name>.environments over it; that overlay has the same shape as this file, so a key sits under repos.<owner>/<name>.environments.environments.<env>. Maps merge key by key; a list or a scalar replaces. The scripts named above read only this committed file, without the overlay. The file is parsed with a YAML subset (no anchors, aliases, tags, multi-document files or multi-line flow collections). login-hook.mjs's parser also reads `|` and `>` block strings, but probe.mjs and preflight.mjs use deployment-verify's yaml-lite.mjs, which rejects them, so write every command on one line.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "description": "Format version of this file. Always 1. /aw-verify setup writes it; no script checks it today.",
+      "const": 1,
+      "default": 1
+    },
+    "environments": {
+      "description": "One entry per environment, keyed by its name. `/aw-verify run` and ui-verify accept only `local` and `preview`. deployment-verify's probes read any name you pass with --env, usually `production`. A missing environment means that skill cannot run there: aw-verify asks you to run `/aw-verify setup` first.",
+      "type": "object",
+      "properties": {
+        "local": {
+          "description": "The local stack: the PR's own checkout, started on this machine. Only this environment reads `stack`.",
+          "$ref": "#/$defs/environment"
+        },
+        "preview": {
+          "description": "The PR's deployed preview. Leave it out when PRs in this repo get no preview deployment. Its `url` is usually `{ from: pr-deployment }`.",
+          "$ref": "#/$defs/environment"
+        }
+      },
+      "additionalProperties": {
+        "description": "Any other environment, for example `production` for deployment-verify's probes (auth.identities). aw-verify's own `run` does not accept these names.",
+        "$ref": "#/$defs/environment"
+      }
+    }
+  },
+  "$defs": {
+    "environment": {
+      "description": "One environment: where it is, how it starts, how to sign in, how to set flags, and its seed data.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "description": "Where the app is. A string is a fixed URL (local: login-hook.mjs only sends the credentials to this exact origin). A map tells ui-verify how to find a preview URL per PR. An empty string means not known yet (the `none` stack driver with nothing to browse).",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/urlResolver"
+            }
+          ],
+          "examples": [
+            "http://localhost:5173",
+            {
+              "from": "pr-deployment"
+            }
+          ]
+        },
+        "mcp_url": {
+          "description": "The MCP endpoint of this environment, for deployment-verify's `mcp` probe requests (probe.mjs). Default: `url` plus `defaults.mcp_path` from .agents/aw/probes.yml. Only needed when the MCP endpoint is not under `url`.",
+          "type": "string",
+          "examples": [
+            "https://api.example.com/functions/v1/mcp"
+          ]
+        },
+        "stack": {
+          "description": "How the local stack starts, restarts and stops (aw-verify rules/local-stack.md and rules/stack/<driver>.md). Read only for `local`.",
+          "$ref": "#/$defs/stack"
+        },
+        "auth": {
+          "description": "How a run gets past deployment protection and the app's login (aw-verify rules/auth.md). aw-tester reads the same fields from the target file the caller writes from this block. atelier's preflight.mjs reports a sign-in gap when `local` or `preview` exists with no `auth.strategy`.",
+          "$ref": "#/$defs/auth"
+        },
+        "flags": {
+          "description": "How a run sets a feature flag on this environment (aw-verify rules/flags.md). `manual`: the run never sets a flag here; it reports which key and value a person must set. A map: one entry per service that reads flags. Missing: the same as `manual`. setup writes `manual` for a hosted environment.",
+          "anyOf": [
+            {
+              "const": "manual"
+            },
+            {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/$defs/flagService"
+              }
+            }
+          ],
+          "examples": [
+            "manual"
+          ]
+        },
+        "fixtures": {
+          "description": "Seed data a run needs, passed to aw-tester in its target file.",
+          "$ref": "#/$defs/fixtures"
+        }
+      }
+    },
+    "urlResolver": {
+      "description": "How ui-verify finds the preview URL of a PR (ui-verify rules/preview-url-resolution.md). It tries `comment`, then `template`, and takes the first reachable URL; when neither gives one, it falls back to the GitHub deployments API and the provider bot comments. `--url` on the command line always wins. login-hook.mjs only sends credentials to an https URL whose host matches `comment.host_pattern` or `template`; with neither set it refuses to sign in.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "description": "Where the URL comes from. `pr-deployment`: the PR's GitHub deployment, or the comment of a known preview provider (Vercel, Netlify, Cloudflare, Render).",
+          "enum": [
+            "pr-deployment"
+          ],
+          "default": "pr-deployment"
+        },
+        "comment": {
+          "description": "Read the URL from a PR comment by a trusted author. Use it when previews are deployed by your own CI, which creates no GitHub deployment.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "authors": {
+              "description": "Extra comment authors to trust, besides the known providers. Example: `[github-actions]`.",
+              "type": "array",
+              "items": {
+                "description": "A GitHub login, for example `github-actions` or `vercel[bot]`.",
+                "type": "string"
+              },
+              "default": []
+            },
+            "host_pattern": {
+              "description": "A regular expression for the preview host, without `https://`. login-hook.mjs anchors it (`^(?:<pattern>)$`) and sends credentials only to a host it matches, so name hosts only your deployments can have, never a shared suffix such as `[a-z0-9-]+\\.vercel\\.app`.",
+              "type": "string",
+              "examples": [
+                "shop-pr-\\d+\\.vercel\\.app"
+              ]
+            }
+          }
+        },
+        "template": {
+          "description": "Build the URL from the PR. ui-verify fills `{pr}` (PR number), `{branch}` (slugified head branch) and `{sha}` (head commit), then checks it answers before use. login-hook.mjs fills only `{pr}` when it checks a host, so a template with `{branch}` or `{sha}` does not let the hook sign in.",
+          "type": "string",
+          "examples": [
+            "https://shop-pr-{pr}.vercel.app"
+          ]
+        }
+      }
+    },
+    "stack": {
+      "description": "The local stack driver and its settings (aw-verify rules/local-stack.md).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "driver": {
+          "description": "What starts the app. `cli`: the repo's own dev-environment tool (`stack.cli`). `compose`: docker compose (`stack.compose`). `command`: shell commands (`stack.commands`). `none`: the developer starts the app; the run only uses `url` and never starts, restarts or stops anything. setup detects it when missing.",
+          "enum": [
+            "cli",
+            "compose",
+            "command",
+            "none"
+          ]
+        },
+        "component_map": {
+          "description": "Which components to start for a changed path. Key: a path prefix. Value: the component names it needs. The longest matching prefix wins, and the run starts the union over all changed paths. No match uses `default`. Empty: start `default`.",
+          "type": "object",
+          "additionalProperties": {
+            "description": "Component names for this path prefix: cli components, compose services, or `commands[].name`. List the consumers next to a producer.",
+            "type": "array",
+            "items": {
+              "description": "One component name.",
+              "type": "string"
+            }
+          },
+          "default": {},
+          "examples": [
+            {
+              "services/api/": [
+                "api",
+                "web"
+              ]
+            }
+          ]
+        },
+        "default": {
+          "description": "Components to start when no `component_map` prefix matches. Empty: start every component the driver knows.",
+          "type": "array",
+          "items": {
+            "description": "One component name.",
+            "type": "string"
+          },
+          "default": []
+        },
+        "hot_reload": {
+          "description": "Path prefixes a running dev server recompiles by itself. After a fix under one of them the run waits instead of restarting.",
+          "type": "array",
+          "items": {
+            "description": "A path prefix, for example `apps/web/`.",
+            "type": "string"
+          },
+          "default": []
+        },
+        "config_files": {
+          "description": "Files besides `.env*` whose change needs a full restart of every running component.",
+          "type": "array",
+          "items": {
+            "description": "A path relative to the checkout root.",
+            "type": "string"
+          },
+          "default": []
+        },
+        "api_health_url": {
+          "description": "An extra URL the run checks with `curl -f` after start, to prove the API answers. Missing: only `url` is checked.",
+          "type": "string",
+          "examples": [
+            "http://localhost:8080/healthz"
+          ]
+        },
+        "ready_timeout_seconds": {
+          "description": "How long the `command` driver waits for each `ready_url` to answer before the start counts as failed. The docs show 180; no script reads it.",
+          "type": "integer",
+          "minimum": 1,
+          "examples": [
+            180
+          ]
+        },
+        "cli": {
+          "description": "The commands of the `cli` driver (rules/stack/cli.md). setup fills them from the tool's --help. An empty or missing command means the step that needs it is not supported, and the run says what it skipped. Placeholders: {components} (space-separated selection), {component} (one component), {checkout} (the PR worktree root), {bound} (the checkout a foreign stack serves).",
+          "$ref": "#/$defs/cliDriver"
+        },
+        "compose": {
+          "description": "The settings of the `compose` driver (rules/stack/compose.md).",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "files": {
+              "description": "Compose files, passed as repeated `-f`. Empty: compose finds its own file (compose.yaml, docker-compose.yml).",
+              "type": "array",
+              "items": {
+                "description": "A compose file path relative to the checkout root.",
+                "type": "string"
+              },
+              "default": []
+            },
+            "project": {
+              "description": "Project name, passed as `-p`. Default: the checkout's directory name. Set it when two worktrees collide.",
+              "type": "string"
+            },
+            "profiles": {
+              "description": "Compose profiles, passed as repeated `--profile`.",
+              "type": "array",
+              "items": {
+                "description": "One profile name.",
+                "type": "string"
+              },
+              "default": []
+            }
+          }
+        },
+        "commands": {
+          "description": "The processes of the `command` driver (rules/stack/command.md). Each starts detached in its own process group; its output goes to .agent/<branch>/verify/procs/<name>.log.",
+          "type": "array",
+          "items": {
+            "description": "One process.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "description": "The component name, used by `component_map`, `default` and flag `components`.",
+                "type": "string"
+              },
+              "run": {
+                "description": "The shell command that starts it, for example `pnpm dev`.",
+                "type": "string"
+              },
+              "cwd": {
+                "description": "Directory to run it in, relative to the checkout root.",
+                "type": "string",
+                "default": "."
+              },
+              "ready_url": {
+                "description": "A URL polled until it answers; then the process is ready.",
+                "type": "string"
+              },
+              "port": {
+                "description": "The port it listens on, used to check who owns a running listener.",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65535
+              }
+            }
+          },
+          "default": []
+        }
+      }
+    },
+    "cliDriver": {
+      "description": "Shell commands of the repo's stack tool, each run from the PR worktree.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "check": {
+          "description": "Exits 0 when the tool is installed.",
+          "type": "string"
+        },
+        "install_hint": {
+          "description": "Printed with `blocked` when `check` fails, for example `make devstack-install`.",
+          "type": "string"
+        },
+        "status": {
+          "description": "Prints what runs and which checkout it serves.",
+          "type": "string"
+        },
+        "bound_checkout": {
+          "description": "A jq path into the `status` output that names the served checkout. Empty: only the port check decides ownership.",
+          "type": "string"
+        },
+        "start": {
+          "description": "Starts {components} and blocks until they are ready.",
+          "type": "string"
+        },
+        "health": {
+          "description": "Exits 0 when the running components are healthy.",
+          "type": "string"
+        },
+        "restart": {
+          "description": "Restarts {components}.",
+          "type": "string"
+        },
+        "reload_config": {
+          "description": "Makes running components read changed config. Empty: restart every running component instead.",
+          "type": "string"
+        },
+        "stop": {
+          "description": "Stops {components}.",
+          "type": "string"
+        },
+        "teardown": {
+          "description": "Stops the whole stack. Never a flag that deletes data.",
+          "type": "string"
+        },
+        "foreign_teardown": {
+          "description": "Stops a stack that serves another checkout ({bound}).",
+          "type": "string"
+        },
+        "logs": {
+          "description": "Prints recent logs of {component}, for the `logs` telemetry backend. Empty: that backend reads only browser and API evidence.",
+          "type": "string"
+        },
+        "diagnose": {
+          "description": "Prints why {component} failed to start.",
+          "type": "string"
+        }
+      }
+    },
+    "auth": {
+      "description": "Sign-in settings of one environment. The top-level fields are the default identity; `identities` adds more roles.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "strategy": {
+          "description": "How the run gets in. `none`: a public app. `bypass-header`: only host deployment protection (set `bypass_header`). `storage-state`: an app login whose session is saved to `storage_state` by `refresh.command` (add `bypass_header` for both walls). `sso-click-through`: Google SSO, clicked through in a browser profile that already holds the session (`sso_profile`), allowed only when your personal config sets `sign_in_host`. `manual`: hardware MFA or CAPTCHA; authed specs are skipped. `env-credentials`: aw-tester only, a short headless login with `identity.email` and a password from an env var. Missing: preflight.mjs reports a sign-in gap.",
+          "enum": [
+            "none",
+            "bypass-header",
+            "storage-state",
+            "sso-click-through",
+            "manual",
+            "env-credentials"
+          ]
+        },
+        "bypass_header": {
+          "description": "A header that gets past host deployment protection (Vercel, Netlify, Cloudflare Access) on every request. The login script, aw-tester and deployment-verify's probes all send it.",
+          "$ref": "#/$defs/bypassHeader"
+        },
+        "storage_state": {
+          "description": "Path of the Playwright storage-state file that holds the signed-in session, relative to the checkout root. It must be gitignored; treat it as a secret. login-hook.mjs passes it to `refresh.command` as AUTH_STORAGE_STATE and fails when the command did not rewrite it.",
+          "type": "string",
+          "examples": [
+            ".auth/local.json"
+          ]
+        },
+        "authed_check": {
+          "description": "A locator, in the spec locator grammar, that is visible only when signed in (an account menu, an avatar). setup, the login script and aw-tester check it to prove the session is valid. Missing: the run only checks that the page is not the login page.",
+          "type": "string",
+          "examples": [
+            "{role: \"button\", name: \"Account menu\"}"
+          ]
+        },
+        "refresh": {
+          "description": "The command that signs the test user in and writes `storage_state`.",
+          "$ref": "#/$defs/refresh"
+        },
+        "identity": {
+          "description": "Who the default identity is. aw-tester's `env-credentials` strategy reads `email`; specs and E2E_EMAIL default to it.",
+          "$ref": "#/$defs/userIdentity"
+        },
+        "credentials": {
+          "description": "Where the login script finds the test user's login in a password manager.",
+          "$ref": "#/$defs/credentials"
+        },
+        "login_url": {
+          "description": "The sign-in page, with the org parameter when the app has several orgs (without it the app can send the user to another org's sign-in). The login script gets it as AUTH_LOGIN_URL.",
+          "type": "string",
+          "examples": [
+            "https://app.example.com/sign-in?org=acme"
+          ]
+        },
+        "sso_profile": {
+          "description": "`sso-click-through` only: the persistent Chrome profile directory that holds the Google session. A machine-local path outside the repo; never committed content.",
+          "type": "string"
+        },
+        "sso_account": {
+          "description": "`sso-click-through` only: part of the test account's email, to choose it when Google's chooser shows several accounts.",
+          "type": "string"
+        },
+        "sign_in_host": {
+          "description": "Personal key: the one host on which the agent may sign in itself as the test user. It is read only from ~/.agents/aw/config.yml → repos.<owner>/<name>.environments.environments.<env>.auth.sign_in_host. Here, in the committed file, it is ignored (rules/config.md § Personal keys).",
+          "type": "string",
+          "examples": [
+            "shop-test.accounts.dev"
+          ]
+        },
+        "identities": {
+          "description": "More roles to test this environment as, keyed by role name (`--as <role>`). The URL, stack and `bypass_header` stay shared. deployment-verify's probes also read their identity from here (`strategy: bearer` or `storage-state`).",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/roleIdentity"
+          }
+        }
+      }
+    },
+    "roleIdentity": {
+      "description": "One more identity. For aw-verify (`--as <role>`) it overrides only `storage_state`, `identity`, `credentials` and `refresh` of the top-level auth; give it its own `refresh.command`. For a deployment-verify probe (probe.mjs) set `strategy`: `bearer` needs `token`; `storage-state` needs `storage_state` and `scope`.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "strategy": {
+          "description": "Only for deployment-verify probes. `bearer`: send a token on http and mcp requests. `storage-state`: hand a stored browser session to a smoke command probe. probe.mjs refuses any other value. Missing: an aw-verify role that inherits the top-level strategy.",
+          "enum": [
+            "bearer",
+            "storage-state"
+          ]
+        },
+        "storage_state": {
+          "description": "This role's own session file, gitignored. Same meaning as auth.storage_state.",
+          "type": "string",
+          "examples": [
+            ".auth/local-member.json"
+          ]
+        },
+        "authed_check": {
+          "description": "A locator visible only when signed in. probe.mjs passes it to a smoke command as AW_PROBE_AUTHED_CHECK.",
+          "type": "string"
+        },
+        "refresh": {
+          "description": "This role's own sign-in command. It names its own AUTH_STORAGE_STATE and AUTH_CREDENTIALS_ITEM and blanks E2E_EMAIL= and E2E_PASSWORD=, so it never signs in as the default user.",
+          "$ref": "#/$defs/refresh"
+        },
+        "identity": {
+          "description": "Who this role is.",
+          "$ref": "#/$defs/userIdentity"
+        },
+        "credentials": {
+          "description": "This role's own password-manager item.",
+          "$ref": "#/$defs/credentials"
+        },
+        "scope": {
+          "description": "`storage-state` probe identities only, and then required by probe.mjs: the test org or account this identity is confined to, which proves it is a dedicated test account.",
+          "type": "object",
+          "additionalProperties": {
+            "description": "One scope value, for example the org slug or the account email.",
+            "type": "string"
+          },
+          "examples": [
+            {
+              "org": "smoke-test",
+              "account": "smoke@example.com"
+            }
+          ]
+        },
+        "token": {
+          "description": "`bearer` only, and then required: where the token comes from. Never the token itself.",
+          "$ref": "#/$defs/token"
+        },
+        "header": {
+          "description": "`bearer` only: the header the token goes in. For `Authorization` the value is `Bearer <token>`; for any other header it is the bare token.",
+          "type": "string",
+          "default": "Authorization"
+        },
+        "check": {
+          "description": "`bearer` only: a preflight request run before every probe window, in the request shape of .agents/aw/probes.yml (for example `{ http: { path: /me } }`). A 401 or 403 mints a fresh token once (`token.command` only), then stops the run.",
+          "type": "object",
+          "examples": [
+            {
+              "http": {
+                "path": "/me"
+              }
+            }
+          ]
+        }
+      },
+      "anyOf": [
+        {
+          "not": {
+            "required": [
+              "strategy"
+            ]
+          }
+        },
+        {
+          "required": [
+            "strategy",
+            "token"
+          ],
+          "properties": {
+            "strategy": {
+              "description": "A bearer identity needs `token`.",
+              "const": "bearer"
+            }
+          }
+        },
+        {
+          "required": [
+            "strategy",
+            "storage_state",
+            "scope"
+          ],
+          "properties": {
+            "strategy": {
+              "description": "A storage-state probe identity needs `storage_state` and `scope`.",
+              "const": "storage-state"
+            }
+          }
+        }
+      ]
+    },
+    "token": {
+      "description": "A bearer token source for deployment-verify's probes: an env var, or a command that prints a fresh token. probe.mjs refuses a token value written here.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "env": {
+          "description": "The env var that holds the token.",
+          "type": "string",
+          "examples": [
+            "EXAMPLE_PROBE_TOKEN"
+          ]
+        },
+        "command": {
+          "description": "A command whose stdout is a fresh token. The token is cached outside the repo until `ttl_seconds`.",
+          "type": "string"
+        },
+        "ttl_seconds": {
+          "description": "How long a token from `command` is reused before a new one is minted.",
+          "type": "integer",
+          "minimum": 1,
+          "default": 3000
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "env"
+          ]
+        },
+        {
+          "required": [
+            "command"
+          ]
+        }
+      ]
+    },
+    "refresh": {
+      "description": "The sign-in command. login-hook.mjs runs it from the checkout root with `sh -c`, with TESTING_USERNAME and TESTING_PASSWORD from the gitignored .agents/aw/.env.test-user, PREVIEW_URL and AUTH_STORAGE_STATE in its environment. aw-tester runs it when the session is missing or stale.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "when": {
+          "description": "`missing-or-expired`: sign in only when the session file is missing or `authed_check` fails. `always`: sign in at the start of every run (preview sessions differ per PR).",
+          "enum": [
+            "missing-or-expired",
+            "always"
+          ],
+          "default": "missing-or-expired"
+        },
+        "command": {
+          "description": "The shell command, on one line. It must write `storage_state`. login-hook.mjs fails when it is missing. Reference credentials by env var name, never by value.",
+          "type": "string",
+          "examples": [
+            "E2E_EMAIL=\"$TESTING_USERNAME\" E2E_PASSWORD=\"$TESTING_PASSWORD\" AUTH_STORAGE_STATE=.auth/local.json node .agents/aw/scripts/auth/login-credentials.mjs"
+          ]
+        },
+        "env": {
+          "description": "Names of the env vars the command reads its credentials from. Names only, never values.",
+          "type": "array",
+          "items": {
+            "description": "One env var name.",
+            "type": "string"
+          },
+          "default": []
+        },
+        "timeout_seconds": {
+          "description": "How long login-hook.mjs lets the command run before it fails. The hook's own timeout in Claude Code settings must be longer.",
+          "type": "integer",
+          "minimum": 1,
+          "default": 300
+        }
+      }
+    },
+    "bypassHeader": {
+      "description": "A header name and the env var holding its value. Never a value in this file.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "The header name.",
+          "type": "string",
+          "examples": [
+            "x-vercel-protection-bypass"
+          ]
+        },
+        "env": {
+          "description": "The env var that holds the header value. When it is not set, aw-tester stops the run as inconclusive and probe.mjs sends no header.",
+          "type": "string",
+          "examples": [
+            "VERCEL_AUTOMATION_BYPASS_SECRET"
+          ]
+        }
+      }
+    },
+    "userIdentity": {
+      "description": "The test user an identity signs in as. Only a fixture or e2e test user, never a real person.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "email": {
+          "description": "The test user's email.",
+          "type": "string",
+          "examples": [
+            "test+aw@example.com"
+          ]
+        },
+        "role": {
+          "description": "The user's role in the app, for example `admin` or `member`.",
+          "type": "string"
+        }
+      }
+    },
+    "credentials": {
+      "description": "The password-manager item of the test user. The provider (`env`, `bitwarden` or `1password`) is personal and lives in ~/.agents/aw/config.yml → credentials.provider, not here.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "item": {
+          "description": "The item name in the password manager. The login script gets it as AUTH_CREDENTIALS_ITEM.",
+          "type": "string",
+          "examples": [
+            "aw admin"
+          ]
+        }
+      }
+    },
+    "flagService": {
+      "description": "How a run sets, applies, checks and restores a flag in one service (aw-verify rules/flags.md). Commands run from the checkout root. Ship them as a script under .agents/aw/scripts/flags/. A secret value never appears in a command.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "components": {
+          "description": "Components `apply` restarts, named as in stack.component_map.",
+          "type": "array",
+          "items": {
+            "description": "One component name.",
+            "type": "string"
+          },
+          "default": []
+        },
+        "shared": {
+          "description": "True when other checkouts read the same flag file. Then `apply` must reload without restarting other checkouts, and the run restores the flag on every exit.",
+          "type": "boolean",
+          "default": false
+        },
+        "set": {
+          "description": "Sets a flag. {key}, {value} and {backup_dir} are replaced. It saves the original value under {backup_dir} once, before it changes anything.",
+          "type": "string",
+          "examples": [
+            "AW_FLAGS_BACKUP_DIR={backup_dir} .agents/aw/scripts/flags/flags.sh web set {key} {value}"
+          ]
+        },
+        "restore": {
+          "description": "Puts the saved original back (or removes a key that was absent), then deletes the saved copy. {key} and {backup_dir} are replaced. With nothing saved it does nothing and exits 0.",
+          "type": "string",
+          "examples": [
+            "AW_FLAGS_BACKUP_DIR={backup_dir} .agents/aw/scripts/flags/flags.sh web restore {key}"
+          ]
+        },
+        "apply": {
+          "description": "Commands, in order, that make the running service read the change. Empty when the service reads the file on every request.",
+          "type": "array",
+          "items": {
+            "description": "One shell command.",
+            "type": "string"
+          },
+          "default": []
+        },
+        "verify": {
+          "description": "Prints the value the running service holds; {key} is replaced. Missing: the flag is reported as `set, not observed`.",
+          "type": "string",
+          "examples": [
+            ".agents/aw/scripts/flags/flags.sh web verify {key}"
+          ]
+        }
+      }
+    },
+    "fixtures": {
+      "description": "Seed data and values specs refer to.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "seed": {
+          "description": "Creates the data a run needs, including every user an identity names.",
+          "$ref": "#/$defs/fixtureCommand"
+        },
+        "cleanup": {
+          "description": "Removes or resets the seeded data.",
+          "$ref": "#/$defs/fixtureCommand"
+        },
+        "references": {
+          "description": "Values a spec's `{placeholder}` resolves to (aw-tester), for example a seeded dashboard ID. `${VAR}` reads an env var.",
+          "type": "object",
+          "additionalProperties": {
+            "description": "The value for one placeholder name.",
+            "type": [
+              "string",
+              "number"
+            ]
+          },
+          "examples": [
+            {
+              "dashboardId": "${SEED_DASHBOARD_ID}"
+            }
+          ]
+        }
+      }
+    },
+    "fixtureCommand": {
+      "description": "A fixture command.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "description": "The shell command, run from the checkout root.",
+          "type": "string",
+          "examples": [
+            "pnpm db:seed"
+          ]
+        },
+        "idempotent": {
+          "description": "True when running it twice is safe, so a run may run it again. Set it explicitly; the docs give no default.",
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

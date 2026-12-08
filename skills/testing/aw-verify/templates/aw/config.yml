@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mthines/agent-skills/main/skills/testing/aw-verify/config.schema.json
 # ~/.agents/aw/config.yml — your settings. Never committed; holds no secrets.
 version: 1
 policies:

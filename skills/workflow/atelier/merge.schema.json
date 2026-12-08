@@ -1,0 +1,277 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/merge.schema.json",
+  "title": "Legacy Atelier merge settings (.agents/aw/merge.yml)",
+  "description": "DEPRECATED: use .agents/aw/atelier.yml (atelier.schema.json) instead. This file says how Atelier merges a PR in this repo: which approval checks to wait for, whether a person starts the merge, which paths are never merged automatically, whether proof is required, and which changes need a feature flag. A person writes it and commits it; it holds no secrets. The Atelier scripts read it only when .agents/aw/atelier.yml does not exist; when atelier.yml exists it wins completely and every key here is ignored, except protection. Readers: approval-wait.mjs (approval, autonomy, manual_merge_paths), merge-gate.mjs (flag_policy, stage_requirements), preflight.mjs (protection), and config.mjs, whose `/atelier setup` (fromLegacy) copies these keys into a new atelier.yml. Where each key goes in atelier.yml: autonomy → autonomy; approval.wait_for, approval.max_wait_minutes, approval.start_grace_minutes → stages.merge.approval with the same key names; stage_requirements.proof → stages.ready.proof; flag_policy → stages.merge.flag_policy; manual_merge_paths → a human rule (name manual-merge-paths, when.paths = these globs, need approve); version → version. protection has no atelier.yml key yet: preflight.mjs reads it from this file for an information row on every run, also when atelier.yml exists, so keep this file if you use protection. Every key is optional. The file is parsed with deployment-verify's yaml-lite.mjs, a YAML subset: no anchors, tags or multi-line strings.",
+  "deprecated": true,
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "description": "Format version of this file. No script reads it; write 1. In atelier.yml it is version, and there it is required.",
+      "const": 1,
+      "default": 1
+    },
+    "autonomy": {
+      "description": "Whether Atelier starts the merge on its own once the PR is approved. Read by approval-wait.mjs. auto: it merges. ask: the run stops with APPROVAL_WAIT: ask until a person runs /atelier <pr-url> --merge. Any other value is an error, not a silent auto. Missing or null means auto. In atelier.yml: autonomy.",
+      "enum": [
+        "auto",
+        "ask"
+      ],
+      "default": "auto"
+    },
+    "approval": {
+      "description": "Automatic approval checks to wait for when the default branch requires an approving review. Read by approval-wait.mjs. Without wait_for, a required review is a person's job and the run stops for it at once. In atelier.yml: stages.merge.approval.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "wait_for": {
+          "description": "Names of check runs or commit statuses that approve the PR, as case-insensitive regular expressions. One string or a list. All named checks must pass, and the PR's review decision must become APPROVED. Missing: nothing approves automatically. In atelier.yml: stages.merge.approval.wait_for (a list there).",
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "array",
+              "items": {
+                "description": "A case-insensitive regular expression matched against check-run and status names.",
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          ],
+          "default": [],
+          "examples": [
+            [
+              "Darkplane auto-approval",
+              "policy-bot"
+            ]
+          ]
+        },
+        "max_wait_minutes": {
+          "description": "How long one wait for the approval checks lasts before the run holds and checks again on the next run. A --max-wait flag on the command line wins over it. A non-negative number; anything else stops approval-wait.mjs with an error. Default 5. In atelier.yml: stages.merge.approval.max_wait_minutes, where it must be a whole number from 1 to 1440.",
+          "$ref": "#/$defs/minutes",
+          "default": 5
+        },
+        "start_grace_minutes": {
+          "description": "How long a named approval check may take to appear before it counts as missing and a person has to review. A non-negative number. Default 5. In atelier.yml: stages.merge.approval.start_grace_minutes, where it must be a whole number from 1 to 1440.",
+          "$ref": "#/$defs/minutes",
+          "default": 5
+        }
+      }
+    },
+    "manual_merge_paths": {
+      "description": "Files that Atelier never merges by itself. Read by approval-wait.mjs before any review or approval: a PR that changes a matching file ends APPROVAL_WAIT: manual, even when it is approved, and a person merges it. One glob or a list. Missing: no such paths. In atelier.yml: a human rule with name manual-merge-paths, when.paths set to these globs, and need approve (/atelier setup writes it for you).",
+      "$ref": "#/$defs/globs",
+      "examples": [
+        [
+          "infra/**",
+          "**/*.pem",
+          ".github/workflows/"
+        ]
+      ]
+    },
+    "stage_requirements": {
+      "description": "Settings for what a stage requires before the merge. Read by merge-gate.mjs (proofRequired). In atelier.yml: stages.ready.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "proof": {
+          "description": "Whether the PR must carry a verify report that proves each acceptance criterion before it can merge. always: required. never: not required. Any other value stops the merge gate with an error. Missing: required only when .agents/aw/environments.yml exists, that is once aw-verify is set up. In atelier.yml: stages.ready.proof, which also takes auto for the missing case.",
+          "enum": [
+            "always",
+            "never"
+          ]
+        }
+      }
+    },
+    "flag_policy": {
+      "$ref": "#/$defs/flagPolicy"
+    },
+    "protection": {
+      "description": "Why this repo has no merge queue and no required status checks, in one line. Read by preflight.mjs: it shows this text in the merge-protection row on every run and prints it as DECIDED in /atelier setup, so nobody proposes a merge queue again. It is never a gap. An empty or non-string value counts as not declared. This key has no atelier.yml equivalent yet: preflight.mjs reads it from this file even when atelier.yml exists.",
+      "type": "string",
+      "minLength": 1,
+      "examples": [
+        "user-owned repo: no merge queue; required checks would block the release push"
+      ]
+    }
+  },
+  "$defs": {
+    "minutes": {
+      "description": "A duration in minutes. Any non-negative number; a quoted number is read as a number.",
+      "type": "number",
+      "minimum": 0
+    },
+    "globs": {
+      "description": "File globs relative to the repo root, as one string or a list. `**` crosses folders, `*` and `?` stay in one folder, a pattern with no `/` matches at any depth, a trailing `/` matches a whole folder, and a pattern also matches every file under a folder it names. Braces such as {ts,js} are not supported: they match literal braces.",
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "array",
+          "items": {
+            "description": "One file glob.",
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ]
+    },
+    "flagPolicy": {
+      "description": "Which changes need a feature flag or a person before they can merge. Read by merge-gate.mjs (flagPolicyFrom). The merge gate reads every diff and decides a door: two-way (a plain revert undoes it, ships with no flag), flag-contained (risky behaviour behind a default-off flag), outward (an external effect such as an email; merges flag-off, a person flips the flag), or irreversible (a person's recorded --human-verified approval is needed). Every key is optional; a missing key uses the gate's built-in default. A glob list you set replaces the default list; it does not add to it. A value the gate cannot read stops the gate with exit 2, so it never merges on a misread policy. In atelier.yml: stages.merge.flag_policy, with the same keys.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_unflagged_lines": {
+          "description": "Changed production UI lines above which a two-way change still needs a flag, a deploy contract naming a span it touches, or a person's --human-verified. Storybook files do not count. A non-negative number; anything else is an error. Default 150.",
+          "type": "number",
+          "minimum": 0,
+          "default": 150
+        },
+        "max_new_ui_files": {
+          "description": "New production UI files above which a two-way change still needs a flag, as for max_unflagged_lines. A non-negative number; anything else is an error. Default 2.",
+          "type": "number",
+          "minimum": 0,
+          "default": 2
+        },
+        "route_globs": {
+          "description": "Files that define pages or routes. Deleting, renaming or moving one without touching a redirect_globs file is a removed route: irreversible. Default: the Next.js App Router page files.",
+          "$ref": "#/$defs/globs",
+          "default": [
+            "**/app/**/page.tsx",
+            "**/app/**/page.ts",
+            "**/app/**/page.jsx",
+            "**/app/**/page.js"
+          ]
+        },
+        "always_flag": {
+          "description": "Paths that always need a flag when changed, whatever else the diff does. Adds no stricter door of its own. Default: none.",
+          "$ref": "#/$defs/globs",
+          "default": []
+        },
+        "migration_globs": {
+          "description": "Database migration files. The gate grades each by its content: additive (new nullable column, table or index) is flag-contained; destructive or unreadable is irreversible.",
+          "$ref": "#/$defs/globs",
+          "default": [
+            "**/migrations/**",
+            "**/migrate/**",
+            "**/*.sql"
+          ]
+        },
+        "one_way_globs": {
+          "description": "Schema and API contract files, such as Prisma, Protobuf, OpenAPI and GraphQL. A change to one is always irreversible.",
+          "$ref": "#/$defs/globs",
+          "default": [
+            "**/schema.prisma",
+            "**/*.proto",
+            "**/openapi*.yaml",
+            "**/openapi*.yml",
+            "**/openapi*.json",
+            "**/*.graphql",
+            "**/*.gql"
+          ]
+        },
+        "billing_auth_globs": {
+          "description": "Auth, billing and permissions code. Irreversible, unless a declared flag gates the code path; a migration or data file on these paths stays irreversible.",
+          "$ref": "#/$defs/globs",
+          "default": [
+            "**/payments/**",
+            "**/permissions/**",
+            "**/rbac/**",
+            "**/entitlements/**",
+            "**/auth/**"
+          ]
+        },
+        "outward_globs": {
+          "description": "Code with effects outside the system, such as emails and webhooks. Merges flag-off with no marker needed; flipping the flag on needs a person.",
+          "$ref": "#/$defs/globs",
+          "default": [
+            "**/emails/**",
+            "**/mailers/**",
+            "**/webhooks/**",
+            "**/notifications/**"
+          ]
+        },
+        "redirect_globs": {
+          "description": "Files where redirects live. Touching one in the same PR as a removed route counts as adding a redirect for it.",
+          "$ref": "#/$defs/globs",
+          "default": [
+            "**/next.config.*",
+            "**/vercel.json",
+            "**/_redirects",
+            "**/redirects.json",
+            "**/netlify.toml"
+          ]
+        },
+        "api_route_globs": {
+          "description": "API route handler files. Removing one is irreversible.",
+          "$ref": "#/$defs/globs",
+          "default": [
+            "**/api/**/route.{ts,js,mjs,jsx,tsx}",
+            "**/pages/api/**",
+            "**/app/api/**"
+          ]
+        },
+        "public_url_params": {
+          "description": "Query or URL-state parameter names that are public API, so dropping one is a removed route. One name or a list. Read by people and by Intake only; no script checks it. Default: none.",
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "array",
+              "items": {
+                "description": "One parameter name.",
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          ],
+          "default": []
+        },
+        "classes": {
+          "description": "The only classes allowed in an `atelier:no-flag — <class>: <why>` marker. One class or a list, each one of the gate's known classes; an unknown class is an error. Missing: any class with an honest reason passes.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/noFlagClass"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/noFlagClass"
+              }
+            }
+          ],
+          "examples": [
+            [
+              "bugfix",
+              "copy",
+              "style"
+            ]
+          ]
+        },
+        "require_flag": {
+          "description": "Set to always to require a flag for every user-visible change, two-way or not. Any other value is an error. Missing: a two-way change can ship with no flag.",
+          "const": "always"
+        }
+      }
+    },
+    "noFlagClass": {
+      "description": "A no-flag class the merge gate knows (NO_FLAG_CLASSES in merge-gate.mjs).",
+      "enum": [
+        "bugfix",
+        "copy",
+        "style",
+        "a11y",
+        "refactor",
+        "internal",
+        "already-flagged"
+      ]
+    }
+  }
+}

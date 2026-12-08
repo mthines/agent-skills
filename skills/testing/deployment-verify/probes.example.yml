@@ -1,0 +1,53 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mthines/agent-skills/main/skills/testing/deployment-verify/probes.schema.json
+# .agents/aw/probes.yml — deployment-verify synthetic probes for a no-flag deploy. Committed; no secrets.
+# Field reference: probes.schema.json and rules/probes.md. Base URLs and identities come from environments.yml.
+# Check it with: node <deployment-verify>/scripts/probe.mjs --check --env production
+version: 1
+defaults:
+  identity: probe                          # environments.yml → environments.<env>.auth.identities.probe (strategy: bearer)
+  tag:
+    header: { X-Deployment-Verify: probe } # sent on every request; a command gets only this first pair
+    span_filter: { deployment.environment.name: test }   # finds the probe's own spans, to confirm which version answered
+  warmup: { requests: 3, discard: true }   # passes sent and thrown away first
+  budget: { max_rpm: 60 }                  # requests are paced under this
+  rounds: 20                               # per-route n = rounds × requests on that route; keep it >= thresholds.min_test_requests
+  history: issue                           # keep passing windows per version on one GitHub issue
+  mcp_path: /functions/v1/mcp              # appended to the url when the environment has no mcp_url
+  timeout_ms: 15000                        # a slower http or mcp request is an error sample
+probes:
+  reads:
+    covers: [lorekit.memories, lorekit.mcp]  # the contract root_spans this probe exercises
+    fixtures:
+      setup: node scripts/probe-fixtures.mjs  # idempotent; prints a JSON object, e.g. {"key": "probe-1"}
+    requests:
+      - name: list
+        http: { method: GET, path: "/functions/v1/memories?scope=project::probe" }
+        route: /memories
+        expect: { status: 200, json: $.items }
+      - name: write
+        http: { method: POST, path: /functions/v1/memories, headers: { X-Probe: "1" }, body: { scope: "project::probe", key: "{fixture.key}" } }
+        route: /memories
+        expect: { status: 200 }
+      - name: read
+        mcp: { tool: memory.read, args: { scope: "project::probe", key: "{fixture.key}" } }
+        route: /mcp
+        expect: { isError: false }
+  smoke:
+    covers: [dashboards.open]
+    identity: smoke                        # environments.yml → auth.identities.smoke (strategy: storage-state)
+    rounds: 1                              # a smoke probe proves the path once per deploy
+    warmup: { requests: 0 }
+    requests:
+      - name: open-dashboard
+        route: "/dashboards/{dashboardId}"
+        smoke: true                        # exit 0 ok, 2 stale locator, 3 signed out, else a failure
+        command: { run: "node .agents/aw/scripts/smoke/open-dashboard.spec.mjs" }
+  cli:
+    covers: [lorekit.cli.show]
+    fixtures:
+      setup: .agents/aw/scripts/probe/cli-version.sh   # installs the latest release and the one before; prints {bin, baseline_bin}
+    requests:                              # per route: baseline, test, test, baseline
+      - { name: show-baseline-1, route: lorekit.cli.show@baseline, command: { run: ".agents/aw/scripts/probe/cli-call.sh {fixture.baseline_bin} test-baseline show global::probe-key" } }
+      - { name: show-test-1, route: lorekit.cli.show, command: { run: ".agents/aw/scripts/probe/cli-call.sh {fixture.bin} test show global::probe-key" } }
+      - { name: show-test-2, route: lorekit.cli.show, command: { run: ".agents/aw/scripts/probe/cli-call.sh {fixture.bin} test show global::probe-key" } }
+      - { name: show-baseline-2, route: lorekit.cli.show@baseline, command: { run: ".agents/aw/scripts/probe/cli-call.sh {fixture.baseline_bin} test-baseline show global::probe-key" } }
