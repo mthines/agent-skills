@@ -198,6 +198,8 @@ export function gateJsonFrom(stdout) {
 	return JSON.parse(m[0]);
 }
 
+const gateFileFacts = (path) => gateFacts(gateJsonFrom(readFileSync(path, "utf8")));
+
 export function prFacts(pr, { gateFile = null, needGate = false, repoDir = process.cwd() } = {}) {
 	const v = JSON.parse(gh(["pr", "view", pr, "--json", "files,labels,additions,deletions,headRefOid,mergeCommit"]));
 	const facts = {
@@ -207,7 +209,7 @@ export function prFacts(pr, { gateFile = null, needGate = false, repoDir = proce
 		head: v.headRefOid ?? null,
 		merge_sha: v.mergeCommit?.oid ?? null,
 	};
-	if (gateFile) return { ...facts, ...gateFacts(JSON.parse(readFileSync(gateFile, "utf8"))) };
+	if (gateFile) return { ...facts, ...gateFileFacts(gateFile) };
 	if (!needGate) return facts;
 	const r = spawnSync(process.execPath, [join(SKILL_ROOT, "scripts", "merge-gate.mjs"), "--pr", pr, "--contract-only", "--repo-dir", repoDir], { encoding: "utf8" });
 	if (r.status === 2) throw new Error(`merge-gate.mjs --contract-only failed: ${(r.stderr || "").trim().slice(0, 300)}`);
@@ -496,6 +498,9 @@ async function selfTest() {
 	t("needsGateFacts sees a gate key nested in any/not", needsGateFacts({ any: [{ labels: ["a"] }, { not: { flagged: true } }] }) && !needsGateFacts({ paths: ["a"], labels: ["b"] }));
 	t("gateFacts maps merge-gate's door tiers", gateFacts({ door: { tier: "one-way-irreversible" }, user_visible: true, has_flag_contract: true, flag: "f" }).door === "irreversible" && gateFacts({ door: { tier: "two-way" } }).door === "two-way" && gateFacts({ has_flag_contract: true, flag: null }).flagged === false && gateFacts({ has_flag_contract: true, flag: "f" }).flagged === true);
 	t("gateJsonFrom reads merge-gate's pretty JSON among its other lines", gateJsonFrom('{\n  "decision": "pass",\n  "door": {\n    "tier": "two-way"\n  }\n}\nMERGE_GATE: pass — ok').door.tier === "two-way");
+	writeFileSync(join(repo, "facts.json"), JSON.stringify({ files: [] }));
+	writeFileSync(join(repo, "gate.json"), '{\n  "decision": "pass",\n  "door": {\n    "tier": "one-way-irreversible"\n  }\n}\nMERGE_GATE: pass — ok\n');
+	t("--gate-file reads merge-gate's stdout, MERGE_GATE line and all", readFacts({ "facts-file": join(repo, "facts.json"), "gate-file": join(repo, "gate.json") }, {}).door === "irreversible");
 	const rules = [{ name: "infra", when: { paths: ["infra/**"] }, need: "approve", why: "infra" }, { name: "big", when: { diff_lines: { gt: 1000 } }, need: "review" }];
 	t("matchHumanRules returns only the rules whose condition holds", matchHumanRules(rules, facts).map((r) => r.name).join() === "infra");
 	t("HUMAN line names the need, the rule and why", humanLine(rules[0]) === "HUMAN: approve — infra: infra");
@@ -582,7 +587,7 @@ async function selfTest() {
 function readFacts(a, { needGate, repoDir }) {
 	if (typeof a["facts-file"] === "string") {
 		const f = JSON.parse(readFileSync(a["facts-file"], "utf8"));
-		return typeof a["gate-file"] === "string" ? { ...f, ...gateFacts(JSON.parse(readFileSync(a["gate-file"], "utf8"))) } : f;
+		return typeof a["gate-file"] === "string" ? { ...f, ...gateFileFacts(a["gate-file"]) } : f;
 	}
 	if (typeof a.pr !== "string") throw new Error("pass --pr <url> or --facts-file <json>");
 	return prFacts(a.pr, { gateFile: typeof a["gate-file"] === "string" ? a["gate-file"] : null, needGate, repoDir });
