@@ -214,7 +214,7 @@ const gateFileFacts = (path) => gateFacts(gateJsonFrom(readFileSync(path, "utf8"
 // A gate JSON judges one head (`ci.head`); an --early gate read no CI and names none. Either way, a gate file that
 // does not name the PR's head is another run's answer, and reading it would judge facts the head no longer has.
 export function assertGateHead(gate, head) {
-	const judged = typeof gate?.ci === "object" ? gate.ci?.head : null;
+	const judged = gate?.ci?.head;
 	if (!judged || !head || !(judged.startsWith(head) || head.startsWith(judged))) {
 		throw new Error(`the gate file judged ${judged ? judged.slice(0, 7) : "no head (an --early or --contract-only gate)"}, not the PR head ${head ? head.slice(0, 7) : "(unknown)"}: run merge-gate.mjs --pr on the live head and pass its output`);
 	}
