@@ -83,7 +83,7 @@ See every state in the [comment gallery](./scripts/fixtures/comments/README.md).
 - **A user-visible change that needs a rollout ships behind a feature flag.**
   The merge gate refuses a UI diff whose PR body has no `deployment-verify:v1` flag contract when it adds a route, touches an always-flag path, or is large (over 150 changed UI lines or 2 new UI files by default, Storybook files not counted).
   A small change (a bugfix, copy, style, a11y, refactor, or internal change) may skip the flag with a `<!-- atelier:no-flag — <class>: <why> -->` marker; the gate counts the triggers itself, and in a hosted repo the change still carries the before/after contract, so Deliver watches its deploy.
-  A repo sets its own limits and paths under `flag_policy` in `.agents/aw/merge.yml` ([`rules/flag-policy.md`](./rules/flag-policy.md)).
+  A repo sets its own limits and paths under `stages.merge.flag_policy` in `.agents/aw/atelier.yml` ([`rules/flag-policy.md`](./rules/flag-policy.md)).
   When a person explicitly records that they tested the change themselves (`state.mjs --human-verified`), the flag is not required either, whatever the trigger: it is never inferred from an approval, a quiet thread, or silence, and it goes stale the moment a later push touches a UI file.
 - **A change to a hosted service is verified on its deploy.**
   In a repo whose `release.yml` detects production deploys, every PR carries a contract or a `<!-- deployment-verify:none — <reason> -->` opt-out, and after the pipeline is green Deliver runs `deployment-verify` on a no-flag change: verify, and revert through a PR only when it asks a human to roll back.
@@ -109,7 +109,7 @@ Every file is optional; each one unlocks a little more.
 | `.agents/aw/release.yml` | flag rollouts, the pipeline Deliver reads, and the deploy detection that turns on the verify | `/deployment-verify setup` |
 | `.agents/aw/tracker.yml` | a linked or new ticket for every run | `/ticket setup` |
 | `.agents/aw/atelier.yml` | your repo's own checks at six points in the run, conditions under which a person must act, the auto-approval to wait for, and the `flag_policy` ([Configure a run](#configure-a-run)) | `/atelier setup`, then you |
-| `.agents/aw/merge.yml` | the legacy home of `approval`, `autonomy`, `manual_merge_paths` and `flag_policy`; read only when there is no `atelier.yml`, and carried over by `/atelier setup` | you, by hand |
+| `.agents/aw/merge.yml` | the legacy home of `approval`, `autonomy`, `manual_merge_paths` and `flag_policy`; `/atelier setup` carries all but `manual_merge_paths` over. `manual_merge_paths` (and `flag_policy` or `stage_requirements.proof` while `atelier.yml` sets none) is still read from here | you, by hand |
 | `.agents/aw/orb-preview.yml` | a live preview of a backend change, started in the Amp orb and linked on the PR ([`rules/orb-preview.md`](./rules/orb-preview.md)) | you, by hand |
 
 ## Configure a run

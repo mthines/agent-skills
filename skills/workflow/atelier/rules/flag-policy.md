@@ -63,7 +63,7 @@ A flag contract always wins over the marker — except when the diff's hard trig
 
 ## `flag_policy`
 
-The gate reads `stages.merge.flag_policy` from `.agents/aw/atelier.yml` ([`../atelier.schema.json`](../atelier.schema.json) describes every key); with no `atelier.yml`, the same keys under `flag_policy:` in the legacy `.agents/aw/merge.yml`.
+The gate reads `stages.merge.flag_policy` from `.agents/aw/atelier.yml` ([`../atelier.schema.json`](../atelier.schema.json) describes every key); while `atelier.yml` is missing or sets no `stages.merge.flag_policy`, the same keys under `flag_policy:` in the legacy `.agents/aw/merge.yml`.
 
 ```yaml
 # .agents/aw/atelier.yml — every key optional; a missing key means the defaults in merge-gate.mjs.
