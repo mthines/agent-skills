@@ -85,11 +85,16 @@ export function checkHoldAfter(config) {
 }
 
 // A `rollout: pr` provider has no `set`: a follow-up PR flips the flag, and `flip` names the file(s) that PR edits.
+// One that also has `open` opens that PR itself, so it needs `detect` to know when the flipped value is live.
 export function checkProviders(config) {
 	for (const p of config.flags?.providers || []) {
 		if (p?.rollout !== "pr") continue;
 		const flip = [].concat(p.flip ?? []).filter((f) => typeof f === "string" && f.trim());
 		if (!flip.length) return `release.yml provider ${p.name}: rollout: pr needs flip: <the file a flip PR edits>`;
+		if (p.open === undefined) continue;
+		if (typeof p.open !== "string" || !p.open.trim()) return `release.yml provider ${p.name}: open must be a command`;
+		if (!p.detect?.command && !(p.detect?.attribute && p.detect?.equals)) return `release.yml provider ${p.name}: open needs detect: { command } or { attribute, equals } to see the flipped value live`;
+		if (p.detect.equals === "merge_sha") return `release.yml provider ${p.name}: detect equals: merge_sha names the feature PR's commit, not the flip — use a command or a literal value`;
 	}
 	return null;
 }
@@ -258,9 +263,10 @@ export function validateContract(contract, config) {
 
 // A `rollout: pr` flag is never set from here: the feature PR stops before step 1 and names the flip PR,
 // which carries a contract with no `flag` and is measured before/after its own deploy (rules/loop.md § No flag).
+// A provider with `open` opens that flip PR itself and follows it (rules/config.md § Flag providers).
 export function flipFollowUp(contract, config) {
 	const p = providerFor(contract, config);
-	if (!contract.flag || p?.rollout !== "pr") return null;
+	if (!contract.flag || p?.rollout !== "pr" || p.open) return null;
 	return `flag ${contract.flag.key} is flipped by a follow-up PR (provider ${p.name}, rollout: pr): open a PR that only flips it in ${[].concat(p.flip).join(", ")}, give it a contract with no "flag", then run /deployment-verify <flip-pr> to measure it before/after`;
 }
 
@@ -281,6 +287,9 @@ export function checkHoldReachable(contract, config) {
 function providerFor(contract, config) {
 	return (config.flags?.providers || []).find((p) => p.name === contract.flag?.provider);
 }
+
+// A flag this tick sets, splitting traffic; a `rollout: pr` flag changes only through a PR and is measured before/after.
+const splitsTraffic = (contract, config) => Boolean(contract.flag) && providerFor(contract, config)?.rollout !== "pr";
 
 function stepsFor(contract, config) {
 	const p = providerFor(contract, config);
@@ -322,6 +331,12 @@ export function probeVersionQuery(contract, { attribute, versions, spanFilter })
 	const list = versions.map(q).join(", ");
 	const tag = Object.entries(spanFilter).map(([key, v]) => ` AND (resource_attributes[${q(key)}] = ${q(v)} OR span_attributes[${q(key)}] = ${q(v)})`).join("");
 	return `SELECT countIf(${k} IN (${list})) AS fresh, countIf(${k} != '' AND ${k} NOT IN (${list})) AS stale FROM spans WHERE resource_attributes['service.name'] = ${q(contract.service)} AND kind = 'SERVER' AND name IN (${contract.root_spans.map(q).join(", ")})${tag}`;
+}
+
+// How many of the probe window's tagged root spans reached the service, whatever version served them.
+export function taggedSpanQuery(contract, spanFilter) {
+	const tag = Object.entries(spanFilter).map(([key, v]) => ` AND (resource_attributes[${q(key)}] = ${q(v)} OR span_attributes[${q(key)}] = ${q(v)})`).join("");
+	return `SELECT count() AS tagged FROM spans WHERE resource_attributes['service.name'] = ${q(contract.service)} AND kind = 'SERVER' AND name IN (${contract.root_spans.map(q).join(", ")})${tag}`;
 }
 
 // The values of the detect attribute currently serving, most traffic first.
@@ -488,17 +503,42 @@ export async function tick(state, { contract, config, sha, mergedAt, deployedAt,
 	const synthetic = env.traffic && env.traffic !== "real";
 	const holdCap = (config.max_hold_minutes ?? 30) * 60_000;
 	const detectAttr = env.deploy?.detect?.attribute;
+	const provider = providerFor(contract, config);
+	const split = splitsTraffic(contract, config);
 	const query = (from, to, mode) =>
-		contract.flag
+		split
 			? io.sql(cohortQuery(contract), { dataset: env.dataset, from: iso(from), to: iso(to) }).then((r) => toStats(r, contract))
 			: io.sql(windowQuery(contract, { attribute: detectAttr, versions: s.live_values || [], mode }), { dataset: env.dataset, from: iso(from), to: iso(to) }).then((r) => toWindowStats(r, mode));
 	const end = (outcome, reason) => Object.assign(s, { phase: "done", outcome, reason, ended_at: iso(io.now()) });
-	const offValue = providerFor(contract, config)?.rollout === "boolean" ? false : 0;
-	const valueFor = (pct) => (providerFor(contract, config)?.rollout === "boolean" ? pct > 0 : pct);
+	const offValue = provider?.rollout === "boolean" ? false : 0;
+	const valueFor = (pct) => (provider?.rollout === "boolean" ? pct > 0 : pct);
 	const trafficFor = (pct) => Math.max(200, Math.ceil((t.min_test_requests / (pct / 100)) * 1.5));
 	const holdAfter = Number.isFinite(config.hold_after) ? config.hold_after : null;
-	// Probe mode (rules/probes.md): no flag, and the repo's probes.yml covers a contract root span.
-	const probing = !contract.flag && Boolean(io.probe);
+	// Probe mode (rules/probes.md): measured before/after (no flag, or a flag a PR flips), and probes.yml covers a root span.
+	const probing = !split && Boolean(io.probe);
+	// A boolean flag has no live control cohort: the probes run once after the flip as functional checks (rules/probes.md).
+	const flagProbing = split && provider?.rollout === "boolean" && Boolean(io.probe);
+	// A `rollout: pr` provider with `open`: after the flag-off deploy passes, open the flip PR and verify it (rules/config.md).
+	const opensFlip = Boolean(contract.flag) && provider?.rollout === "pr" && Boolean(provider.open);
+	const flipVars = (value) => ({ flag: contract.flag?.key, value, env: config.env });
+	// Live for a command detect: exit 0. Live for an attribute detect: a serving value matches. `values` names the
+	// serving versions for the version filter, and is empty for a command, which names no version.
+	async function detectLive(detect, vars) {
+		if (detect.command) return { live: await io.detect(detect, vars), values: [] };
+		const rows = await io.sql(deployQuery(contract, detect), { dataset: env.dataset, from: iso(io.now() - 15 * 60_000), to: iso(io.now()) });
+		const values = await liveValues(rows, detect, sha, io.contains);
+		return { live: values.length > 0, values };
+	}
+	const startFlip = (reason) => Object.assign(s, { phase: "flip", flip: { deploy: reason } });
+	// The flip is reverted the way it was made: a PR that sets the flag back, merged like the flip was.
+	async function revertFlip(reason) {
+		try {
+			s.flip.revert_pr = await io.openFlip(flipVars(false));
+		} catch (e) {
+			return end("ESCALATE", `flip ${s.flip.pr} regressed (${reason}); the revert PR could not be opened — ${String(e.message).split("\n")[0]}`);
+		}
+		return end("ESCALATE", `flip ${s.flip.pr} regressed (${reason}); revert PR ${s.flip.revert_pr} opened — merge it to turn ${contract.flag.key} off`);
+	}
 	const versionOf = () => s.live_values?.[0] || sha || "unknown";
 	// One probe window. An auth failure is returned, never thrown into samples: it must not become a ROLLBACK.
 	async function probeOnce() {
@@ -543,9 +583,8 @@ export async function tick(state, { contract, config, sha, mergedAt, deployedAt,
 				if (!deployedAt) return end("STOPPED", "manual deploy detection needs --deployed-at");
 				s.deploy_live_at = deployedAt;
 			} else {
-				const rows = await io.sql(deployQuery(contract, env.deploy.detect), { dataset: env.dataset, from: iso(now - 15 * 60_000), to: iso(now) });
-				const live = await liveValues(rows, env.deploy.detect, sha, io.contains);
-				if (!live.length) {
+				const detected = await detectLive(env.deploy.detect, { sha });
+				if (!detected.live) {
 					// The old version still serves: probe it now, so the before side is live, not remembered.
 					if (probing && !s.probe_before) {
 						const r = await probeOnce();
@@ -553,8 +592,8 @@ export async function tick(state, { contract, config, sha, mergedAt, deployedAt,
 						// The new version may have started serving during the probe, before its spans were ingested:
 						// look again once they could be, and keep the window only if it is still not live.
 						await io.sleep(ingest);
-						const again = await liveValues(await io.sql(deployQuery(contract, env.deploy.detect), { dataset: env.dataset, from: iso(io.now() - 15 * 60_000), to: iso(io.now()) }), env.deploy.detect, sha, io.contains);
-						if (again.length) io.log("probe before discarded: the new version went live during it");
+						const again = await detectLive(env.deploy.detect, { sha });
+						if (again.live) io.log("probe before discarded: the new version went live during it");
 						else {
 							s.probe_before = { routes: r.routes, at: iso(io.now()), source: "live" };
 							io.log(`probe before (live, old version): ${Object.keys(r.routes).length} route(s)`);
@@ -565,15 +604,61 @@ export async function tick(state, { contract, config, sha, mergedAt, deployedAt,
 					return s;
 				}
 				s.deploy_live_at = iso(now);
-				s.live_values = live;
+				s.live_values = detected.values;
 			}
 			s.phase = "baseline";
 			continue;
 		}
 
+		if (s.phase === "flip") {
+			if (!s.flip.pr) {
+				// Before opening: an approver bot can merge the flip PR before the next tick, and the flag is surely off until it is opened.
+				if (probing && !s.flip.probe_before) {
+					const r = await probeOnce();
+					if (r.auth) return authStop(r.auth);
+					s.flip.probe_before = { routes: r.routes, at: iso(io.now()), source: "live, flag off" };
+				}
+				try {
+					s.flip.pr = await io.openFlip(flipVars(true));
+				} catch (e) {
+					return end("ESCALATE", `flip PR not opened — ${String(e.message).split("\n")[0]}; ${contract.flag.key} stays off`);
+				}
+				s.flip.opened_at = iso(now);
+				io.log(`flip PR opened: ${s.flip.pr}`);
+			}
+			const pr = await io.flipStatus(s.flip.pr);
+			if (pr.state === "CLOSED") return end("ESCALATE", `flip PR ${s.flip.pr} closed without merge — ${contract.flag.key} stays off`);
+			if (pr.state !== "MERGED") {
+				const minutes = provider.merge_timeout_minutes ?? 1440;
+				if (now - Date.parse(s.flip.opened_at) > minutes * 60_000) return end("ESCALATE", `flip PR ${s.flip.pr} not merged in ${minutes} min and still open — ${contract.flag.key} is off for now; close it, or merging it later turns ${contract.flag.key} on unverified`);
+				return s;
+			}
+			s.flip.merged_at = pr.mergedAt || iso(now);
+			s.phase = "flip_live";
+			continue;
+		}
+
+		if (s.phase === "flip_live") {
+			const { live } = await detectLive(provider.detect, flipVars(true));
+			if (!live) {
+				const minutes = provider.live_timeout_minutes ?? 60;
+				if (now - Date.parse(s.flip.merged_at) > minutes * 60_000) return end("ESCALATE", `flip PR ${s.flip.pr} merged but ${contract.flag.key} not live in ${minutes} min — check the provider's detect`);
+				return s;
+			}
+			// The flip is measured like a no-flag deploy: the same windows and probes, anchored at the moment it went live.
+			Object.assign(s, {
+				stage: "flip", phase: "baseline", deploy_live_at: iso(now), live_values: [], deploy_steps: s.steps, steps: [],
+				baseline_window: null, baseline: null, baseline_extended: false, window: null, hold_since: null, holds: 0, not_live_once: false,
+				probe_before: s.flip.probe_before || null, probe_after: null, routes: null, probe_paired: null, probe_stale_once: false,
+			});
+			io.log(`flip live: ${contract.flag.key} on for the provider's targets`);
+			continue;
+		}
+
 		if (s.phase === "baseline" && probing) {
 			// Started after the deploy: the before side is the last probe recorded on another version.
-			if (!s.probe_before && io.history) {
+			// A flip's before side is the same version with the flag off; an older version's record is not that.
+			if (!s.probe_before && io.history && s.stage !== "flip") {
 				let prev = null;
 				try {
 					prev = await io.history.previous(versionOf());
@@ -608,6 +693,15 @@ export async function tick(state, { contract, config, sha, mergedAt, deployedAt,
 				}
 				s.probe_after.served_by = fresh ? `new version (${fresh} tagged spans)` : "not confirmed (no tagged spans found)";
 			}
+			// A flip names no version: confirm the probes reached the service at all. None found proves nothing about the flip.
+			if (s.stage === "flip" && spanFilter) {
+				const to = io.now();
+				await io.sleep(ingest);
+				const [row] = await io.sql(taggedSpanQuery(contract, spanFilter), { dataset: env.dataset, from: iso(from), to: iso(to + 1000) });
+				const tagged = Number(row?.tagged || 0);
+				if (!tagged) return end("INCONCLUSIVE", `no tagged span found for the probes after the flip — ${contract.flag.key} stays on via ${s.flip.pr}; check tag.span_filter and the probes' routes`);
+				s.probe_after.served_by = `flag on (${tagged} tagged spans)`;
+			}
 			// Only a window that is a fair reference goes to history: the first baseline, or a PASS — never a regression.
 			const remember = async () => {
 				if (!io.history) return;
@@ -637,9 +731,13 @@ export async function tick(state, { contract, config, sha, mergedAt, deployedAt,
 			if (verdict.verdict === "PASS") {
 				await remember();
 				// No real traffic anywhere in this window: the smoke replay is the whole reason this is PASS, not INCONCLUSIVE.
-				if (smokeJudged.length > 0 && !paired.length && !s.probe_before) return end("PASS", "verified by synthetic run");
-				const against = { all: "the previous release in the same window", mixed: `its control arm or its own before side (${s.probe_before?.source})` }[s.probe_paired] || `its own before side (${s.probe_before.source})`;
-				return end("PASS", `every probed route held against ${against}`);
+				const against = { all: "the previous release in the same window", mixed: `its control arm or its own before side (${s.probe_before?.source})` }[s.probe_paired] || `its own before side (${s.probe_before?.source})`;
+				const reason = smokeJudged.length > 0 && !paired.length && !s.probe_before ? "verified by synthetic run" : `every probed route held against ${against}`;
+				if (opensFlip && s.stage !== "flip") {
+					startFlip(reason);
+					continue;
+				}
+				return end("PASS", s.stage === "flip" ? `${contract.flag.key} on via ${s.flip.pr}: ${reason}` : reason);
 			}
 			if (verdict.verdict === "HOLD") {
 				// A stale smoke selector proves nothing about the deploy; "raise rounds" is the wrong fix for it.
@@ -649,6 +747,7 @@ export async function tick(state, { contract, config, sha, mergedAt, deployedAt,
 			s.rollback_verdict = verdict.reason;
 			s.rollback_at = iso(io.now());
 			if ((config.policies?.rollback || "ask") === "never") return end("ESCALATE", `ROLLBACK verdict (${verdict.reason}); rollback policy is never`);
+			if (s.stage === "flip") return revertFlip(verdict.reason);
 			if (await io.platformRollback()) {
 				s.phase = "rollback";
 				continue;
@@ -656,7 +755,7 @@ export async function tick(state, { contract, config, sha, mergedAt, deployedAt,
 			return end("ESCALATE", `ROLLBACK verdict (${verdict.reason}); rollback needs a human (reversibility: ${contract.reversibility || "none"})`);
 		}
 
-		if (s.phase === "baseline" && !contract.flag) {
+		if (s.phase === "baseline" && !split) {
 			// No flag: the baseline is the past — the old version's traffic just before the deploy. Nothing to wait for.
 			if (!s.baseline_window) {
 				const to = Date.parse(s.deploy_live_at) - ingest;
@@ -676,7 +775,7 @@ export async function tick(state, { contract, config, sha, mergedAt, deployedAt,
 
 		if (s.phase === "baseline") {
 			if (!s.baseline_window) {
-				if (contract.flag) await io.setFlag(offValue);
+				if (split) await io.setFlag(offValue);
 				const start = synthetic ? now : Math.max(now, Date.parse(s.deploy_live_at));
 				const w = await produceWindow(0, start);
 				s.baseline_window = { from: iso(w.from), to: iso(w.to), due: iso(w.due) };
@@ -699,31 +798,84 @@ export async function tick(state, { contract, config, sha, mergedAt, deployedAt,
 			const pct = steps[s.step_index];
 			s.step_value = pct;
 			if (!s.window) {
-				if (contract.flag) await io.setFlag(valueFor(pct));
+				if (split) await io.setFlag(valueFor(pct));
 				s.step_set_at = iso(io.now());
 				await io.sleep(synthetic ? propagation : 0);
 				// No flag: the after window opens at the deploy, not at this tick.
-				const w = await produceWindow(pct, contract.flag ? io.now() + (synthetic ? 0 : propagation) : Date.parse(s.deploy_live_at));
+				const w = await produceWindow(pct, split ? io.now() + (synthetic ? 0 : propagation) : Date.parse(s.deploy_live_at));
 				s.window = { from: iso(w.from), to: iso(w.to), due: iso(w.due) };
 			}
 			if (io.now() < Date.parse(s.window.due)) return s;
-			const stats = await measure(Date.parse(s.window.from), Date.parse(s.window.to), contract.flag ? undefined : "after");
-			const total = stats.test.n + stats.control.n;
-			const share = total ? stats.test.n / total : 0;
-			const live = pct === 100 ? stats.test.n > 0 && (stats.control.n === 0 || share >= 0.95) : total < 200 || share >= pct / 200;
+			const liveIn = (st) => {
+				const total = st.test.n + st.control.n;
+				const share = total ? st.test.n / total : 0;
+				return { share, live: pct === 100 ? st.test.n > 0 && (st.control.n === 0 || share >= 0.95) : total < 200 || share >= pct / 200 };
+			};
+			// Once per rollout, after the flip and its window: the probes prove the flag-on path works whatever traffic did.
+			async function probeFlag() {
+				const from = io.now();
+				const r = await probeOnce();
+				if (r.auth) {
+					await io.setFlag(offValue);
+					return authStop(r.auth);
+				}
+				const to = io.now();
+				await io.sleep(ingest);
+				const spanFilter = io.probe.spanFilter;
+				let tagged = null;
+				if (spanFilter) {
+					const [row] = await io.sql(taggedSpanQuery(contract, spanFilter), { dataset: env.dataset, from: iso(from), to: iso(to + 1000) });
+					tagged = Number(row?.tagged || 0);
+				}
+				s.flag_probe = { routes: r.routes, at: iso(io.now()), to: iso(to), tagged };
+			}
+			let stats = await measure(Date.parse(s.window.from), Date.parse(s.window.to), split ? undefined : "after");
+			let { share, live } = liveIn(stats);
+			if (flagProbing && !live && !s.flag_probe) {
+				// Probe requests carry the cohort attribute, so a flag that is really on turns the window live from them alone.
+				const stop = await probeFlag();
+				if (stop) return stop;
+				s.window.to = s.flag_probe.to;
+				stats = await measure(Date.parse(s.window.from), Date.parse(s.window.to));
+				({ share, live } = liveIn(stats));
+			}
 			let verdict = live ? decide({ ...stats, baseline: s.baseline }, t) : { verdict: "HOLD", reason: `step not live: test share ${(share * 100).toFixed(1)}% at ${pct}%` };
-			if (!live && s.not_live_once) {
-				if (contract.flag) await io.setFlag(valueFor(s.last_passed_value));
-				return end("INCONCLUSIVE", contract.flag ? "flag change not visible in telemetry — check the provider's set command and the cohort attribute" : "new version not seen in the after window — check the environment's detect attribute");
+			// Probe results count only once the flag is live: the tagged-span count ignores the cohort, so it cannot tell flag-on from flag-off code.
+			if (flagProbing && live && verdict.verdict !== "ROLLBACK") {
+				if (!s.flag_probe) {
+					const stop = await probeFlag();
+					if (stop) return stop;
+				}
+				const p = s.flag_probe;
+				const failed = Object.entries(p.routes).find(([, x]) => x.errors > 0);
+				const stale = Object.values(p.routes).some((x) => (x.stale || 0) > 0);
+				if (failed) verdict = { verdict: "ROLLBACK", reason: `probe after the flip: ${failed[0]} failed ${failed[1].errors}/${failed[1].n}${failed[1].detail ? ` — ${failed[1].detail}` : ""}` };
+				else if (verdict.verdict === "HOLD" && p.tagged === 0) {
+					await io.setFlag(offValue);
+					return end("INCONCLUSIVE", "the probes after the flip passed but no tagged span was found — nothing shows they reached the flag-on code; flag returned off");
+				} else if (verdict.verdict === "HOLD" && p.tagged > 0 && !stale) {
+					verdict = { verdict: "PASS", reason: `verified by probes after the flip (${p.tagged} tagged spans); real traffic: ${verdict.reason}` };
+				}
+			}
+			if (!live && s.not_live_once && verdict.verdict === "HOLD") {
+				if (split) await io.setFlag(valueFor(s.last_passed_value));
+				return end("INCONCLUSIVE", split ? "flag change not visible in telemetry — check the provider's set command and the cohort attribute" : "new version not seen in the after window — check the environment's detect attribute");
 			}
 			if (!live) s.not_live_once = true;
 			s.steps = s.steps.filter((x) => x.value !== pct).concat([{ value: pct, ...s.window, test: stats.test, control: stats.control, verdict: verdict.verdict, reason: verdict.reason }]);
 			io.log(`step ${pct}%: ${verdict.verdict} — ${verdict.reason}`);
 			if (verdict.verdict === "PASS") {
 				s.last_passed_value = pct;
-				if (s.step_index + 1 >= steps.length) return end("PASS", contract.flag ? `${pct}% passed; flag left on` : "after window held against the before window");
+				if (s.step_index + 1 >= steps.length) {
+					if (opensFlip && s.stage !== "flip") {
+						startFlip("after window held against the before window");
+						continue;
+					}
+					if (s.stage === "flip") return end("PASS", `${contract.flag.key} on via ${s.flip.pr}: after window held against the before window`);
+					return end("PASS", split ? (s.flag_probe ? `${pct}% passed; flag left on — ${verdict.reason}` : `${pct}% passed; flag left on`) : "after window held against the before window");
+				}
 				Object.assign(s, { step_index: s.step_index + 1, window: null, hold_since: null, holds: 0, not_live_once: false });
-				if (contract.flag && pct === holdAfter) {
+				if (split && pct === holdAfter) {
 					// A human hold: the flag stays at this step until approve or override (rules/hold.md).
 					const rec = io.recommend ? await io.recommend() : null;
 					s.hold = { at: pct, since: iso(io.now()), recommendation: rec?.recommendation || "HUMAN", reason: rec?.reason || "no recommender", risk_class: rec?.risk_class || null, degraded: rec?.degraded || null, decision: null };
@@ -738,7 +890,7 @@ export async function tick(state, { contract, config, sha, mergedAt, deployedAt,
 				s.holds = (s.holds || 0) + 1;
 				// Real traffic: a time cap. Synthetic traffic: an attempt cap, since a burst takes seconds.
 				if (io.now() - Date.parse(s.hold_since) > holdCap || (synthetic && s.holds > 5)) {
-					if (contract.flag) await io.setFlag(valueFor(s.last_passed_value));
+					if (split) await io.setFlag(valueFor(s.last_passed_value));
 					return end("INCONCLUSIVE", `held ${config.max_hold_minutes ?? 30} min at ${pct}%: ${verdict.reason}`);
 				}
 				const w = await produceWindow(pct, Date.parse(s.window.to));
@@ -751,11 +903,12 @@ export async function tick(state, { contract, config, sha, mergedAt, deployedAt,
 			s.rollback_at = iso(io.now());
 			const policy = config.policies?.rollback || "ask";
 			if (policy === "never") return end("ESCALATE", `ROLLBACK verdict (${verdict.reason}); rollback policy is never`);
-			if (contract.flag && (contract.reversibility || "flag") === "flag") {
+			if (s.stage === "flip") return revertFlip(verdict.reason);
+			if (split && (contract.reversibility || "flag") === "flag") {
 				s.phase = "rollback";
 				continue;
 			}
-			if (!contract.flag && (await io.platformRollback())) {
+			if (!split && (await io.platformRollback())) {
 				s.phase = "rollback";
 				continue;
 			}
@@ -782,7 +935,7 @@ export async function tick(state, { contract, config, sha, mergedAt, deployedAt,
 
 		if (s.phase === "rollback") {
 			if (!s.recovery_window) {
-				if (contract.flag) await io.setFlag(offValue); // repeated on an interrupted tick — set is idempotent
+				if (split) await io.setFlag(offValue); // repeated on an interrupted tick — set is idempotent
 				await io.sleep(synthetic ? propagation : 0);
 				const w = await produceWindow(0, io.now() + (synthetic ? 0 : propagation));
 				s.recovery_window = { from: iso(w.from), to: iso(w.to), due: iso(w.due) };
@@ -798,10 +951,10 @@ export async function tick(state, { contract, config, sha, mergedAt, deployedAt,
 				s.recovery = { ...sumRoutes(testArms(r.routes)), seconds: secs };
 				return end("ROLLED_BACK", `${s.rollback_verdict}; RECOVERED in ${secs} s`);
 			}
-			const st = await measure(Date.parse(s.recovery_window.from), Date.parse(s.recovery_window.to), contract.flag ? undefined : "any");
+			const st = await measure(Date.parse(s.recovery_window.from), Date.parse(s.recovery_window.to), split ? undefined : "any");
 			const rate = (x) => (x.n ? (100 * x.errors) / x.n : 0);
 			const secs = Math.round((io.now() - Date.parse(s.rollback_at)) / 1000);
-			if (contract.flag && st.test.n > 0) {
+			if (split && st.test.n > 0) {
 				if (s.recovery_extended) return end("ESCALATE", "rollback did not take effect — flag-on traffic still arriving");
 				s.recovery_extended = true;
 				s.recovery_window = null;
@@ -826,6 +979,8 @@ export function renderReport(s, contract, pr) {
 		`change:   ${pr?.title ? `${pr.title} (#${pr.number})` : "local run"} · flag ${contract.flag?.key || "none"}${contract.flag ? ` via ${contract.flag.provider}` : ""} · ${s.env}`,
 		...(contract.flag ? [] : [s.probe_before || s.probe_after ? "mode:     no flag — synthetic probes, judged per route" : "mode:     no flag — before/after only, attribution weaker"]),
 		`deploy:   ${s.deploy_live_at ? `live at ${s.deploy_live_at}` : "waiting"}`,
+		...(s.flip ? [`flip:     ${s.flip.pr ? `${s.flip.pr} — ${s.stage === "flip" ? `live at ${s.deploy_live_at}` : s.flip.merged_at ? `merged at ${s.flip.merged_at}, waiting for the value to go live` : `opened at ${s.flip.opened_at}, waiting for the merge`}` : "opening"}${s.flip.revert_pr ? ` · revert ${s.flip.revert_pr}` : ""}`] : []),
+		...(s.flag_probe ? [`probes:   after the flip at ${s.flag_probe.at}, ${s.flag_probe.tagged === null ? "spans not checked (no tag.span_filter)" : `${s.flag_probe.tagged} tagged spans`} — ${Object.entries(s.flag_probe.routes).map(([r, x]) => `${r} ${x.n - x.errors}/${x.n} ok`).join(", ")}`] : []),
 		`baseline: ${s.baseline ? `${s.baseline.n} requests, ${s.baseline.errors} errors, ${s.baseline.avg_ms} ms` : s.probe_before || s.probe_paired ? "per route — the probe rows below" : "pending"}`,
 		`step   test n/err/ms    control n/err/ms   verdict`,
 		...rows,
@@ -999,12 +1154,28 @@ function realIo({ config, contract, pr = null, slug = null }) {
 		if (r.status !== 0) throw new Error(`command failed (${r.status}): ${cmd}\n${(r.stderr || "").slice(0, 500)}`);
 		return r.stdout;
 	};
-	// Probes apply to a no-flag contract only; null when the repo has no probes.yml covering its root spans.
-	const probes = contract.flag ? null : probeRunner({ env: config.env, rootSpans: contract.root_spans });
+	// Probes apply to a before/after contract and to a boolean flag (after the flip); a percent flag has a live control
+	// cohort instead. Null when the repo has no probes.yml covering its root spans.
+	const probes = splitsTraffic(contract, config) && provider?.rollout !== "boolean" ? null : probeRunner({ env: config.env, rootSpans: contract.root_spans });
 	return {
 		now: () => Date.now(),
 		sql: (query, opts) => backend.sql(query, opts),
 		setFlag: async (value) => provider && provider.rollout !== "pr" && sh(fill(provider.set, { flag: contract.flag.key, value, env: config.env })),
+		// `open` prints the flip PR's URL; the last GitHub pull URL it prints is the one followed.
+		openFlip: async (vars) => {
+			const out = sh(fill(provider.open, vars));
+			const url = out.match(/https:\/\/[^\s)]+\/pull\/\d+/g)?.at(-1);
+			if (!url) throw new Error(`open printed no pull request URL: ${out.trim().slice(-200) || "(nothing)"}`);
+			return url;
+		},
+		flipStatus: async (url) => JSON.parse(gh(["pr", "view", url, "--json", "state,mergedAt"])),
+		// Exit 0 live, 1 not live yet; anything else is a broken command, never "not live".
+		detect: async (detect, vars) => {
+			const r = spawnSync("sh", ["-c", fill(detect.command, vars)], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+			if (r.status === 0) return true;
+			if (r.status === 1) return false;
+			throw new Error(`detect command failed (${r.status}): ${detect.command}\n${(r.stderr || "").slice(0, 500)}`);
+		},
 		sendTraffic: async (n) => sh(fill(env.traffic, { n })),
 		sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
 		platformRollback: async () => {
@@ -1665,7 +1836,163 @@ async function selfTest() {
 		const relabel = finishArgs([{ name: LABEL }], 7).join(" ") === "pr edit 7 --remove-label deployment-verify --add-label deployment-verify:done" && finishArgs([], 7).join(" ") === "pr edit 7 --add-label deployment-verify:done";
 		line("the relabel removes the label only when the PR carries it", relabel, null);
 	}
-	const total = 70;
+	// Internal-first rollout: probes after a boolean flip, a flip PR a provider opens itself, and a command detect.
+	{
+		const line = (name, ok, s) => {
+			if (!ok) failed++;
+			console.log(`${ok ? "ok  " : "FAIL"} ${name}${s ? `: ${s.outcome} — ${s.reason}` : ""}`);
+		};
+		const T0 = Date.parse("2026-11-11T10:00:00Z");
+		const SF = { "deployment.environment.name": "test" };
+		const boolConfig = { ...base, environment: { dataset: "x", deploy: { detect: "manual" }, ingest_wait_seconds: 0 }, flags: { providers: [{ name: "ph", rollout: "boolean", propagation_seconds: 0 }] }, steps: [100] };
+		const boolContract = { ...contract, flag: { key: "f", provider: "ph" } };
+		// Real traffic: flag-off traffic is plentiful, flag-on traffic is `testN` per window; probe requests served flag-on join the test cohort.
+		function boolWorld({ testN = 2, probeRoutes = { "/x": { n: 20, errors: 0, avg_ms: 5 } }, tagged = 20, setWorks = true } = {}) {
+			let clock = T0;
+			let on = false;
+			let probedOn = 0;
+			const sets = [];
+			const io = {
+				now: () => clock,
+				sleep: async (ms) => void (clock += ms),
+				setFlag: async (v) => {
+					sets.push(v);
+					if (setWorks) on = v === true;
+				},
+				sendTraffic: async () => {},
+				platformRollback: async () => false,
+				sql: async (query) => {
+					if (/AS tagged/.test(query)) return [{ tagged }];
+					const n = testN + probedOn;
+					return on ? (n ? [{ variant: "test", n, errors: 0, avg_ms: 5 }] : []) : [{ variant: "control", n: 300, errors: 0, avg_ms: 5 }];
+				},
+				probe: {
+					spanFilter: SF,
+					run: async () => {
+						if (on) probedOn += Object.values(probeRoutes).reduce((a, x) => a + x.n, 0);
+						return { routes: structuredClone(probeRoutes) };
+					},
+				},
+				log: () => {},
+			};
+			return { io, sets };
+		}
+		async function driveBool(w) {
+			let s = null;
+			for (let i = 0; i < 80 && s?.phase !== "done"; i++) {
+				s = await tick(s, { contract: boolContract, config: boolConfig, deployedAt: "2026-11-11T09:59:00Z", io: w.io });
+				await w.io.sleep(60_000);
+			}
+			return s;
+		}
+		let w = boolWorld();
+		let s = await driveBool(w);
+		line("rollout AC-1 boolean flag, thin traffic: probes after the flip with tagged spans → PASS, flag left on", s.outcome === "PASS" && /verified by probes after the flip \(20 tagged spans\)/.test(s.reason) && w.sets.at(-1) === true, s);
+		w = boolWorld({ probeRoutes: { "/x": { n: 20, errors: 6, avg_ms: 5, detail: "HTTP 500" } } });
+		s = await driveBool(w);
+		line("rollout AC-2 boolean flag: a probe route failing after the flip rolls back, flag off", s.outcome === "ROLLED_BACK" && /probe after the flip: \/x failed 6\/20/.test(s.reason) && w.sets.at(-1) === false, s);
+		w = boolWorld({ tagged: 0 });
+		s = await driveBool(w);
+		line("rollout AC-3 boolean flag: probes pass but no tagged span → INCONCLUSIVE, flag off, never PASS", s.outcome === "INCONCLUSIVE" && /no tagged span/.test(s.reason) && w.sets.at(-1) === false, s);
+		w = boolWorld({ setWorks: false });
+		s = await driveBool(w);
+		line("boolean flag: a flip that never goes live is never upgraded by tagged probes → INCONCLUSIVE, flag off", s.outcome === "INCONCLUSIVE" && /flag change not visible/.test(s.reason) && w.sets.at(-1) === false, s);
+		w = boolWorld({ testN: 500, tagged: 0 });
+		s = await driveBool(w);
+		line("boolean flag: enough flag-on traffic decides even when the probes find no tagged span → PASS, flag left on", s.outcome === "PASS" && w.sets.at(-1) === true, s);
+		w = boolWorld({ testN: 0 });
+		s = await driveBool(w);
+		line("boolean flag, zero real flag-on traffic: the probes run, their requests make the flip live → PASS, flag left on", s.outcome === "PASS" && s.flag_probe?.tagged === 20 && s.steps.at(-1).test.n === 20 && w.sets.at(-1) === true, s);
+		w = boolWorld({ testN: 0, setWorks: false });
+		s = await driveBool(w);
+		line("boolean flag, zero real flag-on traffic, a set that never takes effect: probed, never PASS → INCONCLUSIVE, flag off", s.outcome === "INCONCLUSIVE" && /flag change not visible/.test(s.reason) && Boolean(s.flag_probe) && w.sets.at(-1) === false, s);
+
+		// A flip PR the provider opens: deploy (command detect) → flag-off verify → open → merge → live → verify.
+		const flipProvider = { name: "cfg", rollout: "pr", flip: "feature-flags/production.yaml", open: "open-flip {flag} {value} {env}", detect: { command: "flip-live {flag}" }, propagation_seconds: 0 };
+		const flipConfig = { ...base, environment: { dataset: "x", deploy: { detect: { command: "deployed {sha}" } }, ingest_wait_seconds: 0 }, flags: { providers: [flipProvider] }, steps: [100] };
+		const flipContract = { service: "api", root_spans: ["GET /x"], flag: { key: "newPath", provider: "cfg" }, reversibility: "redeploy" };
+		function flipWorld({ closed = false, regress = false, mergeAfter = 120_000 } = {}) {
+			let clock = T0;
+			const deployAt = T0 + 120_000;
+			let openedAt = null, liveAt = null;
+			const opened = [], detects = [];
+			const io = {
+				now: () => clock,
+				sleep: async (ms) => void (clock += ms),
+				setFlag: async () => {
+					throw new Error("setFlag called for a rollout: pr flag");
+				},
+				sendTraffic: async () => {},
+				platformRollback: async () => false,
+				contains: async () => true,
+				detect: async (d, vars) => {
+					detects.push(`${d.command} ${JSON.stringify(vars)}`);
+					if (d.command.startsWith("deployed")) return clock >= deployAt;
+					return liveAt !== null && clock >= liveAt;
+				},
+				openFlip: async (vars) => {
+					opened.push(vars.value);
+					if (vars.value === true) openedAt = clock;
+					return `https://github.com/o/config/pull/${vars.value ? 7 : 8}`;
+				},
+				flipStatus: async () => {
+					if (closed) return { state: "CLOSED", mergedAt: null };
+					if (clock < openedAt + mergeAfter) return { state: "OPEN", mergedAt: null };
+					liveAt ??= clock + 120_000;
+					return { state: "MERGED", mergedAt: new Date(openedAt + mergeAfter).toISOString() };
+				},
+				sql: async (query, { from }) => {
+					const bad = regress && liveAt !== null && Date.parse(from) >= liveAt;
+					return [{ n: 200, errors: bad ? 80 : 0, avg_ms: 5 }];
+				},
+				log: () => {},
+			};
+			return { io, opened, detects };
+		}
+		async function driveFlip(w, config = flipConfig) {
+			let s = null;
+			for (let i = 0; i < 120 && s?.phase !== "done"; i++) {
+				s = await tick(s, { contract: flipContract, config, sha: "m", mergedAt: "2026-11-11T09:59:00Z", io: w.io });
+				await w.io.sleep(60_000);
+			}
+			return s;
+		}
+		let fw = flipWorld();
+		s = await driveFlip(fw);
+		line("rollout AC-4 rollout: pr with open: flag-off deploy verified, flip PR opened, merged, live, verified → PASS naming it", s.outcome === "PASS" && /newPath on via https:\/\/github\.com\/o\/config\/pull\/7/.test(s.reason) && fw.opened.join() === "true" && s.flip.deploy && s.deploy_steps?.length === 1 && validateContract(flipContract, flipConfig) === null && flipFollowUp(flipContract, flipConfig) === null, s);
+		fw = flipWorld({ closed: true });
+		s = await driveFlip(fw);
+		line("rollout AC-5 a flip PR closed without merge → ESCALATE naming it", s.outcome === "ESCALATE" && /flip PR https:\/\/github\.com\/o\/config\/pull\/7 closed without merge/.test(s.reason), s);
+		fw = flipWorld({ mergeAfter: Infinity });
+		const slowMerge = { ...flipConfig, flags: { providers: [{ ...flipProvider, merge_timeout_minutes: 5 }] } };
+		s = await driveFlip(fw, slowMerge);
+		line("a flip PR not merged in time → ESCALATE saying it is still open and must be closed", s.outcome === "ESCALATE" && /pull\/7 not merged in 5 min/.test(s.reason) && /still open/.test(s.reason) && /close it/.test(s.reason), s);
+		fw = flipWorld({ regress: true });
+		s = await driveFlip(fw);
+		line("rollout AC-6 the flip regresses once live → open with false, ESCALATE naming the revert PR", s.outcome === "ESCALATE" && fw.opened.join() === "true,false" && /revert PR https:\/\/github\.com\/o\/config\/pull\/8 opened/.test(s.reason), s);
+		fw = flipWorld();
+		s = null;
+		for (let i = 0; i < 4; i++) {
+			s = await tick(s, { contract: flipContract, config: flipConfig, sha: "m", mergedAt: "2026-11-11T09:59:00Z", io: fw.io });
+			await fw.io.sleep(60_000);
+		}
+		line("rollout AC-7 a deploy.detect command exiting 0 marks the deploy live with no version filter", s.deploy_live_at === "2026-11-11T10:02:00Z" && Array.isArray(s.live_values) && !s.live_values.length && fw.detects[0] === 'deployed {sha} {"sha":"m"}', null);
+		for (const [tagged, expected, mergeAfter] of [[30, "PASS"], [0, "INCONCLUSIVE"], [30, "PASS", 0]]) {
+			fw = flipWorld({ mergeAfter });
+			const realSql = fw.io.sql;
+			fw.io.sql = async (q, o) => (/AS tagged/.test(q) ? [{ tagged }] : realSql(q, o));
+			fw.io.probe = { spanFilter: SF, run: async () => ({ routes: { "/x": { n: 20, errors: 0, avg_ms: 5, p95: 6 } } }) };
+			s = await driveFlip(fw);
+			const ok = s.outcome === expected && s.flip.probe_before?.source === "live, flag off"
+				&& (expected === "PASS" ? /on via .*every probed route held against its own before side \(live, flag off\)/.test(s.reason) && /flag on \(30 tagged spans\)/.test(s.probe_after.served_by) : /no tagged span found for the probes after the flip/.test(s.reason));
+			line(`flip with probes: before side probed ${mergeAfter === 0 ? "before a flip PR that merges at once" : "before the flip PR is opened"}; ${tagged} tagged spans after → ${expected}`, ok, s);
+		}
+		const noOpen = { ...flipConfig, flags: { providers: [{ ...flipProvider, open: undefined }] } };
+		const badDetect = checkProviders({ flags: { providers: [{ ...flipProvider, detect: undefined }] } });
+		const shaDetect = checkProviders({ flags: { providers: [{ ...flipProvider, detect: { attribute: "x", equals: "merge_sha" } }] } });
+		line("rollout: pr without open still stops the feature PR; open needs a detect that names the flip", /follow-up PR/.test(flipFollowUp(flipContract, noOpen) || "") && /open needs detect/.test(badDetect || "") && /merge_sha/.test(shaDetect || "") && checkProviders(flipConfig) === null, null);
+	}
+	const total = 86;
 	console.log(failed ? `${failed}/${total} failed` : `${total}/${total} passed`);
 	process.exit(failed ? 1 : 0);
 }

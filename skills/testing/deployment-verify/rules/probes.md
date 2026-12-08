@@ -20,11 +20,35 @@ Every row must hold; otherwise the run measures real traffic exactly as before.
 
 | Condition | Source |
 | --- | --- |
-| The contract has no `flag` | the PR's contract |
+| The contract has no `flag`, or its provider is `rollout: boolean` or `rollout: pr` | the PR's contract, `release.yml` |
 | `.agents/aw/probes.yml` exists and is valid | committed in the repo |
 | A probe's `covers` names one of the contract's `root_spans` | `probes.yml` |
 
-A flagged run never probes: its control cohort already shares the window.
+A `rollout: percent` run never probes: its control cohort already shares the window.
+A `rollout: pr` run probes like a no-flag run: the feature PR's deploy, then its flip ([`config.md` § Flag providers](./config.md#flag-providers)).
+
+## After a boolean flip
+
+A `rollout: boolean` flag has no live control cohort, so the probes run once, after the flip and its window, as functional checks.
+When the window shows no flag-on request, they run anyway and the window is measured again through them: the probe requests carry the cohort attribute, so a flag that is really on turns live from them alone.
+Their results count only once the flag is live: a flip that never shows in telemetry, even after the probes, ends `INCONCLUSIVE`, flag off, whatever the probes found.
+
+| Probes after the flip | Real traffic | Verdict |
+| --- | --- | --- |
+| A route has an error | any | `ROLLBACK`: the flag goes off |
+| Pass, and `tag.span_filter` finds tagged spans | too thin (`HOLD`) | `PASS — verified by probes after the flip` |
+| Pass, and `tag.span_filter` finds no tagged span | too thin (`HOLD`) | `INCONCLUSIVE`, flag off: nothing shows the probes reached the flag-on code |
+| Pass, with no `tag.span_filter` | too thin | unchanged `HOLD`: unconfirmed probes never upgrade it |
+| Pass | enough | real traffic decides, as without probes |
+
+The probe requests carry the flag-on cohort's attribute like any request, so a later window extended by a `HOLD` counts them.
+
+```yaml
+# ✗ Wrong — no span filter: the probes can pass against an endpoint that never reached the flag-on code
+defaults: { identity: probe, tag: { header: { X-Deployment-Verify: probe } } }
+# ✓ Right — the tagged spans prove the probes were served
+defaults: { identity: probe, tag: { header: { X-Deployment-Verify: probe }, span_filter: { deployment.verify: probe } } }
+```
 
 ## `probes.yml`
 

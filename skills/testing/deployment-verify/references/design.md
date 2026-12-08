@@ -105,7 +105,18 @@ A command's exit code is not its result: a client that falls back to local data 
 A flag compiled into the code has no runtime switch, so a `set` command for it would edit the registry and cut a release: neither instant nor reviewed.
 Before `rollout: pr`, setup offered only that command or `providers: []`, and the second leaves the flip unmeasured.
 A PR that only flips the flag is a deploy like any other, so the no-flag before/after loop measures it without new machinery; stepping (1 → 100 %) is lost, which a compiled flag cannot do anyway.
-No script opens that PR: turning a feature on for everyone is the decision `hold_after` exists to give a human, and the flip PR keeps it with a reviewer.
+No script opens a PR that turns a feature on for everyone: that is the decision `hold_after` exists to give a human, and the flip PR keeps it with a reviewer.
+A flip limited to the repo's own organizations is a different decision: the people it reaches are the ones who shipped it, and the flip PR is still reviewed, by an approver bot where the repo has one.
+`open` exists for that flip, because a backend whose previews do not run it is only seen working once it serves real data, and waiting for a human to open an internal-only PR stalls every such rollout.
+The revert is a PR for the same reason the flip is: in a GitOps repo nothing else changes the value, and a PR keeps the audit trail.
+`detect` belongs to the provider, not the environment, because a synced config value shows in no version attribute; a command can ask the system that applies it.
+
+## Probes after a boolean flip
+
+A boolean flag goes from off to on for everyone it targets at once, so there is no flag-off cohort in the window and the rollout compares against the time before the flip.
+An internal-only flip often gets too little traffic in that window, and the rollout ended `INCONCLUSIVE` with the flag set back, which looks the same as a change nobody checked.
+Probes after the flip add evidence instead of lowering the threshold.
+They upgrade a thin-traffic `HOLD` only when tagged spans show they reached the service: a probe that passes against a cache, a proxy, or the wrong host would otherwise prove nothing.
 
 ## A smoke probe for traffic that never arrives
 
