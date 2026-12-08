@@ -88,11 +88,11 @@ export function validate(schema, doc) {
     if (t === "object") {
       const keys = Object.keys(v);
       if (s.minProperties !== undefined && keys.length < s.minProperties) err(`needs at least ${s.minProperties} key(s)`);
-      for (const r of s.required ?? []) if (!(r in v)) err(`is missing required key ${r}`);
+      for (const r of s.required ?? []) if (!Object.hasOwn(v, r)) err(`is missing required key ${r}`);
       for (const k of keys) {
         if (s.propertyNames) walk(s.propertyNames, k, at(path, k));
         let matched = false;
-        if (s.properties && k in s.properties) { matched = true; walk(s.properties[k], v[k], at(path, k)); }
+        if (s.properties && Object.hasOwn(s.properties, k)) { matched = true; walk(s.properties[k], v[k], at(path, k)); }
         for (const [re, sub] of Object.entries(s.patternProperties ?? {})) {
           if (new RegExp(re, "u").test(k)) { matched = true; walk(sub, v[k], at(path, k)); }
         }

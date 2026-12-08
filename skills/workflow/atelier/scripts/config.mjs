@@ -74,10 +74,10 @@ export function validate(schema, doc) {
 		if (t === "object") {
 			const keys = Object.keys(v);
 			if (s.minProperties !== undefined && keys.length < s.minProperties) err(`needs at least ${s.minProperties} key(s)`);
-			for (const r of s.required ?? []) if (!(r in v)) err(`is missing required key ${r}`);
+			for (const r of s.required ?? []) if (!Object.hasOwn(v, r)) err(`is missing required key ${r}`);
 			for (const k of keys) {
 				if (s.propertyNames) walk(s.propertyNames, k, at(path, k));
-				if (s.properties?.[k]) walk(s.properties[k], v[k], at(path, k));
+				if (s.properties && Object.hasOwn(s.properties, k)) walk(s.properties[k], v[k], at(path, k));
 				else if (s.additionalProperties === false) err(`unknown key ${k}`);
 				else if (typeof s.additionalProperties === "object") walk(s.additionalProperties, v[k], at(path, k));
 			}
@@ -597,6 +597,8 @@ async function selfTest() {
 		validate(schema, odd).length === 0 && odd.stages.merge.approval.max_wait_minutes === 0 && odd.stages.merge.approval.start_grace_minutes === 3
 			&& odd.stages.merge.flag_policy.max_unflagged_lines === 99 && !("one_way_globs" in odd.stages.merge.flag_policy), JSON.stringify([odd, validate(schema, odd)]));
 	const noClasses = fromLegacy({ flag_policy: { classes: [] } });
+	t("a key named after an Object.prototype member is still an unknown key",
+		validate(schema, { version: 1, constructor: 5 }).some((e) => e.includes("unknown key constructor")), JSON.stringify(validate(schema, { version: 1, constructor: 5 })));
 	t("legacy classes: [] migrates as [], so no no-flag class passes",
 		validate(schema, noClasses).length === 0 && JSON.stringify(noClasses.stages.merge.flag_policy.classes) === "[]", JSON.stringify(noClasses));
 	const { NO_FLAG_CLASSES } = await import("./merge-gate.mjs");
