@@ -81,7 +81,7 @@ The no-progress guard reads observed state, never the report alone:
 | --- | --- | --- |
 | `applied >= 1` | `HEAD_AFTER == HEAD_BEFORE` | `applied = 0`, and adds `apply report mismatch (no new commit)` to the iteration's summary |
 | `answered >= 1` | `unresolved_thread_count()` did not drop (local: `open_findings(BUS)` did not drop) | `answered = 0`, with the same mismatch note |
-| `applied == 0`, `answered == 0` | open threads dropped or the head moved | the observed change counts as progress |
+| `applied == 0`, `answered == 0` | open threads dropped (local: `open_findings(BUS)` dropped) | the observed drop counts as progress; a head move alone never does, because sub-step C commits on its own |
 
 Read `HEAD_AFTER` from the remote in PR mode (`gh pr view <n> --json headRefOid -q .headRefOid`) and from `git rev-parse HEAD` in local mode.
 `APPLIED_TOTAL` adds the cross-checked `applied + answered`, never the raw report.
