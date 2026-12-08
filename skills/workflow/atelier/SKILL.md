@@ -98,7 +98,7 @@ Every other run emits this block on every exit:
 ```text
 ATELIER RUN
 - Stage reached: [build | ready | merge | stop]
-- Stages: Build <proceed|skipped|hold|failed|refuse> · Ready <…> · Merge <… | ask> · Deliver <… | not reached>
+- Stages: Build <proceed|skipped|skipped (user-supplied)|hold|failed|refuse> · Ready <…> · Merge <… | ask> · Deliver <… | not reached>
 - PR: [URL | none]
 - Ticket: [<id> | none — <why>]
 - Merge: [merged <sha> | waiting for your go | refused: <reason> | not reached]
