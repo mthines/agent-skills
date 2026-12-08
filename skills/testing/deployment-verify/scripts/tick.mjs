@@ -835,7 +835,7 @@ export async function tick(state, { contract, config, sha, mergedAt, deployedAt,
 				const failed = Object.entries(p.routes).find(([, x]) => x.errors > 0);
 				const stale = Object.values(p.routes).some((x) => (x.stale || 0) > 0);
 				if (failed) verdict = { verdict: "ROLLBACK", reason: `probe after the flip: ${failed[0]} failed ${failed[1].errors}/${failed[1].n}${failed[1].detail ? ` — ${failed[1].detail}` : ""}` };
-				else if (p.tagged === 0) {
+				else if (verdict.verdict === "HOLD" && p.tagged === 0) {
 					await io.setFlag(offValue);
 					return end("INCONCLUSIVE", "the probes after the flip passed but no tagged span was found — nothing shows they reached the flag-on code; flag returned off");
 				} else if (verdict.verdict === "HOLD" && p.tagged > 0 && !stale) {
@@ -1874,6 +1874,9 @@ async function selfTest() {
 		w = boolWorld({ setWorks: false });
 		s = await driveBool(w);
 		line("boolean flag: a flip that never goes live is never upgraded by tagged probes → INCONCLUSIVE, flag off", s.outcome === "INCONCLUSIVE" && /flag change not visible/.test(s.reason) && w.sets.at(-1) === false, s);
+		w = boolWorld({ testN: 500, tagged: 0 });
+		s = await driveBool(w);
+		line("boolean flag: enough flag-on traffic decides even when the probes find no tagged span → PASS, flag left on", s.outcome === "PASS" && w.sets.at(-1) === true, s);
 
 		// A flip PR the provider opens: deploy (command detect) → flag-off verify → open → merge → live → verify.
 		const flipProvider = { name: "cfg", rollout: "pr", flip: "feature-flags/production.yaml", open: "open-flip {flag} {value} {env}", detect: { command: "flip-live {flag}" }, propagation_seconds: 0 };
@@ -1956,7 +1959,7 @@ async function selfTest() {
 		const shaDetect = checkProviders({ flags: { providers: [{ ...flipProvider, detect: { attribute: "x", equals: "merge_sha" } }] } });
 		line("rollout: pr without open still stops the feature PR; open needs a detect that names the flip", /follow-up PR/.test(flipFollowUp(flipContract, noOpen) || "") && /open needs detect/.test(badDetect || "") && /merge_sha/.test(shaDetect || "") && checkProviders(flipConfig) === null, null);
 	}
-	const total = 81;
+	const total = 82;
 	console.log(failed ? `${failed}/${total} failed` : `${total}/${total} passed`);
 	process.exit(failed ? 1 : 0);
 }

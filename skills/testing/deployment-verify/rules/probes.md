@@ -36,7 +36,7 @@ They run only once the window shows the flag live: a flip that never shows in te
 | --- | --- | --- |
 | A route has an error | any | `ROLLBACK`: the flag goes off |
 | Pass, and `tag.span_filter` finds tagged spans | too thin (`HOLD`) | `PASS — verified by probes after the flip` |
-| Pass, and `tag.span_filter` finds no tagged span | any but `ROLLBACK` | `INCONCLUSIVE`, flag off: nothing shows the probes reached the flag-on code |
+| Pass, and `tag.span_filter` finds no tagged span | too thin (`HOLD`) | `INCONCLUSIVE`, flag off: nothing shows the probes reached the flag-on code |
 | Pass, with no `tag.span_filter` | too thin | unchanged `HOLD`: unconfirmed probes never upgrade it |
 | Pass | enough | real traffic decides, as without probes |
 
