@@ -40,6 +40,7 @@ PR mode:
 ```text
 You are review-loop's apply worker for <PR-URL>, iteration <N>. Work in <worktree path>.
 1. Run Skill("implement-suggestion", "<PR-URL> --resolve-all"). Single-shot: never --watch.
+   If that Skill call is refused, apply its contract yourself: one commit per comment, then reply to and resolve each addressed thread.
 2. Run Skill("polish", "simplify"). Never any other polish mode.
 3. Push every local commit: git push.
 Never post a review, never edit the PR body, never undraft, never fix CI.
