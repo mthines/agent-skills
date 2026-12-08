@@ -120,7 +120,7 @@
           "additionalProperties": false,
           "properties": {
             "rollback": {
-              "description": "What happens when the pipeline stays red after one fix, or the deploy verify asks for a rollback. auto: open a revert PR and ship it through the same gates, with no person. ask: ask once in an interactive session; an unattended run holds for a person. never: stop and print the revert command. inherit: use policies.rollback from ~/.agents/aw/config.yml.",
+              "description": "What happens when the pipeline stays red after one fix, or the deploy verify asks for a rollback. auto: open a revert PR and ship it through the same gates, with no person. ask: ask once in an interactive session; an unattended run holds for a person. never: stop and print the revert command. inherit: use policies.rollback from ~/.agents/aw/config.yml, or auto when it sets none.",
               "enum": [
                 "auto",
                 "ask",

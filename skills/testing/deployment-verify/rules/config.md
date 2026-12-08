@@ -36,6 +36,7 @@ A no-flag change can also be probed: `.agents/aw/probes.yml` beside it ([`probes
 
 atelier's Deliver step reads the same value for a code revert, the revert PR it opens when the merged change keeps the default-branch pipeline red ([§ Pipeline](#pipeline), `on_red`).
 There `auto` reverts without asking, because the revert goes through a PR with the same gates and is undone by a revert of the revert; `ask` and `never` mean what they mean above.
+With no value set, atelier uses `auto` for its code revert, not `ask` (its `.agents/aw/atelier.yml` `stages.deliver.rollback` default).
 
 ## Deploy detection
 

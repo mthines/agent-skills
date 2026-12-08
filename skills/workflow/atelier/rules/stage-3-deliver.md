@@ -159,7 +159,7 @@ The rollback policy decides whether the lane acts; read it, never assume it:
 node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/config.mjs" --rollback --repo <owner/name>   # ROLLBACK: auto|ask|never — <source>
 ```
 
-It is `.agents/aw/atelier.yml` → `stages.deliver.rollback` (default `auto`); `inherit`, or a repo with no `atelier.yml`, reads `~/.agents/aw/config.yml` → `policies.rollback`, overridden by `repos.<slug>.policies.rollback` (the setting `deployment-verify` reads; its `rules/config.md`, § Policy, spells out what `auto` means for a code revert).
+It is `.agents/aw/atelier.yml` → `stages.deliver.rollback` (default `auto`); `inherit`, or a repo with no `atelier.yml`, reads `~/.agents/aw/config.yml` → `policies.rollback`, overridden by `repos.<slug>.policies.rollback`, and is `auto` when neither is set (the setting `deployment-verify` reads; its `rules/config.md`, § Policy, spells out what `auto` means for a code revert).
 
 | `ROLLBACK:` | Do |
 | --- | --- |

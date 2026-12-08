@@ -295,7 +295,7 @@ export function overall(results) {
 // ─────────────── Rollback ───────────────
 
 // stages.deliver.rollback from atelier.yml; `inherit`, or no atelier.yml, reads ~/.agents/aw/config.yml
-// `policies.rollback` (a `repos.<slug>.policies.rollback` wins). With no atelier.yml and no value there: auto.
+// `policies.rollback` (a `repos.<slug>.policies.rollback` wins). With no value there: auto, the defaults' value.
 export async function resolveRollback({ repoConfig, home = homedir(), slug = null }) {
 	const own = repoConfig?.stages?.deliver?.rollback;
 	if (own && own !== "inherit") return { policy: own, source: `${CONFIG_FILE} stages.deliver.rollback` };
@@ -307,8 +307,7 @@ export async function resolveRollback({ repoConfig, home = homedir(), slug = nul
 		if (!["auto", "ask", "never"].includes(policy)) throw new Error(`~/.agents/aw/config.yml policies.rollback must be auto, ask or never, got ${policy}`);
 		return { policy, source: `~/.agents/aw/config.yml ${repoPolicy ? `repos.${slug}.` : ""}policies.rollback` };
 	}
-	if (own === "inherit") return { policy: "ask", source: "inherit, and ~/.agents/aw/config.yml sets no policies.rollback (its default is ask)" };
-	return { policy: "auto", source: "atelier.defaults.yml" };
+	return { policy: "auto", source: `atelier.defaults.yml${own === "inherit" ? " (inherit, and ~/.agents/aw/config.yml sets no policies.rollback)" : ""}` };
 }
 
 // ─────────────── Setup ───────────────
@@ -571,6 +570,7 @@ async function selfTest() {
 
 	const home = mkdtempSync(join(tmpdir(), "atelier-home-"));
 	t("rollback: no atelier.yml and no user setting is auto", (await resolveRollback({ repoConfig: null, home })).policy === "auto");
+	t("rollback: inherit with no user setting is auto too", (await resolveRollback({ repoConfig: { stages: { deliver: { rollback: "inherit" } } }, home })).policy === "auto");
 	t("rollback: atelier.yml's value wins", (await resolveRollback({ repoConfig: { stages: { deliver: { rollback: "never" } } }, home })).policy === "never");
 	mkdirSync(join(home, ".agents", "aw"), { recursive: true });
 	writeFileSync(join(home, ".agents", "aw", "config.yml"), "version: 1\npolicies: { rollback: ask }\nrepos:\n  o/r:\n    policies: { rollback: never }\n");
