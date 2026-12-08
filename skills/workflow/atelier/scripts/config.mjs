@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // config.mjs — the repo's Atelier configuration: `.agents/aw/atelier.yml` over the skill's atelier.defaults.yml,
-// validated against atelier.schema.json. A repo file can only make a run stricter: it adds checks and human rules
-// (both lists are appended to the defaults, never replaced) and sets the existing stage settings. The built-in
-// human rules live in merge-gate.mjs and approval-wait.mjs, so no config can remove them.
+// validated against atelier.schema.json. Checks and human rules only add: both lists are appended to the defaults,
+// never replaced, and the built-in human rules live in merge-gate.mjs and approval-wait.mjs, out of the config's
+// reach. The settings moved over from merge.yml / preflight.yml behave as they did there and can loosen a run.
 //
 //   node config.mjs --explain  [--repo-dir <path>]            the merged config as JSON, and where it came from
 //   node config.mjs --validate [--repo-dir <path>]            CONFIG: valid|none|invalid; exit 2 when invalid

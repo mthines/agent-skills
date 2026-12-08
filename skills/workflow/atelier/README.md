@@ -115,7 +115,7 @@ Every file is optional; each one unlocks a little more.
 ## Configure a run
 
 By default atelier ships a change with no person involved.
-`.agents/aw/atelier.yml` is the one place a repo says where that is not enough, and it can only make a run stricter: it adds checks and human rules, and never removes a built-in one (an irreversible change still needs a person's `--human-verified`, a required review still needs a reviewer).
+`.agents/aw/atelier.yml` is the one place a repo says where that is not enough, and its checks and human rules only add: it never removes a built-in one (an irreversible change still needs a person's `--human-verified`, a required review still needs a reviewer). The settings moved over from `merge.yml` and `preflight.yml` (`proof`, `flag_policy`, `approval`, `autonomy`, `preflight.accept`) behave as they did there and can loosen a run.
 `/atelier setup` writes it; [`atelier.schema.json`](./atelier.schema.json) describes every key, so an editor with a YAML language server completes and checks it; `node scripts/config.mjs --explain` prints the result merged over [`atelier.defaults.yml`](./atelier.defaults.yml).
 
 - **`checks:`** run a command of yours at one of six hook points: `build.after`, `ready.after-review`, `ready.after-proof`, `merge.before`, `deliver.after-pipeline`, `deliver.after-verify`. The command ends with `CHECK: pass|fail|hold|skip — <reason>`. `on_fail: report` (the default) only shows a failure, `block` stops the run there (after the merge: the revert lane), `human` waits for `/atelier <pr> --accept-skip <name>`.

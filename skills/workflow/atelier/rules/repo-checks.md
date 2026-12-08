@@ -9,7 +9,7 @@ tags: [atelier, config, checks, human, hooks]
 `.agents/aw/atelier.yml` (schema: [`../atelier.schema.json`](../atelier.schema.json), defaults: [`../atelier.defaults.yml`](../atelier.defaults.yml)) adds two things to a run: `checks:` that run at fixed hook points, and `human:` rules that make the merge wait for a person.
 Both only add to the built-in stages; a config never removes a built-in check or human rule.
 `config.mjs` decides every result; never judge a check's output or a rule's condition yourself.
-**Why:** [`../references/design.md` § One config file](../references/design.md#one-config-file-that-can-only-add-strictness).
+**Why:** [`../references/design.md` § One config file](../references/design.md#one-config-file-whose-checks-and-human-rules-only-add).
 
 ## Before a stage reads the config
 
