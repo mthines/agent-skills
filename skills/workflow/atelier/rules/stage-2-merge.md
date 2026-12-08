@@ -30,6 +30,7 @@ human:                                    # conditions under which a person acts
 ```
 
 With no `atelier.yml`, `approval-wait.mjs` reads the legacy `.agents/aw/merge.yml` (`approval:`, `autonomy:`) instead; `/atelier setup` moves those keys into `atelier.yml`.
+While `atelier.yml` sets no `autonomy`, a `merge.yml` `autonomy:` still applies; one set in `atelier.yml` wins.
 `manual_merge_paths:` stays in `merge.yml` and is read whether or not `atelier.yml` exists: no human rule leaves the merge to a person's hands, so setup does not migrate it.
 Schema: [`merge.schema.json`](../merge.schema.json) — every key, its type and its default.
 Pass the merge stage's own gate output as `--gate-file gate.json` (the merge row of [`stages.md`](./stages.md) writes it on `GATED`) so a human rule that reads `door`, `user_visible` or `flagged` reads the gate's own answer.
