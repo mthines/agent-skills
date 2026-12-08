@@ -119,7 +119,7 @@ By default atelier ships a change with no person involved.
 `/atelier setup` writes it; [`atelier.schema.json`](./atelier.schema.json) describes every key, so an editor with a YAML language server completes and checks it; `node scripts/config.mjs --explain` prints the result merged over [`atelier.defaults.yml`](./atelier.defaults.yml).
 
 - **`checks:`** run a command of yours at one of six hook points: `build.after`, `ready.after-review`, `ready.after-proof`, `merge.before`, `deliver.after-pipeline`, `deliver.after-verify`. The command ends with `CHECK: pass|fail|hold|skip — <reason>`. `on_fail: report` (the default) only shows a failure, `block` stops the run there (after the merge: the revert lane), `human` waits for `/atelier <pr> --accept-skip <name>`.
-- **`human:`** rules say when a person must act before the merge, from facts a script reads (changed paths, labels, diff size, user-visible, the gate's door, flagged): `approve` waits for `/atelier <pr> --merge`, `review` for a person's approving review, `verify` for a person's recorded `--human-verified`.
+- **`human:`** rules say when a person must act before the merge, from facts a script reads (changed paths, labels, diff size, user-visible, the gate's door, flagged): `approve` waits for `/atelier <pr> --merge`, `review` for a person's approving review of the head commit, `verify` for a person's recorded `--human-verified`.
 - **`stages:`** holds the existing settings: `ready.proof`, `merge.approval`, `merge.flag_policy`, and `deliver.rollback` (default `auto`: a failed deploy is reverted through a gated revert PR).
 
 A worked example, with an advisory profile-verify check after the deploy verify ([`atelier.dash0.example.yml`](./atelier.dash0.example.yml)):

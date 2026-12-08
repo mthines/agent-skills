@@ -120,11 +120,12 @@ export function applyHumanRules(result, { matched = [], personApproved = false, 
 	return result;
 }
 
-// `gh api …/pulls/<n>/reviews`: true when a person's latest review is APPROVED. A bot (user.type "Bot") never counts.
-export function personApprovedFrom(reviews) {
+// `gh api …/pulls/<n>/reviews`: true when a person's latest review is APPROVED on the head commit. A bot
+// (user.type "Bot") never counts, and an approval of an older commit does not cover what was pushed after it.
+export function personApprovedFrom(reviews, head) {
 	const latest = new Map();
 	for (const r of reviews ?? []) if (r.user?.login && r.state !== "COMMENTED") latest.set(r.user.login, r);
-	return [...latest.values()].some((r) => r.state === "APPROVED" && r.user.type === "User");
+	return [...latest.values()].some((r) => r.state === "APPROVED" && r.user.type === "User" && !!head && !!r.commit_id && sameSha(r.commit_id, head));
 }
 
 // Who starts the merge once it is approved. `auto` (the default): atelier does. `ask`, or a run's own
@@ -333,10 +334,12 @@ async function selfTest() {
 	t("human: verify beats review beats approve", applyHumanRules(granted, { matched: [rule("approve"), rule("review"), rule("verify")], personApproved: true }).reason.includes("r-verify") && applyHumanRules(granted, { matched: [rule("approve"), rule("review")] }).state === "manual");
 	t("human: only an approval is changed; pending, manual and moved keep theirs", ["pending", "manual", "moved", "merged"].every((state) => applyHumanRules({ ...granted, state }, { matched: [rule("verify")] }).state === state));
 	t("human: no matched rule leaves the approval", applyHumanRules(granted, { matched: [] }) === granted);
-	const rv = (login, type, state) => ({ user: { login, type }, state });
-	t("a person's APPROVED review counts", personApprovedFrom([rv("ana", "User", "APPROVED")]));
-	t("✗ a bot's APPROVED review does not", !personApprovedFrom([rv("darkplane[bot]", "Bot", "APPROVED")]));
-	t("a later CHANGES_REQUESTED replaces the person's approval; a later comment does not", !personApprovedFrom([rv("ana", "User", "APPROVED"), rv("ana", "User", "CHANGES_REQUESTED")]) && personApprovedFrom([rv("ana", "User", "APPROVED"), rv("ana", "User", "COMMENTED")]));
+	const HEAD = "abcdef1234567";
+	const rv = (login, type, state, commit_id = HEAD) => ({ user: { login, type }, state, commit_id });
+	t("a person's APPROVED review of the head counts", personApprovedFrom([rv("ana", "User", "APPROVED")], HEAD));
+	t("✗ a bot's APPROVED review does not", !personApprovedFrom([rv("darkplane[bot]", "Bot", "APPROVED")], HEAD));
+	t("✗ an approval of an older commit does not", !personApprovedFrom([rv("ana", "User", "APPROVED", "0123456789abc")], HEAD) && !personApprovedFrom([rv("ana", "User", "APPROVED")], null));
+	t("a later CHANGES_REQUESTED replaces the person's approval; a later comment does not", !personApprovedFrom([rv("ana", "User", "APPROVED"), rv("ana", "User", "CHANGES_REQUESTED")], HEAD) && personApprovedFrom([rv("ana", "User", "APPROVED"), rv("ana", "User", "COMMENTED")], HEAD));
 	rmSync(repo, { recursive: true, force: true });
 
 	const clock = () => {
@@ -407,7 +410,7 @@ async function main() {
 		const repoDir = typeof a["repo-dir"] === "string" ? a["repo-dir"] : process.cwd();
 		const matched = rules.length && waited.state === "approved" ? matchHumanRules(rules, prFacts(a.pr, { gateFile: typeof a["gate-file"] === "string" ? a["gate-file"] : null, needGate: rules.some((r) => needsGateFacts(r.when)), repoDir })) : [];
 		const humanVerified = matched.some((r) => r.need === "verify") ? await liveHumanVerified(a.pr, waited.head, repoDir) : null;
-		const personApproved = matched.some((r) => r.need === "review") ? personApprovedFrom(readReviews(a.pr)) : false;
+		const personApproved = matched.some((r) => r.need === "review") ? personApprovedFrom(readReviews(a.pr), waited.head) : false;
 		const ruled = applyHumanRules(waited, { matched, personApproved, humanVerified, go });
 		const result = applyAutonomy(ruled, { autonomy, stopBefore: a["stop-before"] ?? null, go, source: cfg.source ?? "merge.yml" });
 		console.log(JSON.stringify({ ...result, autonomy, max_wait_minutes: maxWait, human: matched.map((r) => ({ name: r.name, need: r.need })) }, null, 2));
