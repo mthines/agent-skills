@@ -1,0 +1,431 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/atelier.schema.json",
+  "title": "Atelier run configuration (.agents/aw/atelier.yml)",
+  "description": "Says how far Atelier ships a change without a person. Atelier takes a change from request to merged and deployed PR in four stages: build (aw opens a reviewed draft PR), ready (CI green, review threads resolved, acceptance criteria proven), merge (the merge gate passes, then the squash-merge), and deliver (the default-branch pipeline goes green, the deploy is verified, a failure is reverted). By default every stage runs with no person involved. This file can only make a run stricter: add checks, and add conditions under which a person must act. It can never remove a built-in check or a built-in human rule (irreversible changes, required GitHub reviews, requested changes, outward flag flips, release operations). Every key except version is optional; a missing key takes the default from atelier.defaults.yml in the skill. `/atelier setup` writes and updates this file; `node scripts/config.mjs --explain` prints the merged result. The file is parsed with a YAML subset: no anchors, tags or multi-line strings.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version"
+  ],
+  "properties": {
+    "version": {
+      "description": "Format version of this file. Always 1.",
+      "const": 1
+    },
+    "autonomy": {
+      "description": "Whether Atelier merges on its own. auto: it merges and delivers once every gate passes, unless a human rule matches. ask: it does everything up to the merge, then stops until a person runs /atelier <pr-url> --merge. Use ask for a repo where a person must start every merge; use a human rule instead when only some changes need one.",
+      "enum": [
+        "auto",
+        "ask"
+      ],
+      "default": "auto"
+    },
+    "preflight": {
+      "description": "Settings for the preflight check that runs before every run and reports missing setup (sign-in, telemetry, flag provider and so on).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "accept": {
+          "description": "Preflight gaps this repo accepts on purpose, so they stop showing as Degraded: on every run. The key is the gap name, the value is a one-line reason. An accepted gap still stops a run whose stated criterion needs the missing capability.",
+          "type": "object",
+          "propertyNames": {
+            "description": "A gap name exactly as preflight prints it.",
+            "enum": [
+              "flag-provider",
+              "telemetry",
+              "sign-in",
+              "ci-on-draft",
+              "ci"
+            ]
+          },
+          "additionalProperties": {
+            "description": "Why this repo accepts the gap.",
+            "type": "string",
+            "minLength": 1
+          },
+          "examples": [
+            {
+              "flag-provider": "no flag system; a person flips flags by hand"
+            }
+          ]
+        }
+      }
+    },
+    "stages": {
+      "description": "Settings for the built-in stages. Only the settings listed here can be changed; the stages themselves always run in order.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ready": {
+          "description": "The ready stage: undraft the PR, wait for CI, resolve review threads, and prove the acceptance criteria.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "proof": {
+              "description": "Whether the PR must carry a verify report proving each acceptance criterion (written by aw-verify) before it can merge. auto: required once .agents/aw/environments.yml exists, that is once aw-verify is set up. always: required even without it. never: not required, even with it.",
+              "enum": [
+                "auto",
+                "always",
+                "never"
+              ],
+              "default": "auto"
+            }
+          }
+        },
+        "merge": {
+          "description": "The merge stage: the merge gate, the wait for an approval, and the squash-merge.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "approval": {
+              "description": "Automatic approval checks to wait for when the default branch requires an approving review. Without one, a required review is a person's job and the run stops for it.",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "wait_for": {
+                  "description": "Names of check runs or statuses that approve the PR, as case-insensitive regular expressions. All must pass, and the PR's review decision must become APPROVED. Empty: nothing approves automatically.",
+                  "type": "array",
+                  "items": {
+                    "description": "A case-insensitive regular expression matched against check-run and status names.",
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "examples": [
+                    [
+                      "Darkplane auto-approval"
+                    ]
+                  ]
+                },
+                "max_wait_minutes": {
+                  "description": "How long one wait for the approval checks lasts before the run holds and checks again on the next run. Short by default; a repo whose approval bot is slow raises it.",
+                  "$ref": "#/$defs/minutes",
+                  "default": 5
+                },
+                "start_grace_minutes": {
+                  "description": "How long a named approval check may take to appear before it counts as missing.",
+                  "$ref": "#/$defs/minutes",
+                  "default": 5
+                }
+              }
+            },
+            "flag_policy": {
+              "$ref": "#/$defs/flagPolicy"
+            }
+          }
+        },
+        "deliver": {
+          "description": "The deliver stage, after the merge: watch the default-branch pipeline, verify the deploy, and fix or revert on a failure. Deploy verification always runs where .agents/aw/release.yml detects production deploys; no setting turns it off.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "rollback": {
+              "description": "What happens when the pipeline stays red after one fix, or the deploy verify asks for a rollback. auto: open a revert PR and ship it through the same gates, with no person. ask: ask once in an interactive session; an unattended run holds for a person. never: stop and print the revert command. inherit: use policies.rollback from ~/.agents/aw/config.yml.",
+              "enum": [
+                "auto",
+                "ask",
+                "never",
+                "inherit"
+              ],
+              "default": "auto"
+            }
+          }
+        }
+      }
+    },
+    "checks": {
+      "description": "Extra checks this repo runs at fixed points in the run, in addition to the built-in ones. Each check is a shell command run from the repo root. Its last line of output must be `CHECK: pass|fail|hold|skip — <reason>`; an optional earlier line `CHECK_REPORT: <path>` attaches a markdown report to the PR's run details. Exit codes: 0 pass or skip, 1 fail, 3 hold, 2 error. A hold waits and runs the check again on the next run; an error counts as fail.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/check"
+      }
+    },
+    "human": {
+      "description": "Conditions under which a person must act before the merge. Each rule is evaluated by a script against facts from the PR and the merge gate, never by the agent. When several rules match, the run stops for all of them and lists each under Needs you:.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/humanRule"
+      }
+    }
+  },
+  "$defs": {
+    "globs": {
+      "description": "File globs relative to the repo root. `**` crosses folders, `*` and `?` stay in one folder, a pattern with no `/` matches at any depth, and a trailing `/` matches a whole folder.",
+      "type": "array",
+      "items": {
+        "description": "One file glob.",
+        "type": "string",
+        "minLength": 1
+      },
+      "minItems": 1
+    },
+    "name": {
+      "description": "A short kebab-case identifier, unique within its list. Shown in the PR comment and used in commands such as --accept-skip.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,40}$"
+    },
+    "minutes": {
+      "description": "A duration in whole minutes, from 1 to 1440.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1440
+    },
+    "flagPolicy": {
+      "description": "Which changes need a feature flag or a person before they can merge. The merge gate reads every diff, user-visible or not, and decides a door: two-way (a plain revert undoes it, ships with no flag), flag-contained (risky behaviour behind a default-off flag, shipped autonomously), outward (an external effect such as an email; merges flag-off, a person flips the flag), or irreversible (a person's recorded --human-verified approval is needed, whatever flag it carries). Every key is optional; a missing key uses the gate's built-in default.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_unflagged_lines": {
+          "description": "Changed production UI lines above which a two-way change still needs a flag, a deploy contract naming a span it touches, or a person's --human-verified. Storybook files do not count.",
+          "type": "integer",
+          "minimum": 0,
+          "default": 150
+        },
+        "max_new_ui_files": {
+          "description": "New production UI files above which a two-way change still needs a flag, as for max_unflagged_lines.",
+          "type": "integer",
+          "minimum": 0,
+          "default": 2
+        },
+        "route_globs": {
+          "description": "Files that define pages or routes. Deleting, renaming or moving one without touching a redirect_globs file is a removed route: irreversible.",
+          "$ref": "#/$defs/globs"
+        },
+        "always_flag": {
+          "description": "Paths that always need a flag when changed, whatever else the diff does. Adds no stricter door of its own.",
+          "$ref": "#/$defs/globs"
+        },
+        "migration_globs": {
+          "description": "Database migration files. The gate grades each by its content: additive (new nullable column, table or index) is flag-contained; destructive or unreadable is irreversible.",
+          "$ref": "#/$defs/globs"
+        },
+        "one_way_globs": {
+          "description": "Schema and API contract files, such as Prisma, Protobuf, OpenAPI and GraphQL. A change to one is always irreversible.",
+          "$ref": "#/$defs/globs"
+        },
+        "billing_auth_globs": {
+          "description": "Auth, billing and permissions code. Irreversible, unless a declared flag gates the code path; a migration or data file on these paths stays irreversible.",
+          "$ref": "#/$defs/globs"
+        },
+        "outward_globs": {
+          "description": "Code with effects outside the system, such as emails and webhooks. Merges flag-off with no marker needed; flipping the flag on needs a person.",
+          "$ref": "#/$defs/globs"
+        },
+        "redirect_globs": {
+          "description": "Files where redirects live, such as next.config.* or vercel.json. Touching one in the same PR as a removed route counts as adding a redirect for it.",
+          "$ref": "#/$defs/globs"
+        },
+        "api_route_globs": {
+          "description": "API route handler files. Removing one is irreversible.",
+          "$ref": "#/$defs/globs"
+        },
+        "public_url_params": {
+          "description": "Query or URL-state parameter names that are public API, so dropping one is a removed route. Read by people and by Intake only; nothing checks it mechanically.",
+          "type": "array",
+          "items": {
+            "description": "One parameter name.",
+            "type": "string"
+          }
+        },
+        "classes": {
+          "description": "The only classes allowed in an `atelier:no-flag — <class>: <why>` marker. Unset: any class with an honest reason passes.",
+          "type": "array",
+          "items": {
+            "description": "One class name, for example bugfix, copy, style, a11y or refactor.",
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "require_flag": {
+          "description": "Set to always to require a flag for every user-visible change, two-way or not.",
+          "const": "always"
+        }
+      }
+    },
+    "condition": {
+      "description": "A test on the PR. Every key in one object must hold (AND); combine objects with any, all and not. Facts come from the PR and the merge gate's JSON at the current head.",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "paths": {
+          "description": "Holds when at least one changed file matches one of these globs.",
+          "$ref": "#/$defs/globs",
+          "examples": [
+            [
+              "deployments/**",
+              ".github/workflows/**"
+            ]
+          ]
+        },
+        "user_visible": {
+          "description": "Holds when the diff's user-visibility, as decided by ui-verify's is-ui-diff.mjs and .agents/aw/ui.yml, equals this value.",
+          "type": "boolean"
+        },
+        "door": {
+          "description": "Holds when the merge gate's door tier for this diff is one of these. See flag_policy for what each tier means.",
+          "type": "array",
+          "items": {
+            "description": "A door tier.",
+            "enum": [
+              "two-way",
+              "flag-contained",
+              "outward",
+              "irreversible"
+            ]
+          },
+          "minItems": 1
+        },
+        "flagged": {
+          "description": "Holds when whether the PR carries a valid deployment-verify flag contract equals this value.",
+          "type": "boolean"
+        },
+        "diff_lines": {
+          "description": "Holds when the PR's total changed lines (added plus deleted) is in this range. Both bounds are exclusive.",
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "gt": {
+              "description": "Holds when the count is greater than this.",
+              "type": "integer",
+              "minimum": 0
+            },
+            "lt": {
+              "description": "Holds when the count is less than this.",
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "examples": [
+            {
+              "gt": 400
+            }
+          ]
+        },
+        "labels": {
+          "description": "Holds when the PR has at least one of these labels. Useful as a manual stop: anyone can add the label.",
+          "type": "array",
+          "items": {
+            "description": "A label name, matched exactly.",
+            "type": "string"
+          },
+          "minItems": 1,
+          "examples": [
+            [
+              "needs-human"
+            ]
+          ]
+        },
+        "all": {
+          "description": "Holds when every condition in the list holds.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/condition"
+          },
+          "minItems": 1
+        },
+        "any": {
+          "description": "Holds when at least one condition in the list holds.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/condition"
+          },
+          "minItems": 1
+        },
+        "not": {
+          "description": "Holds when this condition does not hold.",
+          "$ref": "#/$defs/condition"
+        }
+      }
+    },
+    "check": {
+      "description": "One extra check: what to run, where in the run, on which PRs, and what a failure does.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "at",
+        "run"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "description": {
+          "description": "One line on what the check proves, shown next to its result in the PR comment.",
+          "type": "string"
+        },
+        "at": {
+          "description": "Where in the run the check runs. build.after: once aw has opened the PR. ready.after-review: once review threads are resolved, before the proof. ready.after-proof: once the acceptance criteria are proven. merge.before: after the merge gate and the approval, right before the merge. deliver.after-pipeline: once the default-branch pipeline is green. deliver.after-verify: once the deploy is verified. Checks at build, ready or merge run before the merge and can stop it; deliver checks run after it.",
+          "enum": [
+            "build.after",
+            "ready.after-review",
+            "ready.after-proof",
+            "merge.before",
+            "deliver.after-pipeline",
+            "deliver.after-verify"
+          ]
+        },
+        "when": {
+          "description": "Run the check only when this condition holds. Leave out to run it on every PR. A check whose condition does not hold is reported as skip.",
+          "$ref": "#/$defs/condition"
+        },
+        "run": {
+          "description": "The shell command, run from the repo root. Placeholders replaced before it runs: {pr} the PR URL, {head} the PR's head SHA, {merge_sha} the squash-merge SHA (deliver checks only), {repo} owner/name. Keep the script in the repo, for example under .agents/aw/checks/.",
+          "type": "string",
+          "minLength": 1,
+          "examples": [
+            "node .agents/aw/checks/profile-verify.mjs --pr {pr} --sha {merge_sha}"
+          ]
+        },
+        "on_fail": {
+          "description": "What a fail result does. report: show it in the PR comment and change nothing. block: stop the run at this point: Build or Ready ends failed and the next run retries, Merge is refused, and at deliver the revert lane runs under stages.deliver.rollback. human: hold for a person's decision; they continue with /atelier <pr-url> --accept-skip <check name>. Start new checks on report until their signal is trusted.",
+          "enum": [
+            "report",
+            "block",
+            "human"
+          ],
+          "default": "report"
+        },
+        "timeout_minutes": {
+          "description": "How long the command may run before it is stopped and counted as an error.",
+          "$ref": "#/$defs/minutes",
+          "default": 15
+        }
+      }
+    },
+    "humanRule": {
+      "description": "One condition under which a person must act before the merge, and what they must do.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "when",
+        "need"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "when": {
+          "description": "The rule applies when this condition holds at the head the merge gate judges.",
+          "$ref": "#/$defs/condition"
+        },
+        "need": {
+          "description": "What the person must do before the merge. approve: the run stops before the merge until a person runs /atelier <pr-url> --merge. review: an approving GitHub review from a person (bot approvals do not count). verify: a person tests the change and records `state.mjs --human-verified --by <name> --head <sha>`; it goes stale when a later commit touches UI.",
+          "enum": [
+            "approve",
+            "review",
+            "verify"
+          ]
+        },
+        "why": {
+          "description": "One line telling the person why they are needed, shown under Needs you: in the PR comment.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

@@ -46,9 +46,10 @@ A reason that starts with a script's own line, or with one of the fixed prefixes
 | `waiting-ci` | CI that is still running | `CI_WAIT: pending`, `CI: pending`, `MERGE_GATE: refuse — CI pending` | no |
 | `waiting-approval` | an approval check that is still running | `APPROVAL_WAIT: pending` | no |
 | `waiting-pipeline` | a pipeline, a fix or revert PR, or a rollout that is still running | `PIPELINE: pending`, `PIPELINE: cancelled`, `DEPLOY_STATUS: waiting`, `verifying`, `VERIFY: hold — verifying`, `fix PR <url>`, `revert PR <url>` | no |
+| `waiting-check` | a repo check from `.agents/aw/atelier.yml` that printed `CHECK: hold` ([`repo-checks.md`](./repo-checks.md)) | `CHECKS: hold` | no |
 | `policy` | a repo policy the run cannot meet by itself (a merge freeze, a change window); the gate's own size limit is a Merge `refuse`, never this | none: pass `--kind policy` | yes |
 | `needs-review` | a person's review | `APPROVAL_WAIT: manual`, `THREADS: open`, `review:` | yes |
-| `needs-decision` | a person's decision | `skipped:`, `COMPANIONS: hold — skipped:`, `intake:`, `VERIFY: hold`, `verifying — … IN PROGRESS (hold)` (a rollout parked at a `hold_after` step), any other `MERGE_GATE: refuse` (a revert PR's gate), `PIPELINE: none`, `no pipeline run for`, `revert needs a human`, `APPROVAL_WAIT: moved` | yes |
+| `needs-decision` | a person's decision | `skipped:`, `COMPANIONS: hold — skipped:`, `intake:`, `VERIFY: hold`, `verifying — … IN PROGRESS (hold)` (a rollout parked at a `hold_after` step), any other `MERGE_GATE: refuse` (a revert PR's gate), `PIPELINE: none`, `no pipeline run for`, `revert needs a human`, `APPROVAL_WAIT: moved`, `CHECKS: human` | yes |
 | `blocked-env` | an environment the run cannot fix (no CI run, no sign-in, an expired secret) | `CI not run`, `CI_WAIT: not-run`, `CI: not-run`, `MERGE_GATE: refuse — CI not run`, `proof: sign-in` | yes |
 | `user-requested` | the user's own word | `CI not run: draft` (`--keep-draft`) | no |
 

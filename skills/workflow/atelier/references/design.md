@@ -15,6 +15,7 @@ tags: [atelier, design, rationale]
 - [A skipped companion holds Build](#a-skipped-companion-holds-build)
 - [State in the PR](#state-in-the-pr)
 - [Typed holds and the go before a merge](#typed-holds-and-the-go-before-a-merge)
+- [One config file that can only add strictness](#one-config-file-that-can-only-add-strictness)
 - [Orb preview](#orb-preview)
 - [Ground truth](#ground-truth)
 - [Out of scope](#out-of-scope)
@@ -159,6 +160,36 @@ It has its own decision (`ask`), card, and run outcome (`awaiting_go`), so a rep
 `approval-wait.mjs` decides it because it already reads `merge.yml` and its exit code already decides whether the merge starts; the default is `auto`, so a repo that sets nothing merges without asking.
 
 The size limits count production UI only, because they estimate how much a user can see change: a Storybook file changes nothing a user sees.
+
+## One config file that can only add strictness
+
+Atelier is a dark factory: the stages, the merge gate and the built-in human rules are what let a change ship with nobody reading the diff.
+A repo still knows things atelier cannot: that its infrastructure changes need a person, or that a profile of production shows code no test reached.
+`.agents/aw/atelier.yml` is where it says so, with a JSON Schema so an agent or an editor writes it without reading the scripts, and shipped defaults so every key is optional.
+
+The file can only add strictness.
+`checks:` and `human:` are appended to the defaults, never replaced, and the built-in human rules (irreversible doors, required reviews, requested changes, outward flips, release operations) live in the scripts, out of the config's reach.
+A config that could switch a built-in off would turn one line of YAML into a bypass of the gate that makes unattended merges safe.
+The stage settings that already existed (`proof`, `approval`, `flag_policy`, `rollback`) moved in unchanged; no new setting loosens a run, which is why there is no switch for deploy verification.
+
+Conditions and check results are decided by `config.mjs`, never by the agent: a condition reads facts from the PR and the merge gate's JSON, and a check speaks a one-line `CHECK:` contract with matching exit codes.
+An agent asked "does this PR touch infrastructure?" sometimes says no; a glob does not.
+A gate fact that was not read is an error, not `false`, so a rule never passes because a fact was missing.
+
+Six hook points sit where a stage already has a decision to make, so a check's result maps onto a decision that exists: Build or Ready `failed`, Merge `refuse`, the revert lane after the merge.
+New checks start on `report`, which only shows the result, until the team trusts the signal; profile-verify is the example, an advisory `deliver.after-verify` check that names production code paths no test exercised:
+
+```yaml
+checks:
+  - name: profile-verify
+    at: deliver.after-verify
+    when: { paths: ["components/great-lakes/**"] }
+    run: "node .agents/aw/checks/profile-verify.mjs --pr {pr} --sha {merge_sha} --window 30d"
+    on_fail: report
+```
+
+A check that waits on something (samples, a slow external job) prints `CHECK: hold`; the hold kind `waiting-check` never escalates, because repeating is how a wait works.
+`merge.yml` and `preflight.yml` stay readable as a fallback when `atelier.yml` is absent, so a repo is never broken by an upgrade; once `atelier.yml` exists it alone is read, because two files deciding one setting is how a run ends up gated by the one nobody looked at.
 
 ## Orb preview
 

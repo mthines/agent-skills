@@ -1,0 +1,46 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/atelier.schema.json
+#
+# atelier.defaults.yml — shipped inside the skill, never copied into a repo.
+# A repo's .agents/aw/atelier.yml is merged on top of this file:
+#   - settings override key by key
+#   - `checks` and `human` lists are appended, never replaced
+# `node scripts/config.mjs --explain` prints the merged result for a repo.
+#
+# The defaults ship code with no person involved. A person is needed only where
+# the built-in rules below say so, or where the repo adds a `human:` rule.
+#
+# Built-in human rules. These live in the scripts, and no config removes them:
+#   - irreversible door (destructive migration, auth/billing, removed route,
+#     schema file): a person records --human-verified on the live head
+#   - the default branch requires an approving review and nothing in
+#     stages.merge.approval.wait_for gives it: a person reviews
+#   - a reviewer requested changes: a person reviews again
+#   - an outward flag flip (emails, webhooks): a person flips the flag
+#   - tags, GitHub releases, force pushes, pushes to the default branch,
+#     secrets and branch rules: a person runs the printed command
+#   - the same hold twice on one head: escalated, a person passes --retry
+
+version: 1
+autonomy: auto
+
+preflight:
+  accept: {}
+
+stages:
+  ready:
+    proof: auto                 # required once .agents/aw/environments.yml exists
+
+  merge:
+    approval:
+      wait_for: []              # no approval check: a required review is a person's job
+      max_wait_minutes: 5       # one short wait; a hold re-checks on the next run
+      start_grace_minutes: 5
+    flag_policy:
+      max_unflagged_lines: 150
+      max_new_ui_files: 2
+
+  deliver:
+    rollback: auto              # a failed deploy is reverted through a gated revert PR
+
+checks: []
+human: []

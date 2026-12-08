@@ -144,17 +144,27 @@ The lane exists because the pipeline broke after review, so the fix gets its own
 
 `revert-first` suits a repo where a red default branch blocks other people's merges or releases; `fix-first` keeps the change live when a small fix is likely.
 
+## Repo checks after the merge
+
+Run `config.mjs --run --at deliver.after-pipeline --pr <pr-url> --merge-sha <squash sha>` once `pipeline.mjs` printed `PIPELINE: green`, and `--at deliver.after-verify` once [Verify](#verify) ended `PASS` or was skipped, before Deliver records `proceed`; act on each `CHECKS:` line as [`rules/repo-checks.md`](./repo-checks.md#what-the-result-does) says: a `fail` from a `block` check runs the [revert lane](#revert-lane), the same as a red pipeline.
+
 ## Revert lane
 
 Each merged PR is reverted at most once, and a revert PR is never reverted: the lane backs out the merged change through a PR with the same gates, never a push to the default branch.
 Atelier never flips a flag: a flag or platform rollback stays with `deployment-verify`, and a code revert stays here: after a red pipeline, or after a [Verify](#verify) that ended ESCALATE `rollback needs a human`.
 
-The rollback policy decides whether the lane acts: `~/.agents/aw/config.yml` → `policies.rollback`, overridden by `repos.<slug>.policies.rollback` (the same setting `deployment-verify` reads; its `rules/config.md`, § Policy, which spells out what `auto` means for a code revert).
+The rollback policy decides whether the lane acts; read it, never assume it:
 
-| `policies.rollback` | Do |
+```bash
+node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/config.mjs" --rollback --repo <owner/name>   # ROLLBACK: auto|ask|never — <source>
+```
+
+It is `.agents/aw/atelier.yml` → `stages.deliver.rollback` (default `auto`); `inherit`, or a repo with no `atelier.yml`, reads `~/.agents/aw/config.yml` → `policies.rollback`, overridden by `repos.<slug>.policies.rollback` (the setting `deployment-verify` reads; its `rules/config.md`, § Policy, spells out what `auto` means for a code revert).
+
+| `ROLLBACK:` | Do |
 | --- | --- |
-| `ask` (default) | Print the `PIPELINE:` or `VERIFY:` line, the cause, and the revert plan, ask once, and revert on yes; on no, `hold` (`--kind needs-decision`) with the revert command under `Needs you:`. Under `--unattended`, do not revert: `hold`, reason `revert needs a human (policies.rollback: ask)` |
-| `auto` | Revert without asking |
+| `ask` | Print the `PIPELINE:` or `VERIFY:` line, the cause, and the revert plan, ask once, and revert on yes; on no, `hold` (`--kind needs-decision`) with the revert command under `Needs you:`. Under `--unattended`, do not revert: `hold`, reason `revert needs a human (rollback: ask)` |
+| `auto` (the default) | Revert without asking |
 | `never` | Do not revert: `failed`, reason = the `PIPELINE:` or `VERIFY:` line, with the revert command under `Needs you:` |
 
 On a `revert-first` first red, a row that does not revert (`never`, a declined or unattended `ask`) runs the fix lane instead of stopping ([Order](#order)); the `hold` or `failed` above applies only when there is no fix round left.

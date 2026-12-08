@@ -1,0 +1,55 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/atelier.schema.json
+#
+# Example: what dash0hq/dash0 could commit as .agents/aw/atelier.yml.
+# Today's merge.yml (approval.wait_for) moves here unchanged; the rest shows
+# custom checks and conditional human rules.
+
+version: 1
+autonomy: auto
+
+stages:
+  merge:
+    approval:
+      wait_for: ["Darkplane auto-approval"]
+
+checks:
+  # Reports production code paths no test exercised. Never blocks.
+  - name: profile-verify
+    at: deliver.after-verify
+    when:
+      paths: ["components/great-lakes/**"]
+    run: "node .agents/aw/checks/profile-verify.mjs --pr {pr} --sha {merge_sha} --window 30d"
+    on_fail: report
+    timeout_minutes: 20
+
+  # An OpenAPI change must regenerate without a diff before the merge.
+  - name: openapi-drift
+    at: ready.after-review
+    when:
+      paths: ["modules/openapi-types/**"]
+    run: "./nx run openapi-types:check-drift"
+    on_fail: block
+
+human:
+  # Infrastructure and CI changes need a person's go.
+  - name: infra
+    when:
+      paths: ["deployments/**", ".github/workflows/**"]
+    need: approve
+    why: "infrastructure and CI changes need a person's go"
+
+  # Large user-visible changes without a flag get a human review.
+  - name: big-unflagged-ui
+    when:
+      user_visible: true
+      flagged: false
+      diff_lines: { gt: 400 }
+    need: review
+    why: "over 400 changed lines with no flag"
+
+  # Anyone can stop a run by labelling the PR.
+  - name: needs-human-label
+    when:
+      labels: ["needs-human"]
+    need: approve
+    why: "the PR is labelled needs-human"
