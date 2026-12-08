@@ -811,8 +811,9 @@ export async function tick(state, { contract, config, sha, mergedAt, deployedAt,
 			const share = total ? stats.test.n / total : 0;
 			const live = pct === 100 ? stats.test.n > 0 && (stats.control.n === 0 || share >= 0.95) : total < 200 || share >= pct / 200;
 			let verdict = live ? decide({ ...stats, baseline: s.baseline }, t) : { verdict: "HOLD", reason: `step not live: test share ${(share * 100).toFixed(1)}% at ${pct}%` };
-			if (flagProbing && verdict.verdict !== "ROLLBACK") {
+			if (flagProbing && live && verdict.verdict !== "ROLLBACK") {
 				// Once per rollout, after the flip and its window: the probes prove the flag-on path works whatever traffic did.
+				// Only once the flag is live: the tagged-span count ignores the cohort, so it cannot tell flag-on from flag-off code.
 				if (!s.flag_probe) {
 					const from = io.now();
 					const r = await probeOnce();
@@ -1831,7 +1832,7 @@ async function selfTest() {
 		const boolConfig = { ...base, environment: { dataset: "x", deploy: { detect: "manual" }, ingest_wait_seconds: 0 }, flags: { providers: [{ name: "ph", rollout: "boolean", propagation_seconds: 0 }] }, steps: [100] };
 		const boolContract = { ...contract, flag: { key: "f", provider: "ph" } };
 		// Real traffic: flag-off traffic is plentiful, flag-on traffic is `testN` per window.
-		function boolWorld({ testN = 2, probeRoutes = { "/x": { n: 20, errors: 0, avg_ms: 5 } }, tagged = 20 } = {}) {
+		function boolWorld({ testN = 2, probeRoutes = { "/x": { n: 20, errors: 0, avg_ms: 5 } }, tagged = 20, setWorks = true } = {}) {
 			let clock = T0;
 			let on = false;
 			const sets = [];
@@ -1840,7 +1841,7 @@ async function selfTest() {
 				sleep: async (ms) => void (clock += ms),
 				setFlag: async (v) => {
 					sets.push(v);
-					on = v === true;
+					if (setWorks) on = v === true;
 				},
 				sendTraffic: async () => {},
 				platformRollback: async () => false,
@@ -1870,6 +1871,9 @@ async function selfTest() {
 		w = boolWorld({ tagged: 0 });
 		s = await driveBool(w);
 		line("rollout AC-3 boolean flag: probes pass but no tagged span → INCONCLUSIVE, flag off, never PASS", s.outcome === "INCONCLUSIVE" && /no tagged span/.test(s.reason) && w.sets.at(-1) === false, s);
+		w = boolWorld({ setWorks: false });
+		s = await driveBool(w);
+		line("boolean flag: a flip that never goes live is never upgraded by tagged probes → INCONCLUSIVE, flag off", s.outcome === "INCONCLUSIVE" && /flag change not visible/.test(s.reason) && w.sets.at(-1) === false, s);
 
 		// A flip PR the provider opens: deploy (command detect) → flag-off verify → open → merge → live → verify.
 		const flipProvider = { name: "cfg", rollout: "pr", flip: "feature-flags/production.yaml", open: "open-flip {flag} {value} {env}", detect: { command: "flip-live {flag}" }, propagation_seconds: 0 };
@@ -1952,7 +1956,7 @@ async function selfTest() {
 		const shaDetect = checkProviders({ flags: { providers: [{ ...flipProvider, detect: { attribute: "x", equals: "merge_sha" } }] } });
 		line("rollout: pr without open still stops the feature PR; open needs a detect that names the flip", /follow-up PR/.test(flipFollowUp(flipContract, noOpen) || "") && /open needs detect/.test(badDetect || "") && /merge_sha/.test(shaDetect || "") && checkProviders(flipConfig) === null, null);
 	}
-	const total = 80;
+	const total = 81;
 	console.log(failed ? `${failed}/${total} failed` : `${total}/${total} passed`);
 	process.exit(failed ? 1 : 0);
 }
