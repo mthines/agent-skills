@@ -214,7 +214,7 @@ run that buries them has converted the safety valve back into a green-wash.
 - **Zero GitHub calls.** Not `gh`, not `mcp__github__*`, in this skill or the agent it dispatches.
   That promise is the whole point; a run that quietly reaches for `gh` has left local mode.
 - **The review and the apply are both dispatched.** Reviewing in this context is a self-review wearing
-  a reviewer's label; applying here re-reads the loop's whole context on every apply turn, so the apply runs in the [apply worker](./apply-worker.md).
+  a reviewer's label; applying here re-reads the loop's whole context on every apply turn, so the apply runs in the [apply worker](./apply-worker.md), except on a host that allows no second dispatch ([`apply-worker.md` § Dispatch](./apply-worker.md#dispatch) step 5).
 - **The dispatch precondition tests a capability, never the literal name `Task`.**
 - **Absent dispatch is a skip, never an in-context review**, and one such return is conclusive.
 - **Never green-wash.** A finding leaves `open` only via a fix that landed or a rationale that was
