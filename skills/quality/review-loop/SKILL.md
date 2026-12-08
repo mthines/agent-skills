@@ -63,8 +63,8 @@ Each iteration runs sub-steps A (`pr-reviewer`), B (`implement-suggestion --reso
 
 `pr-reviewer` is an **agent**, not a skill: dispatch it with the harness's sub-agent dispatch tool (`Task(subagent_type="pr-reviewer", prompt="<PR-URL> [--critical]")`).
 Never call `Skill("pr-reviewer", …)` — it errors with `Unknown skill: pr-reviewer`.
-`implement-suggestion` and `polish` are skills: invoke them with `Skill(...)`.
-If `Skill("implement-suggestion")` is refused (`disable-model-invocation: true`), apply its contract inline — resolve a worktree at the PR head, apply findings commit-per-comment, push, and reply-to-and-resolve the threads yourself; never skip sub-step B.
+`implement-suggestion` and `polish` are skills, and the loop never runs them in its own context except on a host that allows no second dispatch ([`rules/apply-worker.md` § Dispatch](./rules/apply-worker.md#dispatch) step 5): sub-steps B and C run in one fresh general-purpose worker per iteration, which calls `Skill(...)` itself — read [`rules/apply-worker.md`](./rules/apply-worker.md) before the first sub-step B.
+If the worker's `Skill("implement-suggestion")` is refused (`disable-model-invocation: true`), it applies the contract inline — worktree at the PR head, one commit per comment, push, reply-to-and-resolve; sub-step B is never skipped.
 
 #### Dash0 Agent0 sandboxes
 
@@ -333,16 +333,13 @@ while ITERATION < CAP:
             break   # the lane saw a red it could not post — report it, never converge over it
 
     unresolved_before = unresolved_thread_count()
+    HEAD_BEFORE       = remote head sha
 
-    # Sub-step B: apply findings AND resolve non-fix threads (single-shot, never --watch).
-    Skill("implement-suggestion", "<PR-URL> --resolve-all")
-    APPLIED_TOTAL += (applies + answers this iteration, from its report)
-
-    # Sub-step C: simplify
-    Skill("polish", "simplify")
-
-    push any local changes:
-    git push
+    # Sub-steps B + C in ONE fresh worker (rules/apply-worker.md): implement-suggestion
+    # --resolve-all, then polish simplify, then git push. Never run either in this context.
+    report = <dispatch>(subagent_type="<general-purpose type>", prompt=<apply-worker prompt>)
+    # No APPLY-WORKER v1 line, a refusal, or BLOCKED: STOP_REASON = "apply-refused"; break.
+    APPLIED_TOTAL += cross-checked (applied + answered)   # apply-worker.md § Cross-check
 
     # Sub-step D: CI at the CURRENT REMOTE HEAD; skipped under --no-ci.
     if NO_CI == 0:
@@ -366,6 +363,7 @@ while ITERATION < CAP:
         gate_bot_applied = run merge-gate-bot sub-step per rules/merge-gate-bot.md
 
     # No-progress guard: a ci-auto-fix handoff, or an applied gate-bot round, count as progress.
+    # "applied" and "answered" are the cross-checked counts, never the worker's raw report.
     if this iteration applied 0, answered 0, dispatched no ci-auto-fix,
        gate_bot_applied == 0, and unresolved_thread_count() >= unresolved_before:
         STOP_REASON = "no-progress"
@@ -385,6 +383,7 @@ Never describe a `no-progress` or `cap-reached` exit as validated by a final rev
 ### Sub-step A — the named dispatch
 
 On `REVIEWER_ROUTE == "named"`, dispatch `pr-reviewer` exactly as the `pr-review` skill's Step 2 does, never as a bare single call; load that skill and follow it rather than restating it.
+Load it **once per run**, at the first iteration that dispatches a review, and follow the copy already in context on every later iteration and in Step 2.5; a second `Skill("pr-review")` re-adds its 23 KB to a context every later turn re-reads.
 It adds:
 
 1. **One prepare, shared, and cleaned up here.** Run `prepare-review.mjs` once per iteration and hand the reviewer `--context`; the intent worker reads the same context. On iteration 1 the [apply-first check](#iteration-1--apply-first-when-the-last-review-still-stands) reads it before anything is dispatched. Run `prepare-review.mjs --cleanup` once the iteration's dispatches return, or straight after the check when it skipped the dispatch.
@@ -408,7 +407,7 @@ prepare-review.mjs --cleanup <dir>/context.json
 
 On `REVIEWER_ROUTE == "generic"` (Step 0 row 5): no dispatch tool here can be asked for `pr-reviewer` by name, and this is not Agent0, so there is no agent-type registry to lean on at all.
 Read [`rules/general-host.md`](./rules/general-host.md) before sub-step A and follow it instead of the named dispatch above; do not try the named-dispatch shape first and fall back — Step 0 already settled which route this run takes.
-It dispatches one `general`-purpose sub-agent per iteration, given `agents/pr-reviewer.md`'s resolved absolute path and the exact anchor the agent's own Step 0.1 requires it to export, and skips the hybrid intent-worker split entirely (the generic sub-agent runs `prepare-review.mjs` itself, in-context, exactly as the named route's no-dispatch fallback already does) — simplicity here matters more than the hybrid split's extra isolation, because this route runs on hosts this skill has never driven before.
+It dispatches one `general`-purpose sub-agent per iteration, given `agents/pr-reviewer.md`'s resolved absolute path and the anchor export, and skips the hybrid intent-worker split.
 
 ```text
 # RIGHT — one dispatch, the agent file's resolved path named explicitly, the anchor export first
@@ -489,9 +488,10 @@ Only when `MERGE == 1`: read [`rules/merge.md`](./rules/merge.md) and run it —
 review-loop on PR #<n> (<RESOLVED_REPO>)
 
 Iterations: <N> of <CAP>
-Stop reason: <all-threads-resolved | no-progress (flags remain) | cap-reached | ci-red (cap on ci-auto-fix handoffs) | ci-error (check query failed) | reviewer-refused (Agent0 | generic) | already-reviewed (head unchanged; --force overrides) | ui-red (lane findings not posted) | report-only (--no-feedback) | skipped (sub-agent dispatch unavailable) | skipped (nested dispatch — must run at top level) | skipped (pr-reviewer is not a dispatchable agent type here, and its support tree could not be located) | skipped (Agent0 install failed: <reason>)>
+Stop reason: <all-threads-resolved | no-progress (flags remain) | cap-reached | ci-red (cap on ci-auto-fix handoffs) | ci-error (check query failed) | reviewer-refused (Agent0 | generic) | apply-refused (apply worker returned no report) | already-reviewed (head unchanged; --force overrides) | ui-red (lane findings not posted) | report-only (--no-feedback) | skipped (sub-agent dispatch unavailable) | skipped (nested dispatch — must run at top level) | skipped (pr-reviewer is not a dispatchable agent type here, and its support tree could not be located) | skipped (Agent0 install failed: <reason>)>
 # The STOP_REASON the loop set — never re-derived from the iteration count.
 Review source: <pr-reviewer | pr-reviewer bundle via general sub-agent (Agent0<, installed on demand>) | pr-reviewer via general sub-agent (generic route)>
+Apply: <worker | in-context (no second dispatch)>
 
 Per-iteration summary:
   Iteration 1: <verdict | review skipped (prior review at <PRIOR_SHA> still stands)>, <N findings>, <M applied>, <A answered/resolved>, <K simplify recipes>, <U threads still open>
@@ -528,7 +528,7 @@ Never describe a run that stopped with CI red, or that skipped, as converged; a 
 - **Never write to GitHub directly, except the Step 2 description refresh and sub-step E's re-request.** `pr-reviewer` posts reviews, `implement-suggestion` resolves threads, and sub-step E's own re-request ([`rules/merge-gate-bot.md` § Re-requesting the review](./rules/merge-gate-bot.md#re-requesting-the-review)) is the one other named exception — it never posts a review, resolves a thread, or edits the PR body.
 - **Never undraft the PR — except under `--merge`**, where Step 2.5 undrafts only after every merge gate passed.
 - **`--merge` merges only on a clean approval.** `STOP_REASON == "all-threads-resolved"`, zero open threads, a `PASS` or `WARN` verdict (never `FAIL`), green CI, and — when a merge-gate bot is configured — it is not sitting on `needs-human` or `declined-no-fix` ([`rules/merge-gate-bot.md` § Convergence and `--merge`](./rules/merge-gate-bot.md#convergence-and---merge)). The final verdict is the post-refresh re-review's when Step 2 changed the body after a non-`PASS` review. Squash only, never `--admin` or `--force`.
-- **One `implement-suggestion` per iteration, no `--watch`.**
+- **One sub-step B `implement-suggestion` per iteration, no `--watch`, always inside the apply worker.** Sub-steps B and C never run in the loop's own context, except on a host that allows no second dispatch ([`rules/apply-worker.md` § Dispatch](./rules/apply-worker.md#dispatch) step 5), which the report names; the loop keeps only the worker's report and cross-checks it against the head SHA and the open-thread count.
 - **Iteration 1 skips the review only when the last review still stands.** All five apply-first conditions must hold and any failed read fails the check; `NEW_FINDINGS` is `true` on the skip, so convergence and `--merge` always follow a review pass.
 - **The cap is a hard limit.**
 - **Never fix CI in this context, and never carry CI watch state.** Sub-step D reads check state statelessly, writes nothing for another phase to inherit, and counts `CI_HANDOFFS` inside this run only.
