@@ -329,8 +329,8 @@ export function fromLegacy(merge = {}, preflight = {}) {
 	const accept = Object.fromEntries(Object.entries(preflight.accept ?? {}).filter(([, v]) => typeof v === "string" && v.trim()));
 	if (Object.keys(accept).length) doc.preflight = { accept };
 	doc.checks = [];
-	const manual = list(merge.manual_merge_paths);
-	doc.human = manual?.length ? [{ name: "manual-merge-paths", when: { paths: manual }, need: "approve", why: "these paths are never merged without a person's go (from merge.yml manual_merge_paths)" }] : [];
+	// manual_merge_paths is not migrated: no human rule means "a person merges it by hand", so it stays in merge.yml.
+	doc.human = [];
 	return doc;
 }
 
@@ -384,19 +384,20 @@ function missingLeaves(detected, doc, path = "") {
 	return out;
 }
 
-// { action: wrote|updated|unchanged, text, added: [lines], suggestions: [{path, value}] }. Pure: no I/O.
+// { action: wrote|updated|unchanged, text, added: [lines], suggestions: [{path, value}], kept: [merge.yml keys] }. Pure: no I/O.
 export async function planSetup({ existing = null, merge = {}, preflight = {} }) {
 	const detected = fromLegacy(merge, preflight);
+	const kept = list(merge.manual_merge_paths)?.length ? ["manual_merge_paths"] : [];
 	if (existing === null) {
 		const text = `${HEADER}${toYaml(detected)}\n`;
-		return { action: "wrote", text, added: text.trimEnd().split("\n"), suggestions: [] };
+		return { action: "wrote", text, added: text.trimEnd().split("\n"), suggestions: [], kept };
 	}
 	const doc = (await parseYaml(existing)) ?? {};
 	const blocks = Object.keys(detected).filter((k) => !(k in doc));
 	const suggestions = missingLeaves(Object.fromEntries(Object.entries(detected).filter(([k]) => k in doc && k !== "version")), doc);
-	if (!blocks.length) return { action: "unchanged", text: existing, added: [], suggestions };
+	if (!blocks.length) return { action: "unchanged", text: existing, added: [], suggestions, kept };
 	const add = blocks.map((k) => toYaml({ [k]: detected[k] })).join("\n");
-	return { action: "updated", text: `${existing.trimEnd()}\n${add}\n`, added: add.split("\n"), suggestions };
+	return { action: "updated", text: `${existing.trimEnd()}\n${add}\n`, added: add.split("\n"), suggestions, kept };
 }
 
 async function readYamlFile(path) {
@@ -415,6 +416,7 @@ async function setup(repoDir) {
 	if (plan.action !== "unchanged") writeFileSync(path, plan.text);
 	for (const l of plan.added) console.log(`+ ${l}`);
 	for (const s of plan.suggestions) console.log(`SETUP_SUGGEST: ${s.path} = ${JSON.stringify(s.value)} (not written: that part of the file is yours)`);
+	for (const k of plan.kept) console.log(`SETUP_KEEP: ${k} stays in .agents/aw/merge.yml, which approval-wait.mjs still reads: a PR that changes one of those paths is merged only by a person`);
 	console.log(`SETUP: ${plan.action} — ${CONFIG_FILE}`);
 }
 
@@ -580,14 +582,14 @@ async function selfTest() {
 	let plan = await planSetup({ merge: legacyMerge, preflight: legacyPreflight });
 	const written = await parseYaml(plan.text);
 	t("setup: a fresh file migrates merge.yml and preflight.yml", plan.action === "wrote" && written.autonomy === "ask" && JSON.stringify(written.stages.merge.approval) === '{"wait_for":["Darkplane auto-approval"],"max_wait_minutes":10}' && written.stages.ready.proof === "never" && JSON.stringify(written.stages.merge.flag_policy.always_flag) === '["src/billing/**"]' && JSON.stringify(written.preflight.accept) === '{"flag-provider":"no flag system"}', plan.text);
-	t("setup: manual_merge_paths becomes an approve human rule", written.human[0]?.name === "manual-merge-paths" && written.human[0].need === "approve" && JSON.stringify(written.human[0].when.paths) === '["secrets/**"]');
+	t("setup: manual_merge_paths stays in merge.yml, never weakened to a human rule --merge clears", written.human.length === 0 && JSON.stringify(plan.kept) === '["manual_merge_paths"]');
 	t("setup: the fresh file is valid and carries the schema header", v(written).length === 0 && plan.text.startsWith(`# yaml-language-server: $schema=${SCHEMA_URL}`));
 	plan = await planSetup({});
 	t("setup: an empty repo gets version, autonomy auto, wait_for [], empty lists", JSON.stringify(await parseYaml(plan.text)) === '{"version":1,"autonomy":"auto","stages":{"merge":{"approval":{"wait_for":[]}}},"checks":[],"human":[]}', plan.text);
 	t("setup is deterministic", (await planSetup({ merge: legacyMerge })).text === (await planSetup({ merge: legacyMerge })).text);
 	const mine = "# my comment\nversion: 1\nautonomy: ask   # keep\nchecks:\n  - name: mine\n    at: merge.before\n    run: \"true\"\n";
 	plan = await planSetup({ existing: mine, merge: { autonomy: "auto", approval: { wait_for: ["bot"] }, manual_merge_paths: ["x/**"] } });
-	t("setup on an existing file appends only missing blocks, keeping comments and the user's values", plan.action === "updated" && plan.text.startsWith(mine.trimEnd()) && /autonomy: ask {3}# keep/.test(plan.text) && (await parseYaml(plan.text)).human[0].name === "manual-merge-paths" && (await parseYaml(plan.text)).checks.length === 1, plan.text);
+	t("setup on an existing file appends only missing blocks, keeping comments and the user's values", plan.action === "updated" && plan.text.startsWith(mine.trimEnd()) && /autonomy: ask {3}# keep/.test(plan.text) && (await parseYaml(plan.text)).human.length === 0 && (await parseYaml(plan.text)).checks.length === 1 && plan.kept[0] === "manual_merge_paths", plan.text);
 	plan = await planSetup({ existing: "version: 1\nstages:\n  merge:\n    flag_policy:\n      max_unflagged_lines: 9\n", merge: { approval: { wait_for: ["bot"] } } });
 	t("setup never writes into a block the user owns; it suggests the key", plan.text.includes("max_unflagged_lines: 9") && !plan.text.includes("bot") && plan.suggestions.some((s) => s.path === "stages.merge.approval"), JSON.stringify(plan.suggestions));
 	plan = await planSetup({ existing: `${HEADER}${toYaml(fromLegacy())}\n` });

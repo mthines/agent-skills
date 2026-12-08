@@ -139,18 +139,19 @@ export function applyAutonomy(result, { autonomy = "auto", stopBefore = null, go
 
 // The repo's approval settings: .agents/aw/atelier.yml (merged over the skill's defaults, with its human rules) when it
 // exists, else the legacy .agents/aw/merge.yml parsed with deployment-verify's YAML reader; neither file → {}.
+// merge.yml manual_merge_paths applies either way: atelier.yml has no rule that leaves the merge to a person's hands.
 export async function loadApprovalConfig(repoDir) {
+	const path = join(repoDir, ".agents", "aw", "merge.yml");
+	const legacy = existsSync(path) ? await readLegacy(path) : null;
+	const manual = (Array.isArray(legacy?.manual_merge_paths) ? legacy.manual_merge_paths : legacy?.manual_merge_paths ? [legacy.manual_merge_paths] : []).map(String);
+	const manualOut = manual.length ? { manualMergePaths: manual } : {};
 	const cfg = await atelierConfig(repoDir);
 	if (cfg) {
 		const a = cfg.stages?.merge?.approval ?? {};
-		return { source: "atelier.yml", autonomy: cfg.autonomy, waitFor: (a.wait_for ?? []).map(String), maxWaitMinutes: a.max_wait_minutes, startGraceMinutes: a.start_grace_minutes, humanRules: cfg.human ?? [] };
+		return { source: "atelier.yml", autonomy: cfg.autonomy, waitFor: (a.wait_for ?? []).map(String), maxWaitMinutes: a.max_wait_minutes, startGraceMinutes: a.start_grace_minutes, humanRules: cfg.human ?? [], ...manualOut };
 	}
-	const path = join(repoDir, ".agents", "aw", "merge.yml");
-	if (!existsSync(path)) return {};
-	const { parseYaml } = await import(pathToFileURL(join(skillDir("deployment-verify", "testing", "DEPLOYMENT_VERIFY_DIR"), "scripts", "yaml-lite.mjs")).href);
-	const doc = parseYaml(readFileSync(path, "utf8")) ?? {};
-	const a = doc.approval ?? {};
-	const manual = (Array.isArray(doc.manual_merge_paths) ? doc.manual_merge_paths : doc.manual_merge_paths ? [doc.manual_merge_paths] : []).map(String);
+	if (!legacy) return {};
+	const a = legacy.approval ?? {};
 	const list = Array.isArray(a.wait_for) ? a.wait_for : a.wait_for ? [a.wait_for] : [];
 	const number = (v, label) => {
 		if (v === undefined || v === null) return undefined;
@@ -159,9 +160,14 @@ export async function loadApprovalConfig(repoDir) {
 		return n;
 	};
 	// Absent means `auto` (the caller's default); a value that is neither is a typo, never a silent `auto`.
-	const autonomy = doc.autonomy === undefined || doc.autonomy === null ? null : String(doc.autonomy);
+	const autonomy = legacy.autonomy === undefined || legacy.autonomy === null ? null : String(legacy.autonomy);
 	if (autonomy !== null && !AUTONOMY.includes(autonomy)) throw new Error(`.agents/aw/merge.yml autonomy must be ${AUTONOMY.join(" or ")}, got ${autonomy}`);
-	return { ...(autonomy ? { autonomy } : {}), ...(manual.length ? { manualMergePaths: manual } : {}), waitFor: list.map(String), maxWaitMinutes: number(a.max_wait_minutes, "max_wait_minutes"), startGraceMinutes: number(a.start_grace_minutes, "start_grace_minutes") };
+	return { ...(autonomy ? { autonomy } : {}), ...manualOut, waitFor: list.map(String), maxWaitMinutes: number(a.max_wait_minutes, "max_wait_minutes"), startGraceMinutes: number(a.start_grace_minutes, "start_grace_minutes") };
+}
+
+async function readLegacy(path) {
+	const { parseYaml } = await import(pathToFileURL(join(skillDir("deployment-verify", "testing", "DEPLOYMENT_VERIFY_DIR"), "scripts", "yaml-lite.mjs")).href);
+	return parseYaml(readFileSync(path, "utf8")) ?? {};
 }
 
 // Every `--check <regex>` on the command line, in order (parseArgs keeps only the last).
@@ -315,6 +321,9 @@ async function selfTest() {
 	t("✗ only an approval becomes ask: manual, pending, moved, and merged keep their own state", ["manual", "pending", "moved", "merged"].every((state) => applyAutonomy({ ...granted, state }, { autonomy: "ask" }).state === state));
 	t("ask has its own exit code", EXIT_CODES.ask === 5 && new Set(Object.values(EXIT_CODES)).size === 5 && !Object.values(EXIT_CODES).includes(2));
 	// .agents/aw/atelier.yml wins over merge.yml and carries its human rules.
+	writeFileSync(join(repo, ".agents", "aw", "merge.yml"), 'manual_merge_paths: ["secrets/**"]\n');
+	writeFileSync(join(repo, ".agents", "aw", "atelier.yml"), "version: 1\n");
+	t("merge.yml manual_merge_paths still apply when atelier.yml exists", JSON.stringify((await loadApprovalConfig(repo)).manualMergePaths) === '["secrets/**"]');
 	writeFileSync(join(repo, ".agents", "aw", "merge.yml"), "approval:\n  wait_for: legacy-bot\nautonomy: ask\n");
 	writeFileSync(join(repo, ".agents", "aw", "atelier.yml"), 'version: 1\nstages:\n  merge:\n    approval:\n      wait_for: ["Darkplane auto-approval"]\nhuman:\n  - name: infra\n    when:\n      paths: ["infra/**"]\n    need: approve\n');
 	const fromAtelier = await loadApprovalConfig(repo);
