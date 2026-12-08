@@ -1920,10 +1920,10 @@ async function selfTest() {
 			};
 			return { io, opened, detects };
 		}
-		async function driveFlip(w) {
+		async function driveFlip(w, config = flipConfig) {
 			let s = null;
 			for (let i = 0; i < 120 && s?.phase !== "done"; i++) {
-				s = await tick(s, { contract: flipContract, config: flipConfig, sha: "m", mergedAt: "2026-11-11T09:59:00Z", io: w.io });
+				s = await tick(s, { contract: flipContract, config, sha: "m", mergedAt: "2026-11-11T09:59:00Z", io: w.io });
 				await w.io.sleep(60_000);
 			}
 			return s;
@@ -1936,11 +1936,7 @@ async function selfTest() {
 		line("rollout AC-5 a flip PR closed without merge → ESCALATE naming it", s.outcome === "ESCALATE" && /flip PR https:\/\/github\.com\/o\/config\/pull\/7 closed without merge/.test(s.reason), s);
 		fw = flipWorld({ mergeAfter: Infinity });
 		const slowMerge = { ...flipConfig, flags: { providers: [{ ...flipProvider, merge_timeout_minutes: 5 }] } };
-		s = null;
-		for (let i = 0; i < 30 && s?.phase !== "done"; i++) {
-			s = await tick(s, { contract: flipContract, config: slowMerge, sha: "m", mergedAt: "2026-11-11T09:59:00Z", io: fw.io });
-			await fw.io.sleep(60_000);
-		}
+		s = await driveFlip(fw, slowMerge);
 		line("a flip PR not merged in time → ESCALATE saying it is still open and must be closed", s.outcome === "ESCALATE" && /pull\/7 not merged in 5 min/.test(s.reason) && /still open/.test(s.reason) && /close it/.test(s.reason), s);
 		fw = flipWorld({ regress: true });
 		s = await driveFlip(fw);
