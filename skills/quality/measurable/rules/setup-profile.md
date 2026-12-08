@@ -7,26 +7,26 @@ the existing profile rather than creating a duplicate.
 
 ## Storage
 
-Delegate persistence entirely to `persistent-memory`, `project-shared` tier
-(committed, team-visible — this is project config, not a private agent
-note):
+Write the profile as one committed file beside the repo's other agent
+config, filled from
+[`templates/observability-profile.template.md`](../templates/observability-profile.template.md):
 
-```
-Skill("persistent-memory", "write", "observability-profile", "--tier project-shared")
-```
-
-This lands at `<repo>/memory/observability-profile/`, following
-`persistent-memory`'s own layout (`INDEX.md` + `entries/`). Read it back
-with:
-
-```
-Skill("persistent-memory", "read", "observability-profile", "--tier project-shared")
+```text
+<repo>/.agents/aw/observability-profile.md
 ```
 
-If `persistent-memory` is not installed, fall back to writing the profile
-directly at `<repo>/memory/observability-profile/INDEX.md` using
-[`templates/observability-profile.template.md`](../templates/observability-profile.template.md)
-as-is, and say so in one line — do not block setup on the companion.
+It is project config, not a private agent note: the user reviews and
+commits it with the rest of `.agents/aw/`.
+
+A repo set up before this path existed may hold the profile at the legacy
+`<repo>/memory/observability-profile/INDEX.md`. On re-run, read it from
+there, write the result to `.agents/aw/observability-profile.md`, and tell
+the user the legacy directory can be deleted. Never write both.
+
+```text
+✗ Skill("persistent-memory", "write", "observability-profile", "--tier project-shared")   # lands in memory/, a second home
+✓ write .agents/aw/observability-profile.md from the template, then show the diff for review
+```
 
 ## Interview (single batched message)
 
@@ -76,12 +76,11 @@ every future `guide`/`implement`/`audit` call.
 ## Writing the profile
 
 Fill [`templates/observability-profile.template.md`](../templates/observability-profile.template.md)
-from the confirmed answers **for Q1–Q7** and pass it as the entry content to the
-`persistent-memory` write pipeline (Step 2 "Extract candidates" — this
-profile *is* the candidate; there's no further extraction to do). The
-Package Map table is the load-bearing part — keep it as the first table
-in the file so [`scope-detection.md`](./scope-detection.md) Step 1 can read
-it without scanning the whole document.
+from the confirmed answers **for Q1–Q7**, show the user the filled file,
+and write it to `.agents/aw/observability-profile.md` only after they
+approve. The Package Map table is the load-bearing part — keep it as the
+first table in the file so [`scope-detection.md`](./scope-detection.md)
+Step 1 can read it without scanning the whole document.
 
 Running the code and reading its telemetry back is configured in `.agents/aw/` by `/aw-verify setup`, not in this profile.
 
@@ -96,5 +95,5 @@ Re-run whenever:
 - A Weaver registry is adopted, moved, or retired, or its pinned Weaver or
   upstream semconv version changes.
 
-`persistent-memory`'s `write` pipeline already resolves ADD/UPDATE/DELETE
-per entry — trust it rather than hand-diffing the profile.
+On re-run, update the existing file in place: change only the rows and
+lines the new answers change, and show that diff before writing.

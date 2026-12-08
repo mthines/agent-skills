@@ -209,7 +209,10 @@ export function table(checks, accepted = {}) {
 
 // `/atelier setup` (SKILL.md § `setup`): which skill fixes each gap. The agent makes the calls; this only decides them.
 // aw-verify runs first: deployment-verify's setup reads the telemetry.yml it writes.
-export const PROFILE = join("memory", "observability-profile", "INDEX.md");
+export const PROFILE = join(".agents", "aw", "observability-profile.md");
+// Where measurable's setup wrote the profile before it moved beside the other .agents/aw files; still counts as present.
+export const LEGACY_PROFILE = join("memory", "observability-profile", "INDEX.md");
+export const hasProfile = (repo) => existsSync(join(repo, PROFILE)) || existsSync(join(repo, LEGACY_PROFILE));
 
 // `pipeline: false` = release.yml has no `pipeline:` block (absent file included); Deliver reads that block.
 export const TRACKER = join(".agents", "aw", "tracker.yml");
@@ -318,7 +321,7 @@ export const PIPELINE_MANUAL = "MANUAL: pipeline — release.yml has no pipeline
 const SETUP_FILES = { pipeline: "release.yml pipeline:", profile: "observability profile", tracker: "tracker.yml" };
 
 export async function setupState(repo) {
-	return { pipeline: await hasPipeline(repo), profile: existsSync(join(repo, PROFILE)), tracker: existsSync(join(repo, TRACKER)) };
+	return { pipeline: await hasPipeline(repo), profile: hasProfile(repo), tracker: existsSync(join(repo, TRACKER)) };
 }
 
 export function compareTable(before, after, { was: wasFiles = null, now: nowFiles = null } = {}) {
@@ -563,6 +566,16 @@ async function selfTest() {
 	t("✗ providers: [] is not sent back to deployment-verify setup on every run", !decidedPlan.some((l) => /^SETUP: Skill/.test(l)) && decidedPlan[0] === "SETUP: nothing to delegate" && /^DECIDED: flag-provider — /.test(decidedPlan[1]), decidedPlan.join(" / "));
 	const withFiles = compareTable([declared], [declared], { was: { pipeline: false, profile: false }, now: { pipeline: true, profile: false } });
 	t("compare: setup files are rows and named after the count, not counted", withFiles.line === "SETUP: 0 fixed, 1 remaining (flag-provider: declared none); release.yml pipeline: added, observability profile missing" && withFiles.text.includes("| release.yml pipeline: | missing | present | — |"), withFiles.line);
+	const profRepo = mkdtempSync(join(tmpdir(), "pf-profile-"));
+	const noProfile = !hasProfile(profRepo);
+	mkdirSync(join(profRepo, "memory", "observability-profile"), { recursive: true });
+	writeFileSync(join(profRepo, LEGACY_PROFILE), "# Observability Profile\n");
+	const legacyCounts = hasProfile(profRepo);
+	rmSync(join(profRepo, "memory"), { recursive: true });
+	mkdirSync(join(profRepo, ".agents", "aw"), { recursive: true });
+	writeFileSync(join(profRepo, PROFILE), "# Observability Profile\n");
+	t("profile: .agents/aw/observability-profile.md and the legacy memory/ path both count; neither is missing", noProfile && legacyCounts && hasProfile(profRepo));
+	rmSync(profRepo, { recursive: true, force: true });
 	t("compare: a declared-none provider is named as such", compareTable([flagCheck({ present: false })], [declared]).line === "SETUP: 0 fixed, 1 remaining (flag-provider: declared none)");
 	const noProd = flagCheck({ present: true, error: 'release.yml has no environment "production"' });
 	t("✓ a release.yml with no production environment names the merge-gate consequence", noProd.value === "release.yml has no production environment" && /merge gate refuses/.test(noProd.cannot) && planLines(setupPlan([noProd])).some((l) => /deployment-verify.*flag-provider/.test(l)), noProd.value);
