@@ -639,13 +639,9 @@ async function main() {
 		if (a.json) console.log(JSON.stringify({ checks, gaps, accepted }, null, 2));
 		else console.log(table(checks, accepted));
 		console.log(line);
-		// Starts the run's journal (adherence fix plan § 2 and § 3). `--pr` is a PR this invocation was
-		// handed (`/atelier <pr-url>`: a resume, or a PR the user built themselves): keep the journal
-		// (a reset would erase the provenance a resume after compaction depends on) and record the PR as
-		// handed in, so state.mjs records its existing-PR skip flagged instead of refusing it when the PR
-		// was created after startedAt. With no `--pr`, this is a genuinely new run (Step 0 item 7: "with a
-		// request, the stage is build"), so the journal is reset: ensureJournal alone would pin startedAt
-		// and builtPrs to the first run a long-lived checkout ever did.
+		// `--pr` (`/atelier <pr-url>`) keeps the journal a resume after compaction depends on and records the
+		// PR as handed in, so its existing-PR skip is flagged, not refused; no `--pr` is a new run, so reset
+		// it, or startedAt and builtPrs stay pinned to the first run a long-lived checkout ever did.
 		if (typeof a.pr === "string" && a.pr) markHandedIn(journalPath(), a.pr);
 		else resetJournal(journalPath());
 		await markPreflight({
