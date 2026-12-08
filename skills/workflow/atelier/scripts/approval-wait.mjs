@@ -40,7 +40,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { atelierConfig, matchHumanRules, needsGateFacts, prFacts, repoOfPr } from "./config.mjs";
+import { atelierConfig, legacyMergeValue, matchHumanRules, needsGateFacts, prFacts, repoOfPr } from "./config.mjs";
 import { globToRegExp, isMain, makeTester, parseArgs, skillDir } from "./lib.mjs";
 
 // Short on purpose (SKILL.md § --max-wait, same reasoning as ci-wait.mjs): a repo that wants a longer wait sets
@@ -140,6 +140,7 @@ export function applyAutonomy(result, { autonomy = "auto", stopBefore = null, go
 // The repo's approval settings: .agents/aw/atelier.yml (merged over the skill's defaults, with its human rules) when it
 // exists, else the legacy .agents/aw/merge.yml parsed with deployment-verify's YAML reader; neither file → {}.
 // merge.yml manual_merge_paths applies either way: atelier.yml has no rule that leaves the merge to a person's hands.
+// merge.yml autonomy applies while atelier.yml sets none, so a hand-written atelier.yml never drops `autonomy: ask`.
 export async function loadApprovalConfig(repoDir) {
 	const path = join(repoDir, ".agents", "aw", "merge.yml");
 	const legacy = existsSync(path) ? await readLegacy(path) : null;
@@ -148,7 +149,9 @@ export async function loadApprovalConfig(repoDir) {
 	const cfg = await atelierConfig(repoDir);
 	if (cfg) {
 		const a = cfg.stages?.merge?.approval ?? {};
-		return { source: "atelier.yml", autonomy: cfg.autonomy, waitFor: (a.wait_for ?? []).map(String), maxWaitMinutes: a.max_wait_minutes, startGraceMinutes: a.start_grace_minutes, humanRules: cfg.human ?? [], ...manualOut };
+		const legacyAutonomy = legacyAutonomyFrom(await legacyMergeValue(repoDir, "autonomy", "autonomy"));
+		const autonomy = legacyAutonomy ? { autonomy: legacyAutonomy, autonomySource: "merge.yml" } : { autonomy: cfg.autonomy };
+		return { source: "atelier.yml", ...autonomy, waitFor: (a.wait_for ?? []).map(String), maxWaitMinutes: a.max_wait_minutes, startGraceMinutes: a.start_grace_minutes, humanRules: cfg.human ?? [], ...manualOut };
 	}
 	if (!legacy) return {};
 	const a = legacy.approval ?? {};
@@ -159,10 +162,16 @@ export async function loadApprovalConfig(repoDir) {
 		if (!Number.isFinite(n) || n < 0) throw new Error(`.agents/aw/merge.yml approval.${label} must be a non-negative number, got ${v}`);
 		return n;
 	};
-	// Absent means `auto` (the caller's default); a value that is neither is a typo, never a silent `auto`.
-	const autonomy = legacy.autonomy === undefined || legacy.autonomy === null ? null : String(legacy.autonomy);
-	if (autonomy !== null && !AUTONOMY.includes(autonomy)) throw new Error(`.agents/aw/merge.yml autonomy must be ${AUTONOMY.join(" or ")}, got ${autonomy}`);
+	const autonomy = legacyAutonomyFrom(legacy.autonomy);
 	return { ...(autonomy ? { autonomy } : {}), ...manualOut, waitFor: list.map(String), maxWaitMinutes: number(a.max_wait_minutes, "max_wait_minutes"), startGraceMinutes: number(a.start_grace_minutes, "start_grace_minutes") };
+}
+
+// Absent means `auto` (the caller's default); a value that is neither is a typo, never a silent `auto`.
+function legacyAutonomyFrom(value) {
+	if (value === undefined || value === null) return null;
+	const autonomy = String(value);
+	if (!AUTONOMY.includes(autonomy)) throw new Error(`.agents/aw/merge.yml autonomy must be ${AUTONOMY.join(" or ")}, got ${autonomy}`);
+	return autonomy;
 }
 
 async function readLegacy(path) {
@@ -327,7 +336,10 @@ async function selfTest() {
 	writeFileSync(join(repo, ".agents", "aw", "merge.yml"), "approval:\n  wait_for: legacy-bot\nautonomy: ask\n");
 	writeFileSync(join(repo, ".agents", "aw", "atelier.yml"), 'version: 1\nstages:\n  merge:\n    approval:\n      wait_for: ["Darkplane auto-approval"]\nhuman:\n  - name: infra\n    when:\n      paths: ["infra/**"]\n    need: approve\n');
 	const fromAtelier = await loadApprovalConfig(repo);
-	t("atelier.yml approval wins over merge.yml, with the defaults filled in", fromAtelier.source === "atelier.yml" && JSON.stringify(fromAtelier.waitFor) === '["Darkplane auto-approval"]' && fromAtelier.autonomy === "auto" && fromAtelier.maxWaitMinutes === 5 && fromAtelier.startGraceMinutes === 5 && fromAtelier.humanRules[0]?.name === "infra", JSON.stringify(fromAtelier));
+	t("atelier.yml approval wins over merge.yml, with the defaults filled in", fromAtelier.source === "atelier.yml" && JSON.stringify(fromAtelier.waitFor) === '["Darkplane auto-approval"]' && fromAtelier.maxWaitMinutes === 5 && fromAtelier.startGraceMinutes === 5 && fromAtelier.humanRules[0]?.name === "infra", JSON.stringify(fromAtelier));
+	t("merge.yml autonomy: ask still applies when atelier.yml sets no autonomy, naming merge.yml", fromAtelier.autonomy === "ask" && fromAtelier.autonomySource === "merge.yml", JSON.stringify(fromAtelier));
+	writeFileSync(join(repo, ".agents", "aw", "atelier.yml"), "version: 1\nautonomy: auto\n");
+	t("an atelier.yml autonomy wins over merge.yml", (await loadApprovalConfig(repo)).autonomy === "auto");
 	t("autonomy ask from atelier.yml names atelier.yml", /autonomy: ask \(\.agents\/aw\/atelier\.yml\)/.test(applyAutonomy(granted, { autonomy: "ask", source: "atelier.yml" }).reason));
 	writeFileSync(join(repo, ".agents", "aw", "atelier.yml"), "version: 1\nautonomy: sometimes\n");
 	bad = "";
@@ -421,7 +433,7 @@ async function main() {
 		const humanVerified = matched.some((r) => r.need === "verify") ? await liveHumanVerified(a.pr, waited.head, repoDir) : null;
 		const personApproved = matched.some((r) => r.need === "review") ? personApprovedFrom(readReviews(a.pr), waited.head) : false;
 		const ruled = applyHumanRules(waited, { matched, personApproved, humanVerified, go });
-		const result = applyAutonomy(ruled, { autonomy, stopBefore: a["stop-before"] ?? null, go, source: cfg.source ?? "merge.yml" });
+		const result = applyAutonomy(ruled, { autonomy, stopBefore: a["stop-before"] ?? null, go, source: cfg.autonomySource ?? cfg.source ?? "merge.yml" });
 		console.log(JSON.stringify({ ...result, autonomy, max_wait_minutes: maxWait, human: matched.map((r) => ({ name: r.name, need: r.need })) }, null, 2));
 		console.log(`APPROVAL_WAIT: ${result.state} — ${result.reason}`);
 		process.exit(EXIT_CODES[result.state] ?? 2);

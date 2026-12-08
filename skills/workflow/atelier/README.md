@@ -109,7 +109,7 @@ Every file is optional; each one unlocks a little more.
 | `.agents/aw/release.yml` | flag rollouts, the pipeline Deliver reads, and the deploy detection that turns on the verify | `/deployment-verify setup` |
 | `.agents/aw/tracker.yml` | a linked or new ticket for every run | `/ticket setup` |
 | `.agents/aw/atelier.yml` | your repo's own checks at six points in the run, conditions under which a person must act, the auto-approval to wait for, and the `flag_policy` ([Configure a run](#configure-a-run)) | `/atelier setup`, then you |
-| `.agents/aw/merge.yml` | the legacy home of `approval`, `autonomy`, `manual_merge_paths` and `flag_policy`; `/atelier setup` carries all but `manual_merge_paths` over. `manual_merge_paths` (and `flag_policy` or `stage_requirements.proof` while `atelier.yml` sets none) is still read from here | you, by hand |
+| `.agents/aw/merge.yml` | the legacy home of `approval`, `autonomy`, `manual_merge_paths` and `flag_policy`; `/atelier setup` carries all but `manual_merge_paths` over. `manual_merge_paths` (and `autonomy`, `flag_policy` or `stage_requirements.proof` while `atelier.yml` sets none) is still read from here | you, by hand |
 | `.agents/aw/orb-preview.yml` | a live preview of a backend change, started in the Amp orb and linked on the PR ([`rules/orb-preview.md`](./rules/orb-preview.md)) | you, by hand |
 
 ## Configure a run
