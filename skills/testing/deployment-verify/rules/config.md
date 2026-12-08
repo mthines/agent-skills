@@ -88,7 +88,7 @@ detect: { attribute: vercel.sha, equals: merge_sha }
 | `propagation_seconds` | How long a change takes to reach traffic (a cache TTL, a redeploy) |
 | `open` | `pr` only, optional: command that opens the flip PR itself; `{flag}`, `{value}` (`true`, or `false` for the revert), `{env}`; prints the PR's URL. Scoped to the repo's internal targets — an `open` command must never target customers |
 | `detect` | `pr` with `open`, required: when the flipped value is live — `{ command }` ([Deploy detection](#deploy-detection)) or `{ attribute, equals }` with a literal value, never `merge_sha` |
-| `merge_timeout_minutes` | `pr` with `open`: wait this long for the flip PR to merge (default 1440), then `ESCALATE` |
+| `merge_timeout_minutes` | `pr` with `open`: wait this long for the flip PR to merge (default 1440), then `ESCALATE` naming the still-open PR to close |
 | `live_timeout_minutes` | `pr` with `open`: after the merge, wait this long for `detect` (default 60), then `ESCALATE` |
 
 A provider that needs a redeploy to change a value (an environment variable read at start) is `rollout: boolean` with `propagation_seconds` set to a deploy's length.
@@ -105,7 +105,7 @@ A provider with `open` replaces steps 2–4 for the repo's internal targets (its
 
 1. The feature PR's flag-off deploy is verified before/after, as a no-flag change.
 2. On PASS, the tick runs `open {flag} true {env}` and records the flip PR's URL in the report.
-3. It waits for the merge (an approver bot may merge it): closed unmerged, or past `merge_timeout_minutes`, ends `ESCALATE` with the flag off.
+3. It waits for the merge (an approver bot may merge it): closed unmerged ends `ESCALATE` with the flag off. Past `merge_timeout_minutes` it ends `ESCALATE` saying the flip PR is still open: close it, since merging it later turns the flag on with nothing verifying it.
 4. After the merge it runs `detect` each tick until live; past `live_timeout_minutes` it ends `ESCALATE`.
 5. It measures the flip before/after the moment it went live, with probes when `probes.yml` covers a root span; the probes' before side is taken just before the flip PR is opened, so a PR an approver bot merges at once keeps it.
 6. On a ROLLBACK verdict it runs `open {flag} false {env}` and ends `ESCALATE` naming the revert PR, which merges like the flip did.

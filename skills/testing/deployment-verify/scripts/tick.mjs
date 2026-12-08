@@ -630,7 +630,7 @@ export async function tick(state, { contract, config, sha, mergedAt, deployedAt,
 			if (pr.state === "CLOSED") return end("ESCALATE", `flip PR ${s.flip.pr} closed without merge — ${contract.flag.key} stays off`);
 			if (pr.state !== "MERGED") {
 				const minutes = provider.merge_timeout_minutes ?? 1440;
-				if (now - Date.parse(s.flip.opened_at) > minutes * 60_000) return end("ESCALATE", `flip PR ${s.flip.pr} not merged in ${minutes} min — ${contract.flag.key} stays off`);
+				if (now - Date.parse(s.flip.opened_at) > minutes * 60_000) return end("ESCALATE", `flip PR ${s.flip.pr} not merged in ${minutes} min and still open — ${contract.flag.key} is off for now; close it, or merging it later turns ${contract.flag.key} on unverified`);
 				return s;
 			}
 			s.flip.merged_at = pr.mergedAt || iso(now);
@@ -1934,6 +1934,14 @@ async function selfTest() {
 		fw = flipWorld({ closed: true });
 		s = await driveFlip(fw);
 		line("rollout AC-5 a flip PR closed without merge → ESCALATE naming it", s.outcome === "ESCALATE" && /flip PR https:\/\/github\.com\/o\/config\/pull\/7 closed without merge/.test(s.reason), s);
+		fw = flipWorld({ mergeAfter: Infinity });
+		const slowMerge = { ...flipConfig, flags: { providers: [{ ...flipProvider, merge_timeout_minutes: 5 }] } };
+		s = null;
+		for (let i = 0; i < 30 && s?.phase !== "done"; i++) {
+			s = await tick(s, { contract: flipContract, config: slowMerge, sha: "m", mergedAt: "2026-11-11T09:59:00Z", io: fw.io });
+			await fw.io.sleep(60_000);
+		}
+		line("a flip PR not merged in time → ESCALATE saying it is still open and must be closed", s.outcome === "ESCALATE" && /pull\/7 not merged in 5 min/.test(s.reason) && /still open/.test(s.reason) && /close it/.test(s.reason), s);
 		fw = flipWorld({ regress: true });
 		s = await driveFlip(fw);
 		line("rollout AC-6 the flip regresses once live → open with false, ESCALATE naming the revert PR", s.outcome === "ESCALATE" && fw.opened.join() === "true,false" && /revert PR https:\/\/github\.com\/o\/config\/pull\/8 opened/.test(s.reason), s);
@@ -1959,7 +1967,7 @@ async function selfTest() {
 		const shaDetect = checkProviders({ flags: { providers: [{ ...flipProvider, detect: { attribute: "x", equals: "merge_sha" } }] } });
 		line("rollout: pr without open still stops the feature PR; open needs a detect that names the flip", /follow-up PR/.test(flipFollowUp(flipContract, noOpen) || "") && /open needs detect/.test(badDetect || "") && /merge_sha/.test(shaDetect || "") && checkProviders(flipConfig) === null, null);
 	}
-	const total = 83;
+	const total = 84;
 	console.log(failed ? `${failed}/${total} failed` : `${total}/${total} passed`);
 	process.exit(failed ? 1 : 0);
 }
