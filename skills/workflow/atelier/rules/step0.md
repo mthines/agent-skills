@@ -74,7 +74,8 @@ Run `/atelier` at the top level of a session, never inside a dispatched sub-agen
    Pass the PR URL, not a bare number: `state.mjs` takes owner/repo from the URL, and from cwd's `origin` only for a number.
    No atelier comment yet: first run `node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/state.mjs" --resume-step --pr <pr-url> --head <sha> --aw-out aw.txt`.
    `RESUME: companions`, `sentinel`, `early-gate`, or `record` → an earlier run built this PR and died in the [after-Build checklist](./stage-0-build.md#after-build-returns): resume Build at that step with the stored `aw.txt` (`record` is step 5), and never run `aw` again.
-   `RESUME: none` → record Build as `skipped` (reason `existing PR`), run [Intake](./intake.md) (criteria, then the contract gate; a resumed Build `hold` whose reason starts `intake:` re-runs it), then `--next`, so it returns `ready` and `aw` never runs on a PR that exists.
+   `RESUME: none` → record Build as `skipped` (reason `existing PR`) through `state.mjs`, which refuses it when `aw`'s `.agent/<branch>/plan.md` exists (then resume `aw` with `continue` per [`stage-0-build.md`](./stage-0-build.md)) and otherwise records it flagged user-supplied when the PR postdates the run journal.
+   Then run [Intake](./intake.md) (criteria, then the contract gate; a resumed Build `hold` whose reason starts `intake:` re-runs it), then `--next`, so it returns `ready` and `aw` never runs on a PR that exists.
    With a request: the stage is `build`.
 8. **Telemetry env (first run).** [§ Telemetry env (first run)](#telemetry-env-first-run) below, once per repo.
 

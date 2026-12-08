@@ -150,6 +150,8 @@ It is the only signal for the real shortcut: `aw` opened the PR and the agent re
 `startedAt` can then be the last fresh `/atelier "<request>"` run in that run dir, so a PR the user opened by hand afterwards reads as created after the start.
 Refusing it would block the honest case of a user bringing their own code to atelier, so the skip records, with the reason suffixed `(created after run start — user-supplied)`, `flag: "user-supplied"` on the entry, and a `**Flag:**` line on the sticky comment.
 A fresh request resets the journal (`resetJournal`), which clears `handedIn`.
+A session that died after `aw` opened the PR is indistinguishable from a hand-built PR by journal and timestamp alone, so `state.mjs` also looks for `aw`'s brief, `.agent/<branch>/plan.md`, in every worktree and refuses the skip when it finds one, sending the run back to `Skill("aw", "continue")`.
+With no brief left on disk the flag is the accepted residual.
 The skip stays visible rather than silent, and Ready's review, CI, and proof gates still run on the PR before the merge gate passes it.
 
 ## Typed holds and the go before a merge

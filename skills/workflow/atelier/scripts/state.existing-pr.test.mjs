@@ -3,9 +3,10 @@
 // (references/design.md § Existing PRs).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { USER_SUPPLIED_SUFFIX, parse, record, render } from "./state.mjs";
+import { join } from "node:path";
+import { USER_SUPPLIED_SUFFIX, findAwPlan, parse, record, render } from "./state.mjs";
 
-const skip = (provenance) => record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance });
+const skip = (provenance, awPlan = null) => record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance, awPlan });
 
 test("AC-1 HANDED_IN_AFTER_START records the skip, suffixes the reason, and renders a Flag: line", () => {
 	const s = skip("HANDED_IN_AFTER_START");
@@ -22,4 +23,16 @@ test("AC-2 BUILT_BY_THIS_RUN and CREATED_DURING_RUN refuse while HANDED_IN_AFTER
 	assert.throws(() => skip("BUILT_BY_THIS_RUN"), /this run's own journal shows it built this exact PR/);
 	assert.throws(() => skip("CREATED_DURING_RUN"), /this PR was created after this run started.*\/atelier <pr-url>/);
 	assert.equal(skip("HANDED_IN_AFTER_START").stages.build.decision, "skipped");
+});
+
+test("AC-3 HANDED_IN_AFTER_START with aw's brief on disk refuses toward aw continue; without one it records flagged", () => {
+	assert.throws(() => skip("HANDED_IN_AFTER_START", "/w/.agent/feat/plan.md"), /aw left a brief for this branch at \/w\/\.agent\/feat\/plan\.md.*Skill\("aw", "continue"\)/);
+	assert.equal(skip("HANDED_IN_AFTER_START").stages.build.flag, "user-supplied");
+});
+
+test("AC-4 findAwPlan finds .agent/<branch>/plan.md in a listed worktree and returns null otherwise", () => {
+	const plan = join("/b", ".agent", "feat", "plan.md");
+	assert.equal(findAwPlan("worktree /a\nHEAD x\n\nworktree /b\nHEAD y\n", "feat", (p) => p === plan), plan);
+	assert.equal(findAwPlan("worktree /a\n", "feat", () => false), null);
+	assert.equal(findAwPlan("worktree /a\n", null, () => true), null);
 });

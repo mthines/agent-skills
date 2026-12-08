@@ -268,7 +268,19 @@ export function isAwHandback(text, pr = null) {
 export const USER_SUPPLIED_SUFFIX = "(created after run start — user-supplied)";
 const USER_SUPPLIED_FLAG = "**Flag:** ⚠️ Build skipped on a PR created after this run's journal started and handed in via `/atelier <pr-url>` — user-supplied code; aw's sentinel and early gate did not run on it.";
 
-export function record(state, { stage, decision, head, reason = "", pr = null, ci = null, threads = null, proof = null, preflight = null, noCi = false, backfill = false, aw = null, provenance = null, kind = null, at = new Date().toISOString() }) {
+// aw's brief for a branch, in any listed worktree (cwd first): `.agent/<branch>/plan.md`. Pure — the
+// caller passes `git worktree list --porcelain` text and an exists check — so a test drives it offline.
+export function findAwPlan(porcelain, branch, exists = existsSync, cwd = null) {
+	if (!branch) return null;
+	const roots = [cwd, ...String(porcelain || "").split("\n").filter((l) => l.startsWith("worktree ")).map((l) => l.slice(9).trim())].filter(Boolean);
+	for (const root of roots) {
+		const plan = join(root, ".agent", branch, "plan.md");
+		if (exists(plan)) return plan;
+	}
+	return null;
+}
+
+export function record(state, { stage, decision, head, reason = "", pr = null, ci = null, threads = null, proof = null, preflight = null, noCi = false, backfill = false, aw = null, provenance = null, awPlan = null, kind = null, at = new Date().toISOString() }) {
 	if (!RECORDABLE.includes(stage)) throw new Error(`unknown stage ${stage} (want ${RECORDABLE.join("|")})`);
 	if (!DECISIONS.includes(decision)) throw new Error(`unknown decision ${decision} (want ${DECISIONS.join("|")})`);
 	// Every recorded pair has a pre-rendered card (card.mjs ENDINGS); any other would link a missing image.
@@ -280,8 +292,12 @@ export function record(state, { stage, decision, head, reason = "", pr = null, c
 	// record names. BUILT_BY_THIS_RUN and CREATED_DURING_RUN refuse: the PR did not predate this run and is
 	// not the one it was handed. HANDED_IN_AFTER_START (created after startedAt, but the PR preflight --pr
 	// recorded as handed in) records, flagged user-supplied (references/design.md § Existing PRs). UNKNOWN
-	// and NOT_THIS_RUN pass unflagged.
+	// and NOT_THIS_RUN pass unflagged. `awPlan` is aw's brief for the PR's branch, found on disk by main():
+	// on a PR created after the run started it means a session died inside Build, so either refuses.
 	const existingPrSkip = stage === "build" && decision === "skipped" && !backfill && /existing pr/i.test(reason);
+	if (existingPrSkip && awPlan && (provenance === "HANDED_IN_AFTER_START" || provenance === "CREATED_DURING_RUN")) {
+		throw new Error(`Build cannot be skipped as "existing PR": aw left a brief for this branch at ${awPlan}, so Build never finished. Resume it once with Skill("aw", "continue") in that worktree and record Build proceed from its hand-back (rules/stage-0-build.md § After Build returns step 1), never a skip.`);
+	}
 	if (existingPrSkip && provenance === "BUILT_BY_THIS_RUN") {
 		throw new Error(`Build cannot be skipped as "existing PR": this run's own journal shows it built this exact PR — that is a completed Build, not a pre-existing one. Record Build proceed from aw's own hand-back (--aw-file), never skipped.`);
 	}
@@ -695,6 +711,8 @@ function selfTest() {
 	// records, flagged user-supplied.
 	t("✗ Build skipped \"existing PR\" is refused when the PR was created during this run and not handed in", (() => { try { record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance: "CREATED_DURING_RUN" }); return false; } catch (e) { return /this PR was created after this run started/.test(e.message) && /\/atelier <pr-url>/.test(e.message); } })());
 	t("✗ Build skipped \"existing PR\" is refused when this run's journal says it built this exact PR", (() => { try { record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance: "BUILT_BY_THIS_RUN" }); return false; } catch (e) { return /this run's own journal shows it built this exact PR/.test(e.message); } })());
+	t("✗ Build skipped \"existing PR\" on HANDED_IN_AFTER_START with aw's brief on disk is refused toward aw continue", (() => { try { record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance: "HANDED_IN_AFTER_START", awPlan: "/w/.agent/feat/plan.md" }); return false; } catch (e) { return /aw left a brief for this branch at \/w\/\.agent\/feat\/plan\.md/.test(e.message) && /Skill\("aw", "continue"\)/.test(e.message); } })());
+	t("✓ findAwPlan finds .agent/<branch>/plan.md in a listed worktree and returns null otherwise", findAwPlan("worktree /a\nHEAD x\n\nworktree /b\n", "feat", (p) => p === join("/b", ".agent", "feat", "plan.md")) === join("/b", ".agent", "feat", "plan.md") && findAwPlan("worktree /a\n", "feat", () => false) === null && findAwPlan("worktree /a\n", null, () => true) === null);
 	t("✓ Build skipped \"existing PR\" on HANDED_IN_AFTER_START records, flagged user-supplied, with the reason suffix", (() => { const b = record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance: "HANDED_IN_AFTER_START" }).stages.build; return b.decision === "skipped" && b.flag === "user-supplied" && b.reason === `existing PR ${USER_SUPPLIED_SUFFIX}`; })());
 	t("✓ the user-supplied suffix is never doubled on a re-record", record(null, { stage: "build", decision: "skipped", head: "a1", reason: `existing PR ${USER_SUPPLIED_SUFFIX}`, provenance: "HANDED_IN_AFTER_START" }).stages.build.reason === `existing PR ${USER_SUPPLIED_SUFFIX}`);
 	t("✓ a flagged Build renders the Flag: line in the sticky comment, an unflagged one does not", render(record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance: "HANDED_IN_AFTER_START" })).includes(USER_SUPPLIED_FLAG) && !render(record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance: "NOT_THIS_RUN" })).includes("**Flag:**"));
@@ -1053,15 +1071,22 @@ async function main() {
 			// failure (no --pr, no network, not found) degrades to no createdAt signal; the journal's
 			// builtPrs check alone still applies.
 			let provenance = null;
+			let awPlan = null;
 			if (a.stage === "build" && a.decision === "skipped" && !a.backfill && /existing pr/i.test(a.reason === true ? "" : a.reason || "")) {
 				const journal = readJournal(journalPath());
 				let createdAt = null;
+				let headRefName = null;
 				try {
-					if (a.pr) createdAt = JSON.parse(execFileSync("gh", ["pr", "view", String(a.pr), "--json", "createdAt"], { encoding: "utf8" })).createdAt;
+					if (a.pr) ({ createdAt, headRefName } = JSON.parse(execFileSync("gh", ["pr", "view", String(a.pr), "--json", "createdAt,headRefName"], { encoding: "utf8" })));
 				} catch {} // gh unavailable or the PR is gone — provenance falls back to the journal alone
 				provenance = journalProvenance(journal, { pr: a.pr, prCreatedAt: createdAt });
+				let porcelain = "";
+				try {
+					if (headRefName) porcelain = execFileSync("git", ["worktree", "list", "--porcelain"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+				} catch {} // not a git checkout — cwd alone is searched
+				awPlan = findAwPlan(porcelain, headRefName, existsSync, process.cwd());
 			}
-			const s = record(parse(readBody(a)), { stage: a.stage, decision: a.decision, head: a.head, reason: a.reason === true ? "" : a.reason || "", pr: a.pr, ci, threads, proof, preflight: typeof a.preflight === "string" ? a.preflight : null, noCi: !!a["no-ci"], backfill: !!a.backfill, aw, provenance, kind: typeof a.kind === "string" ? a.kind : null });
+			const s = record(parse(readBody(a)), { stage: a.stage, decision: a.decision, head: a.head, reason: a.reason === true ? "" : a.reason || "", pr: a.pr, ci, threads, proof, preflight: typeof a.preflight === "string" ? a.preflight : null, noCi: !!a["no-ci"], backfill: !!a.backfill, aw, provenance, awPlan, kind: typeof a.kind === "string" ? a.kind : null });
 			// Build proceed through aw is the one honest way a PR enters this run's journal: from here on,
 			// a later skip/existing-PR record for this same PR (a different session, a confused resume) is
 			// refused above instead of silently accepted.
