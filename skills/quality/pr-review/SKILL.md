@@ -248,7 +248,7 @@ This skill adds a terminal summary and nothing else — never a second GitHub wr
 
 Verdict: <PASS | WARN | FAIL>
 Run mode: <full | incremental | incremental-quick | zero-delta> · <deep | standard | quick> · <checkout | tarball | diff-only>
-Findings: <N inline (<K> blocking)>, <D deferred (low-confidence, advisory)>
+Findings: <N inline (<K> blocking)>, <D less certain (unconfirmed, advisory — in the report only)>
 Gates: <one line naming any non-passing gate, or "all passing">
 
 <one line per blocking finding: path:line — the ask>

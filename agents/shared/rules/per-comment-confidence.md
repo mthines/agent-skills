@@ -116,7 +116,7 @@ For each finding that survives `finding-grounding.md` (2.6) and `verification-re
 
 A finding scoring just under the bar is not noise; it is a real observation the scorer is not yet confident enough to inline. Dropping it silently is how a genuine weakness disappears from one review and reappears "new" in the next — the single most common cause of a reviewer that "keeps finding more stuff it could have caught the first time".
 
-So a near-miss `issue` or `suggestion` is **deferred to an advisory surface, not dropped**. Define the defer floor:
+So a near-miss `issue` or `suggestion` is **never dropped**: one the verifier confirmed **clears and posts inline**, and one it did not confirm is **deferred to an advisory surface**. Define the defer floor:
 
 ```python
 def defer_floor(threshold: int) -> int:
@@ -132,12 +132,13 @@ For a finding that survived `finding-grounding.md` (2.6) and `verification-recei
 | Final score | `issue` / `suggestion` | `question` / `nitpick` |
 | --- | --- | --- |
 | `>= threshold` | **clears** — eligible to post inline (2.8 → 2.9 → 2.9b) | **clears** |
-| `defer_floor <= Final < threshold` | **defer** to the review body's `Low-confidence findings` advisory section — never inline, never dropped | **drop** (a low-confidence nitpick/question is genuinely not worth surfacing) |
+| `defer_floor <= Final < threshold`, verdict `confirmed` | **clears** — posts inline like any other finding, sorted after the above-bar ones so any cap overflow falls to it first | **drop** |
+| `defer_floor <= Final < threshold`, any other verdict | **defer** to the review body's `Low-confidence findings` advisory section — never inline, never dropped | **drop** (a low-confidence nitpick/question is genuinely not worth surfacing) |
 | `Final < defer_floor` | **drop** | **drop** |
 
-Only `issue` and `suggestion` are deferred — they are the finding types whose loss actually costs the author. A sub-threshold `question` or `nitpick` is still dropped, because a hedged nitpick surfaced anywhere is noise.
+A `confirmed` verdict means the verifier re-derived the claim from the code and found it true; the score then only measures how sure the reviewer is about its impact, so a hard cliff at the bar must not hide a checked claim in a table. Only `issue` and `suggestion` clear or defer in the band — they are the finding types whose loss actually costs the author. A sub-threshold `question` or `nitpick` is still dropped, because a hedged nitpick surfaced anywhere is noise.
 
-**Advisory findings are a distinct class, not "cleared".** They:
+**Advisory findings (near-miss and not confirmed) are a distinct class, not "cleared".** They:
 
 - never post inline and never consume an inline slot;
 - bypass `comment-shape.md` (2.8), `conventional-comments.md` (2.9), and placement (2.9b) — they render only in the body's `Low-confidence findings` `<details>` section;
@@ -194,7 +195,7 @@ review pass
   → emit / post
 ```
 
-Each step is a hard gate. A finding that fails any of them is dropped, with the drop logged in the terminal Quality Gate summary — with one exception: at 2.7 a near-miss `issue` or `suggestion` (score in `[defer_floor, threshold)`) is deferred to the `Low-confidence findings` advisory section rather than dropped (see § Drop vs. defer).
+Each step is a hard gate. A finding that fails any of them is dropped, with the drop logged in the terminal Quality Gate summary — with one exception: at 2.7 a near-miss `issue` or `suggestion` (score in `[defer_floor, threshold)`) is cleared when the verifier confirmed it, and otherwise deferred to the `Low-confidence findings` advisory section rather than dropped (see § Drop vs. defer).
 
 ## Logging
 

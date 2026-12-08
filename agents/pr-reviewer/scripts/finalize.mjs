@@ -992,7 +992,7 @@ export function finalizeReview({ context, judgments, profile = "balanced", flatO
     // full rationale, including the empirical proof this is a no-op on well-formed input).
     const c = { ...c0, final: recomputeFinal(c0) };
     const threshold = resolveThreshold({ profile, severityTier: c.severity || "medium", flatOverride, severityThresholds });
-    const decision = dispose({ final: c.final, threshold, prefix: c.prefix, agreementPromoted: c.agreement_promoted });
+    const decision = dispose({ final: c.final, threshold, prefix: c.prefix, agreementPromoted: c.agreement_promoted, verdict: c.verdict });
     if (decision === "clear") cleared.push({ ...c, _threshold: threshold });
     else if (decision === "defer") advisoryDeferred.push({ ...c, _threshold: threshold, _defer_floor: deferFloor(threshold) });
     else confidenceDropped.push({ ...c, _threshold: threshold });
@@ -2288,9 +2288,11 @@ async function selfTest() {
 
   // AC-10 case: defer band edges (t-15, the 50 floor, t).
   {
-    const judgments = { candidates: [mkCandidate({ final: 65, prefix: "issue" })], gates: { gate1: { status: "PASS", details: "" }, gate4: { precandidate_dispositions: [], ai_stub_findings: [] }, gate5: { status: "PASS", details: "" } }, threads: [], memory: { relevance_rules: [], lessons_used: [] }, summary: "" };
+    const judgments = { candidates: [mkCandidate({ final: 65, prefix: "issue", verdict: "plausible" })], gates: { gate1: { status: "PASS", details: "" }, gate4: { precandidate_dispositions: [], ai_stub_findings: [] }, gate5: { status: "PASS", details: "" } }, threads: [], memory: { relevance_rules: [], lessons_used: [] }, summary: "" };
     const r = finalizeReview({ context: baseContext, judgments });
     check("defer band lower edge (final == threshold-15) is deferred, not dropped or cleared", r.advisoryDeferred.length === 1 && r.inline.length === 0);
+    const confirmed = finalizeReview({ context: baseContext, judgments: { ...judgments, candidates: [mkCandidate({ final: 65, prefix: "issue", verdict: "confirmed" })] } });
+    check("the same near-miss candidate, CONFIRMED by the verifier, posts inline instead of deferring", confirmed.inline.length === 1 && confirmed.advisoryDeferred.length === 0, `inline=${confirmed.inline.length} advisory=${confirmed.advisoryDeferred.length}`);
   }
 
   // AC-10 case: praise, question, and nitpick drops.
@@ -2381,7 +2383,7 @@ async function selfTest() {
   // selects the bar. One medium finding at 72 sits between assertive's 70 and balanced's 80.
   {
     const judgments = {
-      candidates: [mkCandidate({ final: 72 })],
+      candidates: [mkCandidate({ final: 72, verdict: "plausible" })],
       gates: { gate1: { status: "PASS", details: "" }, gate4: { precandidate_dispositions: [], ai_stub_findings: [] }, gate5: { status: "PASS", details: "" } },
       threads: [], memory: { relevance_rules: [], lessons_used: [] }, summary: "",
     };

@@ -95,13 +95,18 @@ export function deferFloor(threshold) {
 }
 
 /**
- * @param {{ final: number, threshold: number, prefix: string, agreementPromoted?: boolean }} args
+ * A claim-prefix finding the verifier CONFIRMED clears down to the defer floor: the near-miss band
+ * defers only findings the verifier did not confirm (`plausible`, or never verified). A confirmed
+ * finding's score says how sure the reviewer is of its impact, not whether the claim is true, so
+ * the bar's cliff must not hide a checked claim in the report table.
+ * @param {{ final: number, threshold: number, prefix: string, agreementPromoted?: boolean, verdict?: string }} args
  * @returns {"clear"|"defer"|"drop"}
  */
-export function dispose({ final, threshold, prefix, agreementPromoted = false }) {
+export function dispose({ final, threshold, prefix, agreementPromoted = false, verdict }) {
   const effectiveThreshold = agreementPromoted ? Math.min(threshold, AGREEMENT_PROMOTED_CAP) : threshold;
   if (final >= effectiveThreshold) return "clear";
   const isClaim = CLAIM_PREFIXES.has(prefix);
+  if (isClaim && verdict === "confirmed" && final >= deferFloor(effectiveThreshold)) return "clear";
   if (isClaim && final >= deferFloor(effectiveThreshold)) return "defer";
   return "drop";
 }
@@ -171,6 +176,11 @@ async function selfTest() {
   check("a near-miss nitpick: is dropped, never deferred", dispose({ final: 70, threshold: 80, prefix: "nitpick" }) === "drop");
   check("a high-scoring praise: still clears", dispose({ final: 95, threshold: 80, prefix: "praise" }) === "clear");
   check("a near-miss issue: (not praise/question/nitpick) defers instead of dropping", dispose({ final: 70, threshold: 80, prefix: "issue" }) === "defer");
+  check("a near-miss CONFIRMED issue clears instead of deferring", dispose({ final: 70, threshold: 80, prefix: "issue", verdict: "confirmed" }) === "clear");
+  check("a near-miss CONFIRMED suggestion at the low-tier bar clears (77.5 of 85, floor 70)", dispose({ final: 77.5, threshold: 85, prefix: "suggestion", verdict: "confirmed" }) === "clear");
+  check("a near-miss PLAUSIBLE issue still defers", dispose({ final: 70, threshold: 80, prefix: "issue", verdict: "plausible" }) === "defer");
+  check("a CONFIRMED finding under the defer floor still drops", dispose({ final: 64, threshold: 80, prefix: "issue", verdict: "confirmed" }) === "drop");
+  check("a near-miss CONFIRMED question is still dropped (non-claim prefix)", dispose({ final: 70, threshold: 80, prefix: "question", verdict: "confirmed" }) === "drop");
 
   // Agreement promotion: effective bar min(threshold, 70).
   check("agreement-promoted finding at 72 with base threshold 90 clears (min(90,70)=70)", dispose({ final: 72, threshold: 90, prefix: "issue", agreementPromoted: true }) === "clear");
