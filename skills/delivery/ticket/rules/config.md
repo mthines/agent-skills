@@ -10,8 +10,10 @@ tags:
 
 `.agents/aw/tracker.yml` is committed and holds no secrets.
 `~/.agents/aw/config.yml` → `repos.<owner/repo>.tracker` is merged over it, key by key, for values only you use.
+Schema: [`tracker.schema.json`](../tracker.schema.json) — every key, its type and its default. Example: [`tracker.example.yml`](../tracker.example.yml).
 
 ```yaml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mthines/agent-skills/main/skills/delivery/ticket/tracker.schema.json
 # .agents/aw/tracker.yml — the ticket skill. Committed; no secrets.
 version: 1
 provider: linear                 # linear | github | none

@@ -1,0 +1,16 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mthines/agent-skills/main/skills/delivery/ticket/tracker.schema.json
+# .agents/aw/tracker.yml — the ticket skill. Committed; no secrets.
+# An example for a repo whose tickets live in Linear. Keep only the keys that differ from the defaults.
+version: 1
+provider: linear                 # linear | github | none — default none
+require: ask                     # always | ask | never — default ask
+linear:
+  team: AI                       # required for linear: the team key
+  project: Agents                # optional: search and create stay in this project
+  labels: [agent]
+states:                          # pipeline stage → tracker state; `none` = leave it
+  build: In Progress
+  ready: In Review
+  merge: Done
+skills:
+  create: project-management:linear-planning   # optional: a skill that creates the ticket instead of the default call

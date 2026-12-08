@@ -7,6 +7,7 @@ tags: [deployment-verify, config, release-yml, deploy-detection, flags]
 # Config
 
 Repo values live in `.agents/aw/release.yml`, beside the rest of the `aw` suite config; template: [`templates/release.yml`](../templates/release.yml).
+Schema: [`release.schema.json`](../release.schema.json) — every key, its type and its default.
 Resolve it like every suite file: the committed file, then `~/.agents/aw/config.yml` → `repos.<owner>/<name>.release` deep-merged over it.
 The telemetry MCP server comes from `.agents/aw/telemetry.yml` (`mcp_server`, else the one connected server exposing `sql`).
 
@@ -175,7 +176,7 @@ promotion: { min_agree_streak: 5, min_review_seconds: 120, risk_classes: [ui], m
 
 `/deployment-verify setup` writes `release.yml` once; a re-run fills a missing `pipeline:` block (step 6) and validates the rest (step 8):
 
-1. Copy the template when the file is absent.
+1. Copy the template when the file is absent, keeping its first line, the `# yaml-language-server: $schema=…/release.schema.json` header; a re-run adds that header when the file lacks it.
 2. Detect flag systems: OpenFeature (`@openfeature/`, `open-feature/go-sdk`), the Vercel Flags SDK (`flags/next`, `@vercel/flags`), PostHog (`posthog-node`, `posthog-js`), LaunchDarkly, Unleash, a repo-local registry. Write one provider per system and ask for its `set` command; never invent one.
    A repo-local registry with no command that changes it at runtime → offer `rollout: pr` first (Recommended), with `flip` set to the registry file; then "I have a `set` command"; then `providers: []`.
    No flag system found → write `providers: []` and say so: a human flips flags, and `atelier` reads it as decided, not missing.
@@ -187,7 +188,7 @@ promotion: { min_agree_streak: 5, min_review_seconds: 120, risk_classes: [ui], m
    A job that runs on every merge (the tests, a build) goes in `required_jobs`; leave out a job gated on `needs.<x>.outputs…` or a release condition (`release_created`, a tag check), since it skips when nothing is due and would read red on every merge that releases nothing.
    Several candidates: pick the one whose every-merge jobs build or test (`CI` running `pnpm build` and `pnpm test`), not one whose only every-merge job is a release bot (`release-please`); ask only when two build or test. None that builds: write no `pipeline:` and say so.
 7. Offer probes when the repo serves an HTTP API or publishes a package whose runs emit telemetry.
-   An HTTP API: `tick.mjs --draft-probes --pr <n>` prints a draft; show it, never write it unreviewed, and ask for the probe identity's env var name ([`probes.md`](./probes.md#auth--a-bearer-identity)).
+   An HTTP API: `tick.mjs --draft-probes --pr <n>` prints a draft that starts with the `probes.schema.json` header line; show it, never write it unreviewed, keep that header as the committed file's first line, and ask for the probe identity's env var name ([`probes.md`](./probes.md#auth--a-bearer-identity)).
    A published package (a CLI on npm): offer a `command` probe with a control arm instead of a `deployment-verify:none` opt-out ([`probes.md` § Published packages](./probes.md#published-packages--a-cli-or-library-with-no-server)): an `environments.<name>` entry for it (its `url` is required but unused), `detect` with the release tag's `tag_prefix`, and a pipeline job that confirms the registry serves the published version.
    A UI repo with an `aw-verify` PR that already compiled `.agents/aw/scripts/smoke/*.spec.mjs` (its `rules/smoke-compile.md` Step 5 draft): offer that draft instead of writing a new one, and ask for the `environments.production.auth.identities.<role>` fields a `storage-state` identity needs ([`probes.md` § Identity — a browser session](./probes.md#identity--a-browser-session)) — `storage_state`, `authed_check`, `refresh.command`, and `scope` (required: the test org this identity is confined to).
    Run one window with `probe.mjs --run <probe> --env <env>` and show its per-route numbers before the user commits it: a probe never seen to pass is not set up.

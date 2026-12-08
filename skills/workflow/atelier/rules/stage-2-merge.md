@@ -30,6 +30,7 @@ human:                                    # conditions under which a person acts
 ```
 
 With no `atelier.yml`, `approval-wait.mjs` reads the legacy `.agents/aw/merge.yml` (`approval:`, `autonomy:`, `manual_merge_paths:`) instead; `/atelier setup` moves those keys into `atelier.yml`, `manual_merge_paths` as an `approve` human rule.
+Schema: [`merge.schema.json`](../merge.schema.json) — every key, its type and its default.
 Pass the merge gate's printed JSON as `--gate-file gate.json` so a human rule that reads `door`, `user_visible` or `flagged` reads the gate's own answer.
 
 A legacy `manual_merge_paths` is checked first, before any review or approval: a PR whose changed files match (`**` crosses folders, `*` and `?` stay in one; a pattern with no `/` matches at any depth; a trailing `/` is a folder) ends `APPROVAL_WAIT: manual`, even with the review decision `APPROVED`, so a person merges it.

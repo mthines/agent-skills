@@ -1,0 +1,21 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/improve/improve.schema.json
+# .agents/aw/improve.yml — the improve skill. Committed; no secrets.
+# An example for an HTTP gateway plus an MCP server, with earned autonomy turned on.
+version: 1
+services: [api-gateway, mcp-server]
+routes: ["GET /orders*", "tools/call *"]        # span names that count as routes besides HTTP-method names
+exclude_routes: ["tools/call slow_by_design_*"]  # span names never proposed
+stats: [avg_ms, error_rate]
+window_hours: 24
+after_window_hours: 24
+ingest_wait_seconds: 120
+max_open: 20
+max_wait_days: 14
+min_n: 30
+min_effect_pct: 10
+atelier_hook: true                # Atelier's Deliver step runs /improve verify
+autonomy:                         # remove the block to make every hypothesis HUMAN
+  min_composite: 20
+  floors: { evidence: 3, risk: 3 }
+  min_streak: 5
+  min_review_seconds: 60

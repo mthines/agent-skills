@@ -1,0 +1,402 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/mthines/agent-skills/main/skills/testing/deployment-verify/probes.schema.json",
+  "title": "deployment-verify probes (.agents/aw/probes.yml)",
+  "description": "Synthetic probes for a no-flag deploy: the same tagged requests are sent before and after the deploy (or to the previous and the new release in one window), and each route is judged on its own (rules/probes.md). tick.mjs uses a probe only when the PR contract has no flag and a probe's covers names one of the contract's root_spans; otherwise real traffic is measured. scripts/probe.mjs reads and validates it; `node scripts/probe.mjs --check [--env <env>]` names every problem by its path, and also checks that each identity exists in environments.yml. It holds request shapes only: base URLs and identities come from .agents/aw/environments.yml (environments.<env>.url, mcp_url, auth.identities.<role>, auth.bypass_header). The file is committed and must hold no secret: a string that looks like a token or a bearer value fails validation. Nobody writes it automatically: `tick.mjs --draft-probes --pr <n>` (deployment-verify setup) and aw-verify's smoke-compile print a draft that a human reviews and commits. There is no personal overlay for this file. It is parsed with yaml-lite, a YAML subset: block and flow maps and lists, quoted strings, numbers, booleans, null and comments. Anchors, tags and multi-line strings fail with the line number.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "probes"
+  ],
+  "properties": {
+    "version": {
+      "description": "Format version of this file. Must be 1; probe.mjs refuses any other value.",
+      "const": 1
+    },
+    "defaults": {
+      "description": "Settings shared by every probe. A missing key takes its built-in default.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "identity": {
+          "description": "The identity every probe sends as, unless a probe sets its own identity: a role under environments.yml → environments.<env>.auth.identities. Its strategy must be bearer (a token sent as a header) or storage-state (a browser session for a smoke command). Missing: requests are sent with no identity.",
+          "type": "string",
+          "minLength": 1,
+          "examples": [
+            "probe"
+          ]
+        },
+        "tag": {
+          "description": "How probe traffic is marked, so its spans can be found.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "header": {
+              "description": "Headers sent on every http and mcp request. A command request gets only the first entry, as AW_PROBE_TAG_HEADER_NAME and AW_PROBE_TAG_HEADER_VALUE, so name exactly one pair when a probe has a smoke request.",
+              "type": "object",
+              "default": {},
+              "propertyNames": {
+                "description": "The header name."
+              },
+              "additionalProperties": {
+                "description": "The header value.",
+                "type": [
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              },
+              "examples": [
+                {
+                  "X-Deployment-Verify": "probe"
+                }
+              ]
+            },
+            "span_filter": {
+              "description": "Attributes (resource or span) that find the probe's own spans. With it and a detect.attribute in release.yml, tick.mjs counts which version answered the after window; tagged spans from an old version mean the deploy is still rolling out, and the window is probed again. Missing: the report says served by not confirmed.",
+              "type": "object",
+              "propertyNames": {
+                "description": "An attribute key."
+              },
+              "additionalProperties": {
+                "description": "The attribute value to match.",
+                "type": [
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              },
+              "examples": [
+                {
+                  "deployment.environment.name": "test"
+                }
+              ]
+            }
+          }
+        },
+        "warmup": {
+          "$ref": "#/$defs/warmup"
+        },
+        "budget": {
+          "description": "Pacing limits.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "max_rpm": {
+              "description": "The most requests per minute. Requests are spaced 60000 / max_rpm milliseconds apart. Keep the total under the service's own rate limit for the probe account.",
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "default": 60
+            }
+          }
+        },
+        "rounds": {
+          "description": "Measured passes over each probe's requests. A route's n is rounds × the requests on that route. Make it at least release.yml thresholds.min_test_requests, or the window ends INCONCLUSIVE.",
+          "type": "integer",
+          "minimum": 1,
+          "default": 20
+        },
+        "history": {
+          "description": "issue: keep each passing after-window, per environment and version, as a comment on the repo's `deployment-verify baselines` GitHub issue, so a run that starts after the deploy has a before side. Missing: no history.",
+          "enum": [
+            "issue"
+          ]
+        },
+        "mcp_path": {
+          "description": "A path appended to the environment's url to reach the MCP endpoint, used when environments.yml gives the environment no mcp_url.",
+          "type": "string",
+          "default": "",
+          "examples": [
+            "/functions/v1/mcp"
+          ]
+        },
+        "timeout_ms": {
+          "description": "How long an http or mcp request may take, in milliseconds. A refused, reset or timed-out request counts as an error sample.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 15000
+        }
+      }
+    },
+    "probes": {
+      "description": "The probes, by name. At least one. Every probe whose covers names a root span of the PR contract runs; their samples are pooled per route.",
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "description": "The probe name, used by `probe.mjs --run <name>`.",
+        "minLength": 1
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/probe"
+      }
+    }
+  },
+  "$defs": {
+    "warmup": {
+      "description": "Passes sent first and thrown away, so cold instances do not count. On a probe, it replaces defaults.warmup and is merged over the built-in default { requests: 3, discard: true }.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "requests": {
+          "description": "How many warm-up passes over the probe's requests.",
+          "type": "integer",
+          "minimum": 0,
+          "default": 3
+        },
+        "discard": {
+          "description": "false skips the warm-up entirely. true (the default) sends it and throws the results away.",
+          "type": "boolean",
+          "default": true
+        }
+      }
+    },
+    "probe": {
+      "description": "One probe: the root spans it exercises and the requests it sends.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "covers",
+        "requests"
+      ],
+      "properties": {
+        "covers": {
+          "description": "The contract root_spans this probe exercises. A probe runs only when one of these is in the PR contract's root_spans.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "description": "A root span name, exactly as in the contract.",
+            "type": "string",
+            "minLength": 1
+          },
+          "examples": [
+            [
+              "GET /memories",
+              "lorekit.mcp"
+            ]
+          ]
+        },
+        "identity": {
+          "description": "The identity this probe's requests send as, overriding defaults.identity: a role under environments.yml → environments.<env>.auth.identities.",
+          "type": "string",
+          "minLength": 1,
+          "examples": [
+            "smoke"
+          ]
+        },
+        "rounds": {
+          "description": "Measured passes for this probe only, overriding defaults.rounds. 1 is normal for a smoke probe.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "warmup": {
+          "$ref": "#/$defs/warmup"
+        },
+        "fixtures": {
+          "description": "Test data the requests use.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "setup": {
+              "description": "A shell command run before each window. It must be idempotent, and print a JSON object (or nothing); each key fills {fixture.<key>} in the requests. There is no teardown, so every version reads the same data.",
+              "type": "string",
+              "examples": [
+                "node scripts/probe-fixtures.mjs"
+              ]
+            }
+          }
+        },
+        "requests": {
+          "description": "The requests one pass sends, in order. At least one. At most one request per probe may set smoke: true.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/request"
+          }
+        }
+      }
+    },
+    "request": {
+      "description": "One request. It has exactly one kind: http, mcp or command. Any string may contain {fixture.<key>}.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "route"
+      ],
+      "properties": {
+        "name": {
+          "description": "A name for the request, used in error messages.",
+          "type": "string",
+          "minLength": 1,
+          "examples": [
+            "list"
+          ]
+        },
+        "route": {
+          "description": "The http.route its span reports. Routes are compared one by one, never pooled. A route that ends in @baseline is the control arm of the route without the suffix: the previous release, sent in the same window (always a command request).",
+          "type": "string",
+          "minLength": 1,
+          "examples": [
+            "/memories",
+            "lorekit.cli.show@baseline"
+          ]
+        },
+        "http": {
+          "description": "An HTTP request to the environment's url (from environments.yml) plus path.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "path"
+          ],
+          "properties": {
+            "method": {
+              "description": "The HTTP method.",
+              "type": "string",
+              "default": "GET",
+              "examples": [
+                "POST"
+              ]
+            },
+            "path": {
+              "description": "The path, appended to the environment's url.",
+              "type": "string",
+              "minLength": 1,
+              "examples": [
+                "/functions/v1/memories?scope=project::probe"
+              ]
+            },
+            "headers": {
+              "description": "Extra headers. The tag headers and the identity header are added on top. Never put a credential here.",
+              "type": "object",
+              "propertyNames": {
+                "description": "The header name."
+              },
+              "additionalProperties": {
+                "description": "The header value.",
+                "type": "string"
+              }
+            },
+            "body": {
+              "description": "The request body. A string is sent as is; any other value is sent as JSON. With a body, Content-Type is application/json."
+            }
+          }
+        },
+        "mcp": {
+          "description": "A JSON-RPC tools/call POST to the environment's mcp_url (or url plus defaults.mcp_path).",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "tool"
+          ],
+          "properties": {
+            "tool": {
+              "description": "The MCP tool name.",
+              "type": "string",
+              "minLength": 1,
+              "examples": [
+                "memory.read"
+              ]
+            },
+            "args": {
+              "description": "The tool arguments.",
+              "type": "object",
+              "default": {}
+            }
+          }
+        },
+        "command": {
+          "description": "A shell command. Exit 0 is ok, unless smoke is true. It gets AW_PROBE_BASE_URL, the first tag header, and for a storage-state identity AW_PROBE_STORAGE_STATE, AW_PROBE_AUTHED_CHECK and AW_PROBE_REFRESH_COMMAND as environment variables.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "run"
+          ],
+          "properties": {
+            "run": {
+              "description": "The shell command to run.",
+              "type": "string",
+              "minLength": 1,
+              "examples": [
+                "node .agents/aw/scripts/smoke/open-dashboard.spec.mjs"
+              ]
+            }
+          }
+        },
+        "expect": {
+          "description": "What counts as success. A miss is an error sample. Not read for command requests.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "status": {
+              "description": "http: the exact status code expected. Missing: any 2xx.",
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 599,
+              "examples": [
+                200
+              ]
+            },
+            "json": {
+              "description": "http: a $.a.b path that must exist in the JSON response.",
+              "type": "string",
+              "pattern": "^\\$",
+              "examples": [
+                "$.items"
+              ]
+            },
+            "isError": {
+              "description": "mcp: the expected value of result.isError.",
+              "type": "boolean",
+              "default": false
+            }
+          }
+        },
+        "smoke": {
+          "description": "true marks a command request as a smoke probe: a compiled browser replay judged by its exit code (0 ok, 2 stale locator, 3 signed out, anything else a failure) instead of exit 0 is ok. Only a command request can be one, and at most one per probe.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "http"
+          ]
+        },
+        {
+          "required": [
+            "mcp"
+          ]
+        },
+        {
+          "required": [
+            "command"
+          ]
+        }
+      ],
+      "anyOf": [
+        {
+          "not": {
+            "required": [
+              "smoke"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "smoke": {
+              "description": "smoke: false is allowed on any request kind.",
+              "const": false
+            }
+          }
+        },
+        {
+          "required": [
+            "command"
+          ]
+        }
+      ]
+    }
+  }
+}

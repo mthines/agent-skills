@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/preflight.schema.json
+# .agents/aw/preflight.yml — LEGACY: read only when .agents/aw/atelier.yml does not exist.
+# A new repo writes preflight.accept in atelier.yml instead; `/atelier setup` moves this file's accept there.
+# Committed, no secrets; written by a person, never by a run.
+version: 1
+accept:                              # gap name (as preflight prints it): one-line reason
+  flag-provider: "no flag system; a person flips flags by hand"
+  ci: "a Homebrew tap: no workflow runs on PRs"

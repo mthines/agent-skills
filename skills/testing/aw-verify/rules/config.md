@@ -21,18 +21,21 @@ It is committed, so a teammate who clones the repo runs `/aw-verify` with no set
 
 ## Files
 
-| Path | Committed | Read by | Holds |
-| --- | --- | --- | --- |
-| `.agents/aw/environments.yml` | yes | every skill in the suite | Per environment (`local`, `preview`): URL, stack, login, fixtures |
-| `.agents/aw/ui.yml` | yes | `ui-verify`, `aw-tester` | What counts as a UI change, driver, screenshots, recording, the adversarial pass |
-| `.agents/aw/telemetry.yml` | yes | `telemetry-verify` | Backend, dataset and service per environment, web SDK events, thresholds |
-| `.agents/aw/notes.md` | yes | every skill in the suite | Repo facts: login quirks, test commands, commit format, which telemetry server is right |
-| `.agents/aw/ux.md` | yes | `ux` (via `aw`'s quality pass) | The house UX rubric: `when <situation>, we <do X>, not <Y>` lines; format in the `ux` skill's `rules/house-rubric.md` |
-| `.agents/aw/release.yml` | yes | `deployment-verify` | Deploy detection, flag providers, rollback commands, rollout steps, thresholds per environment, and the `pipeline:` block `atelier`'s Deliver stage reads |
-| `.agents/aw/scripts/` | yes | `environments.yml` commands | Runnable helpers: `auth/login-headful.mjs`, `auth/login-credentials.mjs`, `auth/sso-click.mjs`, `auth/refresh-preview.mjs`, `flags/` set-and-restore scripts, seed scripts. No secrets |
-| `.agents/aw/.env.test-user` | never (gitignored) | `login-hook.mjs` only, never an agent | `TESTING_USERNAME`, `TESTING_PASSWORD` for the fixture test user ([`auth.md § The login hook`](./auth.md#the-login-hook-autonomous-sign-in)) |
-| `.agents/aw/.env` | never (gitignored) | the telemetry exporters (pr-reviewer, atelier, deployment-verify) | `PR_REVIEWER_OTLP_ENDPOINT` and `_HEADERS` (also `ATELIER_OTLP_*`, `OTEL_EXPORTER_OTLP_*`, `*_TELEMETRY`): where this checkout's traces go; a process env variable wins; `AW_ENV_FILE=off` disables it |
-| `~/.agents/aw/config.yml` | never | every skill in the suite | Your policies, and your per-repo overrides under `repos.<owner>/<name>` |
+| Path | Committed | Read by | Holds | Schema |
+| --- | --- | --- | --- | --- |
+| `.agents/aw/environments.yml` | yes | every skill in the suite | Per environment (`local`, `preview`): URL, stack, login, fixtures | [`environments.schema.json`](../environments.schema.json) |
+| `.agents/aw/ui.yml` | yes | `ui-verify`, `aw-tester` | What counts as a UI change, driver, screenshots, recording, the adversarial pass | [`ui.schema.json`](../ui.schema.json) |
+| `.agents/aw/telemetry.yml` | yes | `telemetry-verify` | Backend, dataset and service per environment, web SDK events, thresholds | [`telemetry.schema.json`](../telemetry.schema.json) |
+| `.agents/aw/notes.md` | yes | every skill in the suite | Repo facts: login quirks, test commands, commit format, which telemetry server is right | — |
+| `.agents/aw/ux.md` | yes | `ux` (via `aw`'s quality pass) | The house UX rubric: `when <situation>, we <do X>, not <Y>` lines; format in the `ux` skill's `rules/house-rubric.md` | — |
+| `.agents/aw/release.yml` | yes | `deployment-verify` | Deploy detection, flag providers, rollback commands, rollout steps, thresholds per environment, and the `pipeline:` block `atelier`'s Deliver stage reads | `deployment-verify/release.schema.json` |
+| `.agents/aw/atelier.yml` | yes | `atelier` | How far `atelier` ships without a person: added checks and human rules | `atelier/atelier.schema.json` |
+| `.agents/aw/scripts/` | yes | `environments.yml` commands | Runnable helpers: `auth/login-headful.mjs`, `auth/login-credentials.mjs`, `auth/sso-click.mjs`, `auth/refresh-preview.mjs`, `flags/` set-and-restore scripts, seed scripts. No secrets | — |
+| `.agents/aw/.env.test-user` | never (gitignored) | `login-hook.mjs` only, never an agent | `TESTING_USERNAME`, `TESTING_PASSWORD` for the fixture test user ([`auth.md § The login hook`](./auth.md#the-login-hook-autonomous-sign-in)) | — |
+| `.agents/aw/.env` | never (gitignored) | the telemetry exporters (pr-reviewer, atelier, deployment-verify) | `PR_REVIEWER_OTLP_ENDPOINT` and `_HEADERS` (also `ATELIER_OTLP_*`, `OTEL_EXPORTER_OTLP_*`, `*_TELEMETRY`): where this checkout's traces go; a process env variable wins; `AW_ENV_FILE=off` disables it | — |
+| `~/.agents/aw/config.yml` | never | every skill in the suite | Your policies, and your per-repo overrides under `repos.<owner>/<name>` | [`config.schema.json`](../config.schema.json) |
+
+Every `.yml` file `/aw-verify setup` writes starts with the line its template starts with, `# yaml-language-server: $schema=<the schema's raw URL>`, so an editor checks each key.
 
 gw's `autoCopyFiles` does not expand globs, so a repo lists `.agents/aw/.env` explicitly next to `.agents/aw/.env.test-user`.
 
@@ -46,6 +49,8 @@ A missing file means its defaults; a missing `environments.yml` means the suite 
    Maps merge key by key; a list or a scalar replaces.
 3. Policies come from `~/.agents/aw/config.yml` → `policies`, overridden by `repos.<slug>.policies`.
 4. Read `notes.md` when it exists.
+
+Schema: [`config.schema.json`](../config.schema.json) — every key, its type and its default.
 
 ```yaml
 # ~/.agents/aw/config.yml
@@ -91,6 +96,8 @@ repos: { acme/shop: { environments: { local: { auth: { sign_in_host: shop-test.a
 
 ## `environments.yml`
 
+Schema: [`environments.schema.json`](../environments.schema.json) — every key, its type and its default.
+
 ```yaml
 version: 1
 environments:
@@ -108,7 +115,7 @@ environments:
       identity: { email: test+aw@example.com, role: admin }
     fixtures:
       seed: { command: pnpm db:seed, idempotent: true }
-      references: { dashboardId: ${SEED_DASHBOARD_ID} }
+      references: { dashboardId: '${SEED_DASHBOARD_ID}' }
   preview:
     url:
       from: pr-deployment             # GitHub deployments API + provider bot comment
@@ -152,6 +159,8 @@ A repo ships the commands as a script under `.agents/aw/scripts/flags/` so a run
 A value that is a secret, or a file that holds one, never appears in a command, in `flags.json`, or in the report.
 
 ## `ui.yml`
+
+Schema: [`ui.schema.json`](../ui.schema.json) — every key, its type and its default.
 
 ```yaml
 version: 1
@@ -216,6 +225,8 @@ default: { env: checks }
 ```
 
 ## `telemetry.yml`
+
+Schema: [`telemetry.schema.json`](../telemetry.schema.json) — every key, its type and its default.
 
 ```yaml
 version: 1

@@ -4,6 +4,8 @@
 # separate from ordinary human or AI-reviewer comments. Its absence leaves review-loop entirely
 # unchanged — no new sub-step runs, nothing is read, nothing is posted.
 # Field reference: skills/quality/review-loop/rules/merge-gate-bot.md
+# Schema: skills/quality/review-loop/merge-gate-bot.schema.json. Once `login` is set, make this the file's first line:
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mthines/agent-skills/main/skills/quality/review-loop/merge-gate-bot.schema.json
 version: 1
 
 # The bot's GitHub login exactly as `.user.login` (REST) or `.author.login` (GraphQL) report it,

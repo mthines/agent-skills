@@ -1,0 +1,32 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/merge.schema.json
+# .agents/aw/merge.yml — LEGACY: read only when .agents/aw/atelier.yml does not exist (then atelier.yml wins
+# for every key except protection). A new repo writes atelier.yml instead; `/atelier setup` moves these keys there.
+# Committed, no secrets; written by a person, never by a run.
+version: 1
+autonomy: auto                       # auto: merge once approved; ask: stop before the merge for a person's go
+approval:
+  wait_for:                          # case-insensitive regexes on check-run and status names; all must pass
+    - "Darkplane auto-approval"
+  max_wait_minutes: 10
+  start_grace_minutes: 5
+manual_merge_paths:                  # never merged by Atelier; a person merges a PR that changes one
+  - "infra/**"
+  - "**/*.pem"
+  - ".github/workflows/"
+stage_requirements:
+  proof: always                      # always or never; leave out to follow .agents/aw/environments.yml
+flag_policy:
+  max_unflagged_lines: 200
+  max_new_ui_files: 3
+  route_globs: ["**/app/**/page.tsx", "src/pages/**/*.tsx"]
+  always_flag: ["src/billing/**"]
+  migration_globs: ["db/migrations/**"]
+  one_way_globs: ["**/schema.prisma", "api/openapi.yaml"]
+  billing_auth_globs: ["src/auth/**", "src/payments/**"]
+  outward_globs: ["src/emails/**", "src/webhooks/**"]
+  redirect_globs: ["next.config.*", "vercel.json"]
+  api_route_globs: ["src/app/api/**"]
+  public_url_params: ["tab", "range"]
+  classes: [bugfix, copy, style, a11y, refactor]
+  require_flag: always
+protection: "user-owned repo: no merge queue; required checks would block the release push"

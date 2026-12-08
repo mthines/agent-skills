@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/preflight.schema.json",
+  "title": "Legacy Atelier preflight settings (.agents/aw/preflight.yml)",
+  "description": "DEPRECATED: use .agents/aw/atelier.yml (atelier.schema.json) instead. This file lists the preflight gaps this repo accepts on purpose, so they stop showing as a gap and a Degraded: line on every run. A person writes it and commits it; it holds no secrets. preflight.mjs (readAccepted) reads it only when .agents/aw/atelier.yml does not exist; when atelier.yml exists it wins completely and this file is ignored. `/atelier setup` (config.mjs fromLegacy) copies accept into a new atelier.yml. Where each key goes in atelier.yml: accept → preflight.accept, with the same gap names and reasons; version → version. The file is parsed with deployment-verify's yaml-lite.mjs, a YAML subset: no anchors, tags or multi-line strings.",
+  "deprecated": true,
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "description": "Format version of this file. No script reads it; write 1. In atelier.yml it is version, and there it is required.",
+      "const": 1,
+      "default": 1
+    },
+    "accept": {
+      "description": "Preflight gaps this repo accepts on purpose. The key is the gap name, the value is a one-line reason. preflight.mjs then counts the gap as accepted: the PREFLIGHT: line names it after the new gaps, and its table row says accepted. An accepted gap still stops a run whose stated criterion needs the missing capability. preflight.mjs silently ignores an unknown gap name or an empty reason, so check the names here. Missing: no gap is accepted. In atelier.yml: preflight.accept, where an unknown name is an error.",
+      "type": "object",
+      "propertyNames": {
+        "description": "A gap name exactly as preflight prints it (CHECK_NAMES in preflight.mjs). flag-provider: no flag system in .agents/aw/release.yml. telemetry: no telemetry backend in .agents/aw/telemetry.yml. sign-in: no sign-in answer in .agents/aw/environments.yml. ci-on-draft: CI workflows skip draft PRs. ci: no CI workflow runs on PRs.",
+        "enum": [
+          "flag-provider",
+          "telemetry",
+          "sign-in",
+          "ci-on-draft",
+          "ci"
+        ]
+      },
+      "additionalProperties": {
+        "description": "Why this repo accepts the gap, in one line. Must hold text other than spaces; an empty reason means the gap is not accepted.",
+        "type": "string",
+        "pattern": "\\S"
+      },
+      "default": {},
+      "examples": [
+        {
+          "flag-provider": "no flag system; a person flips flags by hand",
+          "ci": "a Homebrew tap: no workflow runs on PRs"
+        }
+      ]
+    }
+  }
+}

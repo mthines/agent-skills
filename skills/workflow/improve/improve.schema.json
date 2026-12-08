@@ -1,0 +1,198 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/improve/improve.schema.json",
+  "title": "Improve loop configuration (.agents/aw/improve.yml)",
+  "description": "Turns on the improve skill for a repo and sets its limits. improve finds improvement hypotheses in a service's telemetry (discover), checks each one again in a second time window (validate), and after the change is deployed judges it against the stored baseline (verify). When this file is missing, improve is off everywhere: `/improve` stops with `run /improve setup first`, and Atelier's Deliver step does not call it. `/improve setup` writes the file after it asks for the services and routes; it writes `atelier_hook: false` and no `autonomy` block. The file is committed. There is no personal overlay. No script parses the file: the agent reads it as YAML, following rules/discover.md, and passes the values to judge.mjs (min_n, min_effect_pct) and score.mjs (autonomy). A key that is present but cannot be read stops the run with `STOPPED — improve.yml: <field>`; the agent never puts a default in place of a value that is present.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "services"
+  ],
+  "properties": {
+    "version": {
+      "description": "Format version of this file. Always 1.",
+      "const": 1,
+      "default": 1
+    },
+    "services": {
+      "description": "The services discover looks at, by their service.name in telemetry. Required: discover has no other scope.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "description": "One service name, as service.name reports it.",
+        "type": "string",
+        "minLength": 1
+      },
+      "examples": [
+        [
+          "api-gateway"
+        ]
+      ]
+    },
+    "routes": {
+      "description": "Span names that count as request routes in addition to span names that start with an HTTP method (GET, POST, PUT, PATCH, DELETE). A * matches any text. Set it for a service that is not HTTP. Missing: only HTTP-method span names are routes.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "description": "One span name pattern, for example GET /orders* or tools/call *.",
+        "type": "string",
+        "minLength": 1
+      },
+      "examples": [
+        [
+          "GET /orders*",
+          "tools/call *"
+        ]
+      ]
+    },
+    "exclude_routes": {
+      "description": "Span names discover never proposes, for example spans from another repo's instrumentation or tools that are slow by design. A * matches any text. Missing: nothing is excluded.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "description": "One span name pattern to leave out.",
+        "type": "string",
+        "minLength": 1
+      },
+      "examples": [
+        [
+          "tools/call slow_by_design_*"
+        ]
+      ]
+    },
+    "stats": {
+      "description": "The statistics discover measures for each service and route. rules/discover.md documents no default; set it.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "description": "avg_ms: average duration in milliseconds (D0QL). error_rate: share of failed requests (D0QL). throughput: requests per time (D0QL). p95_ms: 95th percentile duration, only from a PromQL duration histogram; a service with no histogram cannot use it.",
+        "enum": [
+          "avg_ms",
+          "error_rate",
+          "throughput",
+          "p95_ms"
+        ]
+      },
+      "examples": [
+        [
+          "avg_ms",
+          "error_rate"
+        ]
+      ]
+    },
+    "window_hours": {
+      "description": "Length in hours of the baseline window discover measures, ending now. validate measures the same length again just before it. rules/discover.md documents no default; its example is 24.",
+      "type": "integer",
+      "minimum": 1,
+      "examples": [
+        24
+      ]
+    },
+    "after_window_hours": {
+      "description": "Length in hours of the after-window verify measures, starting ingest_wait_seconds after the deploy. rules/discover.md documents no default; its example is 24.",
+      "type": "integer",
+      "minimum": 1,
+      "examples": [
+        24
+      ]
+    },
+    "ingest_wait_seconds": {
+      "description": "Seconds after the deploy before the after-window starts, so telemetry has time to arrive. rules/discover.md documents no default; its example is 120.",
+      "type": "integer",
+      "minimum": 0,
+      "examples": [
+        120
+      ]
+    },
+    "max_open": {
+      "description": "The most hypotheses that can be open on the bus at the same time (proposed, validated, approved, shipping, deployed, neutral, regressed). discover writes at most max_open minus the open count. rules/discover.md documents no default; its example is 20.",
+      "type": "integer",
+      "minimum": 1,
+      "examples": [
+        20
+      ]
+    },
+    "max_wait_days": {
+      "description": "Days a deployed hypothesis may stay INSUFFICIENT_DATA before verify moves it to escalated with the reason no traffic to judge. rules/discover.md documents no default; its example is 14.",
+      "type": "integer",
+      "minimum": 1,
+      "examples": [
+        14
+      ]
+    },
+    "min_n": {
+      "description": "The smallest number of samples a route needs: discover drops a candidate with fewer, and judge.mjs returns INSUFFICIENT_DATA when the baseline or the after-window has fewer. Default 30 (judge.mjs).",
+      "type": "integer",
+      "minimum": 1,
+      "default": 30
+    },
+    "min_effect_pct": {
+      "description": "The smallest change, in percent of the baseline, that counts. judge.mjs uses the larger of this and 2 baseline standard deviations as the noise band; a change inside the band is NEUTRAL. Default 10 (judge.mjs).",
+      "type": "number",
+      "minimum": 0,
+      "default": 10
+    },
+    "atelier_hook": {
+      "description": "true: Atelier's Deliver step runs `/improve verify` after the deploy is verified. false or missing: Atelier never calls improve. Default false.",
+      "type": "boolean",
+      "default": false
+    },
+    "autonomy": {
+      "description": "Lets score.mjs mark a hypothesis AUTO, so it can ship without a person approving it. Missing: every hypothesis is HUMAN. Risk classes critical and data are never AUTO. AUTO needs every floor met, the composite at or above min_composite, and the risk class's streak at or above min_streak. Tune it only from bus data; never lower a floor to admit a record that failed.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "min_composite": {
+          "description": "The smallest composite score (2 x evidence + impact + confidence + risk + reversibility, 0 to 30) for AUTO. Missing: score.mjs does not check the composite.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 30,
+          "examples": [
+            20
+          ]
+        },
+        "floors": {
+          "description": "The smallest value each named score must have for AUTO. A score is checked before the composite, so a high composite cannot hide a low risk score. Missing: no floors. score.mjs refuses a key that is not one of the five scores.",
+          "type": "object",
+          "propertyNames": {
+            "description": "One of the five scores.",
+            "enum": [
+              "evidence",
+              "impact",
+              "confidence",
+              "risk",
+              "reversibility"
+            ]
+          },
+          "additionalProperties": {
+            "description": "The floor for this score, 0 to 5.",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5
+          },
+          "examples": [
+            {
+              "evidence": 3,
+              "risk": 3
+            }
+          ]
+        },
+        "min_streak": {
+          "description": "How many human-approved hypotheses of the same risk class must have ended confirmed or closed in a row before that class can be AUTO. Missing: the streak can never be long enough, so every hypothesis stays HUMAN.",
+          "type": "integer",
+          "minimum": 0,
+          "examples": [
+            5
+          ]
+        },
+        "min_review_seconds": {
+          "description": "The shortest time in seconds a person must look at a proposal before `/improve approve` accepts the approval. A faster approval is refused and asked again. Default 60 (rules/scoring.md).",
+          "type": "integer",
+          "minimum": 0,
+          "default": 60
+        }
+      }
+    }
+  }
+}
