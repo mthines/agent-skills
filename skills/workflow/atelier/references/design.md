@@ -139,6 +139,16 @@ The after-Build checklist runs before Build is recorded, so it cannot live in th
 Its checkpoints go beside the telemetry ledger, keyed by the PR URL, so a resume on the same clone starts at the step that did not finish, and a run resumed with the PR URL no longer records Build `skipped` over a checklist that never ran.
 The companions check stores aw's hand-back because the session that held it is gone; the sentinel and the early gate hold only for their head, because a push after them can break either.
 
+### Existing PRs
+
+A Build `skipped — existing PR` bypasses aw's hand-back, the sentinel, and the early gate, so `record()` checks the PR's provenance against the run journal (`journal.mjs`).
+The two signals carry different weight, so they get different answers.
+`BUILT_BY_THIS_RUN` is direct evidence: the journal names this exact PR as one this run's `aw` returned, so calling it "existing" can only be the agent skipping its own checklist, and the record is refused.
+`CREATED_DURING_RUN` is only a timestamp: the PR's `createdAt` is later than the journal's `startedAt`.
+A run resumed with a PR URL keeps the journal it finds (`ensureJournal`), so `startedAt` can be the last fresh `/atelier "<request>"` run in that run dir, and a PR the user opened by hand afterwards reads as created during the run.
+Refusing it blocked the honest case of a user bringing their own code to atelier, so the skip records, with the reason suffixed `(created after run start — user-supplied)`, `flag: "user-supplied"` on the entry, and a `**Flag:**` line on the sticky comment.
+The skip stays visible rather than silent, and Ready's review, CI, and proof gates still run on the PR before the merge gate passes it.
+
 ## Typed holds and the go before a merge
 
 A hold stands for three different situations: a machine that is still working, a person who has to act, and a user who asked for the stop.

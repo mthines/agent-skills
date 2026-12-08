@@ -265,6 +265,9 @@ export function isAwHandback(text, pr = null) {
 	return { ok: true, reason: null };
 }
 
+export const USER_SUPPLIED_SUFFIX = "(created after run start — user-supplied)";
+const USER_SUPPLIED_FLAG = "**Flag:** ⚠️ Build skipped on a PR created after this run's journal started — user-supplied code; aw's sentinel and early gate did not run on it.";
+
 export function record(state, { stage, decision, head, reason = "", pr = null, ci = null, threads = null, proof = null, preflight = null, noCi = false, backfill = false, aw = null, provenance = null, kind = null, at = new Date().toISOString() }) {
 	if (!RECORDABLE.includes(stage)) throw new Error(`unknown stage ${stage} (want ${RECORDABLE.join("|")})`);
 	if (!DECISIONS.includes(decision)) throw new Error(`unknown decision ${decision} (want ${DECISIONS.join("|")})`);
@@ -274,12 +277,14 @@ export function record(state, { stage, decision, head, reason = "", pr = null, c
 	// Closes the "existing PR" loophole (adherence fix plan § 3, cause 3): skipping Build with reason
 	// "existing PR" bypasses aw's hand-back check entirely, and with it every after-Build step. `provenance`
 	// is this run's own journal.mjs verdict (main() computes it, never guessed here) for the exact PR this
-	// record names; BUILT_BY_THIS_RUN or CREATED_DURING_RUN means the PR did not predate this run, so the
-	// skip is dishonest whatever reason text was typed. UNKNOWN (no journal, nothing to compare) and
-	// NOT_THIS_RUN both pass: a journal this run never had the chance to write is not evidence of guilt.
-	if (stage === "build" && decision === "skipped" && !backfill && /existing pr/i.test(reason) && (provenance === "BUILT_BY_THIS_RUN" || provenance === "CREATED_DURING_RUN")) {
-		throw new Error(`Build cannot be skipped as "existing PR": this run's own journal shows ${provenance === "BUILT_BY_THIS_RUN" ? "it built this exact PR" : "this PR was created after this run started"} — that is a completed Build, not a pre-existing one. Record Build proceed from aw's own hand-back (--aw-file), never skipped.`);
+	// record names. BUILT_BY_THIS_RUN refuses: the journal names this exact PR. CREATED_DURING_RUN is only a
+	// timestamp against a startedAt a resumed run keeps, so it flags the skip as user-supplied instead
+	// (references/design.md § Existing PRs). UNKNOWN and NOT_THIS_RUN pass unflagged.
+	const existingPrSkip = stage === "build" && decision === "skipped" && !backfill && /existing pr/i.test(reason);
+	if (existingPrSkip && provenance === "BUILT_BY_THIS_RUN") {
+		throw new Error(`Build cannot be skipped as "existing PR": this run's own journal shows it built this exact PR — that is a completed Build, not a pre-existing one. Record Build proceed from aw's own hand-back (--aw-file), never skipped.`);
 	}
+	if (existingPrSkip && provenance === "CREATED_DURING_RUN" && !reason.includes(USER_SUPPLIED_SUFFIX)) reason = `${reason} ${USER_SUPPLIED_SUFFIX}`;
 	// Records can't be skipped or done after the fact (adherence fix plan § 4): Ready needs Build done first,
 	// Merge needs Ready done first — never from this run's own memory of having run the earlier stage, only
 	// from what the comment itself already shows. `--backfill` is exempt: it exists exactly for writing a
@@ -317,7 +322,8 @@ export function record(state, { stage, decision, head, reason = "", pr = null, c
 	const s = state ? structuredClone(state) : { v: 1, pr: null, stages: {} };
 	if (pr) s.pr = pr;
 	if (preflight) s.preflight = preflight;
-	const entry = { decision, at, sha: head || null, reason, ...(holdKind ? { kind: holdKind } : {}), ...(repeat > 1 ? { repeat } : {}), ...(backfill ? { backfilled: true } : {}) };
+	const userSupplied = existingPrSkip && provenance === "CREATED_DURING_RUN";
+	const entry = { decision, at, sha: head || null, reason, ...(holdKind ? { kind: holdKind } : {}), ...(repeat > 1 ? { repeat } : {}), ...(backfill ? { backfilled: true } : {}), ...(userSupplied ? { flag: "user-supplied" } : {}) };
 	// Build's own hand-back already named its tier (aw's `- Tier: …` line); keep it on the entry so a later
 	// Ready — in this run or a resumed one, possibly a different session — can size its own proof to it
 	// instead of treating every PR as Full (rules/stage-1-ready.md § Proof, verify-env.mjs --tier).
@@ -520,6 +526,7 @@ export function render(state, { assetBase = ASSET_BASE } = {}) {
 		"",
 		...(action ? [action, ""] : []),
 		...(meta.length ? [`<sub>${meta.join(" · ")}</sub>`, ""] : []),
+		...(state.stages.build?.flag === "user-supplied" ? [USER_SUPPLIED_FLAG, ""] : []),
 		"<details>",
 		"<summary>Run details</summary>",
 		"",
@@ -682,7 +689,10 @@ function selfTest() {
 	// § 3: the "existing PR" skip loophole — a PR this very run built (or that was created after the run
 	// started) cannot honestly be recorded as having pre-existed it.
 	t("✗ Build skipped \"existing PR\" is refused when this run's journal says it built this exact PR", (() => { try { record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance: "BUILT_BY_THIS_RUN" }); return false; } catch (e) { return /this run's own journal shows it built this exact PR/.test(e.message); } })());
-	t("✗ Build skipped \"existing PR\" is refused when the PR was created during this run", (() => { try { record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance: "CREATED_DURING_RUN" }); return false; } catch (e) { return /this PR was created after this run started/.test(e.message); } })());
+	t("✓ Build skipped \"existing PR\" on CREATED_DURING_RUN records, flagged user-supplied, with the reason suffix", (() => { const b = record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance: "CREATED_DURING_RUN" }).stages.build; return b.decision === "skipped" && b.flag === "user-supplied" && b.reason === `existing PR ${USER_SUPPLIED_SUFFIX}`; })());
+	t("✓ the user-supplied suffix is never doubled on a re-record", record(null, { stage: "build", decision: "skipped", head: "a1", reason: `existing PR ${USER_SUPPLIED_SUFFIX}`, provenance: "CREATED_DURING_RUN" }).stages.build.reason === `existing PR ${USER_SUPPLIED_SUFFIX}`);
+	t("✓ a flagged Build renders the Flag: line in the sticky comment, an unflagged one does not", render(record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance: "CREATED_DURING_RUN" })).includes(USER_SUPPLIED_FLAG) && !render(record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance: "NOT_THIS_RUN" })).includes("**Flag:**"));
+	t("✓ the flag survives a render → parse round trip", parse(render(record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance: "CREATED_DURING_RUN" }))).stages.build.flag === "user-supplied");
 	t("✓ Build skipped \"existing PR\" proceeds on NOT_THIS_RUN (an honest pre-existing PR)", record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance: "NOT_THIS_RUN" }).stages.build.decision === "skipped");
 	t("✓ Build skipped \"existing PR\" proceeds on UNKNOWN (no journal to check against — fails open, never blocks forever)", record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance: "UNKNOWN" }).stages.build.decision === "skipped");
 	t("✓ Build skipped \"existing PR\" proceeds with no provenance passed at all (a caller that never checked)", record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR" }).stages.build.decision === "skipped");
