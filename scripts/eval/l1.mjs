@@ -123,7 +123,7 @@ const renderReport = (payload) => {
   ]);
   const PROHIBITION = /never|do not|don't|not a skill|unknown skill|❌|wrong/i;
   const bad = [];
-  const files = [...walk(join(REPO_ROOT, "skills"), ""), ...walk(join(REPO_ROOT, "agents")), join(REPO_ROOT, "CLAUDE.md"), join(REPO_ROOT, "README.md"), ...docsWalk()];
+  const files = [...walk(join(REPO_ROOT, "skills")), ...walk(join(REPO_ROOT, "agents")), join(REPO_ROOT, "CLAUDE.md"), join(REPO_ROOT, "README.md"), ...docsWalk()];
   for (const f of files) {
     const lines = readFileSync(f, "utf8").split("\n");
     lines.forEach((line, i) => {
