@@ -109,7 +109,7 @@ export function mergeConfig(defaults, repo, key = null) {
 	return repo;
 }
 
-export class InvalidConfigError extends Error {}
+class InvalidConfigError extends Error {}
 
 // The repo's file, parsed and validated; null when it does not exist. Throws on a file that cannot be read.
 export async function readRepoConfig(repoDir) {

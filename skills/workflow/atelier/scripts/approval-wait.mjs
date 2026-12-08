@@ -30,7 +30,7 @@
 //
 // atelier.yml `human:` rules apply to an approval, judged by config.mjs from the PR and the merge gate's facts
 // (`--gate-file`, else merge-gate.mjs --contract-only): `verify` → manual until a live --human-verified record;
-// `review` → manual until a person's (not a bot's) review is APPROVED; `approve` → ask until --merge.
+// `review` → manual until a person's (not a bot's) review of the head is APPROVED; `approve` → ask until --merge.
 //
 // Prints one JSON object, then a final line `APPROVAL_WAIT: approved|manual|pending|moved|merged|ask — <reason>`.
 // Exit: 0 approved or merged, 1 manual, 2 error, 3 pending after --max-wait, 4 moved, 5 ask.
