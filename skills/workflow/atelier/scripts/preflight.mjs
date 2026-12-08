@@ -22,7 +22,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { ensureJournal, journalPath, resetJournal } from "./journal.mjs";
+import { journalPath, markHandedIn, resetJournal } from "./journal.mjs";
 import { isMain, makeTester, parseArgs, skillDir, unresolvedCompanions } from "./lib.mjs";
 import { markPreflight } from "./telemetry.mjs";
 
@@ -639,15 +639,10 @@ async function main() {
 		if (a.json) console.log(JSON.stringify({ checks, gaps, accepted }, null, 2));
 		else console.log(table(checks, accepted));
 		console.log(line);
-		// Starts the run's journal (adherence fix plan § 2 and § 3). `--pr` marks a resumed run (an
-		// existing PR this session is continuing), which must keep its journal untouched — a reset there
-		// would erase the very provenance a resume after compaction depends on. With no `--pr`, this is
-		// the start of a genuinely new run (Step 0 item 7: "with a request, the stage is build"), so the
-		// journal is reset unconditionally: without this, ensureJournal's idempotence is idempotent
-		// *forever* in a long-lived checkout, and a brand-new, unrelated run inherits a stale startedAt
-		// and someone else's accumulated builtPrs — a pr-reviewer finding on this exact file, which would
-		// let an old journal falsely refuse this run's own honest "existing PR" skip.
-		if (typeof a.pr === "string" && a.pr) ensureJournal(journalPath());
+		// `--pr` (`/atelier <pr-url>`) keeps the journal a resume after compaction depends on and records the
+		// PR as handed in, so its existing-PR skip is flagged, not refused; no `--pr` is a new run, so reset
+		// it, or startedAt and builtPrs stay pinned to the first run a long-lived checkout ever did.
+		if (typeof a.pr === "string" && a.pr) markHandedIn(journalPath(), a.pr);
 		else resetJournal(journalPath());
 		await markPreflight({
 			startNs, status: gaps.length ? "limited" : "ok", gaps, accepted: took,

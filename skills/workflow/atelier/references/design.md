@@ -139,6 +139,22 @@ The after-Build checklist runs before Build is recorded, so it cannot live in th
 Its checkpoints go beside the telemetry ledger, keyed by the PR URL, so a resume on the same clone starts at the step that did not finish, and a run resumed with the PR URL no longer records Build `skipped` over a checklist that never ran.
 The companions check stores aw's hand-back because the session that held it is gone; the sentinel and the early gate hold only for their head, because a push after them can break either.
 
+### Existing PRs
+
+A Build `skipped — existing PR` bypasses aw's hand-back, the sentinel, and the early gate, so `record()` checks the PR's provenance against the run journal (`journal.mjs`).
+The two signals carry different weight, so they get different answers.
+`BUILT_BY_THIS_RUN` is direct evidence: the journal names this exact PR as one this run recorded Build `proceed` for, so calling it "existing" can only be the agent skipping its own checklist, and the record is refused.
+`CREATED_DURING_RUN` is the PR's `createdAt` later than the journal's `startedAt`, on a PR this invocation was not handed.
+It is the only signal for the real shortcut: `aw` opened the PR and the agent recorded `skipped — existing PR` instead of `proceed`, so `markBuilt` never ran and the journal names no PR; the record is refused.
+`HANDED_IN_AFTER_START` is the same timestamp on the PR this invocation was handed: `/atelier <pr-url>` runs preflight with `--pr`, which keeps the journal it finds (`ensureJournal`) and records the PR as `handedIn` (`markHandedIn`).
+`startedAt` can then be the last fresh `/atelier "<request>"` run in that run dir, so a PR the user opened by hand afterwards reads as created after the start.
+Refusing it would block the honest case of a user bringing their own code to atelier, so the skip records, with the reason suffixed `(created after run start — user-supplied)`, `flag: "user-supplied"` on the entry, and a `**Flag:**` line on the sticky comment.
+A fresh request resets the journal (`resetJournal`), which clears `handedIn`.
+A session that died after `aw` opened the PR is indistinguishable from a hand-built PR by journal and timestamp alone, so `state.mjs` also looks for `aw`'s brief, `.agent/<branch>/plan.md`, in every worktree and refuses the skip when it finds one, sending the run back to `Skill("aw", "continue")`.
+aw keeps `plan.md` after it finishes, so a PR built with `/aw` and handed in trips the same refusal; that is intended, because `continue` on a branch with an open PR resumes at the first unfinished step (none, when aw finished) and always prints the `AW RUN COMPLETE` block, so the PR reaches atelier as a real Build `proceed`, not a flagged skip.
+With no brief left on disk the flag is the accepted residual.
+The skip stays visible rather than silent, and Ready's review, CI, and proof gates still run on the PR before the merge gate passes it.
+
 ## Typed holds and the go before a merge
 
 A hold stands for three different situations: a machine that is still working, a person who has to act, and a user who asked for the stop.
