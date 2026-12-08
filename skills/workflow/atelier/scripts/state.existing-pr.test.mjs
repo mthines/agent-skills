@@ -21,7 +21,7 @@ test("AC-1 HANDED_IN_AFTER_START records the skip, suffixes the reason, and rend
 
 test("AC-2 BUILT_BY_THIS_RUN and CREATED_DURING_RUN refuse while HANDED_IN_AFTER_START records", () => {
 	assert.throws(() => skip("BUILT_BY_THIS_RUN"), /this run's own journal shows it built this exact PR/);
-	assert.throws(() => skip("CREATED_DURING_RUN"), /this PR was created after this run started.*\/atelier <pr-url>/);
+	assert.throws(() => skip("CREATED_DURING_RUN"), /this PR was created after this run started.*Needs you: if you opened <pr> yourself, run \/atelier <pr-url> to hand it in.*never re-run it on your own/);
 	assert.equal(skip("HANDED_IN_AFTER_START").stages.build.decision, "skipped");
 });
 
