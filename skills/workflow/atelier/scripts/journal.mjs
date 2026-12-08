@@ -34,7 +34,8 @@
 //                                                                          was handed (`/atelier <pr-url>`,
 //                                                                          preflight --pr → markHandedIn):
 //                                                                          user-supplied code, recorded
-//                                                                          flagged, never refused
+//                                                                          flagged unless aw's brief is
+//                                                                          on disk (then refused)
 //                                                UNKNOWN                  — no journal (a fresh
 //                                                                          checkout, or one never
 //                                                                          --ensure'd) and no
