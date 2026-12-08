@@ -8,7 +8,7 @@ The rule that applies them is [`per-comment-confidence.md`](../rules/per-comment
 | Bar | Effect |
 | --- | --- |
 | Lower | More findings post inline; more of them are nitpicks the author dismisses |
-| Higher | Fewer comments; real findings below the bar land in the collapsed `Less certain` section, or are dropped under the near-miss floor (`bar - 15`, never below 50) |
+| Higher | Fewer comments; real findings below the bar post inline when the verifier confirmed them (down to the near-miss floor) and otherwise land in the collapsed `Less certain` section, or are dropped under the floor (`bar - 15`, never below 50) |
 
 External anchors, not measured on this reviewer: 70 gives a 5-15 % false-positive rate (Crash Override 2026 LLM security review prompt study); 80 targets under 5 % (Claude Code Review default); 90 is the enterprise tier (Bito, Qodo) and drops true positives.
 

@@ -198,8 +198,8 @@ the default**, so the effective inline bar is `severity_thresholds[tier]` for th
 threshold is a third thing to keep in sync, and the two that already existed drifted.
 
 Two rules hold under both schemes: `praise` is dropped entirely, and a near-miss `issue` or
-`suggestion` (band `[max(threshold − 15, 50), threshold)`) is **deferred to the advisory body
-surface, not dropped**, which is what stops a real-but-borderline finding from vanishing on one
+`suggestion` (band `[max(threshold − 15, 50), threshold)`) is **not dropped**: one the verifier
+confirmed posts inline, and one it did not confirm is deferred to the advisory body surface, which is what stops a real-but-borderline finding from vanishing on one
 review and resurfacing as "new" on the next. `question` and `nitpick` below threshold are dropped.
 
 ### 2.3 Filter suppression
