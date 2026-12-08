@@ -310,12 +310,18 @@ const list = (v) => (v === undefined || v === null ? undefined : Array.isArray(v
 export function fromLegacy(merge = {}, preflight = {}) {
 	const doc = { version: 1, autonomy: merge.autonomy ?? "auto" };
 	const approval = { wait_for: list(merge.approval?.wait_for) ?? [] };
-	for (const k of ["max_wait_minutes", "start_grace_minutes"]) if (merge.approval?.[k] !== undefined) approval[k] = Number(merge.approval[k]);
+	// merge.yml took any non-negative number; atelier.yml takes whole numbers, so a fraction rounds to the stricter side.
+	for (const k of ["max_wait_minutes", "start_grace_minutes"]) if (merge.approval?.[k] !== undefined) approval[k] = Math.ceil(Number(merge.approval[k]));
 	const stages = { merge: { approval } };
 	if (merge.stage_requirements?.proof !== undefined) stages.ready = { proof: merge.stage_requirements.proof };
 	if (merge.flag_policy) {
 		const fp = {};
-		for (const [k, v] of Object.entries(merge.flag_policy)) fp[k] = Array.isArray(v) || (typeof v === "string" && k.endsWith("globs")) || ["always_flag", "classes", "public_url_params"].includes(k) ? list(v) : v;
+		for (const [k, v] of Object.entries(merge.flag_policy)) {
+			const isList = Array.isArray(v) || (typeof v === "string" && k.endsWith("globs")) || ["always_flag", "classes", "public_url_params"].includes(k);
+			// An empty legacy list switched a built-in glob list off; atelier.yml cannot, so the stricter default stays.
+			if (isList && !list(v)?.length) continue;
+			fp[k] = isList ? list(v) : ["max_unflagged_lines", "max_new_ui_files"].includes(k) ? Math.floor(Number(v)) : v;
+		}
 		stages.merge.flag_policy = fp;
 	}
 	doc.stages = stages;
@@ -585,6 +591,13 @@ async function selfTest() {
 	t("setup never writes into a block the user owns; it suggests the key", plan.text.includes("max_unflagged_lines: 9") && !plan.text.includes("bot") && plan.suggestions.some((s) => s.path === "stages.merge.approval"), JSON.stringify(plan.suggestions));
 	plan = await planSetup({ existing: `${HEADER}${toYaml(fromLegacy())}\n` });
 	t("setup re-run on its own output is unchanged", plan.action === "unchanged" && plan.suggestions.length === 0, JSON.stringify(plan));
+	const odd = fromLegacy({ approval: { max_wait_minutes: 0, start_grace_minutes: 2.5 }, flag_policy: { max_unflagged_lines: 99.9, one_way_globs: [], always_flag: "src/billing/**" } });
+	t("legacy 0, fractions and an empty glob list migrate to a valid atelier.yml, on the stricter side",
+		validate(schema, odd).length === 0 && odd.stages.merge.approval.max_wait_minutes === 0 && odd.stages.merge.approval.start_grace_minutes === 3
+			&& odd.stages.merge.flag_policy.max_unflagged_lines === 99 && !("one_way_globs" in odd.stages.merge.flag_policy), JSON.stringify([odd, validate(schema, odd)]));
+	const { NO_FLAG_CLASSES } = await import("./merge-gate.mjs");
+	t("the schema's no-flag classes are merge-gate.mjs's NO_FLAG_CLASSES",
+		JSON.stringify([...schema.$defs.flagPolicy.properties.classes.items.enum].sort()) === JSON.stringify([...NO_FLAG_CLASSES].sort()));
 
 	rmSync(repo, { recursive: true, force: true });
 	return done();

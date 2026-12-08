@@ -165,9 +165,9 @@
       "pattern": "^[a-z][a-z0-9-]{1,40}$"
     },
     "minutes": {
-      "description": "A duration in whole minutes, from 1 to 1440.",
+      "description": "A duration in whole minutes, from 0 to 1440. 0 means do not wait: the run holds at once and checks again on the next run.",
       "type": "integer",
-      "minimum": 1,
+      "minimum": 0,
       "maximum": 1440
     },
     "flagPolicy": {
@@ -231,9 +231,16 @@
           "description": "The only classes allowed in an `atelier:no-flag — <class>: <why>` marker. Unset: any class with an honest reason passes.",
           "type": "array",
           "items": {
-            "description": "One class name, for example bugfix, copy, style, a11y or refactor.",
-            "type": "string",
-            "minLength": 1
+            "description": "One class the merge gate knows. Any other name stops the gate with exit 2.",
+            "enum": [
+              "bugfix",
+              "copy",
+              "style",
+              "a11y",
+              "refactor",
+              "internal",
+              "already-flagged"
+            ]
           }
         },
         "require_flag": {
