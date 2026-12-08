@@ -122,6 +122,7 @@ while ITERATION < CAP:
     #     Each finding leaves `open` through a fix OR a written rationale.
     HEAD_BEFORE = git rev-parse HEAD
     report = <dispatch>(subagent_type="<general-purpose type>", prompt=<local apply-worker prompt>)
+    # No APPLY-WORKER v1 line, a refusal, or BLOCKED: STOP_REASON = "apply-refused"; break.
     # APPLIED_THIS_ITER / DECLINED_THIS_ITER are the cross-checked counts (apply-worker.md § Cross-check).
 
     # D — the local green gate
@@ -185,6 +186,7 @@ review-loop (local) on <branch> (<base>..<head>)
 
 Iterations: <N> of <CAP>
 Stop reason: <converged | no-progress (flags remain) | cap-reached | checks-red
+              | apply-refused (apply worker returned no report)
               | report-only (--report) | skipped (sub-agent dispatch unavailable)>
 Review: branch-reviewer, tier <deep|standard|quick>, intent <checked vs plan.md | not run>
 
