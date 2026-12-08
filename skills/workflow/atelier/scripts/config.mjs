@@ -127,7 +127,7 @@ export async function readRepoConfig(repoDir) {
 }
 
 // `{ source, config }`: source is `atelier.yml` or `defaults`. The legacy merge.yml / preflight.yml are read by
-// each script's own fallback only when this returns source `defaults`.
+// each script's own fallback when this returns source `defaults`, and the safety keys also through legacyMergeValue.
 export async function loadConfig(repoDir, { defaults } = {}) {
 	const base = defaults ?? (await loadDefaults());
 	const repo = await readRepoConfig(repoDir);
@@ -138,6 +138,15 @@ export async function loadConfig(repoDir, { defaults } = {}) {
 export async function atelierConfig(repoDir) {
 	const repo = await readRepoConfig(repoDir);
 	return repo ? mergeConfig(await loadDefaults(), repo) : null;
+}
+
+// merge.yml's value at legacyPath when the repo's atelier.yml does not set atelierPath (or does not exist), so an
+// atelier.yml written by hand never silently drops a legacy safety setting; undefined otherwise.
+export async function legacyMergeValue(repoDir, atelierPath, legacyPath) {
+	const get = (o, p) => p.split(".").reduce((v, k) => v?.[k], o);
+	if (get(await readRepoConfig(repoDir), atelierPath) !== undefined) return undefined;
+	const path = join(repoDir, ".agents", "aw", "merge.yml");
+	return existsSync(path) ? get((await parseYaml(readFileSync(path, "utf8"))) ?? {}, legacyPath) : undefined;
 }
 
 // ─────────────── Conditions ───────────────
