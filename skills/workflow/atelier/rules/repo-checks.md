@@ -45,7 +45,8 @@ Pass `--accept-skip` only with names the user gave on this `/atelier` invocation
 | `fail` (1) — a `block` check failed or errored | the stage records `failed`, reason = the line; the next run retries it | Merge records `refuse`, reason = the line | the [revert lane](./stage-3-deliver.md#revert-lane), under `stages.deliver.rollback` |
 | `human` (5) — a `human` check failed and the user did not `--accept-skip` it | the stage records `hold`, reason = the line (kind `needs-decision`); `Needs you: /atelier <pr-url> --accept-skip <name>` | same, as Merge `hold` | Deliver `hold`, same `Needs you:` |
 | `hold` (3) — a check printed `CHECK: hold` | the stage records `hold`, reason = the line (kind `waiting-check`, never escalates) | same, as Merge `hold` | Deliver `hold` |
-| exit 2 | the stage records `failed`, reason = the `CONFIG:` line | same | same |
+| exit 2, `CONFIG: invalid` | the stage records `failed`, reason = the line; `Needs you: fix .agents/aw/atelier.yml` | same | same |
+| exit 2, `CONFIG: error` — `gh`, the gate file or the facts could not be read | the stage records `failed`, reason = the line; the next run retries it | same | same |
 
 Each `CHECK_RESULT:` line and `CHECK_REPORT:` path goes into the stage's record reason or `Degraded:` verbatim; never paraphrase a check's verdict.
 

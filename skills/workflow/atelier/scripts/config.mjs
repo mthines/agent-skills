@@ -109,6 +109,8 @@ export function mergeConfig(defaults, repo, key = null) {
 	return repo;
 }
 
+export class InvalidConfigError extends Error {}
+
 // The repo's file, parsed and validated; null when it does not exist. Throws on a file that cannot be read.
 export async function readRepoConfig(repoDir) {
 	const path = join(repoDir, CONFIG_FILE);
@@ -117,10 +119,10 @@ export async function readRepoConfig(repoDir) {
 	try {
 		doc = (await parseYaml(readFileSync(path, "utf8"))) ?? {};
 	} catch (e) {
-		throw new Error(`${CONFIG_FILE} cannot be parsed: ${e.message}`);
+		throw new InvalidConfigError(`${CONFIG_FILE} cannot be parsed: ${e.message}`);
 	}
 	const errors = validate(loadSchema(), doc);
-	if (errors.length) throw new Error(`${CONFIG_FILE} is invalid: ${errors.join("; ")}`);
+	if (errors.length) throw new InvalidConfigError(`${CONFIG_FILE} is invalid: ${errors.join("; ")}`);
 	return doc;
 }
 
@@ -483,6 +485,12 @@ async function selfTest() {
 	bad = "";
 	try { await atelierConfig(repo); } catch (e) { bad = e.message; }
 	t("✗ an unparseable atelier.yml throws", /cannot be parsed/.test(bad), bad);
+	const cli = (args) => spawnSync(process.execPath, [fileURLToPath(import.meta.url), ...args], { encoding: "utf8" });
+	let r = cli(["--validate", "--repo-dir", repo]);
+	t("✗ an unreadable atelier.yml prints CONFIG: invalid, exit 2", r.status === 2 && /^CONFIG: invalid — /m.test(r.stdout), r.stdout);
+	writeFileSync(file, "version: 1\n");
+	r = cli(["--eval", "--at", "merge.before", "--facts-file", join(repo, "missing.json"), "--repo-dir", repo]);
+	t("✗ any other failure prints CONFIG: error, exit 2", r.status === 2 && /^CONFIG: error — /m.test(r.stdout), r.stdout);
 
 	const facts = { files: ["infra/main.tf", "src/a.ts"], labels: ["needs-human"], diff_lines: 420, user_visible: true, door: "two-way", flagged: false };
 	const holds = (c, f = facts) => evalCondition(c, f);
@@ -648,7 +656,7 @@ async function main() {
 		throw new Error("pass one of --explain, --validate, --setup, --eval, --run, --rollback, --self-test");
 	} catch (e) {
 		console.error(`config.mjs: ${e.message}`);
-		console.log(`CONFIG: invalid — ${e.message}`);
+		console.log(`CONFIG: ${e instanceof InvalidConfigError ? "invalid" : "error"} — ${e.message}`);
 		process.exit(2);
 	}
 }
