@@ -117,13 +117,13 @@ while ITERATION < CAP:
 
     open_before = open_findings(BUS)
 
-    # B — apply. In-context, one commit per finding, highest severity first.
+    # B + C — one fresh apply worker (apply-worker.md, local prompt): one commit per
+    #     finding, highest severity first, then polish simplify unless NO_SIMPLIFY.
     #     Each finding leaves `open` through a fix OR a written rationale.
-    apply_findings(BUS)          # → appends `applied` / `declined` / `flagged`
-
-    # C — simplify
-    if not NO_SIMPLIFY:
-        Skill("polish", "simplify")
+    HEAD_BEFORE = git rev-parse HEAD
+    report = <dispatch>(subagent_type="<general-purpose type>", prompt=<local apply-worker prompt>)
+    # No APPLY-WORKER v1 line, a refusal, or BLOCKED: STOP_REASON = "apply-refused"; break.
+    # APPLIED_THIS_ITER / DECLINED_THIS_ITER are the cross-checked counts (apply-worker.md § Cross-check).
 
     # D — the local green gate
     if not NO_CHECKS:
@@ -137,13 +137,13 @@ while ITERATION < CAP:
         STOP_REASON = "no-progress"; break
 ```
 
-### Sub-step B — apply, in this context
+### Sub-step B — apply
 
-Unlike PR mode, the apply runs **here**, not in a worker sub-agent. There is no bus to hand a
-worker and no thread for it to resolve, and the round trip buys nothing once the findings are
-already on disk.
+The apply runs in the [apply worker](./apply-worker.md), never in the loop's context: the bus is
+on disk, so the worker needs only its path, and the loop keeps only the worker's report.
+The worker follows the steps below.
 
-That is safe in a way the *review* is not: applying a finding is not judging it. The judgment
+Applying a finding is not judging it. The judgment
 already happened in an isolated context, and its verdict, score, and severity are in the bus and
 [reviewer-immutable](./findings-bus.md#the-record).
 
@@ -186,6 +186,7 @@ review-loop (local) on <branch> (<base>..<head>)
 
 Iterations: <N> of <CAP>
 Stop reason: <converged | no-progress (flags remain) | cap-reached | checks-red
+              | apply-refused (apply worker returned no report)
               | report-only (--report) | skipped (sub-agent dispatch unavailable)>
 Review: branch-reviewer, tier <deep|standard|quick>, intent <checked vs plan.md | not run>
 
@@ -212,8 +213,8 @@ run that buries them has converted the safety valve back into a green-wash.
 
 - **Zero GitHub calls.** Not `gh`, not `mcp__github__*`, in this skill or the agent it dispatches.
   That promise is the whole point; a run that quietly reaches for `gh` has left local mode.
-- **The review is dispatched; the apply is not.** Reviewing in this context is a self-review wearing
-  a reviewer's label. Applying in this context is fine — the judgment already happened elsewhere.
+- **The review and the apply are both dispatched.** Reviewing in this context is a self-review wearing
+  a reviewer's label; applying here re-reads the loop's whole context on every apply turn, so the apply runs in the [apply worker](./apply-worker.md), except on a host that allows no second dispatch ([`apply-worker.md` § Dispatch](./apply-worker.md#dispatch) step 5).
 - **The dispatch precondition tests a capability, never the literal name `Task`.**
 - **Absent dispatch is a skip, never an in-context review**, and one such return is conclusive.
 - **Never green-wash.** A finding leaves `open` only via a fix that landed or a rationale that was

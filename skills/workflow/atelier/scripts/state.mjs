@@ -268,7 +268,22 @@ export function isAwHandback(text, pr = null) {
 	return { ok: true, reason: null };
 }
 
-export function record(state, { stage, decision, head, reason = "", pr = null, ci = null, threads = null, proof = null, preflight = null, noCi = false, backfill = false, aw = null, provenance = null, kind = null, at = new Date().toISOString() }) {
+export const USER_SUPPLIED_SUFFIX = "(created after run start — user-supplied)";
+const USER_SUPPLIED_FLAG = "**Flag:** ⚠️ Build skipped on a PR created after this run's journal started and handed in via `/atelier <pr-url>` — user-supplied code; aw's sentinel and early gate did not run on it.";
+
+// aw's brief for a branch, in any listed worktree (cwd first): `.agent/<branch>/plan.md`. Pure — the
+// caller passes `git worktree list --porcelain` text and an exists check — so a test drives it offline.
+export function findAwPlan(porcelain, branch, exists = existsSync, cwd = null) {
+	if (!branch) return null;
+	const roots = [cwd, ...String(porcelain || "").split("\n").filter((l) => l.startsWith("worktree ")).map((l) => l.slice(9).trim())].filter(Boolean);
+	for (const root of roots) {
+		const plan = join(root, ".agent", branch, "plan.md");
+		if (exists(plan)) return plan;
+	}
+	return null;
+}
+
+export function record(state, { stage, decision, head, reason = "", pr = null, ci = null, threads = null, proof = null, preflight = null, noCi = false, backfill = false, aw = null, provenance = null, awPlan = null, kind = null, at = new Date().toISOString() }) {
 	if (!RECORDABLE.includes(stage)) throw new Error(`unknown stage ${stage} (want ${RECORDABLE.join("|")})`);
 	if (!DECISIONS.includes(decision)) throw new Error(`unknown decision ${decision} (want ${DECISIONS.join("|")})`);
 	// Every recorded pair has a pre-rendered card (card.mjs ENDINGS); any other would link a missing image.
@@ -277,12 +292,23 @@ export function record(state, { stage, decision, head, reason = "", pr = null, c
 	// Closes the "existing PR" loophole (adherence fix plan § 3, cause 3): skipping Build with reason
 	// "existing PR" bypasses aw's hand-back check entirely, and with it every after-Build step. `provenance`
 	// is this run's own journal.mjs verdict (main() computes it, never guessed here) for the exact PR this
-	// record names; BUILT_BY_THIS_RUN or CREATED_DURING_RUN means the PR did not predate this run, so the
-	// skip is dishonest whatever reason text was typed. UNKNOWN (no journal, nothing to compare) and
-	// NOT_THIS_RUN both pass: a journal this run never had the chance to write is not evidence of guilt.
-	if (stage === "build" && decision === "skipped" && !backfill && /existing pr/i.test(reason) && (provenance === "BUILT_BY_THIS_RUN" || provenance === "CREATED_DURING_RUN")) {
-		throw new Error(`Build cannot be skipped as "existing PR": this run's own journal shows ${provenance === "BUILT_BY_THIS_RUN" ? "it built this exact PR" : "this PR was created after this run started"} — that is a completed Build, not a pre-existing one. Record Build proceed from aw's own hand-back (--aw-file), never skipped.`);
+	// record names. BUILT_BY_THIS_RUN and CREATED_DURING_RUN refuse: the PR did not predate this run and is
+	// not the one it was handed. HANDED_IN_AFTER_START (created after startedAt, but the PR preflight --pr
+	// recorded as handed in) records, flagged user-supplied (references/design.md § Existing PRs). UNKNOWN
+	// and NOT_THIS_RUN pass unflagged. `awPlan` is aw's brief for the PR's branch, found on disk by main():
+	// on a PR created after the run started it means a session died inside Build, so either refuses.
+	const existingPrSkip = stage === "build" && decision === "skipped" && !backfill && /existing pr/i.test(reason);
+	if (existingPrSkip && awPlan && (provenance === "HANDED_IN_AFTER_START" || provenance === "CREATED_DURING_RUN")) {
+		throw new Error(`Build cannot be skipped as "existing PR": aw left a brief for this branch at ${awPlan}, so this PR came out of aw's Build, finished or not. Run Skill("aw", "continue") once in that worktree: with the PR open it resumes at the first unfinished step (none, when aw already finished) and prints its AW RUN COMPLETE block; record Build proceed from that hand-back (rules/stage-0-build.md § After Build returns step 1), never a skip.`);
 	}
+	if (existingPrSkip && provenance === "BUILT_BY_THIS_RUN") {
+		throw new Error(`Build cannot be skipped as "existing PR": this run's own journal shows it built this exact PR — that is a completed Build, not a pre-existing one. Record Build proceed from aw's own hand-back (--aw-file), never skipped.`);
+	}
+	if (existingPrSkip && provenance === "CREATED_DURING_RUN") {
+		throw new Error(`Build cannot be skipped as "existing PR": this run's own journal shows this PR was created after this run started — that is a completed Build, not a pre-existing one. Record Build proceed from aw's own hand-back (--aw-file), never skipped. No hand-back → end the run with this line under Needs you: "Needs you: if you opened <pr> yourself, run /atelier <pr-url> to hand it in". That is for the human; never re-run it on your own.`);
+	}
+	const userSupplied = existingPrSkip && provenance === "HANDED_IN_AFTER_START";
+	if (userSupplied && !reason.includes(USER_SUPPLIED_SUFFIX)) reason = `${reason} ${USER_SUPPLIED_SUFFIX}`;
 	// Records can't be skipped or done after the fact (adherence fix plan § 4): Ready needs Build done first,
 	// Merge needs Ready done first — never from this run's own memory of having run the earlier stage, only
 	// from what the comment itself already shows. `--backfill` is exempt: it exists exactly for writing a
@@ -320,7 +346,7 @@ export function record(state, { stage, decision, head, reason = "", pr = null, c
 	const s = state ? structuredClone(state) : { v: 1, pr: null, stages: {} };
 	if (pr) s.pr = pr;
 	if (preflight) s.preflight = preflight;
-	const entry = { decision, at, sha: head || null, reason, ...(holdKind ? { kind: holdKind } : {}), ...(repeat > 1 ? { repeat } : {}), ...(backfill ? { backfilled: true } : {}) };
+	const entry = { decision, at, sha: head || null, reason, ...(holdKind ? { kind: holdKind } : {}), ...(repeat > 1 ? { repeat } : {}), ...(backfill ? { backfilled: true } : {}), ...(userSupplied ? { flag: "user-supplied" } : {}) };
 	// Build's own hand-back already named its tier (aw's `- Tier: …` line); keep it on the entry so a later
 	// Ready — in this run or a resumed one, possibly a different session — can size its own proof to it
 	// instead of treating every PR as Full (rules/stage-1-ready.md § Proof, verify-env.mjs --tier).
@@ -523,6 +549,7 @@ export function render(state, { assetBase = ASSET_BASE } = {}) {
 		"",
 		...(action ? [action, ""] : []),
 		...(meta.length ? [`<sub>${meta.join(" · ")}</sub>`, ""] : []),
+		...(state.stages.build?.flag === "user-supplied" ? [USER_SUPPLIED_FLAG, ""] : []),
 		"<details>",
 		"<summary>Run details</summary>",
 		"",
@@ -682,10 +709,17 @@ function selfTest() {
 	t("✓ Ready records once Build is skipped (existing PR)", (() => { const s = record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR" }); return record(s, { stage: "ready", decision: "hold", head: "a1", reason: "x", kind: "needs-decision" }).stages.ready.decision === "hold"; })());
 	t("✗ Merge cannot be recorded before Ready is done", (() => { const s = record(null, { stage: "build", decision: "proceed", head: "a1", aw: AW_OK }); try { record(s, { stage: "merge", decision: "hold", head: "a1" }); return false; } catch (e) { return /ready has not been recorded done/.test(e.message); } })());
 	t("✓ --backfill is exempt from the ordering check (it exists for exactly this gap)", (() => record(null, { stage: "ready", decision: "hold", head: "a1", reason: "reconstructed", kind: "needs-decision", backfill: true }).stages.ready.decision === "hold")());
-	// § 3: the "existing PR" skip loophole — a PR this very run built (or that was created after the run
-	// started) cannot honestly be recorded as having pre-existed it.
+	// § 3: the "existing PR" skip loophole — a PR this very run built cannot honestly be recorded as having
+	// pre-existed it, nor can one created after the journal started unless it was handed in; a handed-in one
+	// records, flagged user-supplied.
+	t("✗ Build skipped \"existing PR\" is refused when the PR was created during this run and not handed in", (() => { try { record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance: "CREATED_DURING_RUN" }); return false; } catch (e) { return /this PR was created after this run started/.test(e.message) && /Needs you: if you opened <pr> yourself, run \/atelier <pr-url> to hand it in/.test(e.message) && /never re-run it on your own/.test(e.message); } })());
 	t("✗ Build skipped \"existing PR\" is refused when this run's journal says it built this exact PR", (() => { try { record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance: "BUILT_BY_THIS_RUN" }); return false; } catch (e) { return /this run's own journal shows it built this exact PR/.test(e.message); } })());
-	t("✗ Build skipped \"existing PR\" is refused when the PR was created during this run", (() => { try { record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance: "CREATED_DURING_RUN" }); return false; } catch (e) { return /this PR was created after this run started/.test(e.message); } })());
+	t("✗ Build skipped \"existing PR\" on HANDED_IN_AFTER_START with aw's brief on disk is refused toward aw continue", (() => { try { record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance: "HANDED_IN_AFTER_START", awPlan: "/w/.agent/feat/plan.md" }); return false; } catch (e) { return /aw left a brief for this branch at \/w\/\.agent\/feat\/plan\.md/.test(e.message) && /Skill\("aw", "continue"\)/.test(e.message); } })());
+	t("✓ findAwPlan finds .agent/<branch>/plan.md in a listed worktree and returns null otherwise", findAwPlan("worktree /a\nHEAD x\n\nworktree /b\n", "feat", (p) => p === join("/b", ".agent", "feat", "plan.md")) === join("/b", ".agent", "feat", "plan.md") && findAwPlan("worktree /a\n", "feat", () => false) === null && findAwPlan("worktree /a\n", null, () => true) === null);
+	t("✓ Build skipped \"existing PR\" on HANDED_IN_AFTER_START records, flagged user-supplied, with the reason suffix", (() => { const b = record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance: "HANDED_IN_AFTER_START" }).stages.build; return b.decision === "skipped" && b.flag === "user-supplied" && b.reason === `existing PR ${USER_SUPPLIED_SUFFIX}`; })());
+	t("✓ the user-supplied suffix is never doubled on a re-record", record(null, { stage: "build", decision: "skipped", head: "a1", reason: `existing PR ${USER_SUPPLIED_SUFFIX}`, provenance: "HANDED_IN_AFTER_START" }).stages.build.reason === `existing PR ${USER_SUPPLIED_SUFFIX}`);
+	t("✓ a flagged Build renders the Flag: line in the sticky comment, an unflagged one does not", render(record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance: "HANDED_IN_AFTER_START" })).includes(USER_SUPPLIED_FLAG) && !render(record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance: "NOT_THIS_RUN" })).includes("**Flag:**"));
+	t("✓ the flag survives a render → parse round trip", parse(render(record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance: "HANDED_IN_AFTER_START" }))).stages.build.flag === "user-supplied");
 	t("✓ Build skipped \"existing PR\" proceeds on NOT_THIS_RUN (an honest pre-existing PR)", record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance: "NOT_THIS_RUN" }).stages.build.decision === "skipped");
 	t("✓ Build skipped \"existing PR\" proceeds on UNKNOWN (no journal to check against — fails open, never blocks forever)", record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance: "UNKNOWN" }).stages.build.decision === "skipped");
 	t("✓ Build skipped \"existing PR\" proceeds with no provenance passed at all (a caller that never checked)", record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR" }).stages.build.decision === "skipped");
@@ -1035,19 +1069,27 @@ async function main() {
 				proof = await fetchReadyProof({ pr: a.pr, head: a.head, repoDir: ciDir });
 			}
 			// The existing-PR skip loophole (adherence fix plan § 3): read this run's own journal, and
-			// — best effort, never required — the PR's real createdAt, so record() can refuse a skip that
-			// is actually this run's own Build. A gh failure (no --pr, no network, not found) degrades to
-			// no --pr-created-at signal; the journal check alone still applies.
+			// — best effort, never required — the PR's real createdAt, so record() can refuse a skip on a
+			// PR created after this run started that it was not handed, and flag one it was handed. A gh
+			// failure (no --pr, no network, not found) degrades to no createdAt signal; the journal's
+			// builtPrs check alone still applies.
 			let provenance = null;
+			let awPlan = null;
 			if (a.stage === "build" && a.decision === "skipped" && !a.backfill && /existing pr/i.test(a.reason === true ? "" : a.reason || "")) {
 				const journal = readJournal(journalPath());
 				let createdAt = null;
+				let headRefName = null;
 				try {
-					if (a.pr) createdAt = JSON.parse(execFileSync("gh", ["pr", "view", String(a.pr), "--json", "createdAt"], { encoding: "utf8" })).createdAt;
+					if (a.pr) ({ createdAt, headRefName } = JSON.parse(execFileSync("gh", ["pr", "view", String(a.pr), "--json", "createdAt,headRefName"], { encoding: "utf8" })));
 				} catch {} // gh unavailable or the PR is gone — provenance falls back to the journal alone
 				provenance = journalProvenance(journal, { pr: a.pr, prCreatedAt: createdAt });
+				let porcelain = "";
+				try {
+					if (headRefName) porcelain = execFileSync("git", ["worktree", "list", "--porcelain"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+				} catch {} // not a git checkout — cwd alone is searched
+				awPlan = findAwPlan(porcelain, headRefName, existsSync, process.cwd());
 			}
-			const s = record(parse(readBody(a)), { stage: a.stage, decision: a.decision, head: a.head, reason: a.reason === true ? "" : a.reason || "", pr: a.pr, ci, threads, proof, preflight: typeof a.preflight === "string" ? a.preflight : null, noCi: !!a["no-ci"], backfill: !!a.backfill, aw, provenance, kind: typeof a.kind === "string" ? a.kind : null });
+			const s = record(parse(readBody(a)), { stage: a.stage, decision: a.decision, head: a.head, reason: a.reason === true ? "" : a.reason || "", pr: a.pr, ci, threads, proof, preflight: typeof a.preflight === "string" ? a.preflight : null, noCi: !!a["no-ci"], backfill: !!a.backfill, aw, provenance, awPlan, kind: typeof a.kind === "string" ? a.kind : null });
 			// Build proceed through aw is the one honest way a PR enters this run's journal: from here on,
 			// a later skip/existing-PR record for this same PR (a different session, a confused resume) is
 			// refused above instead of silently accepted.

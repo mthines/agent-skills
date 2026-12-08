@@ -115,12 +115,11 @@ When it fails, continue at step 2 with the same `<dir>`; never prepare a second 
 
 | Sub-step | `SKILL.md` call | Agent0 file |
 | --- | --- | --- |
-| B | `Skill("implement-suggestion", "<PR> --resolve-all")` | `$AGENT_SKILLS_ROOT/skills/implement-suggestion/SKILL.md` |
-| C | `Skill("polish", "simplify")` | `$AGENT_SKILLS_ROOT/skills/polish/SKILL.md` (which in turn reads `$AGENT_SKILLS_ROOT/skills/polish/rules/simplify.md`) |
+| B + C | One apply worker ([`apply-worker.md`](./apply-worker.md)) running `implement-suggestion --resolve-all` then `polish simplify` | `general` sub-agent given the prompt's Agent0 lines: it reads `$AGENT_SKILLS_ROOT/skills/implement-suggestion/SKILL.md` and `$AGENT_SKILLS_ROOT/skills/polish/SKILL.md` (which reads `$AGENT_SKILLS_ROOT/skills/polish/rules/simplify.md`), with `/tmp/workspace/agent-skills/CONSTRAINTS.md` as its standing constraints |
 | D | `ci-auto-fix` sub-agent | `general` sub-agent told to read `$AGENT_SKILLS_ROOT/skills/ci-auto-fix/SKILL.md`, with `/tmp/workspace/agent-skills/CONSTRAINTS.md` named in its prompt as its standing constraints — it pushes, and `AGENTS.md` may not load into a sub-agent |
 | 1.6 | `ui-verify run` | `$AGENT_SKILLS_ROOT/skills/ui-verify/SKILL.md`, which follows [its own Agent0 rule](../../../testing/ui-verify/rules/agent0-runtime.md) — Playwright via a `general` `aw-tester`, one level deep from this loop |
 
-Every one of these is followed in the loop's own top-level context, so each keeps the single dispatch rung it needs.
+Each runs one dispatch level below the loop and needs no dispatch of its own: `implement-suggestion` applies in its own context for one PR, and `polish simplify` dispatches nothing.
 
 ## What still cannot run on this host
 

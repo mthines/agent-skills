@@ -18,6 +18,7 @@ The rules live in [`SKILL.md`](../SKILL.md) and `rules/`; this file explains the
 - [The named dispatch](#the-named-dispatch)
 - [Iteration 1 apply-first](#iteration-1-apply-first)
 - [Sub-step D — CI](#sub-step-d--ci)
+- [Apply in a worker](#apply-in-a-worker)
 - [Only `polish simplify`](#only-polish-simplify)
 - [Step 1.6](#step-16)
 - [`--merge`](#--merge)
@@ -87,6 +88,19 @@ The check-state read is a query, not a watch: it adds no `gh … --watch` site a
 - **The `unread` arm.** Iteration 1 can reach the convergence exit before sub-step D has ever run (a PR that arrives reviewed and thread-clean); without the arm the loop would converge without looking at CI.
 - **The reset after a handoff.** A `ci-auto-fix` handoff pushes a fix, so the recorded `red` describes a commit that is no longer head.
 - **Cap 2.** It matches the per-PR cap the other two orchestrators use; each handoff already burns a full internal retry budget.
+
+## Apply in a worker
+
+The loop is the longest-lived context in a run, and inside `atelier` or `aw` it already holds 240–365k tokens; every turn re-reads all of it.
+Sub-steps B and C are the most turn-heavy part of an iteration (comment fetches, a `/critical` and `/confidence` gate per comment, code reads, edits), so run in this context each of their turns paid that full read, and their residue was re-read on every later iteration.
+A fresh worker starts near 40k tokens and returns a 15-line report, which is all the loop's exit checks need.
+
+It loses nothing the apply used: `implement-suggestion` re-reads the threads from GitHub (or the bus from disk) every time, and the review that produced them already ran in its own sub-agent.
+The cost is a few extra `gh` reads per iteration to re-fetch threads.
+
+The loop cross-checks the report against the head SHA and the open-thread count, because a worker that over-reports its applies would hold the no-progress guard open and one that under-reports would stop the loop early.
+
+Local mode uses the same worker: its findings are already on disk, so the worker needs only the bus path and the round trip is cheap.
 
 ## Only `polish simplify`
 
