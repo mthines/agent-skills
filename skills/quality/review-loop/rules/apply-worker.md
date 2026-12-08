@@ -10,7 +10,8 @@ tags:
 # Apply worker — sub-steps B and C in a fresh context
 
 Every iteration dispatches **one** generic sub-agent that runs sub-step B and sub-step C, pushes, and returns a fixed report.
-The loop never runs `implement-suggestion` or `polish simplify` in its own context.
+The loop never runs sub-step B or C in its own context.
+Sub-step E's single-comment `implement-suggestion` call ([`merge-gate-bot.md`](./merge-gate-bot.md#a-fixable-decline)) is outside this rule.
 **Why:** every loop turn re-reads the loop's whole context (240–365k tokens in measured runs), so an apply that runs here re-reads that context on every one of its turns and leaves its comment reads, gates, and diffs behind for every later iteration; rationale: [`../references/design-rationale.md` § Apply in a worker](../references/design-rationale.md#apply-in-a-worker).
 
 ```text
