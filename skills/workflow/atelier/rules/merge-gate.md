@@ -7,6 +7,7 @@ tags: [atelier, merge, gate, deployment-verify, ui, reversibility]
 # Merge gate
 
 Run `node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/merge-gate.mjs" --pr <pr-url>` in the merge stage, on the current head, immediately before `prepare --merge`; its exit code is the decision.
+The merge stage saves that output as `gate.json` ([`stages.md`](./stages.md)), replacing Build's early-gate file, and runs it again on every new head.
 After Build, run it with `--early`: the contract half, and the proof half without `--proven` (the report must exist in its template shape), but no CI read, since CI on a fresh draft has not run.
 A missing report is then caught while Build can still fix it, by one `aw-verify` run, instead of at Ready after CI and review.
 `--contract-only` judges the contract half alone; only the decision log's `user_visible` fill uses it.

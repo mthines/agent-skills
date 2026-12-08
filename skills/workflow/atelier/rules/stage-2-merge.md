@@ -32,7 +32,8 @@ human:                                    # conditions under which a person acts
 With no `atelier.yml`, `approval-wait.mjs` reads the legacy `.agents/aw/merge.yml` (`approval:`, `autonomy:`) instead; `/atelier setup` moves those keys into `atelier.yml`.
 `manual_merge_paths:` stays in `merge.yml` and is read whether or not `atelier.yml` exists: no human rule leaves the merge to a person's hands, so setup does not migrate it.
 Schema: [`merge.schema.json`](../merge.schema.json) — every key, its type and its default.
-Pass the merge gate's printed JSON as `--gate-file gate.json` so a human rule that reads `door`, `user_visible` or `flagged` reads the gate's own answer.
+Pass the merge stage's own gate output as `--gate-file gate.json` (the merge row of [`stages.md`](./stages.md) writes it on `GATED`) so a human rule that reads `door`, `user_visible` or `flagged` reads the gate's own answer.
+A gate file whose `ci.head` is not the PR's head, such as Build's `--early` one, is an error (exit 2), never another head's facts.
 
 A `merge.yml` `manual_merge_paths` is checked first, before any review or approval: a PR whose changed files match (`**` crosses folders, `*` and `?` stay in one; a pattern with no `/` matches at any depth; a trailing `/` is a folder) ends `APPROVAL_WAIT: manual`, even with the review decision `APPROVED`, so a person merges it.
 `gh` lists at most the first 100 changed files of a PR.

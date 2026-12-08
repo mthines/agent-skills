@@ -211,6 +211,15 @@ export function gateJsonFrom(stdout) {
 
 const gateFileFacts = (path) => gateFacts(gateJsonFrom(readFileSync(path, "utf8")));
 
+// A gate JSON judges one head (`ci.head`); an --early gate read no CI and names none. Either way, a gate file that
+// does not name the PR's head is another run's answer, and reading it would judge facts the head no longer has.
+export function assertGateHead(gate, head) {
+	const judged = typeof gate?.ci === "object" ? gate.ci?.head : null;
+	if (!judged || !head || !(judged.startsWith(head) || head.startsWith(judged))) {
+		throw new Error(`the gate file judged ${judged ? judged.slice(0, 7) : "no head (an --early or --contract-only gate)"}, not the PR head ${head ? head.slice(0, 7) : "(unknown)"}: run merge-gate.mjs --pr on the live head and pass its output`);
+	}
+}
+
 export function prFacts(pr, { gateFile = null, needGate = false, repoDir = process.cwd() } = {}) {
 	const v = JSON.parse(gh(["pr", "view", pr, "--json", "files,labels,additions,deletions,headRefOid,mergeCommit"]));
 	const facts = {
@@ -220,7 +229,11 @@ export function prFacts(pr, { gateFile = null, needGate = false, repoDir = proce
 		head: v.headRefOid ?? null,
 		merge_sha: v.mergeCommit?.oid ?? null,
 	};
-	if (gateFile) return { ...facts, ...gateFileFacts(gateFile) };
+	if (gateFile) {
+		const gate = gateJsonFrom(readFileSync(gateFile, "utf8"));
+		assertGateHead(gate, facts.head);
+		return { ...facts, ...gateFacts(gate) };
+	}
 	if (!needGate) return facts;
 	const r = spawnSync(process.execPath, [join(SKILL_ROOT, "scripts", "merge-gate.mjs"), "--pr", pr, "--contract-only", "--repo-dir", repoDir], { encoding: "utf8" });
 	if (r.status === 2) throw new Error(`merge-gate.mjs --contract-only failed: ${(r.stderr || "").trim().slice(0, 300)}`);
@@ -526,6 +539,12 @@ async function selfTest() {
 	writeFileSync(join(repo, "facts.json"), JSON.stringify({ files: [] }));
 	writeFileSync(join(repo, "gate.json"), '{\n  "decision": "pass",\n  "door": {\n    "tier": "one-way-irreversible"\n  }\n}\nMERGE_GATE: pass — ok\n');
 	t("--gate-file reads merge-gate's stdout, MERGE_GATE line and all", readFacts({ "facts-file": join(repo, "facts.json"), "gate-file": join(repo, "gate.json") }, {}).door === "irreversible");
+	t("a gate file on the PR's head is read", (() => { try { assertGateHead({ ci: { head: "abc1234def" } }, "abc1234def"); return true; } catch { return false; } })());
+	for (const [label, gate] of [["another head", { ci: { head: "fff0000aaa" } }], ["an --early gate", { ci: "skipped" }]]) {
+		bad = "";
+		try { assertGateHead(gate, "abc1234def"); } catch (e) { bad = e.message; }
+		t(`✗ a gate file from ${label} is an error, never another head's facts`, /not the PR head abc1234/.test(bad), bad);
+	}
 	const rules = [{ name: "infra", when: { paths: ["infra/**"] }, need: "approve", why: "infra" }, { name: "big", when: { diff_lines: { gt: 1000 } }, need: "review" }];
 	t("matchHumanRules returns only the rules whose condition holds", matchHumanRules(rules, facts).map((r) => r.name).join() === "infra");
 	t("HUMAN line names the need, the rule and why", humanLine(rules[0]) === "HUMAN: approve — infra: infra");
