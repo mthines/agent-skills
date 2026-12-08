@@ -30,7 +30,8 @@ A `rollout: pr` run probes like a no-flag run: the feature PR's deploy, then its
 ## After a boolean flip
 
 A `rollout: boolean` flag has no live control cohort, so the probes run once, after the flip and its window, as functional checks.
-They run only once the window shows the flag live: a flip that never shows in telemetry ends `INCONCLUSIVE`, flag off, whatever the probes would find.
+When the window shows no flag-on request, they run anyway and the window is measured again through them: the probe requests carry the cohort attribute, so a flag that is really on turns live from them alone.
+Their results count only once the flag is live: a flip that never shows in telemetry, even after the probes, ends `INCONCLUSIVE`, flag off, whatever the probes found.
 
 | Probes after the flip | Real traffic | Verdict |
 | --- | --- | --- |

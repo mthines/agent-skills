@@ -806,30 +806,45 @@ export async function tick(state, { contract, config, sha, mergedAt, deployedAt,
 				s.window = { from: iso(w.from), to: iso(w.to), due: iso(w.due) };
 			}
 			if (io.now() < Date.parse(s.window.due)) return s;
-			const stats = await measure(Date.parse(s.window.from), Date.parse(s.window.to), split ? undefined : "after");
-			const total = stats.test.n + stats.control.n;
-			const share = total ? stats.test.n / total : 0;
-			const live = pct === 100 ? stats.test.n > 0 && (stats.control.n === 0 || share >= 0.95) : total < 200 || share >= pct / 200;
+			const liveIn = (st) => {
+				const total = st.test.n + st.control.n;
+				const share = total ? st.test.n / total : 0;
+				return { share, live: pct === 100 ? st.test.n > 0 && (st.control.n === 0 || share >= 0.95) : total < 200 || share >= pct / 200 };
+			};
+			// Once per rollout, after the flip and its window: the probes prove the flag-on path works whatever traffic did.
+			async function probeFlag() {
+				const from = io.now();
+				const r = await probeOnce();
+				if (r.auth) {
+					await io.setFlag(offValue);
+					return authStop(r.auth);
+				}
+				const to = io.now();
+				await io.sleep(ingest);
+				const spanFilter = io.probe.spanFilter;
+				let tagged = null;
+				if (spanFilter) {
+					const [row] = await io.sql(taggedSpanQuery(contract, spanFilter), { dataset: env.dataset, from: iso(from), to: iso(to + 1000) });
+					tagged = Number(row?.tagged || 0);
+				}
+				s.flag_probe = { routes: r.routes, at: iso(io.now()), to: iso(to), tagged };
+			}
+			let stats = await measure(Date.parse(s.window.from), Date.parse(s.window.to), split ? undefined : "after");
+			let { share, live } = liveIn(stats);
+			if (flagProbing && !live && !s.flag_probe) {
+				// Probe requests carry the cohort attribute, so a flag that is really on turns the window live from them alone.
+				const stop = await probeFlag();
+				if (stop) return stop;
+				s.window.to = s.flag_probe.to;
+				stats = await measure(Date.parse(s.window.from), Date.parse(s.window.to));
+				({ share, live } = liveIn(stats));
+			}
 			let verdict = live ? decide({ ...stats, baseline: s.baseline }, t) : { verdict: "HOLD", reason: `step not live: test share ${(share * 100).toFixed(1)}% at ${pct}%` };
+			// Probe results count only once the flag is live: the tagged-span count ignores the cohort, so it cannot tell flag-on from flag-off code.
 			if (flagProbing && live && verdict.verdict !== "ROLLBACK") {
-				// Once per rollout, after the flip and its window: the probes prove the flag-on path works whatever traffic did.
-				// Only once the flag is live: the tagged-span count ignores the cohort, so it cannot tell flag-on from flag-off code.
 				if (!s.flag_probe) {
-					const from = io.now();
-					const r = await probeOnce();
-					if (r.auth) {
-						await io.setFlag(offValue);
-						return authStop(r.auth);
-					}
-					const spanFilter = io.probe.spanFilter;
-					let tagged = null;
-					if (spanFilter) {
-						const to = io.now();
-						await io.sleep(ingest);
-						const [row] = await io.sql(taggedSpanQuery(contract, spanFilter), { dataset: env.dataset, from: iso(from), to: iso(to + 1000) });
-						tagged = Number(row?.tagged || 0);
-					}
-					s.flag_probe = { routes: r.routes, at: iso(io.now()), tagged };
+					const stop = await probeFlag();
+					if (stop) return stop;
 				}
 				const p = s.flag_probe;
 				const failed = Object.entries(p.routes).find(([, x]) => x.errors > 0);
@@ -1831,10 +1846,11 @@ async function selfTest() {
 		const SF = { "deployment.environment.name": "test" };
 		const boolConfig = { ...base, environment: { dataset: "x", deploy: { detect: "manual" }, ingest_wait_seconds: 0 }, flags: { providers: [{ name: "ph", rollout: "boolean", propagation_seconds: 0 }] }, steps: [100] };
 		const boolContract = { ...contract, flag: { key: "f", provider: "ph" } };
-		// Real traffic: flag-off traffic is plentiful, flag-on traffic is `testN` per window.
+		// Real traffic: flag-off traffic is plentiful, flag-on traffic is `testN` per window; probe requests served flag-on join the test cohort.
 		function boolWorld({ testN = 2, probeRoutes = { "/x": { n: 20, errors: 0, avg_ms: 5 } }, tagged = 20, setWorks = true } = {}) {
 			let clock = T0;
 			let on = false;
+			let probedOn = 0;
 			const sets = [];
 			const io = {
 				now: () => clock,
@@ -1847,9 +1863,16 @@ async function selfTest() {
 				platformRollback: async () => false,
 				sql: async (query) => {
 					if (/AS tagged/.test(query)) return [{ tagged }];
-					return on ? (testN ? [{ variant: "test", n: testN, errors: 0, avg_ms: 5 }] : []) : [{ variant: "control", n: 300, errors: 0, avg_ms: 5 }];
+					const n = testN + probedOn;
+					return on ? (n ? [{ variant: "test", n, errors: 0, avg_ms: 5 }] : []) : [{ variant: "control", n: 300, errors: 0, avg_ms: 5 }];
 				},
-				probe: { spanFilter: SF, run: async () => ({ routes: structuredClone(probeRoutes) }) },
+				probe: {
+					spanFilter: SF,
+					run: async () => {
+						if (on) probedOn += Object.values(probeRoutes).reduce((a, x) => a + x.n, 0);
+						return { routes: structuredClone(probeRoutes) };
+					},
+				},
 				log: () => {},
 			};
 			return { io, sets };
@@ -1877,6 +1900,12 @@ async function selfTest() {
 		w = boolWorld({ testN: 500, tagged: 0 });
 		s = await driveBool(w);
 		line("boolean flag: enough flag-on traffic decides even when the probes find no tagged span → PASS, flag left on", s.outcome === "PASS" && w.sets.at(-1) === true, s);
+		w = boolWorld({ testN: 0 });
+		s = await driveBool(w);
+		line("boolean flag, zero real flag-on traffic: the probes run, their requests make the flip live → PASS, flag left on", s.outcome === "PASS" && s.flag_probe?.tagged === 20 && s.steps.at(-1).test.n === 20 && w.sets.at(-1) === true, s);
+		w = boolWorld({ testN: 0, setWorks: false });
+		s = await driveBool(w);
+		line("boolean flag, zero real flag-on traffic, a set that never takes effect: probed, never PASS → INCONCLUSIVE, flag off", s.outcome === "INCONCLUSIVE" && /flag change not visible/.test(s.reason) && Boolean(s.flag_probe) && w.sets.at(-1) === false, s);
 
 		// A flip PR the provider opens: deploy (command detect) → flag-off verify → open → merge → live → verify.
 		const flipProvider = { name: "cfg", rollout: "pr", flip: "feature-flags/production.yaml", open: "open-flip {flag} {value} {env}", detect: { command: "flip-live {flag}" }, propagation_seconds: 0 };
@@ -1963,7 +1992,7 @@ async function selfTest() {
 		const shaDetect = checkProviders({ flags: { providers: [{ ...flipProvider, detect: { attribute: "x", equals: "merge_sha" } }] } });
 		line("rollout: pr without open still stops the feature PR; open needs a detect that names the flip", /follow-up PR/.test(flipFollowUp(flipContract, noOpen) || "") && /open needs detect/.test(badDetect || "") && /merge_sha/.test(shaDetect || "") && checkProviders(flipConfig) === null, null);
 	}
-	const total = 84;
+	const total = 86;
 	console.log(failed ? `${failed}/${total} failed` : `${total}/${total} passed`);
 	process.exit(failed ? 1 : 0);
 }
