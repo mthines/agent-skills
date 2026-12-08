@@ -39,8 +39,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { globToRegExp } from "./approval-wait.mjs";
-import { isMain, makeTester, parseArgs, skillDir } from "./lib.mjs";
+import { atelierConfig, legacyMergeValue } from "./config.mjs";
+import { globToRegExp, isMain, makeTester, parseArgs, skillDir } from "./lib.mjs";
 import { repoHasCi, repoMatchesPr } from "./preflight.mjs";
 import { markGate } from "./telemetry.mjs";
 
@@ -373,27 +373,31 @@ export const DEFAULT_FLAG_POLICY = {
 };
 export const NO_DEPLOY_VERIFY_WARNING = "no deploy verify runs here: nothing watches this change after the merge";
 
-// `flag_policy` from .agents/aw/merge.yml over the defaults, parsed with deployment-verify's YAML reader; absent file or block → defaults.
-// A value that cannot be read throws: the gate then exits 2 and never merges on a policy it misread.
+// `stages.merge.flag_policy` from .agents/aw/atelier.yml, else `flag_policy` from the legacy .agents/aw/merge.yml (also
+// when atelier.yml exists but sets none), over the defaults; neither → defaults. A value that cannot be read throws:
+// the gate then exits 2 and never merges on a policy it misread.
 export async function loadFlagPolicy(repoDir) {
-	const path = join(repoDir, ".agents", "aw", "merge.yml");
-	if (!existsSync(path)) return DEFAULT_FLAG_POLICY;
-	const { parseYaml } = await deploymentVerifyModule("yaml-lite.mjs");
-	const raw = (parseYaml(readFileSync(path, "utf8")) ?? {}).flag_policy;
+	const legacy = await legacyMergeValue(repoDir, "stages.merge.flag_policy", "flag_policy");
+	if (legacy) return flagPolicyFrom(legacy, ".agents/aw/merge.yml flag_policy");
+	const cfg = await atelierConfig(repoDir);
+	return cfg ? flagPolicyFrom(cfg.stages?.merge?.flag_policy, ".agents/aw/atelier.yml stages.merge.flag_policy") : DEFAULT_FLAG_POLICY;
+}
+
+function flagPolicyFrom(raw, label) {
 	if (!raw) return DEFAULT_FLAG_POLICY;
 	const list = (v) => (v === undefined || v === null ? undefined : (Array.isArray(v) ? v : [v]).map(String));
-	const number = (v, label) => {
+	const number = (v, what) => {
 		if (v === undefined || v === null) return undefined;
 		const n = Number(v);
-		if (!Number.isFinite(n) || n < 0) throw new Error(`.agents/aw/merge.yml flag_policy.${label} must be a non-negative number, got ${v}`);
+		if (!Number.isFinite(n) || n < 0) throw new Error(`${label}.${what} must be a non-negative number, got ${v}`);
 		return n;
 	};
 	// Narrowing `classes:` restores the old closed-list discipline for a repo that wants it; leaving it unset
 	// keeps the class open (any word plus a reason), because the mechanical one-way signals are the real guard.
 	const classes = list(raw.classes);
 	const unknown = (classes ?? []).filter((c) => !NO_FLAG_CLASSES.includes(c));
-	if (unknown.length) throw new Error(`.agents/aw/merge.yml flag_policy.classes has unknown ${unknown.join(", ")} (one of ${NO_FLAG_CLASSES.join(", ")})`);
-	if (raw.require_flag !== undefined && raw.require_flag !== "always") throw new Error(`.agents/aw/merge.yml flag_policy.require_flag must be "always", got ${raw.require_flag}`);
+	if (unknown.length) throw new Error(`${label}.classes has unknown ${unknown.join(", ")} (one of ${NO_FLAG_CLASSES.join(", ")})`);
+	if (raw.require_flag !== undefined && raw.require_flag !== "always") throw new Error(`${label}.require_flag must be "always", got ${raw.require_flag}`);
 	return {
 		maxUnflaggedLines: number(raw.max_unflagged_lines, "max_unflagged_lines") ?? DEFAULT_FLAG_POLICY.maxUnflaggedLines,
 		maxNewUiFiles: number(raw.max_new_ui_files, "max_new_ui_files") ?? DEFAULT_FLAG_POLICY.maxNewUiFiles,
@@ -417,19 +421,16 @@ export async function loadFlagPolicy(repoDir) {
 // criteria format and no stack to verify against until it sets aw-verify up for itself (a missing
 // .agents/aw/environments.yml means, by aw-verify's own rules/config.md, "the suite is not set up"), so
 // the gate never invents the requirement for a repo that never configured it — it reports proof as not
-// required instead of refusing forever. An explicit .agents/aw/merge.yml stage_requirements.proof always
-// wins, in either direction, over the environments.yml default.
+// required instead of refusing forever. An explicit atelier.yml stages.ready.proof (else the legacy merge.yml
+// stage_requirements.proof, also when atelier.yml sets none) always wins, in either direction, over environments.yml.
 export async function proofRequired(repoDir) {
-	const path = join(repoDir, ".agents", "aw", "merge.yml");
-	if (existsSync(path)) {
-		const { parseYaml } = await deploymentVerifyModule("yaml-lite.mjs");
-		const raw = (parseYaml(readFileSync(path, "utf8")) ?? {}).stage_requirements;
-		const explicit = raw?.proof;
-		if (explicit !== undefined) {
-			if (explicit !== "always" && explicit !== "never") throw new Error(`.agents/aw/merge.yml stage_requirements.proof must be "always" or "never", got ${explicit}`);
-			return explicit === "always";
-		}
+	const legacy = await legacyMergeValue(repoDir, "stages.ready.proof", "stage_requirements.proof");
+	if (legacy !== undefined) {
+		if (legacy !== "always" && legacy !== "never") throw new Error(`.agents/aw/merge.yml stage_requirements.proof must be "always" or "never", got ${legacy}`);
+		return legacy === "always";
 	}
+	const proof = (await atelierConfig(repoDir))?.stages?.ready?.proof;
+	if (proof === "always" || proof === "never") return proof === "always";
 	return existsSync(join(repoDir, ".agents", "aw", "environments.yml"));
 }
 
@@ -1317,6 +1318,21 @@ async function selfTest() {
 		try { await proofRequired(noConfig); } catch (e) { threw = e.message; }
 		t("proofRequired: an unknown value throws, never defaults to a guess", /must be "always" or "never"/.test(threw), threw);
 		rmSync(join(noConfig, ".agents", "aw", "merge.yml"), { force: true });
+		// .agents/aw/atelier.yml wins over merge.yml; its `auto` falls back to environments.yml.
+		const atelierYml = join(noConfig, ".agents", "aw", "atelier.yml");
+		writeFileSync(join(noConfig, ".agents", "aw", "merge.yml"), "version: 1\nstage_requirements:\n  proof: always\n");
+		writeFileSync(atelierYml, "version: 1\nstages:\n  ready:\n    proof: never\n");
+		t("proofRequired: atelier.yml stages.ready.proof wins over merge.yml", (await proofRequired(noConfig)) === false);
+		writeFileSync(atelierYml, "version: 1\n");
+		t("proofRequired: merge.yml's proof still applies when atelier.yml sets none", (await proofRequired(noConfig)) === true);
+		writeFileSync(atelierYml, "version: 1\nstages:\n  ready:\n    proof: auto\n");
+		t("proofRequired: atelier.yml with proof auto ignores merge.yml and reads environments.yml", (await proofRequired(noConfig)) === existsSync(join(noConfig, ".agents", "aw", "environments.yml")));
+		writeFileSync(atelierYml, "version: 1\nstages:\n  ready:\n    proof: sometimes\n");
+		threw = "";
+		try { await proofRequired(noConfig); } catch (e) { threw = e.message; }
+		t("✗ proofRequired: an invalid atelier.yml throws, naming the path", /atelier\.yml is invalid: stages\.ready\.proof/.test(threw), threw);
+		rmSync(atelierYml, { force: true });
+		rmSync(join(noConfig, ".agents", "aw", "merge.yml"), { force: true });
 		// gate(): with no config at all, a diff with no verify report still passes — proof is not required,
 		// not refused, and the field says so rather than reading as a generic "not checked".
 		r = await gate({ files: ["docs/guide.md"], body: "no report", repoDir: noConfig, ci: greenCi, comments: [] });
@@ -1501,6 +1517,17 @@ async function selfTest() {
 	}
 	writeFileSync(join(policyDir, ".agents", "aw", "merge.yml"), "version: 1\napproval:\n  wait_for: [x]\n");
 	t("policy: a merge.yml with no flag_policy gives the defaults", (await loadFlagPolicy(policyDir)) === DEFAULT_FLAG_POLICY && (await loadFlagPolicy(empty)) === DEFAULT_FLAG_POLICY);
+	writeFileSync(join(policyDir, ".agents", "aw", "merge.yml"), "version: 1\nflag_policy:\n  max_unflagged_lines: 999\n");
+	writeFileSync(join(policyDir, ".agents", "aw", "atelier.yml"), "version: 1\nstages:\n  merge:\n    flag_policy:\n      always_flag: [\"src/billing/**\"]\n      max_new_ui_files: 4\n");
+	let fromAtelier = await loadFlagPolicy(policyDir);
+	t("policy: atelier.yml stages.merge.flag_policy wins over merge.yml, over the defaults", JSON.stringify(fromAtelier.alwaysFlag) === '["src/billing/**"]' && fromAtelier.maxNewUiFiles === 4 && fromAtelier.maxUnflaggedLines === 150 && fromAtelier.routeGlobs === DEFAULT_FLAG_POLICY.routeGlobs, JSON.stringify(fromAtelier));
+	writeFileSync(join(policyDir, ".agents", "aw", "atelier.yml"), "version: 1\nstages:\n  merge:\n    flag_policy:\n      require_flag: sometimes\n");
+	let atelierThrew = "";
+	try { await loadFlagPolicy(policyDir); } catch (e) { atelierThrew = e.message; }
+	t("✗ policy: an invalid atelier.yml flag_policy throws, so the gate never merges on it", /atelier\.yml is invalid: stages\.merge\.flag_policy\.require_flag/.test(atelierThrew), atelierThrew);
+	writeFileSync(join(policyDir, ".agents", "aw", "atelier.yml"), "version: 1\n");
+	t("policy: merge.yml flag_policy still applies when atelier.yml sets none", (await loadFlagPolicy(policyDir)).maxUnflaggedLines === 999);
+	rmSync(join(policyDir, ".agents", "aw", "atelier.yml"), { force: true });
 	t("diffStats reads gh's changeType", diffStats([{ path: "a", additions: 1, deletions: 2, changeType: "ADDED" }]).a.status === "added");
 
 	// Human-verified (rules/flag-policy.md § Human-verified): a person's explicit word, recorded on the PR's

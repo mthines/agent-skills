@@ -49,7 +49,7 @@ Both limits count production UI only: a Storybook file (`*.stories.*`, or one un
 Both need a reason; a marker with none refuses, naming that as the problem.
 An unrecognized `:tier` is invalid and reads as the strictest tier (`irreversible`), naming the bad suffix.
 An author-declared `atelier:one-way` hit, at any tier, always blocks the free flag-off pass a *mechanical* `outward` match alone would get — the marker exists because nothing mechanical caught it, so it still needs a flag or a human.
-A removed/reshaped route is always `irreversible`; check `.agents/aw/merge.yml` → `flag_policy.public_url_params` before calling a diff that drops a query or URL-state param two-way — a listed one is public API, an unlisted one is read as internal.
+A removed/reshaped route is always `irreversible`; check `flag_policy.public_url_params` (`.agents/aw/atelier.yml` `stages.merge`, legacy `.agents/aw/merge.yml`) before calling a diff that drops a query or URL-state param two-way — a listed one is public API, an unlisted one is read as internal.
 
 ## What a no-flag or free-outward change still needs
 
@@ -61,24 +61,28 @@ A removed/reshaped route is always `irreversible`; check `.agents/aw/merge.yml` 
 
 A flag contract always wins over the marker — except when the diff's hard triggers are `irreversible`, where a flag alone is never enough.
 
-## `merge.yml`
+## `flag_policy`
+
+The gate reads `stages.merge.flag_policy` from `.agents/aw/atelier.yml` ([`../atelier.schema.json`](../atelier.schema.json) describes every key); while `atelier.yml` is missing or sets no `stages.merge.flag_policy`, the same keys under `flag_policy:` in the legacy `.agents/aw/merge.yml`.
 
 ```yaml
-# .agents/aw/merge.yml — every key optional; a missing block means the defaults in merge-gate.mjs.
-flag_policy:
-  max_unflagged_lines: 150
-  max_new_ui_files: 2
-  route_globs: [...]
-  always_flag: [...]
-  migration_globs: [...]        # graded by content (classifyMigration() in merge-gate.mjs)
-  one_way_globs: [...]          # schema/API-contract paths, always irreversible
-  billing_auth_globs: [...]     # irreversible, unless a declared flag gates a code path (not a migration/data file)
-  outward_globs: [...]          # ships flag-off for free, flip needs a human
-  redirect_globs: [...]
-  api_route_globs: [...]
-  public_url_params: [...]      # human/Intake-only check — nothing mechanical reads it
-  classes: [...]                # restores the closed no-flag class list
-  require_flag: always          # every user-visible diff needs a flag
+# .agents/aw/atelier.yml — every key optional; a missing key means the defaults in merge-gate.mjs.
+stages:
+  merge:
+    flag_policy:
+      max_unflagged_lines: 150
+      max_new_ui_files: 2
+      route_globs: [...]
+      always_flag: [...]
+      migration_globs: [...]        # graded by content (classifyMigration() in merge-gate.mjs)
+      one_way_globs: [...]          # schema/API-contract paths, always irreversible
+      billing_auth_globs: [...]     # irreversible, unless a declared flag gates a code path (not a migration/data file)
+      outward_globs: [...]          # ships flag-off for free, flip needs a human
+      redirect_globs: [...]
+      api_route_globs: [...]
+      public_url_params: [...]      # human/Intake-only check — nothing mechanical reads it
+      classes: [...]                # restores the closed no-flag class list
+      require_flag: always          # every user-visible diff needs a flag
 ```
 
 A value the gate cannot read (a negative limit, an unknown class, `require_flag` set to anything but `always`) stops it with exit 2, and it never merges on a policy it misread.

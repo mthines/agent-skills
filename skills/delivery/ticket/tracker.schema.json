@@ -1,0 +1,136 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/mthines/agent-skills/main/skills/delivery/ticket/tracker.schema.json",
+  "title": "Ticket tracker configuration (.agents/aw/tracker.yml)",
+  "description": "Says which ticket tracker a repo uses and when a change must have a ticket. The ticket skill and Atelier read it: scripts/ticket.mjs in the ticket skill decides from it whether to link, search for, ask for, create, or skip a ticket, which state a ticket moves to at each pipeline stage, and which line in the PR body links the ticket. Atelier's preflight.mjs only checks that the file exists. `/ticket setup` writes it, with only the keys that differ from the defaults. The file is committed and holds no secrets. A personal overlay, `~/.agents/aw/config.yml` → `repos.<owner/name>.tracker`, uses the same keys and is merged over this file key by key; put values only you use there (see skills/testing/aw-verify/config.schema.json). With no file, no ticket is ever created: a ticket the request names is still linked. ticket.mjs parses the file with its own YAML subset: nested maps, scalars, `[a, b]` flow lists and `- x` lists of scalars. A list of maps, anchors, tags and multi-line strings are refused. An unknown `provider` or `require` value, or `provider: linear` without `linear.team`, makes ticket.mjs exit 1. `node ticket.mjs --check` prints `tracker.yml ok: …` when the file loads.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "description": "Format version of this file. Always 1. ticket.mjs does not read it today.",
+      "const": 1,
+      "default": 1
+    },
+    "provider": {
+      "description": "Which tracker holds the tickets. linear: Linear issues (needs linear.team). github: GitHub issues in the repo's origin. none: never create, search, ask for or move a ticket; a ticket the request names is still linked. Read by ticket.mjs. Default none.",
+      "enum": [
+        "linear",
+        "github",
+        "none"
+      ],
+      "default": "none"
+    },
+    "require": {
+      "description": "When a change needs a ticket. always: every request gets a ticket. ask: ask a person before creating one; an unattended run skips. never: only link a ticket the request names. With provider linear, both always and ask first search Linear for a fitting ticket (the ticket skill's search mode) instead of asking or creating at once. Read by ticket.mjs. Default ask.",
+      "enum": [
+        "always",
+        "ask",
+        "never"
+      ],
+      "default": "ask"
+    },
+    "linear": {
+      "description": "Settings for provider linear. Read by ticket.mjs (team) and by the ticket skill's search and create modes (team, project, labels).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "team": {
+          "description": "The Linear team key, for example AI. Required when provider is linear; without it ticket.mjs exits 1. A bare key in the request text, such as AI-3112, is read as a ticket only when its prefix is this team key and the key is 1 to 10 upper-case letters or digits, starting with a letter. New tickets go to this team, and search looks only in this team. No default.",
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9]{0,9}$",
+          "examples": [
+            "AI"
+          ]
+        },
+        "project": {
+          "description": "Optional Linear project name. When set, search looks only in this project, and create puts the new ticket in it. Empty or missing: no project.",
+          "type": "string",
+          "default": "",
+          "examples": [
+            "Agents"
+          ]
+        },
+        "labels": {
+          "description": "Labels the create mode puts on a new Linear ticket. Missing: no labels.",
+          "type": "array",
+          "items": {
+            "description": "One Linear label name.",
+            "type": "string",
+            "minLength": 1
+          },
+          "examples": [
+            [
+              "agent"
+            ]
+          ]
+        }
+      }
+    },
+    "github": {
+      "description": "Settings for provider github. New issues always go to the repo's origin. Read by the ticket skill's create mode.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "labels": {
+          "description": "Labels the create mode passes to `gh issue create --label`, one flag per label. Each label must already exist in the repo. Missing: no labels.",
+          "type": "array",
+          "items": {
+            "description": "One GitHub label name.",
+            "type": "string",
+            "minLength": 1
+          },
+          "examples": [
+            [
+              "agent"
+            ]
+          ]
+        }
+      }
+    },
+    "states": {
+      "description": "The tracker state a ticket moves to when each pipeline stage proceeds. `node ticket.mjs --state --stage <stage>` prints it, and the ticket skill's move mode sets it. A stage you leave out keeps the provider default: linear build In Progress, ready In Review, merge Done; github build none, ready none, merge closed; none: none for every stage.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "build": {
+          "$ref": "#/$defs/state",
+          "description": "The state when the build stage starts work on the ticket. The value none leaves the ticket as it is. Default: In Progress for linear, none for github and none."
+        },
+        "ready": {
+          "$ref": "#/$defs/state",
+          "description": "The state when the PR is ready for review. The value none leaves the ticket as it is. Default: In Review for linear, none for github and none."
+        },
+        "merge": {
+          "$ref": "#/$defs/state",
+          "description": "The state when the PR merges. The value none leaves the ticket as it is. Default: Done for linear, closed for github, none for none. For github, the PR's `Closes #n` line closes the issue; the skill never closes it by hand."
+        }
+      }
+    },
+    "skills": {
+      "description": "Other skills the ticket skill hands work to.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "create": {
+          "description": "A skill name passed to Skill() to create the ticket instead of the default save_issue or gh issue create call. That skill owns titles, estimates and templates, and must print the new ticket's id. Missing: the default call.",
+          "type": "string",
+          "minLength": 1,
+          "examples": [
+            "project-management:linear-planning"
+          ]
+        }
+      }
+    }
+  },
+  "$defs": {
+    "state": {
+      "description": "A tracker state name exactly as the tracker shows it, for example In Review for Linear or closed for GitHub. The value none means: do not move the ticket at this stage.",
+      "type": "string",
+      "minLength": 1,
+      "examples": [
+        "In Progress",
+        "none"
+      ]
+    }
+  }
+}

@@ -3,8 +3,10 @@
 ## Config
 
 `.agents/aw/improve.yml`, committed; absent means the skill is off everywhere, including the atelier hook.
+Schema: [`improve.schema.json`](../improve.schema.json) — every key, its type and its default. Example: [`improve.example.yml`](../improve.example.yml).
 
 ```yaml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/improve/improve.schema.json
 version: 1
 services: [api-gateway]          # discover scope
 routes: ["GET /orders*"]         # span names that count as routes besides HTTP-method names (a non-HTTP service sets e.g. "tools/call *")
@@ -24,7 +26,7 @@ autonomy:                        # unset = every hypothesis is HUMAN
   min_streak: 5
 ```
 
-`/improve setup` interviews for the services and routes, then writes it with `atelier_hook: false` and no `autonomy`.
+`/improve setup` interviews for the services and routes, then writes it with `atelier_hook: false` and no `autonomy`, the `yaml-language-server` line above as its first line.
 A field you cannot read stops the run with `STOPPED — improve.yml: <field>`; never substitute a default for a value that is present but unreadable.
 
 ## Discover

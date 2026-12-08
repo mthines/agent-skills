@@ -7,7 +7,7 @@ tags: [atelier, setup, preflight]
 # `setup`
 
 `/atelier setup` readies a repo for atelier runs: it reads preflight, hands each gap to the skill that owns the fix, and shows what changed.
-It writes no config itself, records no stage, and starts no trace.
+It writes one config itself, `.agents/aw/atelier.yml`, records no stage, and starts no trace.
 The setup skills it calls ask the user questions, so it runs interactively only: under `--unattended`, print `Needs you: run /atelier setup interactively` and stop.
 `preflight.mjs --setup` prints the plan from this table, in this order (`deployment-verify`'s setup reads the `telemetry.yml` that `aw-verify`'s writes):
 
@@ -21,7 +21,7 @@ The setup skills it calls ask the user questions, so it runs interactively only:
 | `flag-provider` with `release.yml` → `providers: []` | `DECIDED: flag-provider — …`: an answer, not missing setup; never delegated, never under `Needs you:` |
 | `merge.yml` → `protection: "<why>"` | `DECIDED: merge-protection — <why> …`: the repo's answer on a merge queue and required checks (a user-owned repo cannot have a queue; a required-checks rule can block the release job's own push); never a gap, never delegated, and never a reason to propose one |
 | the default branch requires no review | `DECIDED: merge — …`: atelier merges by itself once the gate passes; read from branch protection and rulesets, never delegated |
-| the default branch requires an approving review | `MANUAL: merge — …`: atelier holds the merge for a person; add an auto-approval check in `.agents/aw/merge.yml` to let it wait for one |
+| the default branch requires an approving review | `MANUAL: merge — …`: atelier holds the merge for a person; add an auto-approval check to `stages.merge.approval.wait_for` in `.agents/aw/atelier.yml` to let it wait for one |
 
 ```text
 ✗ release.yml declares providers: [] → Skill("deployment-verify", "setup") on every /atelier setup   # it cannot invent a provider
@@ -29,6 +29,8 @@ The setup skills it calls ask the user questions, so it runs interactively only:
 ```
 
 1. Resolve script paths and probe GitHub as [Step 0](./step0.md) items 1–2, with `A="${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts"`.
+   Then run `node "$A/config.mjs" --setup` and print its output: it writes `.agents/aw/atelier.yml` when the repo has none (carrying over `.agents/aw/merge.yml` and `preflight.yml`), or appends only the top-level blocks the file lacks; it never removes or rewrites a key, and prints a `SETUP_SUGGEST:` line instead of writing into a block the user owns.
+   Exit 2 → print its `CONFIG:` line under `Needs you:` and continue; never edit the file to make it pass.
    `ACCESS_PATH` is `mcp` or `none` → keep `MANUAL: github — run gh auth login for <owner/repo>; the scripts' --pr, --fetch, and --upsert modes need gh` for the end, and continue: setup itself needs no GitHub.
 2. Before: run `node "$A/preflight.mjs" --setup --json > setup-before.json`, then `node "$A/preflight.mjs" --setup`, and print its table and lines.
 3. Run each `SETUP:` line's call, one at a time, in the printed order, at the top level of this session.
@@ -50,7 +52,7 @@ ATELIER SETUP
 - Before: [the PREFLIGHT line from step 2]
 - After: [the PREFLIGHT line from step 5] · [its SETUP: <n> fixed, <m> remaining line]
 - Ran: [each Skill call: done | stopped: <reason> | declined, or "nothing to delegate"]
-- Files to review and commit: [the paths the setup skills printed, or "none"]
+- Files to review and commit: [.agents/aw/atelier.yml when config.mjs --setup wrote or updated it, and the paths the setup skills printed, or "none"]
 - Needs you: [the MANUAL: lines and each remaining gap with its fix, or "nothing"]
 ```
 

@@ -83,7 +83,7 @@ See every state in the [comment gallery](./scripts/fixtures/comments/README.md).
 - **A user-visible change that needs a rollout ships behind a feature flag.**
   The merge gate refuses a UI diff whose PR body has no `deployment-verify:v1` flag contract when it adds a route, touches an always-flag path, or is large (over 150 changed UI lines or 2 new UI files by default, Storybook files not counted).
   A small change (a bugfix, copy, style, a11y, refactor, or internal change) may skip the flag with a `<!-- atelier:no-flag — <class>: <why> -->` marker; the gate counts the triggers itself, and in a hosted repo the change still carries the before/after contract, so Deliver watches its deploy.
-  A repo sets its own limits and paths under `flag_policy` in `.agents/aw/merge.yml` ([`rules/flag-policy.md`](./rules/flag-policy.md)).
+  A repo sets its own limits and paths under `stages.merge.flag_policy` in `.agents/aw/atelier.yml` ([`rules/flag-policy.md`](./rules/flag-policy.md)).
   When a person explicitly records that they tested the change themselves (`state.mjs --human-verified`), the flag is not required either, whatever the trigger: it is never inferred from an approval, a quiet thread, or silence, and it goes stale the moment a later push touches a UI file.
 - **A change to a hosted service is verified on its deploy.**
   In a repo whose `release.yml` detects production deploys, every PR carries a contract or a `<!-- deployment-verify:none — <reason> -->` opt-out, and after the pipeline is green Deliver runs `deployment-verify` on a no-flag change: verify, and revert through a PR only when it asks a human to roll back.
@@ -108,8 +108,75 @@ Every file is optional; each one unlocks a little more.
 | `.agents/aw/environments.yml`, `telemetry.yml` | signed-in UI checks and telemetry proof | `/aw-verify setup` |
 | `.agents/aw/release.yml` | flag rollouts, the pipeline Deliver reads, and the deploy detection that turns on the verify | `/deployment-verify setup` |
 | `.agents/aw/tracker.yml` | a linked or new ticket for every run | `/ticket setup` |
-| `.agents/aw/merge.yml` | waiting for your repo's auto-approval before the merge, `manual_merge_paths` that atelier never merges, and the `flag_policy` that says which UI changes need a flag | you, by hand |
+| `.agents/aw/atelier.yml` | your repo's own checks at six points in the run, conditions under which a person must act, the auto-approval to wait for, and the `flag_policy` ([Configure a run](#configure-a-run)) | `/atelier setup`, then you |
+| `.agents/aw/merge.yml` | the legacy home of `approval`, `autonomy`, `manual_merge_paths` and `flag_policy`; `/atelier setup` carries all but `manual_merge_paths` over. `manual_merge_paths` (and `autonomy`, `flag_policy` or `stage_requirements.proof` while `atelier.yml` sets none) is still read from here | you, by hand |
 | `.agents/aw/orb-preview.yml` | a live preview of a backend change, started in the Amp orb and linked on the PR ([`rules/orb-preview.md`](./rules/orb-preview.md)) | you, by hand |
+
+## Configure a run
+
+By default atelier ships a change with no person involved.
+`.agents/aw/atelier.yml` is the one place a repo says where that is not enough, and its checks and human rules only add: it never removes a built-in one (an irreversible change still needs a person's `--human-verified`, a required review still needs a reviewer). The settings moved over from `merge.yml` and `preflight.yml` (`proof`, `flag_policy`, `approval`, `autonomy`, `preflight.accept`) behave as they did there and can loosen a run.
+`/atelier setup` writes it; [`atelier.schema.json`](./atelier.schema.json) describes every key, so an editor with a YAML language server completes and checks it; `node scripts/config.mjs --explain` prints the result merged over [`atelier.defaults.yml`](./atelier.defaults.yml).
+
+- **`checks:`** run a command of yours at one of six hook points: `build.after`, `ready.after-review`, `ready.after-proof`, `merge.before`, `deliver.after-pipeline`, `deliver.after-verify`. The command ends with `CHECK: pass|fail|hold|skip — <reason>`. `on_fail: report` (the default) only shows a failure, `block` stops the run there (after the merge: the revert lane), `human` waits for `/atelier <pr> --accept-skip <name>`.
+- **`human:`** rules say when a person must act before the merge, from facts a script reads (changed paths, labels, diff size, user-visible, the gate's door, flagged): `approve` waits for `/atelier <pr> --merge`, `review` for a person's approving review of the head commit, `verify` for a person's recorded `--human-verified`.
+- **`stages:`** holds the existing settings: `ready.proof`, `merge.approval`, `merge.flag_policy`, and `deliver.rollback` (default `auto`: a failed deploy is reverted through a gated revert PR).
+
+A worked example, with an advisory profile-verify check after the deploy verify ([`atelier.dash0.example.yml`](./atelier.dash0.example.yml)):
+
+```yaml
+version: 1
+autonomy: auto
+
+stages:
+  merge:
+    approval:
+      wait_for: ["Darkplane auto-approval"]
+
+checks:
+  # Reports production code paths no test exercised. Never blocks.
+  - name: profile-verify
+    at: deliver.after-verify
+    when:
+      paths: ["components/great-lakes/**"]
+    run: "node .agents/aw/checks/profile-verify.mjs --pr {pr} --sha {merge_sha} --window 30d"
+    on_fail: report
+    timeout_minutes: 20
+
+  # An OpenAPI change must regenerate without a diff before the merge.
+  - name: openapi-drift
+    at: ready.after-review
+    when:
+      paths: ["modules/openapi-types/**"]
+    run: "./nx run openapi-types:check-drift"
+    on_fail: block
+
+human:
+  # Infrastructure and CI changes need a person's go.
+  - name: infra
+    when:
+      paths: ["deployments/**", ".github/workflows/**"]
+    need: approve
+    why: "infrastructure and CI changes need a person's go"
+
+  # Large user-visible changes without a flag get a human review.
+  - name: big-unflagged-ui
+    when:
+      user_visible: true
+      flagged: false
+      diff_lines: { gt: 400 }
+    need: review
+    why: "over 400 changed lines with no flag"
+
+  # Anyone can stop a run by labelling the PR.
+  - name: needs-human-label
+    when:
+      labels: ["needs-human"]
+    need: approve
+    why: "the PR is labelled needs-human"
+```
+
+Rules: [`rules/repo-checks.md`](./rules/repo-checks.md).
 
 ---
 

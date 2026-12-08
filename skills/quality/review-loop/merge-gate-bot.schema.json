@@ -1,0 +1,299 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/mthines/agent-skills/main/skills/quality/review-loop/merge-gate-bot.schema.json",
+  "title": "Merge-gate bot configuration (.agents/aw/merge-gate-bot.yml)",
+  "description": "Describes an external approver or review bot that a repo trusts as a merge gate: a bot that posts its own approve or decline verdict on a PR, as a review, an issue comment or a check run. When this file exists at the repo root, review-loop runs sub-step E (rules/merge-gate-bot.md in the review-loop skill): each iteration it reads the bot's verdict for the current head, sends a fixable decline through implement-suggestion, asks the bot to review again, and stops at once on a decline that needs a person. When the file is missing, review-loop does not change at all. A person writes it, usually by copying templates/merge-gate-bot.yml from the review-loop skill. The file is committed and holds no secrets. There is no personal overlay: a merge gate is a repo-wide policy. No script parses it; the agent reads it as YAML, following rules/merge-gate-bot.md. A file without `login`, or with `max_rounds` other than 2 or 3, is a config error: review-loop reports `merge-gate bot: config error (<field>) — not read` once and runs as if the file did not exist.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "login",
+    "approve",
+    "decline",
+    "max_rounds"
+  ],
+  "properties": {
+    "version": {
+      "description": "Format version of this file. Always 1.",
+      "const": 1,
+      "default": 1
+    },
+    "login": {
+      "description": "The bot's GitHub login, as `.user.login` (REST) or `.author.login` (GraphQL) reports it. A trailing [bot] is allowed: review-loop compares both sides in lower case with one trailing [bot] removed. Required; there is no default, and review-loop never guesses one.",
+      "type": "string",
+      "minLength": 1,
+      "examples": [
+        "dash0-app[bot]"
+      ]
+    },
+    "approve": {
+      "description": "Where and how review-loop reads the bot's approve verdict. review-loop checks this first; a match means the bot approved the current head.",
+      "$ref": "#/$defs/approveSignal"
+    },
+    "decline": {
+      "description": "Where and how review-loop reads the bot's decline verdict and its reasons. review-loop checks this only when approve did not match. Only source review or comment gives text that implement-suggestion can act on; with source check, review-loop can report the block but cannot try a fix unless the check run's summary has text.",
+      "$ref": "#/$defs/declineSignal"
+    },
+    "human_required": {
+      "description": "Text that marks a decline as something no code change can satisfy, for example a protected path that needs a human reviewer. On the first match, review-loop stops sub-step E at once: no fix round, and the report's Needs you line quotes the reason. Missing or empty: every decline is treated as something a change could fix.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "contains": {
+          "description": "Patterns matched against the decline text. A match on any one pattern is enough. Missing: an empty list.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/pattern",
+            "description": "A substring, or a /regex/ between slashes, that marks a decline as needing a person."
+          },
+          "examples": [
+            [
+              "requires human review",
+              "protected path"
+            ]
+          ]
+        }
+      }
+    },
+    "re_request": {
+      "description": "How review-loop asks the bot to look again after a fix round pushed at least one change. A failed re-request does not fail the round; the report notes it once. rules/merge-gate-bot.md gives no default for this block; with no method, review-loop has no way to ask the bot again and waits for the bot to re-run on the new push.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "method"
+      ],
+      "properties": {
+        "method": {
+          "description": "comment: post `body` as a new PR comment with gh pr comment. review-request: request a review from `login` through the requested_reviewers API; needs no other key. workflow-dispatch: run `gh workflow run <workflow> -f pr=<number>`; needs `workflow`.",
+          "enum": [
+            "comment",
+            "review-request",
+            "workflow-dispatch"
+          ],
+          "examples": [
+            "comment"
+          ]
+        },
+        "body": {
+          "description": "The comment text posted for method comment. Required for method comment.",
+          "type": "string",
+          "minLength": 1,
+          "examples": [
+            "/review-pr"
+          ]
+        },
+        "workflow": {
+          "description": "The workflow file name or id passed to gh workflow run for method workflow-dispatch. Required for method workflow-dispatch.",
+          "type": "string",
+          "minLength": 1,
+          "examples": [
+            "merge-gate.yml"
+          ]
+        }
+      },
+      "anyOf": [
+        {
+          "properties": {
+            "method": {
+              "const": "comment",
+              "description": "This branch applies when method is comment; it then needs body."
+            }
+          },
+          "required": [
+            "body"
+          ]
+        },
+        {
+          "properties": {
+            "method": {
+              "const": "review-request",
+              "description": "This branch applies when method is review-request; it needs no other key."
+            }
+          }
+        },
+        {
+          "properties": {
+            "method": {
+              "const": "workflow-dispatch",
+              "description": "This branch applies when method is workflow-dispatch; it then needs workflow."
+            }
+          },
+          "required": [
+            "workflow"
+          ]
+        }
+      ]
+    },
+    "max_rounds": {
+      "description": "The most fixable-decline rounds review-loop spends on this bot in one run. Each round applies fixes, pushes, and asks for a new review. When the cap is reached, the next decline is handed to a person. This is separate from review-loop's own --cap. Required, and must be 2 or 3: review-loop refuses any other value and never clamps it.",
+      "enum": [
+        2,
+        3
+      ],
+      "examples": [
+        2
+      ]
+    }
+  },
+  "$defs": {
+    "pattern": {
+      "description": "Text to look for in a comment or review body. A plain string matches as a substring. A value that starts and ends with / is a regular expression, for example /did not approve/.",
+      "type": "string",
+      "minLength": 1
+    },
+    "reviewState": {
+      "description": "A GitHub pull request review state, as gh pr view --json reviews reports it.",
+      "enum": [
+        "APPROVED",
+        "CHANGES_REQUESTED",
+        "COMMENTED",
+        "DISMISSED",
+        "PENDING"
+      ]
+    },
+    "approveSignal": {
+      "description": "One verdict source for approve. source review: the bot's latest review on the current head has state review_state. source comment: the bot's latest comment after the current head's push contains `contains`. source check: the check run named check_name on the head commit ended with conclusion success or neutral.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source"
+      ],
+      "properties": {
+        "source": {
+          "description": "Where the verdict is read: review (a PR review by login), comment (an issue comment by login) or check (a check run on the head commit).",
+          "enum": [
+            "review",
+            "comment",
+            "check"
+          ]
+        },
+        "review_state": {
+          "$ref": "#/$defs/reviewState",
+          "description": "For source review: the review state that means the bot approved. Required for source review.",
+          "examples": [
+            "APPROVED"
+          ]
+        },
+        "contains": {
+          "$ref": "#/$defs/pattern",
+          "description": "For source comment: a substring or /regex/ that means the bot approved. Required for source comment.",
+          "examples": [
+            "approved this pull request"
+          ]
+        },
+        "check_name": {
+          "description": "For source check: the check run name. Conclusion success or neutral means approved. Required for source check.",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "anyOf": [
+        {
+          "properties": {
+            "source": {
+              "const": "review",
+              "description": "This branch applies when source is review; it then needs review_state."
+            }
+          },
+          "required": [
+            "review_state"
+          ]
+        },
+        {
+          "properties": {
+            "source": {
+              "const": "comment",
+              "description": "This branch applies when source is comment; it then needs contains."
+            }
+          },
+          "required": [
+            "contains"
+          ]
+        },
+        {
+          "properties": {
+            "source": {
+              "const": "check",
+              "description": "This branch applies when source is check; it then needs check_name."
+            }
+          },
+          "required": [
+            "check_name"
+          ]
+        }
+      ]
+    },
+    "declineSignal": {
+      "description": "One verdict source for decline. source review: the bot's latest review on the current head has state review_state. source comment: the bot's latest comment after the current head's push contains `contains`. source check: the check run named check_name on the head commit ended with conclusion failure or action_required; its summary field is the decline text.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source"
+      ],
+      "properties": {
+        "source": {
+          "description": "Where the verdict is read: review (a PR review by login), comment (an issue comment by login) or check (a check run on the head commit).",
+          "enum": [
+            "review",
+            "comment",
+            "check"
+          ]
+        },
+        "review_state": {
+          "$ref": "#/$defs/reviewState",
+          "description": "For source review: the review state that means the bot declined. Required for source review.",
+          "examples": [
+            "CHANGES_REQUESTED"
+          ]
+        },
+        "contains": {
+          "$ref": "#/$defs/pattern",
+          "description": "For source comment: a substring or /regex/ that means the bot declined. Required for source comment. The template also shows it for source check, but rules/merge-gate-bot.md reads a check's decline from its conclusion only.",
+          "examples": [
+            "did not approve this pull request"
+          ]
+        },
+        "check_name": {
+          "description": "For source check: the check run name. Conclusion failure or action_required means declined. Required for source check.",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "anyOf": [
+        {
+          "properties": {
+            "source": {
+              "const": "review",
+              "description": "This branch applies when source is review; it then needs review_state."
+            }
+          },
+          "required": [
+            "review_state"
+          ]
+        },
+        {
+          "properties": {
+            "source": {
+              "const": "comment",
+              "description": "This branch applies when source is comment; it then needs contains."
+            }
+          },
+          "required": [
+            "contains"
+          ]
+        },
+        {
+          "properties": {
+            "source": {
+              "const": "check",
+              "description": "This branch applies when source is check; it then needs check_name."
+            }
+          },
+          "required": [
+            "check_name"
+          ]
+        }
+      ]
+    }
+  }
+}

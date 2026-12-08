@@ -1987,4 +1987,59 @@ for (const f of [".github/workflows/pr-relevance-memory.yml", "plugins/pr-releva
     SHORTCUTS.every((c) => c.id && c.shortcut && c.origin && c.name), JSON.stringify(SHORTCUTS.find((c) => !c.id || !c.shortcut || !c.origin || !c.name)));
 }
 
+// ── G140: every .agents/aw config file has a JSON Schema an agent can configure it from, and every shipped
+//    template, example and committed config validates against it — a config an agent wrote by guessing a key
+//    is read as the defaults, or stops the skill, at run time ──
+{
+  const { CONFIG_SCHEMAS, RAW_BASE } = await import("./config-schemas.mjs");
+  const { validate: validateLite, missingDescriptions, unsupportedKeywords } = await import("./json-schema-lite.mjs");
+  const { parseYaml } = await import("../../skills/testing/deployment-verify/scripts/yaml-lite.mjs");
+
+  const named = new Set();
+  for (const f of walk(join(REPO_ROOT, "skills"), "").filter((p) => /\.(md|mjs|js|sh)$/.test(p) && !p.includes("/fixtures/"))) {
+    for (const m of readFileSync(f, "utf8").matchAll(/(~\/)?\.agents\/aw\/([a-z0-9-]+)\.ya?ml\b/g)) {
+      named.add(m[2] === "config" ? "~/.agents/aw/config.yml" : `.agents/aw/${m[2]}.yml`);
+    }
+  }
+  const unregistered = [...named].filter((n) => !(n in CONFIG_SCHEMAS)).sort();
+  s.check("G140 every .agents/aw config file a skill names has a schema in scripts/eval/config-schemas.mjs", unregistered.length === 0, unregistered.join(", "));
+
+  const byId = new Map();
+  for (const [file, schemaPath] of Object.entries(CONFIG_SCHEMAS)) {
+    if (!existsSync(join(REPO_ROOT, schemaPath))) { s.check(`G140 ${file}: schema ${schemaPath} exists`, false); continue; }
+    let schema;
+    try { schema = JSON.parse(read(schemaPath)); } catch (e) { s.check(`G140 ${schemaPath} is valid JSON`, false, e.message); continue; }
+    byId.set(schema.$id, { schema, schemaPath, file });
+    s.check(`G140 ${schemaPath} declares draft 2020-12 and its raw URL as $id`,
+      schema.$schema === "https://json-schema.org/draft/2020-12/schema" && schema.$id === RAW_BASE + schemaPath, `$id ${schema.$id}`);
+    s.check(`G140 ${schemaPath} has a title naming ${file}`, typeof schema.title === "string" && schema.title.includes(file.replace(/^~\//, "")), schema.title);
+    const gaps = missingDescriptions(schema);
+    s.check(`G140 ${schemaPath}: every property, item and $def has a description`, gaps.length === 0, gaps.join(", "));
+    const unknown = unsupportedKeywords(schema);
+    s.check(`G140 ${schemaPath} uses only keywords json-schema-lite.mjs checks`, unknown.length === 0, unknown.join(", "));
+  }
+
+  const headerRe = /^#\s*yaml-language-server:\s*\$schema=(\S+)/m;
+  const validated = new Map();
+  const ymlFiles = [...walk(join(REPO_ROOT, "skills"), ""), ...(existsSync(join(REPO_ROOT, ".agents/aw")) ? readdirSync(join(REPO_ROOT, ".agents/aw")).map((n) => join(REPO_ROOT, ".agents/aw", n)) : [])]
+    .filter((p) => /\.ya?ml$/.test(p));
+  for (const f of ymlFiles) {
+    const text = readFileSync(f, "utf8");
+    const repoConfig = rel(f).startsWith(".agents/aw/");
+    const id = text.split("\n").slice(0, 5).join("\n").match(headerRe)?.[1] ?? (repoConfig ? RAW_BASE + CONFIG_SCHEMAS[rel(f)] : null);
+    if (!id || !byId.has(id)) {
+      if (id?.startsWith(RAW_BASE)) s.check(`G140 ${rel(f)}: its $schema header names a registered schema`, false, id);
+      continue;
+    }
+    const { schema, schemaPath } = byId.get(id);
+    let doc;
+    try { doc = parseYaml(text) ?? {}; } catch (e) { s.check(`G140 ${rel(f)} parses with yaml-lite`, false, e.message); continue; }
+    const errors = validateLite(schema, doc);
+    s.check(`G140 ${rel(f)} validates against ${schemaPath}`, errors.length === 0, errors.slice(0, 5).join("; "));
+    validated.set(schemaPath, (validated.get(schemaPath) ?? 0) + 1);
+  }
+  const unexampled = Object.values(CONFIG_SCHEMAS).filter((p) => existsSync(join(REPO_ROOT, p)) && !validated.has(p));
+  s.check("G140 every schema has at least one template or example carrying its yaml-language-server header", unexampled.length === 0, unexampled.join(", "));
+}
+
 process.exit(s.report() ? 0 : 1);

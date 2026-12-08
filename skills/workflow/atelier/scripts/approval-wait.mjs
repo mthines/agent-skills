@@ -2,16 +2,17 @@
 // approval-wait.mjs — wait for a PR's automatic approval, for at most --max-wait minutes (SKILL.md, "Waiting for approval").
 //
 // Some repos block the merge on a required review that a bot or an automatic check gives (an auto-approval app, a
-// policy check). Which one is the repo's choice: `.agents/aw/merge.yml` names the checks to wait for, and `--check`
-// overrides it. The merge stage waits for their verdict instead of ending at a hold: approved → the run merges;
+// policy check). Which one is the repo's choice: `.agents/aw/atelier.yml` `stages.merge.approval` (else the legacy
+// `.agents/aw/merge.yml` `approval`) names the checks to wait for, and `--check` overrides it. The merge stage waits for their verdict instead of ending at a hold: approved → the run merges;
 // declined or never started → a person has to review, and the run says so. With none named, a required review is
 // a person's job at once: nothing is assumed about the repo.
 //
 //   node approval-wait.mjs --pr <url> [--head <sha>] [--max-wait <minutes>] [--interval <seconds>]
 //                          [--check <regex>]... [--repo-dir <path>] [--stop-before merge] [--merge]
+//                          [--gate-file <merge-gate JSON>]
 //   node approval-wait.mjs --self-test
 //
-//   .agents/aw/merge.yml            (--repo-dir, default cwd; every field optional)
+//   .agents/aw/atelier.yml (atelier.schema.json) wins; with none, the legacy .agents/aw/merge.yml:
 //     approval:
 //       wait_for: ["Darkplane auto-approval", "policy-bot"]   # regexes, case-insensitive, on check-run / status names; all must pass
 //       max_wait_minutes: 30
@@ -27,6 +28,10 @@
 // ask:      approved, and the repo (`autonomy: ask`) or this run (`--stop-before merge`) wants a person's go before
 //           the merge. `--merge` is that go: with it an approval is `approved`, whatever the repo's default.
 //
+// atelier.yml `human:` rules apply to an approval, judged by config.mjs from the PR and the merge gate's facts
+// (`--gate-file`, else merge-gate.mjs --contract-only): `verify` → manual until a live --human-verified record;
+// `review` → manual until a person's (not a bot's) review of the head is APPROVED; `approve` → ask until --merge.
+//
 // Prints one JSON object, then a final line `APPROVAL_WAIT: approved|manual|pending|moved|merged|ask — <reason>`.
 // Exit: 0 approved or merged, 1 manual, 2 error, 3 pending after --max-wait, 4 moved, 5 ask.
 
@@ -35,7 +40,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { isMain, makeTester, parseArgs, skillDir } from "./lib.mjs";
+import { atelierConfig, legacyMergeValue, matchHumanRules, needsGateFacts, prFacts, repoOfPr } from "./config.mjs";
+import { globToRegExp, isMain, makeTester, parseArgs, skillDir } from "./lib.mjs";
 
 // Short on purpose (SKILL.md § --max-wait, same reasoning as ci-wait.mjs): a repo that wants a longer wait sets
 // its own `approval.max_wait_minutes` in merge.yml; absent that, this is a quick settle-check, and
@@ -53,24 +59,9 @@ function sameSha(a, b) {
 	return n >= 7 && a.slice(0, n) === b.slice(0, n);
 }
 
-// `.agents/aw/merge.yml` `manual_merge_paths`: globs for files whose change atelier never merges by itself.
-// `**` crosses folders, `*` and `?` stay inside one; a pattern with no `/` matches at any depth, like .gitignore.
-export function globToRegExp(glob) {
-	const g = String(glob).replace(/^\.?\//, "");
-	let re = "";
-	for (let i = 0; i < g.length; i++) {
-		const c = g[i];
-		if (c === "*" && g[i + 1] === "*") {
-			re += g[i + 2] === "/" ? "(?:.*/)?" : ".*";
-			i += g[i + 2] === "/" ? 2 : 1;
-		} else if (c === "*") re += "[^/]*";
-		else if (c === "?") re += "[^/]";
-		else re += c.replace(/[.+^${}()|[\]\\]/g, "\\$&");
-	}
-	const trailing = g.endsWith("/") ? ".*" : "(?:/.*)?";
-	return new RegExp(`^${g.includes("/") ? "" : "(?:.*/)?"}${re}${trailing}$`);
-}
+export { globToRegExp };
 
+// `.agents/aw/merge.yml` `manual_merge_paths`: globs for files whose change atelier never merges by itself.
 export function manualMergeHits(paths, globs) {
 	const res = globs.map(globToRegExp);
 	return paths.filter((p) => res.some((r) => r.test(p)));
@@ -114,23 +105,56 @@ export function classify(pr, { checks = [], sinceStartMs = 0, graceMs = START_GR
 	return out("manual", `${names} passed but the review decision is still ${pr.reviewDecision}: a person has to review`);
 }
 
+// The atelier.yml human rules that matched, applied to an approval only: a PR that already waits or needs a person
+// says so first. verify beats review beats approve, and every rule that is still open is named.
+export function applyHumanRules(result, { matched = [], personApproved = false, humanVerified = null, go = false } = {}) {
+	if (result.state !== "approved" || !matched.length) return result;
+	const open = (need, done) => matched.filter((r) => r.need === need && !done);
+	const name = (rs) => rs.map((r) => `${r.name}${r.why ? ` (${r.why})` : ""}`).join("; ");
+	const verify = open("verify", humanVerified?.valid);
+	if (verify.length) return { ...result, state: "manual", reason: `${result.reason}; human rule ${name(verify)} needs a person to test it and record \`state.mjs --human-verified --by "<name>" --head <sha>\`${humanVerified?.stale ? ` (the record on file is stale: ${humanVerified.stale})` : ""}` };
+	const review = open("review", personApproved);
+	if (review.length) return { ...result, state: "manual", reason: `${result.reason}; human rule ${name(review)} needs an approving review from a person (a bot's approval does not count)` };
+	const approve = open("approve", go);
+	if (approve.length) return { ...result, state: "ask", reason: `${result.reason}; human rule ${name(approve)}: waiting for your go (/atelier <pr-url> --merge)` };
+	return result;
+}
+
+// `gh api …/pulls/<n>/reviews`: true when a person's latest review is APPROVED on the head commit. A bot
+// (user.type "Bot") never counts, and an approval of an older commit does not cover what was pushed after it.
+export function personApprovedFrom(reviews, head) {
+	const latest = new Map();
+	for (const r of reviews ?? []) if (r.user?.login && r.state !== "COMMENTED") latest.set(r.user.login, r);
+	return [...latest.values()].some((r) => r.state === "APPROVED" && r.user.type === "User" && !!head && !!r.commit_id && sameSha(r.commit_id, head));
+}
+
 // Who starts the merge once it is approved. `auto` (the default): atelier does. `ask`, or a run's own
 // `--stop-before merge`: the run ends `ask`, ready to merge, until a person re-runs it with `--merge` (`go`).
 // Only an approval is turned into `ask`: a PR that still needs a review, a wait, or a new gate run says so first.
-export function applyAutonomy(result, { autonomy = "auto", stopBefore = null, go = false } = {}) {
+export function applyAutonomy(result, { autonomy = "auto", stopBefore = null, go = false, source = "merge.yml" } = {}) {
 	if (result.state !== "approved" || go) return result;
-	const why = stopBefore === "merge" ? "--stop-before merge" : autonomy === "ask" ? "autonomy: ask (.agents/aw/merge.yml)" : null;
+	const why = stopBefore === "merge" ? "--stop-before merge" : autonomy === "ask" ? `autonomy: ask (.agents/aw/${source})` : null;
 	return why ? { ...result, state: "ask", reason: `${result.reason}; ${why}: waiting for your go` } : result;
 }
 
-// The repo's approval settings from .agents/aw/merge.yml, parsed with deployment-verify's YAML reader; absent file → {}.
+// The repo's approval settings: .agents/aw/atelier.yml (merged over the skill's defaults, with its human rules) when it
+// exists, else the legacy .agents/aw/merge.yml parsed with deployment-verify's YAML reader; neither file → {}.
+// merge.yml manual_merge_paths applies either way: atelier.yml has no rule that leaves the merge to a person's hands.
+// merge.yml autonomy applies while atelier.yml sets none, so a hand-written atelier.yml never drops `autonomy: ask`.
 export async function loadApprovalConfig(repoDir) {
 	const path = join(repoDir, ".agents", "aw", "merge.yml");
-	if (!existsSync(path)) return {};
-	const { parseYaml } = await import(pathToFileURL(join(skillDir("deployment-verify", "testing", "DEPLOYMENT_VERIFY_DIR"), "scripts", "yaml-lite.mjs")).href);
-	const doc = parseYaml(readFileSync(path, "utf8")) ?? {};
-	const a = doc.approval ?? {};
-	const manual = (Array.isArray(doc.manual_merge_paths) ? doc.manual_merge_paths : doc.manual_merge_paths ? [doc.manual_merge_paths] : []).map(String);
+	const legacy = existsSync(path) ? await readLegacy(path) : null;
+	const manual = (Array.isArray(legacy?.manual_merge_paths) ? legacy.manual_merge_paths : legacy?.manual_merge_paths ? [legacy.manual_merge_paths] : []).map(String);
+	const manualOut = manual.length ? { manualMergePaths: manual } : {};
+	const cfg = await atelierConfig(repoDir);
+	if (cfg) {
+		const a = cfg.stages?.merge?.approval ?? {};
+		const legacyAutonomy = legacyAutonomyFrom(await legacyMergeValue(repoDir, "autonomy", "autonomy"));
+		const autonomy = legacyAutonomy ? { autonomy: legacyAutonomy, autonomySource: "merge.yml" } : { autonomy: cfg.autonomy };
+		return { source: "atelier.yml", ...autonomy, waitFor: (a.wait_for ?? []).map(String), maxWaitMinutes: a.max_wait_minutes, startGraceMinutes: a.start_grace_minutes, humanRules: cfg.human ?? [], ...manualOut };
+	}
+	if (!legacy) return {};
+	const a = legacy.approval ?? {};
 	const list = Array.isArray(a.wait_for) ? a.wait_for : a.wait_for ? [a.wait_for] : [];
 	const number = (v, label) => {
 		if (v === undefined || v === null) return undefined;
@@ -138,10 +162,21 @@ export async function loadApprovalConfig(repoDir) {
 		if (!Number.isFinite(n) || n < 0) throw new Error(`.agents/aw/merge.yml approval.${label} must be a non-negative number, got ${v}`);
 		return n;
 	};
-	// Absent means `auto` (the caller's default); a value that is neither is a typo, never a silent `auto`.
-	const autonomy = doc.autonomy === undefined || doc.autonomy === null ? null : String(doc.autonomy);
-	if (autonomy !== null && !AUTONOMY.includes(autonomy)) throw new Error(`.agents/aw/merge.yml autonomy must be ${AUTONOMY.join(" or ")}, got ${autonomy}`);
-	return { ...(autonomy ? { autonomy } : {}), ...(manual.length ? { manualMergePaths: manual } : {}), waitFor: list.map(String), maxWaitMinutes: number(a.max_wait_minutes, "max_wait_minutes"), startGraceMinutes: number(a.start_grace_minutes, "start_grace_minutes") };
+	const autonomy = legacyAutonomyFrom(legacy.autonomy);
+	return { ...(autonomy ? { autonomy } : {}), ...manualOut, waitFor: list.map(String), maxWaitMinutes: number(a.max_wait_minutes, "max_wait_minutes"), startGraceMinutes: number(a.start_grace_minutes, "start_grace_minutes") };
+}
+
+// Absent means `auto` (the caller's default); a value that is neither is a typo, never a silent `auto`.
+function legacyAutonomyFrom(value) {
+	if (value === undefined || value === null) return null;
+	const autonomy = String(value);
+	if (!AUTONOMY.includes(autonomy)) throw new Error(`.agents/aw/merge.yml autonomy must be ${AUTONOMY.join(" or ")}, got ${autonomy}`);
+	return autonomy;
+}
+
+async function readLegacy(path) {
+	const { parseYaml } = await import(pathToFileURL(join(skillDir("deployment-verify", "testing", "DEPLOYMENT_VERIFY_DIR"), "scripts", "yaml-lite.mjs")).href);
+	return parseYaml(readFileSync(path, "utf8")) ?? {};
 }
 
 // Every `--check <regex>` on the command line, in order (parseArgs keeps only the last).
@@ -188,6 +223,21 @@ function minutes(value, fallback, label) {
 function readPr(pr) {
 	const text = execFileSync("gh", ["pr", "view", pr, "--json", "state,reviewDecision,headRefOid,statusCheckRollup,files"], { encoding: "utf8" });
 	return JSON.parse(text);
+}
+
+function readReviews(pr) {
+	const n = String(pr).match(/\/pull\/(\d+)/)?.[1];
+	const repo = repoOfPr(pr);
+	if (!n || !repo) throw new Error(`cannot read reviews: ${pr} is not a PR URL`);
+	return JSON.parse(execFileSync("gh", ["api", `repos/${repo}/pulls/${n}/reviews`, "--paginate", "--slurp"], { encoding: "utf8" })).flat();
+}
+
+// The human-verified record on the PR's state comment, judged against the head by merge-gate's own rule.
+async function liveHumanVerified(pr, head, repoDir) {
+	const { findHumanVerified, humanVerifiedStatus } = await import("./merge-gate.mjs");
+	const view = JSON.parse(execFileSync("gh", ["pr", "view", pr, "--json", "comments"], { encoding: "utf8" }));
+	const raw = findHumanVerified((view.comments ?? []).map((c) => c.body ?? "").reverse());
+	return raw ? humanVerifiedStatus(raw, { head, repoDir }) : null;
 }
 
 async function selfTest() {
@@ -279,6 +329,38 @@ async function selfTest() {
 	t("--merge is the go: an approval merges even under autonomy ask or --stop-before", applyAutonomy(granted, { autonomy: "ask", go: true }).state === "approved" && applyAutonomy(granted, { stopBefore: "merge", go: true }).state === "approved");
 	t("✗ only an approval becomes ask: manual, pending, moved, and merged keep their own state", ["manual", "pending", "moved", "merged"].every((state) => applyAutonomy({ ...granted, state }, { autonomy: "ask" }).state === state));
 	t("ask has its own exit code", EXIT_CODES.ask === 5 && new Set(Object.values(EXIT_CODES)).size === 5 && !Object.values(EXIT_CODES).includes(2));
+	// .agents/aw/atelier.yml wins over merge.yml and carries its human rules.
+	writeFileSync(join(repo, ".agents", "aw", "merge.yml"), 'manual_merge_paths: ["secrets/**"]\n');
+	writeFileSync(join(repo, ".agents", "aw", "atelier.yml"), "version: 1\n");
+	t("merge.yml manual_merge_paths still apply when atelier.yml exists", JSON.stringify((await loadApprovalConfig(repo)).manualMergePaths) === '["secrets/**"]');
+	writeFileSync(join(repo, ".agents", "aw", "merge.yml"), "approval:\n  wait_for: legacy-bot\nautonomy: ask\n");
+	writeFileSync(join(repo, ".agents", "aw", "atelier.yml"), 'version: 1\nstages:\n  merge:\n    approval:\n      wait_for: ["Darkplane auto-approval"]\nhuman:\n  - name: infra\n    when:\n      paths: ["infra/**"]\n    need: approve\n');
+	const fromAtelier = await loadApprovalConfig(repo);
+	t("atelier.yml approval wins over merge.yml, with the defaults filled in", fromAtelier.source === "atelier.yml" && JSON.stringify(fromAtelier.waitFor) === '["Darkplane auto-approval"]' && fromAtelier.maxWaitMinutes === 5 && fromAtelier.startGraceMinutes === 5 && fromAtelier.humanRules[0]?.name === "infra", JSON.stringify(fromAtelier));
+	t("merge.yml autonomy: ask still applies when atelier.yml sets no autonomy, naming merge.yml", fromAtelier.autonomy === "ask" && fromAtelier.autonomySource === "merge.yml", JSON.stringify(fromAtelier));
+	writeFileSync(join(repo, ".agents", "aw", "atelier.yml"), "version: 1\nautonomy: auto\n");
+	t("an atelier.yml autonomy wins over merge.yml", (await loadApprovalConfig(repo)).autonomy === "auto");
+	t("autonomy ask from atelier.yml names atelier.yml", /autonomy: ask \(\.agents\/aw\/atelier\.yml\)/.test(applyAutonomy(granted, { autonomy: "ask", source: "atelier.yml" }).reason));
+	writeFileSync(join(repo, ".agents", "aw", "atelier.yml"), "version: 1\nautonomy: sometimes\n");
+	bad = "";
+	try { await loadApprovalConfig(repo); } catch (e) { bad = e.message; }
+	t("✗ an invalid atelier.yml is an error, never a fall back to merge.yml", /atelier\.yml is invalid: autonomy/.test(bad), bad);
+	const rule = (need) => ({ name: `r-${need}`, when: { paths: ["x"] }, need, why: `because ${need}` });
+	t("human approve: an approval becomes ask, naming the rule", (() => { const r = applyHumanRules(granted, { matched: [rule("approve")] }); return r.state === "ask" && /human rule r-approve \(because approve\): waiting for your go/.test(r.reason); })());
+	t("human approve: --merge is the go", applyHumanRules(granted, { matched: [rule("approve")], go: true }).state === "approved");
+	t("human review: manual until a person approved", applyHumanRules(granted, { matched: [rule("review")] }).state === "manual" && applyHumanRules(granted, { matched: [rule("review")], personApproved: true }).state === "approved");
+	t("human review: --merge is not a review", applyHumanRules(granted, { matched: [rule("review")], go: true }).state === "manual");
+	t("human verify: manual until a live human-verified record", applyHumanRules(granted, { matched: [rule("verify")] }).state === "manual" && applyHumanRules(granted, { matched: [rule("verify")], humanVerified: { valid: true } }).state === "approved");
+	t("human verify: a stale record is named and does not count", /stale: the diff since/.test(applyHumanRules(granted, { matched: [rule("verify")], humanVerified: { valid: false, stale: "the diff since abc touches a UI file" } }).reason));
+	t("human: verify beats review beats approve", applyHumanRules(granted, { matched: [rule("approve"), rule("review"), rule("verify")], personApproved: true }).reason.includes("r-verify") && applyHumanRules(granted, { matched: [rule("approve"), rule("review")] }).state === "manual");
+	t("human: only an approval is changed; pending, manual and moved keep theirs", ["pending", "manual", "moved", "merged"].every((state) => applyHumanRules({ ...granted, state }, { matched: [rule("verify")] }).state === state));
+	t("human: no matched rule leaves the approval", applyHumanRules(granted, { matched: [] }) === granted);
+	const HEAD = "abcdef1234567";
+	const rv = (login, type, state, commit_id = HEAD) => ({ user: { login, type }, state, commit_id });
+	t("a person's APPROVED review of the head counts", personApprovedFrom([rv("ana", "User", "APPROVED")], HEAD));
+	t("✗ a bot's APPROVED review does not", !personApprovedFrom([rv("darkplane[bot]", "Bot", "APPROVED")], HEAD));
+	t("✗ an approval of an older commit does not", !personApprovedFrom([rv("ana", "User", "APPROVED", "0123456789abc")], HEAD) && !personApprovedFrom([rv("ana", "User", "APPROVED")], null));
+	t("a later CHANGES_REQUESTED replaces the person's approval; a later comment does not", !personApprovedFrom([rv("ana", "User", "APPROVED"), rv("ana", "User", "CHANGES_REQUESTED")], HEAD) && personApprovedFrom([rv("ana", "User", "APPROVED"), rv("ana", "User", "COMMENTED")], HEAD));
 	rmSync(repo, { recursive: true, force: true });
 
 	const clock = () => {
@@ -344,8 +426,15 @@ async function main() {
 			sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
 		});
 		const autonomy = cfg.autonomy ?? "auto";
-		const result = applyAutonomy(waited, { autonomy, stopBefore: a["stop-before"] ?? null, go: !!a.merge });
-		console.log(JSON.stringify({ ...result, autonomy, max_wait_minutes: maxWait }, null, 2));
+		const go = !!a.merge;
+		const rules = cfg.humanRules ?? [];
+		const repoDir = typeof a["repo-dir"] === "string" ? a["repo-dir"] : process.cwd();
+		const matched = rules.length && waited.state === "approved" ? matchHumanRules(rules, prFacts(a.pr, { gateFile: typeof a["gate-file"] === "string" ? a["gate-file"] : null, needGate: rules.some((r) => needsGateFacts(r.when)), repoDir })) : [];
+		const humanVerified = matched.some((r) => r.need === "verify") ? await liveHumanVerified(a.pr, waited.head, repoDir) : null;
+		const personApproved = matched.some((r) => r.need === "review") ? personApprovedFrom(readReviews(a.pr), waited.head) : false;
+		const ruled = applyHumanRules(waited, { matched, personApproved, humanVerified, go });
+		const result = applyAutonomy(ruled, { autonomy, stopBefore: a["stop-before"] ?? null, go, source: cfg.autonomySource ?? cfg.source ?? "merge.yml" });
+		console.log(JSON.stringify({ ...result, autonomy, max_wait_minutes: maxWait, human: matched.map((r) => ({ name: r.name, need: r.need })) }, null, 2));
 		console.log(`APPROVAL_WAIT: ${result.state} — ${result.reason}`);
 		process.exit(EXIT_CODES[result.state] ?? 2);
 	} catch (e) {

@@ -30,6 +30,7 @@ This file is a short driver: `scripts/state.mjs --next` names the stage to run, 
 - [No shortcuts](#no-shortcuts)
 - [Arguments](#arguments)
 - [`setup`](./rules/setup-command.md)
+- [Repo config: checks and human rules](./rules/repo-checks.md) (`.agents/aw/atelier.yml`)
 - [Step 0 — Setup](./rules/step0.md)
 - [Stages](./rules/stages.md) ([Build](./rules/stage-0-build.md) · [Ready](./rules/stage-1-ready.md) · [Merge](./rules/stage-2-merge.md) · [Deliver](./rules/stage-3-deliver.md))
 - [Terminal contract](#terminal-contract)
@@ -49,7 +50,7 @@ The scripts refuse the specific shortcuts seen in real runs, so you do not have 
 - **Recording Ready `proceed` without live proof.** `state.mjs` fetches the PR's verify report itself and refuses the record until every criterion is proven — never from a flag or a file you could pass by habit ([`rules/stage-1-ready.md` § Proof](./rules/stage-1-ready.md#proof)).
 - **Recording a stage before the one before it.** `state.mjs --record` refuses Ready before Build is done, and Merge before Ready is done, on the comment itself — not from your memory of having run the earlier stage.
 - **Letting the sticky comment go stale.** `state.mjs --init --pr <url>` posts the placeholder the instant a PR exists; every later `--record` rewrites the same comment before the next stage's first action, never batched at the end.
-- **Holding without saying what the run waits on.** `state.mjs --record --decision hold` is refused unless the reason is a script's own line or `--kind` names one of the eight hold kinds ([`rules/state.md` § Hold kinds](./rules/state.md#hold-kinds)).
+- **Holding without saying what the run waits on.** `state.mjs --record --decision hold` is refused unless the reason is a script's own line or `--kind` names one of the nine hold kinds ([`rules/state.md` § Hold kinds](./rules/state.md#hold-kinds)).
 - **Re-running a hold that already ran twice.** `state.mjs --next` prints `escalated`, never the stage, once the same hold was recorded twice on one head; only a new commit or the user's `--retry` returns the stage.
 - **Merging ahead of a passing gate, or treating "ship it" as a waiver.** The `atelier-guard` plugin denies `gh pr merge` and the merge queue until a real `merge-gate.mjs --pr <pr>` call has printed `MERGE_GATE: pass` for that exact PR in this session.
 
@@ -64,7 +65,7 @@ A skip that was genuinely waived by the user still has to be named: the terminal
 
 | Argument | Effect |
 | --- | --- |
-| `setup` | Only as the sole argument (`/atelier setup SSO for admins` is a request). Ready the repo for runs: preflight, then each gap handed to the skill that fixes it, then a before/after table ([`rules/setup-command.md`](./rules/setup-command.md)). Runs no stage. |
+| `setup` | Only as the sole argument (`/atelier setup SSO for admins` is a request). Ready the repo for runs: write or extend `.agents/aw/atelier.yml` (`config.mjs --setup`), preflight, then each gap handed to the skill that fixes it, then a before/after table ([`rules/setup-command.md`](./rules/setup-command.md)). Runs no stage. |
 | `review <pr-url\|#n>` | Only as the first argument. Reviews and verifies a PR someone else opened and never merges it: criteria, one `pr-reviewer` pass, `aw-verify run --no-fix`, then stop. Pushes nothing, edits no PR body, records no stage ([`rules/review.md`](./rules/review.md)). |
 | `<request>` | Free text: start at Build. |
 | `<pr-url\|#n>` | An existing PR: skip Build (`skipped`, reason `existing PR`), run [Intake](./rules/intake.md), and resume from its state comment. A PR someone else opened stops first ([`rules/step0.md`](./rules/step0.md) item 7). |
@@ -78,7 +79,7 @@ A skip that was genuinely waived by the user still has to be named: the terminal
 | `--retry` | The user's word that the cause of an escalated hold is gone: forwarded to `state.mjs --next`, which then returns the stage again. Only the user passes it; their `--accept-skip` or `--merge` on the same invocation counts as it. |
 | `--no-deliver` | Stop at the merge: skip the Deliver step (the default-branch pipeline read, its one fix, the revert, and the deploy verify, [`rules/stage-3-deliver.md`](./rules/stage-3-deliver.md)). |
 | `--accept-gaps` | The user accepts every preflight gap ([`rules/step0.md` § Preflight](./rules/step0.md#preflight)): Build runs even when a gap leaves a stated criterion unprovable; the gaps ride into `Degraded:`. |
-| `--accept-skip <name,…>` | The user accepts that these companions ([`rules/stage-0-build.md`](./rules/stage-0-build.md)) did not run (`review-loop`, `create-pr`, `quality-pass`, `aw-verify`); only the user passes it, never an agent, and the decision event records it. |
+| `--accept-skip <name,…>` | The user accepts that these companions ([`rules/stage-0-build.md`](./rules/stage-0-build.md)) did not run (`review-loop`, `create-pr`, `quality-pass`, `aw-verify`), or that these `on_fail: human` repo checks failed ([`rules/repo-checks.md`](./rules/repo-checks.md)); only the user passes it, never an agent, and the decision event records it. |
 
 ## Running a request
 

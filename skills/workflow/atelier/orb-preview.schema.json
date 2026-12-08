@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/orb-preview.schema.json",
+  "title": "Atelier orb preview (.agents/aw/orb-preview.yml)",
+  "description": "Opt-in: when a PR changes backend code, start a preview of this repo's backend in the Amp orb and link it on the PR body. A person writes this file and commits it; it holds no secrets, and no run writes it. Read by scripts/orb-preview.mjs at the start of every Ready stage (rules/orb-preview.md). Without this file the feature is off. A file that does not parse, or that misses a required key, makes orb-preview.mjs print `ORB_PREVIEW: skip — invalid config: <reason>`; it never stops a run. Outside an Amp orb (AMP_ORB is not 1, or no amp CLI) nothing happens. `--config <path>` reads another file instead. The file is parsed with deployment-verify's yaml-lite.mjs, a YAML subset: no anchors, tags or multi-line strings.",
+  "type": "object",
+  "additionalProperties": false,
+  "anyOf": [
+    {
+      "required": [
+        "enabled"
+      ],
+      "properties": {
+        "enabled": {
+          "description": "enabled: false turns the feature off, so service and backend_paths are not required.",
+          "const": false
+        }
+      }
+    },
+    {
+      "required": [
+        "service",
+        "backend_paths"
+      ]
+    }
+  ],
+  "properties": {
+    "version": {
+      "description": "Format version of this file. No script reads it; write 1.",
+      "const": 1,
+      "default": 1
+    },
+    "enabled": {
+      "description": "false pauses the feature and keeps the rest of the file: orb-preview.mjs prints `skip — disabled in config` and checks nothing else. Only the boolean false turns it off. Default true.",
+      "type": "boolean",
+      "default": true
+    },
+    "backend_paths": {
+      "description": "Which changed files count as backend changes. orb-preview.mjs diffs --base...--head and starts or restarts the service only when a changed file matches include and no exclude glob. Required unless enabled is false.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "include"
+      ],
+      "properties": {
+        "include": {
+          "description": "Globs for backend files. Required and must be a non-empty list. Globs are matched against the whole path from the repo root: `**` crosses folders, `*` and `?` stay in one folder, no braces. A folder is `dir/**`, never a bare `dir`, and a pattern with no `/` matches only at the repo root.",
+          "$ref": "#/$defs/globs",
+          "minItems": 1,
+          "examples": [
+            [
+              "services/**",
+              "apps/api/**"
+            ]
+          ]
+        },
+        "exclude": {
+          "description": "Globs for files that never count as backend changes, checked after include. Same glob rules as include. Must be a list: a single string is ignored. Default: none.",
+          "$ref": "#/$defs/globs",
+          "default": [],
+          "examples": [
+            [
+              "**/*.md",
+              "**/*.test.*"
+            ]
+          ]
+        }
+      }
+    },
+    "service": {
+      "description": "The amp orb service that runs the preview. The first trigger runs `amp orb service start <name> --command <command> --cwd <cwd> --portal --title <title> [--description <description>]`; a later trigger runs `amp orb service restart <name>`, which reuses what the first start recorded. Required unless enabled is false.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "command"
+      ],
+      "properties": {
+        "name": {
+          "description": "The amp orb service name. Keep it fixed per checkout, so a restart updates the same portal and the PR link stays the same. The portal URL is read from .amp/portals/<name>.json.",
+          "type": "string",
+          "minLength": 1,
+          "examples": [
+            "dash0-backend-preview"
+          ]
+        },
+        "command": {
+          "description": "The shell command that starts the backend. It must listen on $PORT, which amp orb service sets; it may also read $PUBLIC_URL. Copy it from .agents/aw/environments.yml local.stack.commands[].run when the repo has one.",
+          "type": "string",
+          "minLength": 1,
+          "examples": [
+            "pnpm dev:api"
+          ]
+        },
+        "cwd": {
+          "description": "The folder the command runs in, relative to the checkout root. Used on the first start only. Default `.` (the checkout root).",
+          "type": "string",
+          "minLength": 1,
+          "default": "."
+        },
+        "title": {
+          "description": "The text of the PR link, on every run, and the portal tab title, set on the first start. Default: service.name.",
+          "type": "string",
+          "minLength": 1,
+          "examples": [
+            "Preview (this PR)"
+          ]
+        },
+        "description": {
+          "description": "A note passed to amp orb service start --description on the first start. Default: none.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  },
+  "$defs": {
+    "globs": {
+      "description": "A list of file globs, relative to the repo root.",
+      "type": "array",
+      "items": {
+        "description": "One file glob.",
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  }
+}

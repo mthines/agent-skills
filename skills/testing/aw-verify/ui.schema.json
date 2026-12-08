@@ -1,0 +1,330 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/mthines/agent-skills/main/skills/testing/aw-verify/ui.schema.json",
+  "title": "Browser witness configuration (.agents/aw/ui.yml)",
+  "description": "Says how the browser witness checks a UI change in this repo: which changed files count as UI, which browser driver runs, what it captures, the adversarial pass, the layout check, and which environment proves a diff. `/aw-verify setup` writes this file and is its only writer; it is committed, so every teammate and agent reads the same values. Readers: ui-verify (rules/runner.md, adversarial.md, layout-check.md, memory.md) and the aw-tester sub-agent through its aw-target file; ui-verify's scripts/is-ui-diff.mjs and atelier's scripts/merge-gate.mjs read `surface`; aw-verify's scripts/verify-env.mjs reads `verify`. Every key is optional; a missing key or a missing file means the default named on that key. A per-person overlay in ~/.agents/aw/config.yml → repos.<owner>/<name>.ui is deep-merged over this file: maps merge key by key, a list or a scalar replaces. The file is parsed with a YAML subset (deployment-verify's and aw-verify's yaml-lite.mjs): block and flow maps and lists, quoted strings, numbers, booleans and comments. Do not use anchors, aliases, tags, multi-line strings (`|`, `>`) or a flow list that spans several lines.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "description": "Format version of this file. Always 1. No script reads it today; keep it so a later format can be told apart.",
+      "const": 1,
+      "default": 1
+    },
+    "surface": {
+      "description": "Which changed files count as a UI change. ui-verify's scripts/is-ui-diff.mjs takes this block as JSON (`--surface-json`) and prints `UI_DIFF: yes|no`; atelier's merge-gate.mjs reads it from this file when no surface flag is given. Missing: the script's built-in defaults (view and style extensions such as .tsx, .vue, .css anywhere; .ts and .js only under a UI directory such as components/ or pages/; tests, .d.ts files and snapshots never count). Set it only when those defaults are wrong for this repo. In a monorepo where only some packages are UI, set `mode: replace` with `include`, or a backend file under a default UI directory name still counts as UI.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "description": "How this surface combines with the built-in defaults. extend: each list is added to the default list. replace: the defaults are dropped and only the lists given here apply (a list not given is empty).",
+          "enum": ["extend", "replace"],
+          "default": "extend"
+        },
+        "extensions": {
+          "description": "File extensions that count as UI anywhere in the repo, with the leading dot. Example: [\".ts\"] for a frontend-only repo.",
+          "type": "array",
+          "items": {
+            "description": "One extension with its leading dot, such as .tsx.",
+            "type": "string",
+            "pattern": "^\\."
+          }
+        },
+        "dirExtensions": {
+          "description": "File extensions that count as UI only when the path is under one of `dirs`, with the leading dot. Defaults: .ts, .js, .mjs, .cjs.",
+          "type": "array",
+          "items": {
+            "description": "One extension with its leading dot, such as .ts.",
+            "type": "string",
+            "pattern": "^\\."
+          }
+        },
+        "dirs": {
+          "description": "Directory names that mark UI code. A name matches a whole path segment, never a substring, so `app` does not match `apps/`. A name with a slash, such as src/ui, matches those segments in that order. Defaults include components, pages, app, routes, views, ui, styles, theme and stories.",
+          "type": "array",
+          "items": {
+            "description": "One directory name or a multi-segment path such as src/ui.",
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "globs": {
+          "description": "Path globs that always count as UI. `**` crosses directories; `*` and `?` stay inside one segment; braces are not supported. Default: [\"**/*.stories.*\"].",
+          "type": "array",
+          "items": {
+            "description": "One path glob, such as apps/web/**.",
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "include": {
+          "description": "Another name for `globs`; the two lists are joined. setup writes `include`. Example: ['components/ui/**'] with `mode: replace`.",
+          "type": "array",
+          "items": {
+            "description": "One path glob, such as components/ui/**.",
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "exclude": {
+          "description": "Path globs that never count as UI, even when another rule matches. Checked first. Defaults: tests (**/*.test.*, **/*.spec.*), **/*.d.ts, __tests__, __mocks__, __snapshots__ and e2e directories.",
+          "type": "array",
+          "items": {
+            "description": "One path glob, such as legacy/**.",
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "examples": [
+        { "mode": "replace", "include": ["components/ui/**"] },
+        { "include": ["apps/web/**", "packages/ui/**"], "exclude": ["**/*.test.tsx"] }
+      ]
+    },
+    "driver": {
+      "description": "Which browser runner ui-verify uses. auto: the Chrome extension when it is connected, else Playwright. chrome: the aw-tester-chrome skill in your own browser, never Playwright. playwright: the headless aw-tester sub-agent (CI, remote hosts, no extension). The `--driver` flag wins over this key.",
+      "enum": ["auto", "chrome", "playwright"],
+      "default": "auto"
+    },
+    "screenshots": {
+      "description": "Whether ui-verify asks the runner for full-page screenshots of every spec. `--no-screenshots` wins over this key.",
+      "type": "boolean",
+      "default": true
+    },
+    "recording": {
+      "description": "Whether ui-verify asks the runner to record a video of every spec. `--no-recording` wins over this key.",
+      "type": "boolean",
+      "default": true
+    },
+    "constraints": {
+      "description": "Run limits copied into aw-tester's target file (.agent/<branch>/aw-target.<env>.yml) and read by aw-tester.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "parallelism": {
+          "description": "How many specs aw-tester runs at the same time.",
+          "type": "integer",
+          "minimum": 1,
+          "default": 1
+        },
+        "reset_between_specs": {
+          "description": "true: every spec starts in a new browser context, and a spec that uses `continues-from` is skipped. false: one browser context for the batch.",
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "adversarial": {
+      "description": "Settings for ui-verify's adversarial pass, which tries to break a change after its specs pass (ui-verify rules/adversarial.md § Configuration). Missing: the defaults on each key.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "description": "false skips the adversarial pass for this repo, the same as `--no-adversarial`.",
+          "type": "boolean",
+          "default": true
+        },
+        "max_probes": {
+          "description": "Most probes per run. Each probed spec gets max_probes divided by the number of probed specs, rounded up.",
+          "type": "integer",
+          "minimum": 1,
+          "default": 24
+        },
+        "time_budget_minutes": {
+          "description": "Wall-clock limit for the whole pass, in minutes.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 10
+        },
+        "allowed_origins": {
+          "description": "Origins, besides the preview itself, that may receive a mutating request: the app's own API. aw-tester also reads this list from its target file. Default: none.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "description": "One origin: scheme, host and optional port, no path. Example: https://api.staging.example.com.",
+            "type": "string",
+            "pattern": "^https?://[^/\\s]+$"
+          }
+        },
+        "deny_actions": {
+          "description": "Extra accessible-name patterns the pass never activates, added to the built-in destructive pattern (delete, pay, send, publish and similar). Default: none.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "description": "One pattern in /regex/flags form, such as \"/reset workspace/i\".",
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "mock_endpoints": {
+          "description": "Requests answered with a stub that never reaches the backend. The Chrome driver cannot stub, so with this list set it skips every probe that activates a mutating action. Default: none.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "description": "An HTTP method, a space, and a path glob. Example: \"POST /api/invites/**\".",
+            "type": "string",
+            "pattern": "^[A-Z]+ \\S+$"
+          }
+        },
+        "mask_testids": {
+          "description": "data-testid values masked in every adversarial screenshot, to hide personal data. Default: none.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "description": "One data-testid value, such as user-avatar.",
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "layout": {
+      "description": "Settings for ui-verify's layout check (overlap, overflow and clipped text at several widths; ui-verify rules/layout-check.md). The check is always on for a UI diff; the only way off is `enabled: false` together with `reason`.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "description": "false turns the check off for this repo, but only when `reason` is also set; `enabled: false` with no reason is read as true and the check still runs.",
+          "type": "boolean",
+          "default": true
+        },
+        "reason": {
+          "description": "Why the check is off. Required for `enabled: false` to take effect; shown in the report as `layout: skipped (disabled in ui.yml: <reason>)`. Example: \"canvas-rendered report; no DOM text boxes to measure\".",
+          "type": "string",
+          "minLength": 1
+        },
+        "viewports": {
+          "description": "The widths the check measures each spec at. Missing: mobile 375, tablet 768, desktop 1440.",
+          "type": "array",
+          "minItems": 1,
+          "default": [
+            { "name": "mobile", "width": 375 },
+            { "name": "tablet", "width": 768 },
+            { "name": "desktop", "width": 1440 }
+          ],
+          "items": {
+            "description": "One viewport.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "width"],
+            "properties": {
+              "name": {
+                "description": "A short name used in the report and file names, such as mobile.",
+                "type": "string",
+                "minLength": 1
+              },
+              "width": {
+                "description": "Viewport width in CSS pixels.",
+                "type": "integer",
+                "minimum": 1
+              },
+              "height": {
+                "description": "Viewport height in CSS pixels.",
+                "type": "integer",
+                "minimum": 1,
+                "default": 900
+              }
+            }
+          }
+        },
+        "max_specs": {
+          "description": "Most passing specs the check measures per run (most recently changed route first); each is measured at every viewport.",
+          "type": "integer",
+          "minimum": 1,
+          "default": 6
+        },
+        "min_intersection_ratio": {
+          "description": "Share of the smaller element's area two boxes must overlap before the overlap counts, from 0 to 1.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.15
+        },
+        "overflow_tolerance_px": {
+          "description": "Overflow of this many CSS pixels or less is ignored as rounding.",
+          "type": "number",
+          "minimum": 0,
+          "default": 1
+        },
+        "exclude_selectors": {
+          "description": "CSS selectors for this repo's known, intended overlays, ignored in addition to the built-in tooltip, dialog, popover and aria-hidden roles. Default: none.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "description": "One CSS selector, such as [data-decorative-badge].",
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "verify": {
+      "description": "Which environment proves a diff, and when, by changed path (aw-verify rules/config.md § verify). aw-verify's scripts/verify-env.mjs reads it and prints `VERIFY_ENV: <env|none> [when]`; callers never read it themselves. Missing, or rules that match nothing and no `default`: `VERIFY_ENV: none`, and the caller keeps its own routing (is-ui-diff.mjs, then local or checks). One environment for the whole repo needs no block.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "rules": {
+          "description": "Ordered path rules. The first rule whose `paths` cover every changed file wins; a diff that spans two rules matches neither and falls to `default`. Do not write a catch-all rule such as paths ['**']; use `default`.",
+          "type": "array",
+          "items": {
+            "description": "One path rule.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["paths", "env"],
+            "properties": {
+              "paths": {
+                "description": "Path globs this rule covers. `**` crosses directories (and matches zero of them); `*` and `?` stay inside one segment; braces match nothing. A directory is written dir/**, never a bare dir. A single string is read as a list of one.",
+                "oneOf": [
+                  { "type": "string", "minLength": 1 },
+                  { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/glob" } }
+                ],
+                "examples": [["apps/web/**", "packages/ui/**"]]
+              },
+              "env": { "$ref": "#/$defs/env" },
+              "when": { "$ref": "#/$defs/when" }
+            }
+          }
+        },
+        "default": {
+          "description": "The environment used when no rule covers the diff, or when there are no rules. Takes no `paths`. Write either a bare env name or {env, when}. Example: { env: checks }.",
+          "oneOf": [
+            { "$ref": "#/$defs/env" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["env"],
+              "properties": {
+                "env": { "$ref": "#/$defs/env" },
+                "when": { "$ref": "#/$defs/when" }
+              }
+            }
+          ]
+        }
+      },
+      "examples": [
+        {
+          "rules": [
+            { "paths": ["apps/web/**", "packages/ui/**"], "env": "preview", "when": "after-pr" },
+            { "paths": ["services/**"], "env": "local" }
+          ],
+          "default": { "env": "checks" }
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "glob": {
+      "description": "One path glob relative to the repo root, such as apps/web/**.",
+      "type": "string",
+      "minLength": 1
+    },
+    "env": {
+      "description": "The environment that proves the diff. preview: a browser run on the PR's preview deployment. local: the full local run (the stack, each criterion through the local UI and API, and the telemetry), even when no changed file is UI. checks: recorded test runs (aw-verify rules/checks-mode.md). Any other value makes verify-env.mjs exit with an error.",
+      "enum": ["preview", "local", "checks"]
+    },
+    "when": {
+      "description": "When the run happens. before-pr: before the PR is opened. after-pr: the PR opens first, because the run needs the PR's own deployment. Missing: after-pr for preview, before-pr for local and checks.",
+      "enum": ["before-pr", "after-pr"]
+    }
+  }
+}

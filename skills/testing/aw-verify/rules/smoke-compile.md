@@ -83,6 +83,8 @@ probes:
         command: { run: "node .agents/aw/scripts/smoke/<spec-id-slug>.spec.mjs" }
 ```
 
+A new `probes.yml` starts with `# yaml-language-server: $schema=https://raw.githubusercontent.com/mthines/agent-skills/main/skills/testing/deployment-verify/probes.schema.json`; the schema lists every probe key.
+
 `rounds: 1` is enough — a smoke probe proves the path once per deploy, not a traffic volume (`rules/probes.md` § Smoke probes).
 A reviewer commits it (and the `environments.yml` identity, if not already there) once satisfied; until then the script sits unused in the repo, same as a drafted bearer probe no one has wired up yet.
 

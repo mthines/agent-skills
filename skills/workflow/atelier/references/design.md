@@ -15,6 +15,7 @@ tags: [atelier, design, rationale]
 - [A skipped companion holds Build](#a-skipped-companion-holds-build)
 - [State in the PR](#state-in-the-pr)
 - [Typed holds and the go before a merge](#typed-holds-and-the-go-before-a-merge)
+- [One config file whose checks and human rules only add](#one-config-file-whose-checks-and-human-rules-only-add)
 - [Orb preview](#orb-preview)
 - [Ground truth](#ground-truth)
 - [Out of scope](#out-of-scope)
@@ -64,7 +65,7 @@ A migration's own content decides which of the two stricter tiers it is, because
 A removed route also needed a mechanical definition past "the file is gone": a rename with no redirect is exactly as broken for an old link as a delete, and a route whose dynamic segment changes name (`[id]` → `[slug]`) breaks every link built from the old name even when a redirect exists for the path itself — a redirect from `/checks/:id` to `/checks/:id` says nothing about `?id=` moving to `?slug=`. An API route's removal gets its own trigger rather than folding into "removed route", because its callers are programs that get no 404 page to read, and a removed query parameter is a case the gate names but cannot detect mechanically — nothing in a file list shows a parameter disappearing from a handler, so it is read against a repo's own declared `public_url_params` list instead of guessed.
 Skipping the flag does not skip the safety net: in a hosted repo the change still carries the before/after contract, so Deliver watches its deploy and opens a revert PR when it regresses, the same way it does for a change to a backend service.
 That is why the flag is optional only where a deploy check stands in for it, or where a human has tested the change directly and recorded it; with neither, the gate warns that nothing watches the change.
-The limits are defaults a repo overrides under `flag_policy` in `.agents/aw/merge.yml`, because only the repo knows which directories are routes and which are navigation, and which paths are its own migrations or contracts; `require_flag: always` restores the old rule for a repo that wants it.
+The limits are defaults a repo overrides under `stages.merge.flag_policy` in `.agents/aw/atelier.yml`, because only the repo knows which directories are routes and which are navigation, and which paths are its own migrations or contracts; `require_flag: always` restores the old rule for a repo that wants it.
 Every decision now carries its own explanation: the gate's `door` field names the tier and quotes the exact reason that decided it, so a PR description or state comment can say why a change shipped the way it did without an agent re-deriving the rule from scratch — and a reader checking the gate's reasoning later reads the same sentence the gate used, not a paraphrase that can drift from it.
 
 A trigger, and `require_flag: always` with it, exist to catch one thing: a change nobody looked at before it shipped.
@@ -94,7 +95,7 @@ A Ready `proceed` stores the verdict it was based on, and the merge gate reads C
 A passing merge gate is not a review.
 Some repos block the merge on a required review that an automatic check gives, such as an auto-approval app or a policy check; that check is usually not a required status, so CI never waits for it, and a merge attempted right after the gate meets `REVIEW_REQUIRED`.
 Atelier waits for it before merging and holds for a person when it does not approve, because the alternative is a bypass (`--admin`) or a run that ends at a hold the user must resume for a verdict that arrives in minutes.
-Which check approves is the repo's fact, so it lives in `.agents/aw/merge.yml` (`approval.wait_for`, regexes on check names), with `--check` as a one-run override; atelier names no vendor, and a required review with nothing configured is a person's job at once, with no wait.
+Which check approves is the repo's fact, so it lives in `.agents/aw/atelier.yml` (`stages.merge.approval.wait_for`, regexes on check names), with `--check` as a one-run override; atelier names no vendor, and a required review with nothing configured is a person's job at once, with no wait.
 A check that passes is not the review: a bot can finish its check before its review lands, and the merge is refused until the review decision is `APPROVED`, so the wait ends only on that decision.
 A named check that finished without approving (neutral, skipped, failed) ends the wait immediately: its verdict will not change, so waiting out `--max-wait` would only delay the hold.
 An approval of an older head proves nothing about the one being merged, so the wait takes `--head` and ends as `moved` when the PR's head differs.
@@ -175,6 +176,36 @@ It has its own decision (`ask`), card, and run outcome (`awaiting_go`), so a rep
 `approval-wait.mjs` decides it because it already reads `merge.yml` and its exit code already decides whether the merge starts; the default is `auto`, so a repo that sets nothing merges without asking.
 
 The size limits count production UI only, because they estimate how much a user can see change: a Storybook file changes nothing a user sees.
+
+## One config file whose checks and human rules only add
+
+Atelier is a dark factory: the stages, the merge gate and the built-in human rules are what let a change ship with nobody reading the diff.
+A repo still knows things atelier cannot: that its infrastructure changes need a person, or that a profile of production shows code no test reached.
+`.agents/aw/atelier.yml` is where it says so, with a JSON Schema so an agent or an editor writes it without reading the scripts, and shipped defaults so every key is optional.
+
+Checks and human rules only add.
+`checks:` and `human:` are appended to the defaults, never replaced, and the built-in human rules (irreversible doors, required reviews, requested changes, outward flips, release operations) live in the scripts, out of the config's reach.
+A config that could switch a built-in off would turn one line of YAML into a bypass of the gate that makes unattended merges safe.
+The settings moved over from `merge.yml` and `preflight.yml` (`proof`, `flag_policy`, `approval`, `autonomy`, `preflight.accept`) behave as they did there and can loosen a run, as they always could: `proof: never` skips the proof, and a `flag_policy` glob list replaces the defaults. No new setting loosens a run, which is why there is no switch for deploy verification.
+
+Conditions and check results are decided by `config.mjs`, never by the agent: a condition reads facts from the PR and the merge gate's JSON, and a check speaks a one-line `CHECK:` contract with matching exit codes.
+An agent asked "does this PR touch infrastructure?" sometimes says no; a glob does not.
+A gate fact that was not read is an error, not `false`, so a rule never passes because a fact was missing.
+
+Six hook points sit where a stage already has a decision to make, so a check's result maps onto a decision that exists: Build or Ready `failed`, Merge `refuse`, the revert lane after the merge.
+New checks start on `report`, which only shows the result, until the team trusts the signal; profile-verify is the example, an advisory `deliver.after-verify` check that names production code paths no test exercised:
+
+```yaml
+checks:
+  - name: profile-verify
+    at: deliver.after-verify
+    when: { paths: ["components/great-lakes/**"] }
+    run: "node .agents/aw/checks/profile-verify.mjs --pr {pr} --sha {merge_sha} --window 30d"
+    on_fail: report
+```
+
+A check that waits on something (samples, a slow external job) prints `CHECK: hold`; the hold kind `waiting-check` never escalates, because repeating is how a wait works.
+`merge.yml` and `preflight.yml` stay readable as a fallback when `atelier.yml` is absent, so a repo is never broken by an upgrade; once `atelier.yml` exists it alone is read, because two files deciding one setting is how a run ends up gated by the one nobody looked at.
 
 ## Orb preview
 

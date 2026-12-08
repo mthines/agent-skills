@@ -83,6 +83,24 @@ export function unresolvedCompanions(names = Object.keys(COMPANION_SKILLS)) {
 	return missing;
 }
 
+// A repo-relative file glob: `**` crosses folders, `*` and `?` stay inside one; a pattern with no `/` matches at
+// any depth, like .gitignore, and a trailing `/` matches the whole folder.
+export function globToRegExp(glob) {
+	const g = String(glob).replace(/^\.?\//, "");
+	let re = "";
+	for (let i = 0; i < g.length; i++) {
+		const c = g[i];
+		if (c === "*" && g[i + 1] === "*") {
+			re += g[i + 2] === "/" ? "(?:.*/)?" : ".*";
+			i += g[i + 2] === "/" ? 2 : 1;
+		} else if (c === "*") re += "[^/]*";
+		else if (c === "?") re += "[^/]";
+		else re += c.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+	}
+	const trailing = g.endsWith("/") ? ".*" : "(?:/.*)?";
+	return new RegExp(`^${g.includes("/") ? "" : "(?:.*/)?"}${re}${trailing}$`);
+}
+
 // True when `metaUrl` is the module node was asked to run, through any symlink chain.
 export function isMain(metaUrl) {
 	if (!process.argv[1]) return false;

@@ -1,0 +1,18 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/orb-preview.schema.json
+# .agents/aw/orb-preview.yml — preview a backend change live in the Amp orb, linked on the PR.
+# Committed, no secrets; written by a person, never by a run. See rules/orb-preview.md.
+version: 1
+enabled: true                        # false pauses the feature without deleting the file
+backend_paths:
+  include:                           # required, non-empty; ** crosses folders, * and ? stay in one, no braces
+    - 'services/**'
+    - 'apps/api/**'
+  exclude:                           # optional; checked after include
+    - '**/*.md'
+    - '**/*.test.*'
+service:
+  name: backend-preview              # amp orb service <name>; keep it fixed so the PR link stays the same
+  command: pnpm dev:api              # must listen on $PORT
+  cwd: .                             # optional, relative to the checkout root
+  title: 'Backend preview (this PR)' # the PR link text and the portal tab title
+  description: "This PR's backend, live in the Amp orb"

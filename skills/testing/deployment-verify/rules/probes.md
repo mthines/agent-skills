@@ -29,6 +29,7 @@ A flagged run never probes: its control cohort already shares the window.
 ## `probes.yml`
 
 Committed beside `release.yml`. It holds request shapes only: base URLs and identities come from `environments.yml`, and no value in it is a secret.
+Schema: [`probes.schema.json`](../probes.schema.json) — every key, its type and its default. A full example: [`probes.example.yml`](../probes.example.yml). The committed file starts with `# yaml-language-server: $schema=https://raw.githubusercontent.com/mthines/agent-skills/main/skills/testing/deployment-verify/probes.schema.json`.
 
 ```yaml
 version: 1

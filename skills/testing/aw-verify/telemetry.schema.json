@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/mthines/agent-skills/main/skills/testing/aw-verify/telemetry.schema.json",
+  "title": "Telemetry witness configuration (.agents/aw/telemetry.yml)",
+  "description": "Says where this repo's application telemetry can be read and how the telemetry witness judges it: the backend, the dataset and service per environment, the web SDK's events, the performance thresholds and the fix-loop cap. This is the application's telemetry, not atelier's own run telemetry (that is the gitignored .agents/aw/.env, written by atelier's telemetry-env.mjs). `/aw-verify setup` writes this file and is its only writer; it is committed. Readers: telemetry-verify (SKILL.md, rules/dash0-mcp.md, logs.md, receipt.md, expectations.md), aw-verify (backend, mcp_server, loops), deployment-verify and improve (mcp_server, the backend), and atelier's scripts/preflight.mjs (backend, mcp_server). Every key is optional; a missing key means the default named on that key. A missing file means no telemetry: preflight reports a `telemetry` gap and telemetry criteria cannot be proved. Personal values, such as a dataset only you export to or your own MCP server key, go in ~/.agents/aw/config.yml → repos.<owner>/<name>.telemetry, which is deep-merged over this file: maps merge key by key, a list or a scalar replaces. The file is parsed with a YAML subset (deployment-verify's yaml-lite.mjs): block and flow maps and lists, quoted strings, numbers, booleans and comments. Do not use anchors, aliases, tags, multi-line strings (`|`, `>`) or a flow list that spans several lines.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "description": "Format version of this file. Always 1. No script reads it today; keep it so a later format can be told apart.",
+      "const": 1,
+      "default": 1
+    },
+    "backend": {
+      "description": "Where telemetry-verify reads the telemetry. dash0-mcp: spans, logs, metrics and web events in a Dash0 dataset, through a Dash0 MCP server (set `ingest_wait_seconds` to about 45). logs: the service logs the local stack driver captured, plus the browser's console and network evidence; for a repo with no OpenTelemetry (set `ingest_wait_seconds` to 0). none: no telemetry; preflight reports a `telemetry` gap and telemetry criteria cannot be proved. Missing: read as none by preflight.mjs. With logs or none, atelier's setup does not offer the measurable observability profile.",
+      "enum": ["dash0-mcp", "logs", "none"],
+      "default": "none"
+    },
+    "mcp_server": {
+      "description": "The key of the Dash0 MCP server to query (its tools are mcp__<mcp_server>__*), used only with backend dash0-mcp. Usually personal: set it in ~/.agents/aw/config.yml → repos.<owner>/<name>.telemetry.mcp_server. Missing: telemetry-verify uses the one connected Dash0 server whose listDatasets holds the dataset, else the one whose name contains `dev`; several or none is `inconclusive`. deployment-verify uses this key too (else the one connected server that exposes `sql`). Example: dash0-dev.",
+      "type": "string",
+      "default": ""
+    },
+    "environments": {
+      "description": "Where each environment's telemetry lives, keyed by the environment name used in .agents/aw/environments.yml (usually local and preview). An environment with no entry uses the defaults on each key. Example: { local: { namespace: local }, preview: { dataset: default, service_name: shop-web } }.",
+      "type": "object",
+      "propertyNames": {
+        "description": "An environment name from .agents/aw/environments.yml, such as local or preview.",
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]+$"
+      },
+      "additionalProperties": {
+        "description": "Telemetry location for one environment.",
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "dataset": {
+            "description": "The Dash0 dataset telemetry-verify queries for this environment (backend dash0-mcp). A dataset only you export to is personal: set it in ~/.agents/aw/config.yml → repos.<owner>/<name>.telemetry.environments.<env>.dataset. Missing or empty: default.",
+            "type": "string",
+            "default": "default"
+          },
+          "namespace": {
+            "description": "The service.namespace value that filters spans and logs to this environment. Missing: filter by service.name of the components that served the traffic window.",
+            "type": "string"
+          },
+          "service_name": {
+            "description": "The service.name of this environment's main service, used to find its spans. Example: shop-web.",
+            "type": "string"
+          }
+        }
+      }
+    },
+    "web": {
+      "description": "The app's browser telemetry (web SDK). Missing, with no @dash0/sdk-web dependency: a window with only browser traffic is reported `skipped (no web SDK in this app)`.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "service_name": {
+          "description": "The website's service.name; web events are filtered to it. Missing: web events are filtered only by the page URL's host. Example: shop-web.",
+          "type": "string"
+        },
+        "event_patterns": {
+          "description": "Regular expressions that find the app's own custom web event names in the diff, in addition to the built-in `sendEvent(`. Capture group 1 is the event name. Default: none.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "description": "One JavaScript regular expression with a capture group 1 for the event name. Write it in single quotes in the YAML file: yaml-lite does not read a backslash-escaped quote inside double quotes. Example: 'track\\(.([A-Za-z0-9_.:-]+)'.",
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "ingest_wait_seconds": {
+      "description": "Seconds telemetry-verify waits after the traffic window closes before it reads, so late telemetry is inside the read. Use about 45 for dash0-mcp; 0 for logs, or the app's flush interval plus a margin when it writes some events asynchronously.",
+      "type": "integer",
+      "minimum": 0,
+      "default": 0
+    },
+    "thresholds": {
+      "description": "Limits telemetry-verify uses to report a `performance` finding.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "interactive_span_ms": {
+          "description": "A server span for a user journey that takes longer than this many milliseconds is a `performance` finding.",
+          "type": "integer",
+          "minimum": 1,
+          "default": 1000
+        },
+        "repeated_child_spans": {
+          "description": "More than this many identical child spans under one request is reported as an N+1 `performance` finding.",
+          "type": "integer",
+          "minimum": 1,
+          "default": 10
+        }
+      }
+    },
+    "loops": {
+      "description": "Most fix-and-reverify iterations aw-verify runs. 3 is also the cap; a value here can only lower it. The `--loops` flag wins over this key.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3,
+      "default": 3
+    }
+  }
+}

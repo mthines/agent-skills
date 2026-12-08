@@ -27,7 +27,7 @@ Run it before the proof, never after: a fix it pushes after the verify report le
 
 ## Proof
 
-First, `node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/merge-gate.mjs" --pr <pr-url> --contract-only` (or read its JSON's `proof_required` from any gate run) tells you whether this repo has proof configured at all: `.agents/aw/environments.yml` exists (aw-verify is set up), or `.agents/aw/merge.yml` sets `stage_requirements.proof: always`.
+First, `node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/merge-gate.mjs" --pr <pr-url> --contract-only` (or read its JSON's `proof_required` from any gate run) tells you whether this repo has proof configured at all: `.agents/aw/environments.yml` exists (aw-verify is set up), or `.agents/aw/atelier.yml` sets `stages.ready.proof: always` (legacy: `.agents/aw/merge.yml` `stage_requirements.proof`).
 **Not configured** (`proof_required: false`) → skip this whole step: run no `aw-verify`, write no criteria, and record it in the report as not run, with that reason (never as `hold` or `failed` — nothing was required that the repo never asked for). Continue straight to [CI evidence](#ci-evidence).
 **Configured** → the rest of this section applies, unconditionally, with no shortcuts: we no longer read every line of an autonomous PR; we read what it claims and the proof that the claim holds.
 So a PR merges only when its verify report lists every acceptance criterion with a final status and proof, none failed, under a `✅` or `⚠️` verdict (`aw-verify`'s `--check --proven` gate, also the merge gate's proof half; `--proven` refuses the `❌ Not verified` or `⛔ Blocked` report plain `--check` accepts as complete):
@@ -70,6 +70,11 @@ Never write the report or tick a criterion by hand to pass it: only `verify-comm
 
 **A layout finding (overlap, clipped text, overflow) is proof the gate already refuses, with no logic of its own here.** `ui-verify`'s layout check (`rules/layout-check.md`) folds an overlap, a truncated label, or horizontal scroll at a configured width into `findings.jsonl` at `severity: high`, keeping the report at `❌ Not verified` — the `--proven` check above already refuses that, so the `aw-verify run` it dispatches on exit 1 runs its own fix loop (`rules/fix-loop.md`), fixes the finding, and re-verifies before the next check can pass. A run that never clears it stays `failed`/`hold`, never `proceed`, so it never reaches the merge gate — the exact case [dash0hq/dash0#30955](https://github.com/dash0hq/dash0/pull/30955)'s tag-over-name overlap slipped through before this check existed.
 
+
+## Repo checks
+
+Ready runs the repo's own checks twice ([`rules/repo-checks.md`](./repo-checks.md)): `config.mjs --run --at ready.after-review --pr <pr-url>` once the review converged and `THREADS: clear`, before the proof; and `--at ready.after-proof` once `--check --proven` printed `report complete`, before the record.
+Act on each `CHECKS:` line as that file's table says: only `pass` lets Ready go on.
 
 ## CI evidence
 

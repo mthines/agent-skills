@@ -22,6 +22,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { atelierConfig } from "./config.mjs";
 import { journalPath, markHandedIn, resetJournal } from "./journal.mjs";
 import { isMain, makeTester, parseArgs, skillDir, unresolvedCompanions } from "./lib.mjs";
 import { markPreflight } from "./telemetry.mjs";
@@ -422,8 +423,10 @@ export async function gather(repo) {
 	return [flagCheck(flag), telemetryCheck(await readYaml(join(aw, "telemetry.yml"))), signInCheck(await readYaml(join(aw, "environments.yml"))), ciDraftCheck(workflows), ciCheck(workflows), mergeProtectionCheck(await readYaml(join(aw, "merge.yml")))];
 }
 
+// `.agents/aw/atelier.yml` `preflight.accept` when that file exists, else the legacy preflight.yml.
 export async function readAccepted(repo) {
-	return acceptedGaps(await readYaml(join(repo, PREFLIGHT_FILE)));
+	const cfg = await atelierConfig(repo);
+	return acceptedGaps(cfg ? cfg.preflight : await readYaml(join(repo, PREFLIGHT_FILE)));
 }
 
 async function selfTest() {
@@ -508,6 +511,17 @@ async function selfTest() {
 	t("an accepted gap leaves the count and is named after it", sm.line === "PREFLIGHT: limited — 2 gaps (telemetry, ci); 1 accepted (flag-provider)" && sm.gaps.join() === "telemetry,ci" && sm.accepted.join() === "flag-provider", sm.line);
 	t("every gap accepted reads ok", summarize([flagCheck({ present: false })], acc).line === "PREFLIGHT: ok — 0 gaps; 1 accepted (flag-provider)");
 	t("the table marks an accepted row and shows its reason", table(mixed, acc).includes("| flag-provider | accepted | none (no .agents/aw/release.yml) — accepted: no flag system; a human flips flags |"));
+	const accRepo = mkdtempSync(join(tmpdir(), "pf-accept-"));
+	mkdirSync(join(accRepo, ".agents", "aw"), { recursive: true });
+	writeFileSync(join(accRepo, PREFLIGHT_FILE), 'accept:\n  ci: "no CI here"\n');
+	t("accept: the legacy preflight.yml is read when there is no atelier.yml", JSON.stringify(await readAccepted(accRepo)) === '{"ci":"no CI here"}');
+	writeFileSync(join(accRepo, ".agents", "aw", "atelier.yml"), 'version: 1\npreflight:\n  accept:\n    flag-provider: "a person flips flags"\n');
+	t("accept: atelier.yml preflight.accept wins over preflight.yml", JSON.stringify(await readAccepted(accRepo)) === '{"flag-provider":"a person flips flags"}');
+	writeFileSync(join(accRepo, ".agents", "aw", "atelier.yml"), 'version: 1\npreflight:\n  accept:\n    telemtry: "typo"\n');
+	let accThrew = "";
+	try { await readAccepted(accRepo); } catch (e) { accThrew = e.message; }
+	t("✗ accept: a typo in atelier.yml is an error, not an ignored key", /preflight\.accept\.telemtry/.test(accThrew), accThrew);
+	rmSync(accRepo, { recursive: true, force: true });
 	t("setup never re-asks an accepted gap", !planLines(setupPlan([flagCheck({ present: false })], { accepted: acc })).some((l) => /deployment-verify/.test(l)));
 	t("a file nothing can read is unknown, not a gap", telemetryCheck({ unknown: "boom" }).ok && /unknown/.test(signInCheck({ unknown: "boom" }).value) && signInCheck({ unknown: "boom" }).ok);
 	t("the table escapes pipes", table([{ name: "x", ok: false, value: "a|b", cannot: "c" }]).includes("a\\|b"));
@@ -566,7 +580,7 @@ async function selfTest() {
 		try {
 			const scriptsDir = join(isolated, "scripts");
 			mkdirSync(scriptsDir, { recursive: true });
-			for (const f of ["lib.mjs", "preflight.mjs", "telemetry.mjs", "journal.mjs"]) {
+			for (const f of ["lib.mjs", "preflight.mjs", "telemetry.mjs", "journal.mjs", "config.mjs"]) {
 				writeFileSync(join(scriptsDir, f), readFileSync(join(dirname(fileURLToPath(import.meta.url)), f)));
 			}
 			let threw = null;

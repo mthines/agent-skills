@@ -41,10 +41,10 @@ const QUIET = ["ATELIER_OTLP_ENDPOINT", "PR_REVIEWER_OTLP_ENDPOINT", "OTEL_EXPOR
 
 // Each case returns [what it expects, what it got]; both are space-joined words so a failure reads at a glance.
 const CASES = {
-	// A hold names one of the eight kinds, or is refused.
+	// A hold names one of the nine kinds, or is refused.
 	"hold-needs-kind": async () => {
 		const { record, HOLD_KINDS } = await load("state.mjs");
-		const namesAll = (m) => HOLD_KINDS.length === 8 && HOLD_KINDS.every((k) => m.includes(k));
+		const namesAll = (m) => HOLD_KINDS.length === 9 && HOLD_KINDS.every((k) => m.includes(k));
 		const refused = (extra) => {
 			const r = tryIt(() => record(built(), { stage: "ready", decision: "hold", head: H, reason: "something looked odd", ...extra }));
 			return !r.ok && namesAll(r.message) ? "refused-naming-kinds" : `unexpected:${short(r)}`;

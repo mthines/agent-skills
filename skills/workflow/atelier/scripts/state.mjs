@@ -98,11 +98,12 @@ const DONE = new Set(["proceed", "skipped"]);
 
 // Every hold says what it waits on (rules/state.md § Hold kinds): one closed list for the record, the comment,
 // and telemetry, so "CI is still running" never reads like "a person has to decide".
-export const HOLD_KINDS = ["waiting-ci", "waiting-approval", "waiting-pipeline", "policy", "needs-review", "needs-decision", "blocked-env", "user-requested"];
+export const HOLD_KINDS = ["waiting-ci", "waiting-approval", "waiting-pipeline", "waiting-check", "policy", "needs-review", "needs-decision", "blocked-env", "user-requested"];
 const KIND_INFO = {
 	"waiting-ci": { what: "CI is still running", then: "Nothing to fix. Re-run once CI has finished:" },
 	"waiting-approval": { what: "an approval check is still running", then: "Nothing to fix. Re-run once the approval check has finished:" },
 	"waiting-pipeline": { what: "a pipeline, a fix, or a rollout is still running", then: "Nothing to fix. Re-run once it has finished:" },
+	"waiting-check": { what: "a repo check (atelier.yml checks:) is waiting", then: "Nothing to fix. Re-run once the check can decide:" },
 	policy: { what: "a repo policy stops the run", then: "Wait until the policy lifts, or have its owner lift it, then re-run:" },
 	"needs-review": { what: "a person has to review", then: "Review it, then re-run:" },
 	"needs-decision": { what: "a person has to decide", then: "Decide, then re-run:" },
@@ -110,7 +111,7 @@ const KIND_INFO = {
 	"user-requested": { what: "you asked for it", then: "When you are ready, re-run:" },
 };
 // A hold that waits on a machine, or on the user's own word, is expected to repeat; every other kind escalates.
-const NEVER_ESCALATES = new Set(["waiting-ci", "waiting-approval", "waiting-pipeline", "user-requested"]);
+const NEVER_ESCALATES = new Set(["waiting-ci", "waiting-approval", "waiting-pipeline", "waiting-check", "user-requested"]);
 /** How many times the same hold is recorded on one head before `--next` stops returning its stage. */
 export const ESCALATE_AT = 2;
 // A reason that is a script's own line, or one of the fixed prefixes the stage rules name, already says what the
@@ -138,6 +139,8 @@ const KIND_BY_REASON = [
 	[/^review:/, "needs-review"],
 	[/^(?:COMPANIONS: hold — )?skipped:/, "needs-decision"],
 	[/^intake:/, "needs-decision"],
+	[/^CHECKS: hold\b/, "waiting-check"],
+	[/^CHECKS: human\b/, "needs-decision"],
 	[/^proof: sign-in\b/, "blocked-env"],
 ];
 export function holdKindFromReason(reason) {
@@ -903,7 +906,7 @@ function selfTest() {
 	const KIND_OF = {
 		"CI_WAIT: pending — l1 still running": "waiting-ci", "CI not run: draft — every required check skipped (4)": "user-requested", "CI not run: no checks started after undraft": "blocked-env",
 		"APPROVAL_WAIT: pending — policy-bot is still running": "waiting-approval", "APPROVAL_WAIT: manual — changes were requested: a person has to review": "needs-review",
-		"PIPELINE: cancelled — run 12 was cancelled": "waiting-pipeline", "PIPELINE: pending — run 12": "waiting-pipeline", "verifying — step 2 of 4": "waiting-pipeline", "VERIFY: hold — verifying — step 2 of 4": "waiting-pipeline",
+		"CHECKS: hold — profile-verify: too few samples": "waiting-check", "CHECKS: human — openapi-drift: drift — a person decides; continue with --accept-skip openapi-drift": "needs-decision", "PIPELINE: cancelled — run 12 was cancelled": "waiting-pipeline", "PIPELINE: pending — run 12": "waiting-pipeline", "verifying — step 2 of 4": "waiting-pipeline", "VERIFY: hold — verifying — step 2 of 4": "waiting-pipeline",
 		"VERIFY: hold — INCONCLUSIVE: too little traffic": "needs-decision", "VERIFY: hold — verifying — deployment-verify IN PROGRESS (hold) — step 10%: HOLD": "needs-decision", "verifying — deployment-verify IN PROGRESS (step) — step 50%": "waiting-pipeline", "fix PR https://github.com/acme/web/pull/42": "waiting-pipeline", "revert PR https://github.com/acme/web/pull/43": "waiting-pipeline",
 		"THREADS: open — 2 unresolved at 5c786a5": "needs-review", "review: Stop reason: cap-reached": "needs-review", "skipped: review-loop": "needs-decision", "intake: door unclear": "needs-decision", "proof: sign-in — LOGIN: no-hook": "blocked-env",
 		"APPROVAL_WAIT: moved — head moved: expected abc1234, PR is at def5678": "needs-decision", "MERGE_GATE: refuse — CI pending at abc1234: 1 check still running": "waiting-ci",
