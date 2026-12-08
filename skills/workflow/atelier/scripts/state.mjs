@@ -296,7 +296,7 @@ export function record(state, { stage, decision, head, reason = "", pr = null, c
 	// on a PR created after the run started it means a session died inside Build, so either refuses.
 	const existingPrSkip = stage === "build" && decision === "skipped" && !backfill && /existing pr/i.test(reason);
 	if (existingPrSkip && awPlan && (provenance === "HANDED_IN_AFTER_START" || provenance === "CREATED_DURING_RUN")) {
-		throw new Error(`Build cannot be skipped as "existing PR": aw left a brief for this branch at ${awPlan}, so Build never finished. Resume it once with Skill("aw", "continue") in that worktree and record Build proceed from its hand-back (rules/stage-0-build.md § After Build returns step 1), never a skip.`);
+		throw new Error(`Build cannot be skipped as "existing PR": aw left a brief for this branch at ${awPlan}, so this PR came out of aw's Build, finished or not. Run Skill("aw", "continue") once in that worktree: with the PR open it resumes at the first unfinished step (none, when aw already finished) and prints its AW RUN COMPLETE block; record Build proceed from that hand-back (rules/stage-0-build.md § After Build returns step 1), never a skip.`);
 	}
 	if (existingPrSkip && provenance === "BUILT_BY_THIS_RUN") {
 		throw new Error(`Build cannot be skipped as "existing PR": this run's own journal shows it built this exact PR — that is a completed Build, not a pre-existing one. Record Build proceed from aw's own hand-back (--aw-file), never skipped.`);

@@ -151,6 +151,7 @@ It is the only signal for the real shortcut: `aw` opened the PR and the agent re
 Refusing it would block the honest case of a user bringing their own code to atelier, so the skip records, with the reason suffixed `(created after run start — user-supplied)`, `flag: "user-supplied"` on the entry, and a `**Flag:**` line on the sticky comment.
 A fresh request resets the journal (`resetJournal`), which clears `handedIn`.
 A session that died after `aw` opened the PR is indistinguishable from a hand-built PR by journal and timestamp alone, so `state.mjs` also looks for `aw`'s brief, `.agent/<branch>/plan.md`, in every worktree and refuses the skip when it finds one, sending the run back to `Skill("aw", "continue")`.
+aw keeps `plan.md` after it finishes, so a PR built with `/aw` and handed in trips the same refusal; that is intended, because `continue` on a branch with an open PR resumes at the first unfinished step (none, when aw finished) and always prints the `AW RUN COMPLETE` block, so the PR reaches atelier as a real Build `proceed`, not a flagged skip.
 With no brief left on disk the flag is the accepted residual.
 The skip stays visible rather than silent, and Ready's review, CI, and proof gates still run on the PR before the merge gate passes it.
 
