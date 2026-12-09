@@ -57,6 +57,8 @@ echo "PLAN=${DIR}/plan.md CHECKS=${DIR}/checks.yaml"
 
 Never hardcode or guess the branch name.
 Read the existing `version:` from `plan.md` when it exists; the new write uses that value plus 1, or `1` on a fresh plan.
+Read and preserve its budget checkpoint (`turn_cap`, `attempts_started`, `active_attempt`, and the latest result under `## Turn Cap`) before rewriting an existing plan.
+For initialization, unknown usage, and user-authorized extensions, read `autonomous-workflow`'s `rules/attempt-budget.md`; regeneration never grants a fresh allowance.
 
 ### Step 2: Write `plan.md`
 
@@ -95,6 +97,8 @@ task: {TASK_DESCRIPTION}
 tier: {Lite | Full}
 complexity: {LOW | MEDIUM | HIGH}
 turn_cap: {N}
+attempts_started: 0
+active_attempt: null
 status: approved
 approved: true
 ---
@@ -131,7 +135,8 @@ Done when `run-checks.mjs` prints `CHECKS {M}/{M} PASS (<sha>)` and the draft PR
 
 ## Turn Cap
 
-{N} turns — {why this budget}.
+{N} workflow attempts — {why this budget}.
+Before execution and after compaction, read `autonomous-workflow`'s `rules/attempt-budget.md`; save the checkpoint before each attempt.
 
 ## File Changes
 
@@ -151,7 +156,7 @@ Section rules:
 | Requirements | Numbered by position (R1, R2, …); every item tagged `[user-stated]` or `[inferred]` and cites its source; an `[inferred]` item is an observable outcome, never a design choice; Out of Scope items are not numbered |
 | Guardrails | Each names a path, an interface, or a forbidden move, and its source is the user, the ticket, or a repo doc — never "be careful", and never a function or file you decided to keep unchanged. No Guardrail may forbid something a requirement or AC needs |
 | Acceptance Criteria | Each carries a unique `AC-{n}` and `(covers: R{m})`; every `[user-stated]` requirement is covered; each states an observable outcome (EARS "When …, the system shall …"), never which function or mechanism produces it; each response is something the code before the change does not already do, and no AC is only an absence ("does not show X"); the After-editing and Before-PR commands contain no `{` `}` placeholders; an AC observed on a route, endpoint, or worker carries its surface as `[ui:<route>]`, `[api:<METHOD path>]`, or `[worker:<component>]` after `(covers: …)` (write a route parameter as `:id`, never `[id]`), and a `telemetry:` AC or one with no surface of its own carries no tag |
-| Turn Cap | An integer from the table below, or a different integer with a one-clause reason |
+| Turn Cap | An attempt allowance from the table below, or a different integer with a one-clause reason; preserve existing usage and cap on revision |
 | File Changes | The files the work likely starts from; the worker may change others and names them in the walkthrough |
 
 | Tier | Default turn cap |
@@ -243,7 +248,7 @@ node "${AW_SKILL_DIR:-$HOME/.claude/skills/autonomous-workflow}/scripts/run-chec
 ```
 
 - [ ] Files are inside the worktree at `.agent/{branch}/`.
-- [ ] Frontmatter has `created`, `version`, `branch`, `task`, `tier`, `complexity`, `turn_cap`, `status`, `approved`; `version` is exactly one above the previous value.
+- [ ] Frontmatter has `created`, `version`, `branch`, `task`, `tier`, `complexity`, `turn_cap`, `attempts_started`, `active_attempt`, `status`, `approved`; `version` is exactly one above the previous value; existing budget state is preserved, never replaced with template defaults.
 - [ ] The six Core headings are present, in order.
 - [ ] Every Core section passes its row in the section-rules table.
 - [ ] `checks.yaml` has one `pending` entry per `AC-{n}`, and `checks.lock` was written by `--seal` after the last edit.

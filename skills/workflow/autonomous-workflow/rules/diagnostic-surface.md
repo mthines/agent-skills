@@ -54,6 +54,9 @@ The matrix is not exhaustive — when a real failure exposes a guard not listed 
 For Phase 3 and Full Step 2, [implementation-feedback.md](./implementation-feedback.md) guards against advancing on static checks alone, mistaking isolated evidence for integration proof, and hiding unavailable execution.
 Check its Lite and Full entry points when a run postpones all behavioral feedback until final verification; Micro retains its mechanical fast check.
 
+For Lite/Full execution and resume, [attempt-budget.md](./attempt-budget.md) owns the plan checkpoint: save before work, resume an unfinished attempt once, and require a user allowance at exhaustion or unknown usage.
+Check plan regeneration and every execution entry point when usage resets after compaction; companions and Atelier never own a second counter.
+
 ---
 
 ## Failure taxonomy

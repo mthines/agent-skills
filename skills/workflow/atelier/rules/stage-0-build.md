@@ -8,6 +8,18 @@ tags: [atelier, build, aw, companions, sentinel, early-gate]
 
 `aw` can run for hours in this context; do these in order before anything else, and re-read this section when unsure where the run is:
 
+Before resuming AW or requesting a Build repair, read its current `.agent/{branch}/plan.md` checkpoint using `autonomous-workflow`'s `rules/attempt-budget.md`.
+AW alone writes the budget; do not copy a counter into Atelier state, reset it, or treat `--retry` as extra allowance.
+For Lite/Full, if that read shows unknown usage, or a new attempt is needed with no allowance remaining, print the rule's `BLOCKED: AW budget unknown` or `BLOCKED: AW budget exhausted (<used>/<cap>)` line even when AW has not been invoked in this session.
+An unfinished active attempt may resume at the cap through AW; an existing result must be closed by AW before any further repair is admitted.
+On either blocker, whether read here or reported by AW, carry the line into `Needs you:` and record Build `hold --kind needs-decision` when a PR exists; before a PR exists, use the existing pre-PR failure path.
+Otherwise continue the checklist; reaching the cap after successful work does not itself invalidate completed proof.
+
+```text
+Wrong: AW exhausted 12/12 → Atelier re-enters Build with a new allowance.
+Right: AW exhausted 12/12 → read plan.md → hold needs-decision → ask for additional attempts.
+```
+
 Checkpoint each of steps 2–4 the moment it passes, so a run that dies here resumes at the next step instead of rebuilding (`--resume-step`, [Step 0](./step0.md) item 7):
 
 ```bash
@@ -73,17 +85,20 @@ node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/state.mjs" --che
 4. **Early gate.** Judge step 2's `merge-gate.mjs --early` result: the contract, and a verify report in its template shape; not CI (a fresh draft has none yet) and not `--proven` (Ready decides the verdict on its final head).
    On a resumed Build, or when the head moved since step 2, run that gate command again first.
    Exit 0 → checkpoint `early-gate`; continue.
-   Exit 1 with `refused_by` = `proof` → the report is missing now, not first at Merge: run `Skill("aw-verify", "run checks <pr-url>")` (or `run preview <pr-url>` when the JSON's `user_visible` is true) once, then the gate again; a second proof refusal → Build `failed`, reason `proof: <the first problem>`.
+   Exit 1 with `refused_by` = `proof` → read the checkpoint above, then send the proof work through AW once: `Skill("aw", "<pr-url>: repair the missing proof — <the gate's first problem>. Admit or resume this work against the existing plan's attempt budget; run aw-verify run checks <pr-url> --no-fix for evidence, and admit each subsequent repair yourself. <build suffix>")` (use `run preview` when the JSON's `user_visible` is true).
+   Never call the verifier's autonomous fix loop directly from Build; AW owns admission, and the verifier reports findings with `--no-fix`.
+   An AW budget blocker takes the hold path above; otherwise run the gate again, and a second proof refusal → Build `failed`, reason `proof: <the first problem>`.
    Exit 1 with `refused_by` = `contract` → send Build back once, for that fix only: `Skill("aw", "<pr-url>: make the merge gate pass — <MERGE_GATE line> <the gate's how-to lines> <build suffix>")` (one paragraph each), then run the gate again; a second exit 1 → Build `refuse`, reason = the `MERGE_GATE:` line.
    Exit 2 → Build `failed`, reason = its stderr.
 
    ```text
    ✗ early gate --contract-only passes a PR with no verify report → 5 h later, Ready fails "no intent region"
-   ✓ early gate --early → refused_by proof → aw-verify run checks <pr> → gate passes → Ready
+   ✗ resumed Build → refused_by proof → aw-verify fixes directly despite 30/30 with no active attempt.
+   ✓ resumed Build → refused_by proof → read 30/30, no active attempt → BLOCKED → hold needs-decision.
+   ✓ early gate --early → refused_by proof → AW admits proof work → aw-verify --no-fix → AW admits any repair → gate passes → Ready.
    ```
 5. **Repo checks.** Run `config.mjs --run --at build.after --pr <pr-url>` and act on its `CHECKS:` line ([`rules/repo-checks.md`](./repo-checks.md#what-the-result-does)); `fail`, `human` or `hold` is Build's decision.
 6. **Record** Build `proceed` (or the decision above) on the PR, passing `--preflight "<PREFLIGHT line>"` and the same `--aw-file aw.txt` step 2 wrote (`state.mjs` reads aw's tier off it and stores it on the entry, so Ready's proof step can size itself to it — [`rules/stage-1-ready.md` § Proof](./stage-1-ready.md#proof)), write the bus event with this gate JSON's `user_visible` and `has_flag_contract`, then run Ready.
 
-A resumed `build` on a PR that exists (the state comment shows Build `refuse` or `failed` after a PR URL was bound) skips `aw` and starts at step 4, so a contract a human added is gated, not rebuilt.
+A resumed `build` on a PR that exists (the state comment shows Build `refuse` or `failed` after a PR URL was bound) starts at step 4 without rebuilding; a proof or contract repair still goes through the checkpoint read and AW admission above.
 A resumed Build `hold` whose reason starts `skipped:` continues at step 3 only when the user's `--accept-skip` names every listed companion (reason `accepted skip: <names> (user)`); otherwise it records the same hold again.
-

@@ -19,6 +19,10 @@
 
 None of the machinery below is setup: you type one sentence (or `/aw`) and approve the PR at the end.
 
+Lite and Full save attempts started and the active outcome in `plan.md`, so a fresh context resumes the same allowance.
+At exhaustion or unknown prior usage, grant an explicit number of additional attempts to continue; `continue` alone does not reset the budget.
+This counts workflow attempts, not model turns or spending; Micro keeps its existing path.
+
 **Try it:**
 
 ```text

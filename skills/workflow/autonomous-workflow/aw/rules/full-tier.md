@@ -43,13 +43,7 @@ The brief says what done looks like and what must not change — never how to bu
    ```
 
    Every `[user-stated]` requirement is covered by an AC, no `run:` holds an unfilled placeholder, and no Guardrail forbids something a requirement or AC needs.
-7. **Print the brief and the goal line,** then start working:
-
-   ```text
-   /goal run-checks prints "CHECKS <M>/<M> PASS", the Before-PR command prints "exit=0", the review findings are printed as fixed, rejected, or flagged, no review line printed after the last fix reads "review incomplete", and the draft PR URL is printed — or stop after <turn_cap> turns or when a line starting "BLOCKED:" is printed.
-   ```
-
-   `<M>` is the number of checks. A user constraint that forbids the PR replaces the PR clause with `a line starting "PR: none —" is printed`. Follow it with: `Paste this line to let the session drive itself to done hands-off; the run continues normally if you do not.`
+7. **Print the brief and the Full goal line** from `goal-emission.md` (autonomous-workflow `rules/`), including the current budget checkpoint, then start working.
 
 ```text
 ✗ Wrong — a 160-line plan with guessed edge cases, an approach, and "Keep markSessionExpired unchanged":
@@ -60,6 +54,7 @@ The brief says what done looks like and what must not change — never how to bu
 
 ## Step 2 — Work here until the checks pass
 
+Read `attempt-budget.md` (autonomous-workflow `rules/`) and apply the plan's checkpoint before execution and after compaction, through Steps 2–4.
 Read `implementation-feedback.md` (autonomous-workflow `rules/`) before editing and apply its slice loop throughout this step.
 Iterate: change, run the brief's After-editing command, exercise the runnable slice before dependent work, run the checks, fix, repeat.
 Before the first edit, and for each new piece of behaviour, follow `smallest-change.md` (autonomous-workflow `rules/`): list every place the change must reach, then stop at the first rung of the ladder that holds.

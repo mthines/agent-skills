@@ -849,6 +849,9 @@ autonomy and going rogue.
 Keep the slice-feedback procedure in [`rules/implementation-feedback.md`](./rules/implementation-feedback.md), loaded by Lite, Phase 3, and Full Step 2.
 Keep Atelier delegated to AW for this loop; do not duplicate it in Ready or turn the independent report-only quality audit into an implementation loop.
 
+Keep durable attempt accounting in `rules/attempt-budget.md` and the existing `plan.md` checkpoint.
+AW is its sole writer; do not add shared counters to companions or Atelier, or describe it as exact model-turn enforcement.
+
 ### Editing a phase rule
 
 1. Read `SKILL.md` and `rules/companion-skills.md` first to refresh the

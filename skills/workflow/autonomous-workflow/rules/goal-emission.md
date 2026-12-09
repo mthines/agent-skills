@@ -31,11 +31,15 @@ Fill one of the two templates on a single line.
 
 | Tier | Template |
 | --- | --- |
-| Full (has `checks.yaml`) | `/goal run-checks prints "CHECKS <M>/<M> PASS", the Before-PR command prints "exit=0", the review findings are printed as fixed, rejected, or flagged, no review line printed after the last fix reads "review incomplete", and the draft PR URL is printed — or stop after <turn_cap> turns or when a line starting "BLOCKED:" is printed.` |
-| Micro / Lite (no `checks.yaml`) | `/goal "<verify command>" exits 0 with "exit=0" printed, the draft PR URL is printed, and the printed git diff --name-only lists only <comma-separated files> — or stop after <turn_cap> turns or when a line starting "BLOCKED:" is printed.` |
+| Full (has `checks.yaml`) | `/goal run-checks prints "CHECKS <M>/<M> PASS", the Before-PR command prints "exit=0", the review findings are printed as fixed, rejected, or flagged, no review line printed after the last fix reads "review incomplete", and the draft PR URL is printed — or stop when a line starting "BLOCKED:" is printed.` |
+| Lite (no `checks.yaml`) | `/goal "<verify command>" exits 0 with "exit=0" printed, the draft PR URL is printed, and the printed git diff --name-only lists only <comma-separated files> — or stop when a line starting "BLOCKED:" is printed.` |
+| Micro | `/goal "<verify command>" exits 0 with "exit=0" printed, the draft PR URL is printed, and the printed git diff --name-only lists only <comma-separated files> — or stop after <turn_cap> turns or when a line starting "BLOCKED:" is printed.` |
 
 - `<M>` is the number of entries in `checks.yaml`.
 - `<turn_cap>` is `plan.md`'s `turn_cap:`; without a `plan.md`, the default for the tier in `aw-create-plan` (Micro 5, Lite 12).
+- Lite/Full print `AW budget: <attempts_started>/<turn_cap>; active: <active_attempt|null>` from the current plan beside the goal; the judge cannot read that file itself.
+  Apply [attempt-budget.md](./attempt-budget.md), including its `BLOCKED:` lines; do not restart a transcript turn count after compaction.
+  The executor signals budget exhaustion with `BLOCKED:` before a new attempt; the judge must not stop on the printed count alone, because an active attempt can finish at the cap.
 - `<verify command>` is the exact before-PR command of the brief.
 - A user constraint that forbids the PR replaces "the draft PR URL is printed" with "a line starting `PR: none —` is printed".
 - Print `BLOCKED: <reason>` whenever you stop for the user, so the judge ends the loop instead of spinning.
@@ -45,7 +49,9 @@ Fill one of the two templates on a single line.
 ```text
 ✗ /goal make the auth flow robust and well tested
    (no observable end state, no proof, no guardrail, no cap)
-✓ /goal run-checks prints "CHECKS 4/4 PASS", the Before-PR command prints "exit=0", the review findings are printed as fixed, rejected, or flagged, no review line printed after the last fix reads "review incomplete", and the draft PR URL is printed — or stop after 30 turns or when a line starting "BLOCKED:" is printed.
+✓ /goal run-checks prints "CHECKS 4/4 PASS", the Before-PR command prints "exit=0", the review findings are printed as fixed, rejected, or flagged, no review line printed after the last fix reads "review incomplete", and the draft PR URL is printed — or stop when a line starting "BLOCKED:" is printed.
+✗ AW budget: 30/30; active: verify parser → judge stops before verification returns.
+✓ AW budget: 30/30; active: verify parser → judge continues until completion evidence or BLOCKED: is printed.
 ```
 
 ## Print it
