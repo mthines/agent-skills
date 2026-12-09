@@ -7,6 +7,7 @@ tags: [atelier, stages, build, ready, merge, state]
 # Stages
 
 Run the stage `--next` named, then the ones after it, in order.
+During Build, let `aw` own its implementation-feedback loop; keep Ready's final proof and the report-only quality pass separate rather than running either after every edit.
 After **every** stage decision, do both, in this order:
 
 1. Record it: `S="${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/state.mjs"; node "$S" --record --stage <s> --decision <d> --head <sha> --reason "<r>" --pr <pr-url> --body-file state.md > next.md && node "$S" --upsert --pr <pr-url> --body-file next.md && mv next.md state.md` ([`rules/state.md`](./state.md)).
@@ -86,4 +87,3 @@ With `--improve <id>`, add the line `Put <!-- improve:v1 id=<id> --> on its own 
 ✗ prepare: Already green (draft, 16 of 18 checks skipped) → record ready proceed
 ✓ gh pr ready <pr-url> → prepare watches the real CI → proceed; under --keep-draft → hold "CI not run: draft"
 ```
-

@@ -5,7 +5,7 @@
 //   ANTHROPIC_API_KEY=… node scripts/eval/l2-detection.mjs --class consumer-break
 //   EVAL_MODEL=…  EVAL_DETECTION_GATE=1  …
 //
-// Skips cleanly (exit 0) without an API key, like l2.mjs.
+// The default Anthropic backend skips cleanly without an API key, like l2.mjs.
 //
 // WHY THIS IS A SEPARATE RUNNER, and not a suite in l2.mjs: every l2.mjs suite is a
 // single-choice classification scored by exact match, with `max_tokens: 16`. Detection is not a
@@ -35,9 +35,12 @@ import { readFileSync, existsSync } from "node:fs";
 import { join, posix } from "node:path";
 import { REPO_ROOT } from "./lib.mjs";
 import { selectReviewContext, renderReviewContext } from "../../agents/pr-reviewer/scripts/review-context.mjs";
+import { resolveBackend } from "./backends.mjs";
 
-const MODEL = process.env.EVAL_MODEL || "claude-sonnet-4-6";
-const KEY = process.env.ANTHROPIC_API_KEY;
+let backend;
+try { backend = resolveBackend(process.argv.includes("--self-test") ? [] : process.argv.slice(2), process.argv.includes("--self-test") ? {} : process.env); }
+catch (error) { console.error(`✗ L2-detection: ${error.message}`); process.exit(2); }
+const MODEL = backend.model;
 const GATED = process.env.EVAL_DETECTION_GATE === "1";
 const onlyClass = process.argv.includes("--class")
   ? process.argv[process.argv.indexOf("--class") + 1] : null;
@@ -100,47 +103,21 @@ let totalInTok = 0, totalOutTok = 0, totalCacheRead = 0, totalCacheWrite = 0;
 
 async function ask(system, input, maxTokens) {
   for (let attempt = 0; attempt < 3; attempt++) {
-    const res = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: { "x-api-key": KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify({
-        model: MODEL,
-        max_tokens: maxTokens,
-        // Both system blocks are a live rule file plus a fixed harness preamble, and each is
-        // BYTE-IDENTICAL on every call in the run: `FINDERS` (~2.5k tokens) is re-sent once per
-        // record and `VERIFIER` (~2.4k) once per candidate — the candidate-side one being the
-        // larger bill, since a 30-record run raises well over 30 candidates. Marking them
-        // ephemeral makes the first call of each kind a 1.25× write and every later one a 0.1×
-        // read. Same change l2.mjs already made, for the same reason, and it CANNOT move a
-        // number here either: the model receives identical tokens either way, so this is a cost
-        // change, not an eval change, and needs no re-baseline.
-        //
-        // Two runner-specific notes. `CONCURRENCY` is 4, so the first batch races and may pay up
-        // to four writes instead of one before any cache exists to read — a fixed, bounded
-        // overhead, not a defect. And the 5-minute TTL is refreshed on every read, so a run of
-        // any length keeps both prefixes warm.
-        system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],
-        messages: [{ role: "user", content: input }],
-      }),
-    });
-    if (res.ok) {
-      const body = await res.json();
-      const u = body.usage;
+    try {
+      const result = await backend.ask(system, input, maxTokens);
+      const u = result.usage;
       if (u) {
         totalInTok += u.input_tokens || 0;
         totalOutTok += u.output_tokens || 0;
         totalCacheRead += u.cache_read_input_tokens || 0;
         totalCacheWrite += u.cache_creation_input_tokens || 0;
       }
-      return (body.content?.[0]?.text || "").trim();
-    }
-    // 429/5xx are transport, not signal: a retried record is still a real measurement, whereas a
-    // record dropped on a rate limit silently shrinks the denominator and flatters the score.
-    if (res.status === 429 || res.status >= 500) {
+      return result.text;
+    } catch (error) {
+      // Preserve the detection runner's existing retry policy; CLI failures are not HTTP statuses.
+      if (error.status !== 429 && !(error.status >= 500)) throw error;
       await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)));
-      continue;
     }
-    throw new Error(`API ${res.status}: ${(await res.text()).slice(0, 160)}`);
   }
   throw new Error("API failed after 3 attempts");
 }
@@ -154,6 +131,7 @@ const MIN_CACHEABLE_TOKENS = 1024;
 const CHARS_PER_TOKEN = 4;
 
 function cacheNote() {
+  if (!backend.anthropicCachePricing) return ` · cache ${totalCacheRead.toLocaleString()} read (no API price estimate for ${backend.name})`;
   // Measure the PREFIX, not the prompt: only the system block carries `cache_control`, while
   // `input_tokens` also covers each call's user turn — which here is a whole diff plus, on the
   // verifier call, a candidate record. Dividing total input by call count would badly overstate
@@ -415,7 +393,7 @@ if (SELF_TEST) {
 
 // Same rule as l2.mjs: a fork or a fresh clone skips, a run someone asked for fails.
 // Exiting 0 with no key is what let 232 L2 runs report green having measured nothing.
-if (!KEY) {
+if (backend.missing) {
   if (process.env.EVAL_REQUIRE_KEY === "1") {
     console.error("✗ L2-detection: EVAL_REQUIRE_KEY is set but ANTHROPIC_API_KEY is empty — this run was asked for and cannot measure anything. Failing instead of exiting 0.");
     process.exit(3);
@@ -438,7 +416,7 @@ if (problems.length) {
 // is the half of the measurement that can be gamed by flagging everything.
 if (onlyClass) records = records.filter((r) => r.class === onlyClass || r.class === "control");
 
-console.log(`▶ L2-detection: ${records.length} records (${MODEL}), ${CONCURRENCY}-way\n`);
+console.log(`▶ L2-detection: ${records.length} records (backend=${backend.name}, model=${MODEL}), ${CONCURRENCY}-way\n`);
 
 const results = [];
 for (let i = 0; i < records.length; i += CONCURRENCY) {

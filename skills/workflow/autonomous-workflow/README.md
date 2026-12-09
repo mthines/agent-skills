@@ -12,7 +12,7 @@
 
 1. **Sizes the job.** Micro (one file) finishes in one pass; Lite (a small change) writes a short brief and verifies UI changes too; Full gets the loop below.
 2. **Writes a short brief.** At most 60 lines: what done means, what must not change, and one sealed, runnable check per goal.
-3. **Builds until green.** In your session, in its own Git worktree, looping on the checks until they print `CHECKS n/n PASS`.
+3. **Builds with early feedback.** Lite and Full exercise runnable slices before dependent work, fix observed defects, and recheck connections when wired together; Full also loops on sealed checks until they print `CHECKS n/n PASS`.
 4. **Gets a fresh-eyes review.** A reviewer that did not write the code reads the diff; every finding is fixed, rejected with evidence, or flagged for you.
 5. **Opens a draft PR** with a walkthrough and evidence, then gets CI green. Stuck after five attempts, it stops with `BLOCKED:` instead of guessing.
 6. **Learns** from every run.

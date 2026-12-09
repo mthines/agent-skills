@@ -96,7 +96,7 @@ echo "FASTLANE=$(grep -cE '^## (TL;DR|Requirements|Decisions|Acceptance Criteria
 
 | Phase | What | Rule file — read when |
 | --- | --- | --- |
-| 3 | Implement. Run the brief's After-editing command after each change. File Changes are starting points; name every other file you change in the walkthrough. | [`phase-3-implementation.md`](../rules/phase-3-implementation.md) — when you need the commit or drift procedure |
+| 3 | Implement with slice feedback before dependent work. Run the brief's After-editing command after each change. File Changes are starting points; name every other file you change in the walkthrough. | Read [implementation-feedback.md](../rules/implementation-feedback.md) before editing; [`phase-3-implementation.md`](../rules/phase-3-implementation.md) when you need the commit or drift procedure |
 | 4 | Tests and the C3 negative proofs, then the sentinel, then the Before-PR command (C4) | [`phase-4-testing.md`](../rules/phase-4-testing.md) — when a check fails twice |
 | 4 (review) | Run `Skill("review-loop", "--base <base sha> --cap 2")` (local mode, unposted) once the checks and Before-PR pass; re-run both after it returns | `aw/rules/full-tier.md` *Step 3* (autonomous-workflow) |
 | 4 (UI) | Write `specs.md` from the built UI and run it (C5) | [`phase-4-spec-verification.md`](../rules/phase-4-spec-verification.md) — when the diff touches UI files |
@@ -127,7 +127,7 @@ node "$AW_SKILL_DIR/scripts/run-checks.mjs" "$DIR/checks.yaml" > "$DIR/checks.ru
 
 ## Companions
 
-Only these run by rule; any other skill is your judgment, used when it would change the result.
+These and the companions triggered by [implementation-feedback.md](../rules/implementation-feedback.md) run by rule; any other skill is your judgment, used when it would change the result.
 
 | Phase | Companion | When |
 | --- | --- | --- |

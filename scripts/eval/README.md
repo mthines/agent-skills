@@ -92,7 +92,7 @@ Check IDs are never renumbered; gaps are expected.
 3. Read the guarded value from the file that owns it — extract and execute the shipped block, import the script — never restate it in `l1.mjs`.
 4. Prove it bites, then restore.
 
-## L2 — `ANTHROPIC_API_KEY=… node scripts/eval/l2.mjs`
+## L2 — `node scripts/eval/l2.mjs`
 
 Data-driven: one runner, many suites. Each suite feeds a skill's **live** rubric
 section (read straight from the skill source, so the eval tests the *shipped*
@@ -134,6 +134,49 @@ node scripts/eval/l2.mjs --suite ""      # exits 1 — an empty selection grades
 EVAL_MODEL=… EVAL_GATE=70 node scripts/eval/l2.mjs
 ```
 
+### Select a backend and model
+
+Use `--backend` and `--model`, or set `EVAL_BACKEND` and `EVAL_MODEL`.
+Each CLI flag overrides its environment variable.
+The implemented backends are `anthropic` and `codex`; an unknown backend fails with the supported names.
+Model IDs pass through unchanged, so use an ID supported by the selected backend and account.
+The harness does not translate display names, substitute models, or claim support for other providers.
+
+```bash
+# Existing default: Anthropic Messages API, claude-sonnet-4-6.
+ANTHROPIC_API_KEY=… node scripts/eval/l2.mjs --suite bug-class
+
+# Local Codex ChatGPT subscription: first authenticate with `codex login`.
+node scripts/eval/l2.mjs --backend codex --model gpt-6.1-sol --suite tier-routing
+EVAL_BACKEND=codex EVAL_MODEL=gpt-6.1-sol node scripts/eval/l2.mjs --suite bug-class,tier-routing
+node scripts/eval/l2-detection.mjs --backend codex --model gpt-6.1-sol
+
+# Incorrect: Codex requires an explicit model; it never inherits a CLI default.
+node scripts/eval/l2.mjs --backend codex
+
+# Offline transport and runner regression checks; no login or API key needed.
+node scripts/eval/backends.mjs --self-test
+```
+
+The `codex` backend requires `codex exec` on `PATH`, a ChatGPT login, and CLI support for `--ignore-user-config`, `--ignore-rules`, `--ephemeral`, and the isolation feature overrides in [`backends.mjs`](./backends.mjs).
+It explicitly selects ChatGPT authentication and retains the normal Codex auth store, including `CODEX_HOME` when set.
+It ignores user configuration, runs outside the checkout in a temporary read-only workspace, suppresses project documents and automatic skill instructions, disables bundled skills, plugins, apps, and the shell tool, and supplies the live rubric through `model_instructions_file`.
+Each case starts a fresh ephemeral invocation; a tool execution, failed turn, missing answer, or nonzero process exit is a transport error, never a label.
+The CLI still adds runtime context and tool schemas, so Codex token counts and scores are not an API-only apples-to-apples model comparison.
+Codex does not expose Anthropic's `max_tokens` control through `exec`; it receives the same response-format instructions, without an equivalent hard output-token cap.
+Set `EVAL_TIMEOUT_MS` to change the per-call timeout (default 120000 milliseconds).
+
+Both backends use the existing rubric extraction, cases, choice parser, scoring, gates, and error accounting.
+Only Anthropic uses the existing API-key skip behavior described below; an explicitly selected Codex backend runs without `ANTHROPIC_API_KEY`, even with `EVAL_REQUIRE_KEY=1`, and fails on a missing executable or invalid login.
+Codex cached input is subtracted from its total input count before reporting fresh input, matching the harness's existing separate cache counters.
+Codex reports cache usage without applying Anthropic prices or minimum-prefix estimates to subscription usage.
+
+To add a backend, add an entry to `BACKENDS` in [`backends.mjs`](./backends.mjs) with its provider name, default model or explicit-model requirement, credential availability check, and `ask` implementation returning `{ text, usage }`.
+Normalize usage to fresh `input_tokens`, `output_tokens`, and optional cache counters; preserve errors as exceptions and add transport contract tests to `--self-test`.
+Keep `backends.mjs` in `HARNESS_FILES` in [`suites.mjs`](./suites.mjs) so a backend edit selects every suite and detection.
+For example, add a transport there and reuse the existing scorer; do not fork `l2.mjs` into a provider-specific runner.
+The GitHub workflow continues to use the Anthropic default and its existing secret; this change does not install Codex or upload a local subscription login to CI.
+
 - **Report-only** by default (each golden set is < 50 — `evals.md` calls that
   noisy). `EVAL_GATE=<pct>` soft-gates: fail if any suite is below the floor.
 - **A suite under `EVAL_GATE_MIN_CASES` (default 10) cannot breach the gate.**
@@ -148,11 +191,11 @@ EVAL_MODEL=… EVAL_GATE=70 node scripts/eval/l2.mjs
   named one choice at all and shows as `?(…)` (the model answered in a shape the
   harness did not expect — usually because the rubric asks the agent to emit a
   structured block). That feedback loop *is* the eval.
-- **A missing API key skips (exit 0) — unless `EVAL_REQUIRE_KEY=1`**, which fails
+- **For Anthropic, a missing API key skips (exit 0) — unless `EVAL_REQUIRE_KEY=1`**, which fails
   (exit 3). CI sets it on the opt-in path: a run someone explicitly asked for must
   not report green having measured nothing. 232 consecutive CI runs were green for
   exactly that reason.
-- **The rubric is sent as a cached system block.** It is byte-identical across
+- **For Anthropic, the rubric is sent as a cached system block.** It is byte-identical across
   every case in a suite, so `cache_control: ephemeral` bills case 1 at 1.25× and
   the rest at 0.1× — roughly **80% off** a suite's input cost, and no change to any
   answer. The run's last line reports cache reads/writes, and distinguishes the two
