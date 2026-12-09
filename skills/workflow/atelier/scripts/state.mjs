@@ -1097,7 +1097,7 @@ async function main() {
 			if (a.stage === "ready" && a.decision === "proceed" && !a.backfill) {
 				if (!a.pr) throw new Error("Ready proceed needs --pr: state.mjs checks the PR's own verify report live before recording it done");
 				proof = await fetchReadyProof({ pr: a.pr, head: a.head, repoDir: ciDir });
-				await requireReviewedSnapshot({ pr: a.pr, head: a.head, repoDir: ciDir, reviewed: a["review-ids"] });
+				await requireReviewedSnapshot({ pr: a.pr, head: a.head, repoDir: ciDir, reviewed: a["review-receipt"] });
 			}
 			// The existing-PR skip loophole (adherence fix plan § 3): read this run's own journal, and
 			// — best effort, never required — the PR's real createdAt, so record() can refuse a skip on a

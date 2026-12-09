@@ -10,9 +10,13 @@ const review = (id, login, extra = {}) => ({ id, user: { login }, commit_id: "he
 test("every source must submit a matching review for this head", () => {
 	const reviews = [review(1, "one"), review(2, "one[bot]", { body: "started" }), review(3, "one[bot]", { commit_id: "old" }),
 		review(4, "one[bot]", { state: "DISMISSED" }), review(5, "TWO", { state: "CHANGES_REQUESTED" })];
-	assert.deepEqual(matchReviews(sources, reviews, "head"), { head: "head", pending: ["one[bot]"], ids: "5" });
+	const incomplete = matchReviews(sources, reviews, "head");
+	assert.deepEqual(incomplete.pending, ["one[bot]"]);
+	assert.equal(incomplete.ids, "5");
 	reviews.push(review(10, "ONE[bot]"), review(7, "two", { state: "APPROVED" }));
-	assert.deepEqual(matchReviews(sources, reviews, "head"), { head: "head", pending: [], ids: "5,7,10" });
+	const complete = matchReviews(sources, reviews, "head");
+	assert.deepEqual(complete.pending, []);
+	assert.equal(complete.ids, "5,7,10");
 	assert.deepEqual(matchReviews(sources, reviews, "next").pending, ["one[bot]", "two"]);
 });
 
@@ -46,4 +50,14 @@ test("an unrelated checkout applies the PR head's configured review sources", as
 	};
 	const result = await snapshot({ pr, head, repoDir: "/unrelated" }, read);
 	assert.deepEqual(result.pending, ["external"]);
+});
+
+test("an edited body invalidates the receipt for the same submitted review", () => {
+	const source = [{ login: "one[bot]" }];
+	const reviewBefore = review(7, "one[bot]");
+	const before = matchReviews(source, [reviewBefore], "head");
+	const after = matchReviews(source, [{ ...reviewBefore, body: "Additional body-only finding" }], "head");
+	assert.equal(before.ids, after.ids);
+	assert.notEqual(before.receipt, after.receipt);
+	assert.equal(before.receipt, matchReviews(source, [reviewBefore], "head").receipt);
 });

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { CONFIG_FILE, parseRepoConfig, repoOfPr } from "./config.mjs";
 import { isMain, parseArgs } from "./lib.mjs";
@@ -6,7 +7,7 @@ const submitted = new Set(["APPROVED", "COMMENTED", "CHANGES_REQUESTED"]);
 
 export function matchReviews(sources, reviews, head) {
 	const pending = [];
-	const ids = new Set();
+	const matched = new Map();
 	for (const { login, contains } of sources) {
 		const matches = reviews.filter(review =>
 			review.user?.login?.toLowerCase() === login.toLowerCase() &&
@@ -14,9 +15,12 @@ export function matchReviews(sources, reviews, head) {
 			(!contains || review.body?.includes(contains))
 		);
 		if (!matches.length) pending.push(login);
-		for (const review of matches) ids.add(review.id);
+		for (const review of matches) matched.set(review.id, review);
 	}
-	return { head, pending, ids: [...ids].sort((a, b) => a - b).join(",") };
+	const ordered = [...matched.values()].sort((a, b) => a.id - b.id);
+	const contents = ordered.map(({ id, state, body }) => [id, state, body]);
+	const receipt = createHash("sha256").update(JSON.stringify([head, contents])).digest("hex");
+	return { head, pending, ids: ordered.map(review => review.id).join(","), receipt };
 }
 
 export function pullEndpoint({ url, number }) {
@@ -54,7 +58,7 @@ export async function requireReviewedSnapshot(options) {
 	const result = await snapshot(options);
 	if (!result) return;
 	if (result.pending.length) throw new Error("waiting for review from " + result.pending.join(", "));
-	if (result.ids !== options.reviewed) throw new Error("review set changed or --review-ids missing; read the current reviews before recording Ready");
+	if (result.receipt !== options.reviewed) throw new Error("review content changed or --review-receipt missing; read the current reviews before recording Ready");
 }
 
 if (isMain(import.meta.url)) {
