@@ -593,7 +593,7 @@ async function selfTest() {
 		try {
 			const scriptsDir = join(isolated, "scripts");
 			mkdirSync(scriptsDir, { recursive: true });
-			for (const f of ["lib.mjs", "preflight.mjs", "telemetry.mjs", "journal.mjs", "config.mjs"]) {
+			for (const f of ["lib.mjs", "preflight.mjs", "telemetry.mjs", "friction.mjs", "journal.mjs", "config.mjs"]) {
 				writeFileSync(join(scriptsDir, f), readFileSync(join(dirname(fileURLToPath(import.meta.url)), f)));
 			}
 			let threw = null;
