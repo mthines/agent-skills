@@ -27,6 +27,8 @@ tags:
 
 This is the executor's entry phase. Before starting Step 1 of implementation:
 
+Read [attempt-budget.md](./attempt-budget.md) and apply the plan checkpoint through the remaining phases, including any compaction or handoff.
+
 1. Verify you're inside the worktree (`pwd && git branch --show-current`).
 2. Read `plan.md` end-to-end:
    ```bash

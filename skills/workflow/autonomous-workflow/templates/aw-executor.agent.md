@@ -74,6 +74,7 @@ The brief says what to do, what must not change, and what done looks like; how y
    cat "$DIR/plan.md"; cat "$DIR/checks.yaml"
    ```
 
+   Read [attempt-budget.md](../rules/attempt-budget.md) and apply the checkpoint throughout execution, including after compaction or handoff; resume an active attempt without charging it twice.
 4. Confirm the worktree: `git rev-parse --show-toplevel` and `git branch --show-current` match the `.agent/{branch}/` path and the `Worktree:` line of your prompt.
 5. Resolve your GitHub access path per `agents/shared/rules/github-access.md` § Step 0 and bind `ACCESS_PATH` (`gh` | `mcp` | `none`) once.
    Never gate on `which gh` or `gh auth status`. With `ACCESS_PATH = none`, do the `git` work you can and name each skipped GitHub step.

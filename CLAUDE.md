@@ -40,7 +40,7 @@ All three stay model-invocable via `Skill()` when `disable-model-invocation: fal
 ### `workflow/` — end-to-end orchestrators
 
 - `autonomous-workflow` (`/`) — phase machinery behind `aw`; `plan.md` is a six-heading brief gated on `run-checks.mjs` printing `CHECKS M/M PASS`, ending in a paste-ready `/goal`. `aw` (`auto`) is the sole entry and owns tiers. Design: [`CLAUDE.md`](./skills/workflow/autonomous-workflow/CLAUDE.md)
-- `aw-create-plan` (`Skill()`) — writes the `plan.md` brief (Task, Requirements, Guardrails, Definition of Done, Turn Cap, File Changes) + sealed `checks.yaml`. `aw-create-walkthrough` (`Skill()`) — writes `walkthrough.md`, led by a one-page review summary
+- `aw-create-plan` (`Skill()`) — writes the `plan.md` brief and preserves its durable attempt budget, plus sealed `checks.yaml`. `aw-create-walkthrough` (`Skill()`) — writes `walkthrough.md`, led by a one-page review summary
 - `atelier` (`/`) — runs `aw` → `prepare` → gated merge, then checks `main` CI and verifies deploy; `review <pr>` reviews and verifies; `merge-gate.mjs` tiers one-way doors; `.agents/aw/atelier.yml` adds checks at six hooks and human rules, which never loosen a run; resumable
 - `improve` (`/`) — telemetry-driven improvement loop: `discover` writes hypotheses with a baseline to a LoreKit bus, a human approves, `atelier` ships, `verify` judges the deployed result. Five scores rank; a separate rule gates AUTO. Opt-in via `improve.yml`
 - `fix-bug` (`/`) — single-bug pipeline, phases 0–8

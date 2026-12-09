@@ -27,6 +27,30 @@
 // a filter the labels never accounted for.
 export const SUITES = [
   {
+    name: "attempt-budget",
+    golden: "golden/attempt-budget.jsonl",
+    rubric: { file: "skills/workflow/autonomous-workflow/rules/attempt-budget.md", section: "## Before starting or resuming work" },
+    instruction: "Using the supplied AW rule, classify the immediate budget action: start = save a new attempt before work; resume = finish an unfinished active attempt without incrementing; close = record an existing result and clear the active attempt; block = ask for allowance before new work; preserve = keep the checkpoint during plan revision; extend = apply an explicit user allowance; mechanical = retain Micro's path. Classify only the next action, not a later repair.",
+    inputKey: "input", inputLabel: "Saved plan and next work",
+    choices: ["start", "resume", "close", "block", "preserve", "extend", "mechanical"],
+  },
+  {
+    name: "goal-budget-stop",
+    golden: "golden/goal-budget-stop.jsonl",
+    rubric: { file: "skills/workflow/autonomous-workflow/rules/goal-emission.md", section: "## Build the goal line" },
+    instruction: "You are the transcript-only goal judge for the tier's generated goal. Classify whether to continue the session or stop it using the supplied rule and transcript. Completion evidence and stop signals are stated explicitly in each case.",
+    inputKey: "input", inputLabel: "Transcript",
+    choices: ["continue", "stop"],
+  },
+  {
+    name: "build-proof-budget",
+    golden: "golden/build-proof-budget.jsonl",
+    rubric: { file: "skills/workflow/atelier/rules/stage-0-build.md", section: "# After Build returns" },
+    instruction: "Choose Atelier Build's next action using the supplied checklist: hold = record needs-decision and ask the user; aw = hand proof work or repair admission to AW; continue = accept the early gate and continue the checklist. Do not execute a command or edit a checkpoint.",
+    inputKey: "input", inputLabel: "Build checkpoint and early gate",
+    choices: ["hold", "aw", "continue"],
+  },
+  {
     name: "implementation-feedback",
     golden: "golden/implementation-feedback.jsonl",
     rubric: { file: "skills/workflow/autonomous-workflow/rules/implementation-feedback.md", section: "## Before advancing a slice" },

@@ -46,6 +46,9 @@ Why it is built this way: [`references/dispatcher-rationale.md`](references/disp
 
 ## First actions
 
+On Lite/Full execution or resume, including after compaction, read `autonomous-workflow`'s `rules/attempt-budget.md` and the current plan checkpoint before starting work.
+Keep that checkpoint through the review, verification, and CI repair steps; an open PR does not reset it.
+
 0. **Resume an existing brief.** When the request is a continuation phrase (the list in `templates/routing.rule.md`: "execute", "execute the plan", "continue", "proceed", "ship it", "go") and `.agent/{branch}/plan.md` exists in the current worktree, do not re-detect the tier and do not rewrite the brief.
    `checks.lock` beside it marks Full, whatever `tier:` says; a `tier: Full` brief without it is unsealed, so run `aw-create-plan` to seal it first.
    An open PR on the branch already exists → takes precedence over the two lines below; never rebuild and never open a second PR. Full resumes at the first unfinished [`full-tier.md`](rules/full-tier.md) Step 4 sub-step (criteria, verifier, lessons, evidence); Lite and Micro resume at Phase 6's publish-criteria step, then the lessons write. Either way the run ends with the [terminal block](#terminal-contract).

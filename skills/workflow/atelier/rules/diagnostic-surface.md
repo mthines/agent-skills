@@ -50,6 +50,9 @@ Atelier calls these **stages**, not phases; the stored stage keys (`build`, `rea
 
 The matrix is not exhaustive — when a real failure exposes a guard not listed here, add it as part of a confidence-gated, user-approved diagnosis.
 
+Build resume reads AW's plan budget through [stage-0-build.md](./stage-0-build.md); a budget blocker becomes `hold --kind needs-decision` when a PR exists, or the pre-PR failure path otherwise.
+Check this boundary when Atelier restarts exhausted work; the plan remains the sole counter and `--retry` grants no allowance.
+
 ---
 
 ## Failure taxonomy

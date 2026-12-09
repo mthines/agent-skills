@@ -147,6 +147,8 @@ Micro keeps its brief in the conversation but writes its criteria to the same fi
 ---
 tier: Lite
 turn_cap: 12
+attempts_started: 0
+active_attempt: null
 ---
 ## Task
 Debounce the search box so typing does not fire a request per keystroke.
@@ -156,12 +158,15 @@ Debounce the search box so typing does not fire a request per keystroke.
 - [ ] AC-1 [ui:/search] — When the user types "otel" quickly, the system shall send one search request.
 - [ ] AC-2 — When the user clears the box, the system shall show the recent-searches list.
 - **Before PR**: `pnpm vitest run src/search`
+## Turn Cap
+12 workflow attempts; read `rules/attempt-budget.md` before execution and after compaction.
 ## File Changes
 - `src/search/SearchBox.tsx`
 ```
 
-Keep it at most 20 lines: `tier: Lite` frontmatter, Task, Guardrails, `AC-{n}` outcome criteria (a `telemetry:` prefix where the change adds a signal), the Before-PR command, and the files.
+Keep it at most 24 lines: `tier: Lite` frontmatter with its budget checkpoint, Task, Guardrails, `AC-{n}` outcome criteria (a `telemetry:` prefix where the change adds a signal), the Before-PR command, Turn Cap, and the files.
 Never write `checks.yaml` or `checks.lock` on Lite: `checks.lock` is what marks a Full brief.
+On Lite and Full, apply [attempt-budget.md](./rules/attempt-budget.md) before execution and after compaction, including later review, verification, and CI repairs; Micro is unchanged.
 
 | Phase | Lite | Micro |
 | ----- | ---- | ----- |
