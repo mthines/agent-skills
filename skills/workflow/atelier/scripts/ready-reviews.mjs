@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readRepoConfig } from "./config.mjs";
+import { readRepoConfig, repoOfPr } from "./config.mjs";
 import { isMain, parseArgs } from "./lib.mjs";
 
 const submitted = new Set(["APPROVED", "COMMENTED", "CHANGES_REQUESTED"]);
@@ -19,13 +19,15 @@ export function matchReviews(sources, reviews, head) {
 	return { head, pending, ids: [...ids].sort((a, b) => a - b).join(",") };
 }
 
+export function pullEndpoint({ url, number }) {
+	return `repos/${repoOfPr(url)}/pulls/${number}`;
+}
+
 export async function snapshot({ pr, head, repoDir }) {
 	const sources = (await readRepoConfig(repoDir))?.stages?.ready?.review_sources;
 	if (!sources) return null;
 	const gh = args => JSON.parse(execFileSync("gh", args, { cwd: repoDir, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }));
-	const { url } = gh(["pr", "view", String(pr), "--json", "url"]);
-	const path = new URL(url).pathname.replace(/^\//, "").replace("/pull/", "/pulls/");
-	const endpoint = "repos/" + path;
+	const endpoint = pullEndpoint(gh(["pr", "view", String(pr), "--json", "url,number"]));
 	const pages = gh(["api", "--paginate", "--slurp", endpoint + "/reviews?per_page=100"]);
 	const live = gh(["api", endpoint]);
 	if (!head || live.head.sha !== head) throw new Error("PR head changed; restart review on " + live.head.sha);

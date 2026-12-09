@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { loadSchema, validate } from "./config.mjs";
 import { companionDecision } from "./lib.mjs";
-import { matchReviews } from "./ready-reviews.mjs";
+import { matchReviews, pullEndpoint } from "./ready-reviews.mjs";
 
 const sources = [{ login: "one[bot]", contains: "**Findings (" }, { login: "two" }];
 const review = (id, login, extra = {}) => ({ id, user: { login }, commit_id: "head", state: "COMMENTED", body: "**Findings (0)**", ...extra });
@@ -25,4 +25,8 @@ test("draft review can only be deferred to configured reviewers", () => {
 	assert.equal(companionDecision(receipt).decision, "hold");
 	assert.equal(companionDecision(receipt, { deferredReview: true }).decision, "proceed");
 	assert.equal(companionDecision(receipt + "; aw-verify skipped", { deferredReview: true }).decision, "hold");
+});
+
+test("a repository named pull keeps its name in the REST endpoint", () => {
+	assert.equal(pullEndpoint({ url: "https://github.com/acme/pull/pull/42", number: 42 }), "repos/acme/pull/pulls/42");
 });
