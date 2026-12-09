@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readRepoConfig, repoOfPr } from "./config.mjs";
+import { CONFIG_FILE, parseRepoConfig, repoOfPr } from "./config.mjs";
 import { isMain, parseArgs } from "./lib.mjs";
 
 const submitted = new Set(["APPROVED", "COMMENTED", "CHANGES_REQUESTED"]);
@@ -23,11 +23,26 @@ export function pullEndpoint({ url, number }) {
 	return `repos/${repoOfPr(url)}/pulls/${number}`;
 }
 
-export async function snapshot({ pr, head, repoDir }) {
-	const sources = (await readRepoConfig(repoDir))?.stages?.ready?.review_sources;
+const configQuery = `query($owner: String!, $repo: String!, $head: GitObjectID!, $path: String!) {
+	repository(owner: $owner, name: $repo) {
+		commit: object(oid: $head) { oid }
+		config: object(expression: $path) { ... on Blob { text isTruncated } }
+	}
+}`;
+
+export async function snapshot({ pr, head, repoDir }, readGitHub) {
+	const gh = readGitHub ?? (args => JSON.parse(execFileSync("gh", args, { cwd: repoDir, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })));
+	const view = gh(["pr", "view", String(pr), "--json", "url,number,headRefOid"]);
+	if (!head || view.headRefOid !== head) throw new Error("PR head changed; restart review on " + view.headRefOid);
+	const [owner, repo] = repoOfPr(view.url).split("/");
+	const { repository } = gh(["api", "graphql", "-f", "query=" + configQuery, "-f", "owner=" + owner,
+		"-f", "repo=" + repo, "-f", "head=" + head, "-f", "path=" + head + ":" + CONFIG_FILE]).data;
+	if (repository?.commit?.oid !== head) throw new Error("cannot read repository configuration at " + head);
+	if (repository.config === null) return null;
+	if (typeof repository.config?.text !== "string" || repository.config.isTruncated) throw new Error("cannot read complete " + CONFIG_FILE);
+	const sources = (await parseRepoConfig(repository.config.text)).stages?.ready?.review_sources;
 	if (!sources) return null;
-	const gh = args => JSON.parse(execFileSync("gh", args, { cwd: repoDir, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }));
-	const endpoint = pullEndpoint(gh(["pr", "view", String(pr), "--json", "url,number"]));
+	const endpoint = pullEndpoint(view);
 	const pages = gh(["api", "--paginate", "--slurp", endpoint + "/reviews?per_page=100"]);
 	const live = gh(["api", endpoint]);
 	if (!head || live.head.sha !== head) throw new Error("PR head changed; restart review on " + live.head.sha);

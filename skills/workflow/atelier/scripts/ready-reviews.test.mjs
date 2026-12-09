@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { loadSchema, validate } from "./config.mjs";
 import { companionDecision } from "./lib.mjs";
-import { matchReviews, pullEndpoint } from "./ready-reviews.mjs";
+import { matchReviews, pullEndpoint, snapshot } from "./ready-reviews.mjs";
 
 const sources = [{ login: "one[bot]", contains: "**Findings (" }, { login: "two" }];
 const review = (id, login, extra = {}) => ({ id, user: { login }, commit_id: "head", state: "COMMENTED", body: "**Findings (0)**", ...extra });
@@ -29,4 +29,21 @@ test("draft review can only be deferred to configured reviewers", () => {
 
 test("a repository named pull keeps its name in the REST endpoint", () => {
 	assert.equal(pullEndpoint({ url: "https://github.com/acme/pull/pull/42", number: 42 }), "repos/acme/pull/pulls/42");
+});
+
+test("an unrelated checkout applies the PR head's configured review sources", async () => {
+	const pr = "https://github.com/acme/pull/pull/42";
+	const head = "a".repeat(40);
+	const read = args => {
+		if (args[0] === "pr") return { url: pr, number: 42, headRefOid: head };
+		if (args[1] === "graphql") {
+			assert.ok(args.includes("repo=pull"));
+			assert.ok(args.includes("path=" + head + ":.agents/aw/atelier.yml"));
+			return { data: { repository: { commit: { oid: head }, config: { text: "version: 1\nstages:\n  ready:\n    review_sources:\n      - login: external\n", isTruncated: false } } } };
+		}
+		if (args.includes("--paginate")) return [[]];
+		return { head: { sha: head }, draft: false };
+	};
+	const result = await snapshot({ pr, head, repoDir: "/unrelated" }, read);
+	assert.deepEqual(result.pending, ["external"]);
 });

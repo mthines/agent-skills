@@ -118,9 +118,13 @@ class InvalidConfigError extends Error {}
 export async function readRepoConfig(repoDir) {
 	const path = join(repoDir, CONFIG_FILE);
 	if (!existsSync(path)) return null;
+	return parseRepoConfig(readFileSync(path, "utf8"));
+}
+
+export async function parseRepoConfig(text) {
 	let doc;
 	try {
-		doc = (await parseYaml(readFileSync(path, "utf8"))) ?? {};
+		doc = (await parseYaml(text)) ?? {};
 	} catch (e) {
 		throw new InvalidConfigError(`${CONFIG_FILE} cannot be parsed: ${e.message}`);
 	}
