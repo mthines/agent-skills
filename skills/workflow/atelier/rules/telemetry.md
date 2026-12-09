@@ -36,7 +36,7 @@ The scripts record it; [`scripts/telemetry.mjs`](../scripts/telemetry.mjs) is th
 | outcome sweep counts; one `atelier.outcome` span per changed outcome | `outcomes.mjs` |
 | the open run's state as one `atelier.run.state` gauge point, at each run boundary above (not the outcome sweep) and at the start and end of every `wait` | `emitState` in `telemetry.mjs`; a run that ends exports it with its trace |
 
-The ledger is `<git common dir>/atelier-telemetry/telemetry.jsonl`, shared by every worktree of the clone; set `ATELIER_RUN_DIR` to give a concurrent second run in the same clone its own.
+The ledger is `<git common dir>/atelier-telemetry/telemetry.jsonl`, shared by every worktree of the clone. If permissions block that location, Atelier uses a private temporary directory keyed by the clone’s shared Git path. Later commands reuse that fallback while it exists, including when their permissions change. The run journal and checklist use the same directory. Set `ATELIER_RUN_DIR` to give a concurrent second run in the same clone its own.
 Telemetry writes only to the ledger and stderr, never to stdout, and never changes a script's exit code.
 
 ## What you add
@@ -83,7 +83,7 @@ The resolver is pr-reviewer's `export-env.mjs`, found at `ATELIER_EXPORT_ENV_MJS
 ✓ ATELIER_OTLP_ENDPOINT=https://ingress.eu-west-1.aws.dash0.com ATELIER_OTLP_HEADERS="Authorization=Bearer <token>,Dash0-Dataset=default"
 ```
 
-`ATELIER_MODEL` (or `preflight.mjs --model <id>`) names the model; `ATELIER_HARNESS` overrides the detected harness.
+`ATELIER_MODEL` (or `preflight.mjs --model <id>`) names the model; `ATELIER_HARNESS` overrides the detected harness. Atelier recognizes Claude Code, Agent0, Codex (`CODEX_THREAD_ID`), and Amp (local `AGENT=amp` or `AMP_CURRENT_THREAD_ID`, and orb `AMP_THREAD_ID`). Normal preflight reports these session details on stderr. The standalone `node "$T" diagnose` also reports the harness, ledger path and writability, and selected export configuration without sending telemetry.
 `node "$T" smoke` exports one synthetic run and one outcome marked `atelier.smoke=true`, and exits 1 when the export failed.
 
 A run is marked `atelier.smoke=true`, and every dashboard panel drops it, in exactly these cases (`atelier.smoke_reason`):
