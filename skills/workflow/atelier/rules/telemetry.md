@@ -36,7 +36,7 @@ The scripts record it; [`scripts/telemetry.mjs`](../scripts/telemetry.mjs) is th
 | outcome sweep counts; one `atelier.outcome` span per changed outcome | `outcomes.mjs` |
 | the open run's state as one `atelier.run.state` gauge point, at each run boundary above (not the outcome sweep) and at the start and end of every `wait` | `emitState` in `telemetry.mjs`; a run that ends exports it with its trace |
 
-The ledger is `<git common dir>/atelier-telemetry/telemetry.jsonl`, shared by every worktree of the clone. If permissions block that location, Atelier uses a private temporary directory keyed by the clone’s shared Git path. Later commands reuse that fallback while it exists, including when their permissions change. The run journal and checklist use the same directory. Set `ATELIER_RUN_DIR` to give a concurrent second run in the same clone its own.
+The ledger is `<git common dir>/atelier-telemetry/telemetry.jsonl`, shared by every worktree of the clone. In a Codex thread, or if permissions block that location, Atelier uses a private temporary directory keyed by the clone’s shared Git path. Later commands reuse that fallback while it exists, including when their permissions change. The run journal and checklist use the same directory. Set `ATELIER_RUN_DIR` to give a concurrent second run in the same clone its own.
 Telemetry writes only to the ledger and stderr, never to stdout, and never changes a script's exit code.
 
 ## What you add

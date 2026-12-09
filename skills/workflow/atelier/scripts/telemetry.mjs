@@ -102,7 +102,8 @@ export function resolveRunDir({ dir, cwd = process.cwd(), env = process.env } = 
 	const clone = createHash("sha256").update(common).digest("hex").slice(0, 16);
 	const uid = process.getuid?.();
 	const fallback = join(tmpdir(), `atelier-telemetry-${uid ?? "user"}-${clone}`);
-	if (!existsSync(fallback)) {
+	// A Codex run can start elevated and resume inside the sandbox. Both steps need the same journal.
+	if (!env.CODEX_THREAD_ID && !existsSync(fallback)) {
 		try {
 			checkRunDir(preferred);
 			return preferred;
@@ -1100,7 +1101,12 @@ async function selfTest() {
 		const preferred = resolveRunDir({ cwd: repo, env: {} });
 		t("a writable clone keeps its Git ledger", preferred.endsWith(join(".git", "atelier-telemetry")));
 		if (process.getuid?.() > 0) {
+			fallback = resolveRunDir({ cwd: repo, env: { CODEX_THREAD_ID: "c" } });
+			t("an elevated Codex preflight starts in its sandbox-safe ledger", fallback !== preferred);
+			appendRecord(fallback, { t: "probe" });
 			chmodSync(preferred, 0o500);
+			t("a sandboxed Codex stage reads the elevated preflight ledger", readLedger(resolveRunDir({ cwd: repo, env: { CODEX_THREAD_ID: "c" } }))[0]?.t === "probe");
+			rmSync(fallback, { recursive: true });
 			const nested = join(repo, "nested");
 			mkdirSync(nested);
 			fallback = resolveRunDir({ cwd: nested, env: {} });
