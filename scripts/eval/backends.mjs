@@ -1,6 +1,6 @@
 // Model transports shared by the L2 runners. Add a backend here, not a second eval system.
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -198,6 +198,6 @@ else if (!['empty', 'stream-only'].includes(process.env.TEST_MODE)) console.log(
   console.log("backend self-test: PASS (selection, Anthropic contract, Codex exact model, usage, failures, isolation)");
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href && process.argv.includes("--self-test")) {
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href && process.argv.includes("--self-test")) {
   await selfTest();
 }
