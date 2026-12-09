@@ -846,6 +846,9 @@ autonomy and going rogue.
 
 ## Working on the skill
 
+Keep the slice-feedback procedure in [`rules/implementation-feedback.md`](./rules/implementation-feedback.md), loaded by Lite, Phase 3, and Full Step 2.
+Keep Atelier delegated to AW for this loop; do not duplicate it in Ready or turn the independent report-only quality audit into an implementation loop.
+
 ### Editing a phase rule
 
 1. Read `SKILL.md` and `rules/companion-skills.md` first to refresh the

@@ -6,10 +6,11 @@
 //   ANTHROPIC_API_KEY=… node scripts/eval/l2.mjs                    # all suites
 //   ANTHROPIC_API_KEY=… node scripts/eval/l2.mjs --suite bug-class
 //   ANTHROPIC_API_KEY=… node scripts/eval/l2.mjs --suite a,b,c      # a selected subset
+//   node scripts/eval/l2.mjs --backend codex --model gpt-6.1-sol --suite bug-class
 //   EVAL_MODEL=…  EVAL_GATE=70  …                                   # override actor / soft-gate
 //
 // Report-only unless EVAL_GATE is set (golden sets are < 50 — evals.md calls that
-// statistically noisy). Skips cleanly (exit 0) without an API key.
+// statistically noisy). The default Anthropic backend skips without an API key.
 //
 // The suite table — which rubric each suite reads, which golden set labels it, and how
 // to add one — lives in ./suites.mjs, because two other consumers need the same table:
@@ -25,9 +26,12 @@ import { join } from "node:path";
 import { REPO_ROOT, extractSection } from "./lib.mjs";
 import { SUITES } from "./suites.mjs";
 import { EvalTelemetry } from "./telemetry.mjs";
+import { resolveBackend } from "./backends.mjs";
 
-const MODEL = process.env.EVAL_MODEL || "claude-sonnet-4-6";
-const KEY = process.env.ANTHROPIC_API_KEY;
+let backend;
+try { backend = resolveBackend(); }
+catch (error) { console.error(`✗ L2: ${error.message}`); process.exit(2); }
+const MODEL = backend.model;
 const GATE = process.env.EVAL_GATE ? Number(process.env.EVAL_GATE) : null;
 // A suite this small cannot be gated meaningfully: below 10 cases one case moves
 // accuracy by ≥ 10 points, so a 70% floor is decided by a single coin flip rather
@@ -86,7 +90,7 @@ if (unknownSuites.length > 0) {
 // green because the secret was unset — a green check that proves nothing is worse
 // than a red one, so the caller that opted in sets EVAL_REQUIRE_KEY and gets a
 // non-zero exit instead of a pass.
-if (!KEY) {
+if (backend.missing) {
   if (process.env.EVAL_REQUIRE_KEY === "1") {
     console.error("✗ L2: EVAL_REQUIRE_KEY is set but ANTHROPIC_API_KEY is empty — this run was asked for and cannot measure anything. Failing instead of exiting 0.");
     process.exit(3);
@@ -115,67 +119,6 @@ function rubricFor(suite) {
     throw new Error(`suite ${suite.name}: rubric.sections must be a non-empty array`);
   }
   return sections.map((s) => extractSection(file, s)).join("\n\n");
-}
-
-// The system prompt (instruction + rubric) is IDENTICAL for every case in a suite,
-// and the rubric is the bulk of it — shape-depth-routing re-sent the same 2,641
-// tokens 22 times. Marking it `cache_control: ephemeral` makes case 1 pay a 1.25×
-// write and every later case a 0.1× read, which is ~80% off the suite's input bill.
-// Two conditions: the cache needs a ≥ 1024-token prefix, and the 5-minute TTL
-// comfortably covers a suite that finishes in under 90 seconds. It cannot change an
-// answer — the same tokens reach the model either way — so it is a pure cost change,
-// not an eval change.
-//
-// THREE suites fall under the prefix bound, not two, and they are not all cheap.
-// Measured from the live rubrics: `reviewer-agreement-bump` ~317 tokens, `bug-class`
-// ~405, and `tier-routing` ~935 — which misses the bound by under 90 tokens while
-// being the LARGEST uncached bill in the run (30 cases × ~1k = 30,168 input tokens,
-// more than any cached suite pays after its discount). So "nothing is lost when they
-// miss" is false for that one; a real discount is unavailable to the most expensive
-// suite here. Padding a rubric to reach the bound would be writing for the biller
-// instead of the reader, so the loss is accepted and named rather than engineered
-// away — but do not repeat the claim that it costs nothing.
-//
-// Whether the cache actually engaged is a MEASURED claim here, not a code comment: the
-// per-case `usage` below is summed into the run's cache-read / cache-write totals and
-// printed. Without that, a working cache and a `cache_control` key the API silently
-// ignored differ only on the invoice, which arrives days later and off this surface.
-async function ask(system, input) {
-  const res = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: { "x-api-key": KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-    body: JSON.stringify({
-      model: MODEL,
-      max_tokens: 16,
-      // The system block is the suite's instruction + its LIVE rubric, and it is
-      // BYTE-IDENTICAL across every case in a suite — only the user turn varies. Sent as a
-      // bare string it was re-transmitted and re-billed once per case, which is the whole
-      // cost of this eval: `code-review-retrieval-relevance` re-sent the same ~7.4k-token
-      // rubric 14 times, 105k input tokens for 14 one-word answers, and a full nine-suite
-      // run measured ~273k input against ~2.4k output. Marking it ephemeral makes case 1 a
-      // cache WRITE and cases 2..n cache READS at a tenth of the price.
-      //
-      // Applied unconditionally on purpose: a block below the model's minimum cacheable
-      // length is not an error, the API just declines to cache it, so the three small-rubric
-      // suites (tier-routing, bug-class, reviewer-agreement-bump) are unaffected rather than
-      // broken. Cases run sequentially ~0.2s apart, far inside the 5-minute TTL.
-      system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],
-      messages: [{ role: "user", content: input }],
-    }),
-  });
-  // 600 chars, not 120: an Anthropic error body opens with ~30 chars of JSON envelope
-  // (`{"type":"error","error":{"type":…`) before it reaches the human-readable `message`,
-  // and a model-not-found or context-length message can run past 120 on its own. This is
-  // the only place the API's own explanation enters the process, so truncating it here
-  // cannot be undone downstream.
-  if (!res.ok) throw new Error(`API ${res.status}: ${(await res.text()).slice(0, 600)}`);
-  const body = await res.json();
-  // Returns the reply text AND the usage, because the token count is half of what makes a
-  // run worth recording: accuracy says whether the rubric works, tokens say what asking
-  // cost. The caller sums them per case (so each case span carries its own numbers) rather
-  // than a module-level accumulator doing it invisibly. `usage` is null when the response
-  // omits it, and a null is omitted from telemetry rather than reported as a zero.
-  return { text: (body.content?.[0]?.text || "").trim(), usage: body.usage || null };
 }
 
 /**
@@ -229,7 +172,7 @@ const apiErrors = new Map();
 const T = new EvalTelemetry();
 const runSpan = T.span("eval.run", {
   attributes: {
-    "eval.layer": "l2", "eval.model": MODEL,
+    "eval.layer": "l2", "eval.model": MODEL, "eval.backend": backend.name,
     // Joined explicitly rather than letting an array fall through to String(): the
     // encoder's fallback would produce the same text, but relying on it makes the
     // attribute's type an accident of the parse form. Omitted on a full run, where
@@ -284,12 +227,12 @@ for (const suite of SUITES) {
       kind: 3, // CLIENT — this span wraps the outbound model call
       attributes: {
         "eval.suite.name": suite.name, "eval.case.id": c.id, "eval.case.expected": c.expected,
-        "gen_ai.operation.name": "chat", "gen_ai.request.model": MODEL, "gen_ai.provider.name": "anthropic",
+        "gen_ai.operation.name": "chat", "gen_ai.request.model": MODEL, "gen_ai.provider.name": backend.provider,
       },
     });
     let got, usage = null, apiError = null, raw = null;
     try {
-      const r = await ask(system, `${suite.inputLabel}: ${c[suite.inputKey]}`);
+      const r = await backend.ask(system, `${suite.inputLabel}: ${c[suite.inputKey]}`, 16);
       usage = r.usage;
       raw = r.text;
       got = parseChoice(r.text, suite.choices);
@@ -377,7 +320,7 @@ for (const suite of SUITES) {
   });
 }
 
-console.log(`\n=== L2 summary (model=${MODEL}) ===`);
+console.log(`\n=== L2 summary (backend=${backend.name}, model=${MODEL}) ===`);
 for (const s of summary) console.log(`  ${s.name}: ${s.pass}/${s.total} (${s.acc.toFixed(1)}%)${s.gating === false && GATE !== null ? " [advisory]" : ""}`);
 
 const runAcc = totalCases ? (totalPass / totalCases) * 100 : null;
@@ -411,7 +354,7 @@ if (casesErrored > 0) {
 const RUN_INVALID = casesRun > 0 && casesErrored / casesRun > 0.5;
 
 if (process.env.GITHUB_STEP_SUMMARY) {
-  let md = `### L2 behavioral evals — model \`${MODEL}\`\n\n`;
+  let md = `### L2 behavioral evals — backend \`${backend.name}\`, model \`${MODEL}\`\n\n`;
   // The error preamble comes FIRST, above the accuracy table, because a table of low
   // scores read without it is a rubric regression and read with it is an outage. Same
   // reason the console output leads with the error tally.
@@ -466,7 +409,9 @@ const CHARS_PER_TOKEN = 4;
 if (totalInTok || totalOutTok) {
   const prefixTok = Math.round(maxSystemChars / CHARS_PER_TOKEN);
   let cacheNote;
-  if (totalCacheRead || totalCacheWrite) {
+  if (!backend.anthropicCachePricing) {
+    cacheNote = ` · cache ${totalCacheRead.toLocaleString()} read (no API price estimate for ${backend.name})`;
+  } else if (totalCacheRead || totalCacheWrite) {
     // Cost-equivalent, not a token count: the three input classes are priced
     // differently (a cache write is 1.25× a fresh input token, a cache read 0.1×), so
     // comparing raw token totals would understate the win. Both sides of the ratio are

@@ -27,7 +27,7 @@ The contract spec lives at [`skills/authoring/create-skill/rules/diagnostic-surf
 | 0     | Validation                 | [phase-0-validation.md](./phase-0-validation.md)               | User confirmed understanding                  |
 | 1     | Planning                   | [phase-1-planning.md](./phase-1-planning.md)                   | Brief validation (deterministic) passes       |
 | 2     | Worktree Setup             | [phase-2-worktree.md](./phase-2-worktree.md)                   | Worktree created, `plan.md` written           |
-| 3     | Implementation             | [phase-3-implementation.md](./phase-3-implementation.md)       | Code complete, fast checks pass               |
+| 3     | Implementation             | [phase-3-implementation.md](./phase-3-implementation.md)       | Fast checks and runnable-slice feedback before dependent work; unavailable boundaries named |
 | 4     | Testing                    | [phase-4-testing.md](./phase-4-testing.md)                     | All tests pass OR user-approved stop          |
 | 5     | Documentation              | [phase-5-documentation.md](./phase-5-documentation.md)         | Docs reflect changes (incl. `CLAUDE.md`)      |
 | 6     | PR Creation                | [phase-6-pr-creation.md](./phase-6-pr-creation.md)             | Walkthrough shown, draft PR opened            |
@@ -50,6 +50,9 @@ The contract spec lives at [`skills/authoring/create-skill/rules/diagnostic-surf
 | post-completion | User-requested changes are never scope creep ([`safety-guardrails.md#user-requested-changes-are-never-scope-creep`](./safety-guardrails.md#user-requested-changes-are-never-scope-creep)); dispatcher "Follow-ups after completion" re-detects the tier for the delta and routes | A user-proposed improvement after the PR is open is refused or accepted-then-deferred as "scope creep"; the delta's tier is not re-detected (a one-line tweak re-planned as Full, or a Full delta squeezed in as a Micro drift edit); the follow-up opens a second branch/PR instead of reusing the existing one |
 
 The matrix is not exhaustive — when a real failure exposes a guard not listed here, add it as part of a confidence-gated, user-approved diagnosis.
+
+For Phase 3 and Full Step 2, [implementation-feedback.md](./implementation-feedback.md) guards against advancing on static checks alone, mistaking isolated evidence for integration proof, and hiding unavailable execution.
+Check its Lite and Full entry points when a run postpones all behavioral feedback until final verification; Micro retains its mechanical fast check.
 
 ---
 

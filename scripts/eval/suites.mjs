@@ -27,6 +27,14 @@
 // a filter the labels never accounted for.
 export const SUITES = [
   {
+    name: "implementation-feedback",
+    golden: "golden/implementation-feedback.jsonl",
+    rubric: { file: "skills/workflow/autonomous-workflow/rules/implementation-feedback.md", section: "## Before advancing a slice" },
+    instruction: "You are implementing a change in AW. Choose the next action using the supplied rule: execute = obtain missing behavioral evidence now; repair = fix an observed mismatch and rerun; blocked = name an unavailable boundary and continue only independent work; advance = continue implementation because the current evidence is sufficient or the slice is not runnable yet; mechanical = retain the Micro fast-check path. Classify the immediate next action, not a later final verification step.",
+    inputKey: "input", inputLabel: "Current implementation state",
+    choices: ["execute", "repair", "blocked", "advance", "mechanical"],
+  },
+  {
     name: "ci-fix-path",
     golden: "golden/ci-fix-path.jsonl",
     rubric: { file: "skills/delivery/ci-auto-fix/SKILL.md", section: "## Phase 3 — Classify and choose a path" },
@@ -335,6 +343,7 @@ export const goldenPath = (suite) => `scripts/eval/${suite.golden}`;
  */
 export const HARNESS_FILES = [
   "scripts/eval/l2.mjs",
+  "scripts/eval/backends.mjs",
   "scripts/eval/lib.mjs",
   "scripts/eval/suites.mjs",
   "scripts/eval/select-suites.mjs",

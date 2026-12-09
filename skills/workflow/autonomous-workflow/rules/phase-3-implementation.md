@@ -98,7 +98,7 @@ If the worktree was not created, **STOP and return to Phase 2.**
 | Reach before write, then the ladder    | List every caller, test, fixture, config, and export the change reaches; take the smallest rung that holds — [`smallest-change.md`](./smallest-change.md) |
 | Follow existing patterns               | Consistency with codebase                        |
 | Implement incrementally                | Small, focused changes — one concern per edit    |
-| Verify after every edit                | Fast type-check / compile before moving on       |
+| Verify before dependent work           | Fast checks, then runnable slices per [implementation-feedback.md](./implementation-feedback.md) |
 | Commit at logical milestones           | Atomic commits with conventional format          |
 | Invoke companions per signal           | TDD / UX / measurable at the right moments       |
 | Controlled fan-out when file-disjoint  | Cap 3 concurrent sub-agents; each inherits Sub-Agent Resource Discipline (see [`rules/parallel-coordination.md#sub-agent-resource-discipline`](./parallel-coordination.md#sub-agent-resource-discipline)) |
@@ -159,7 +159,7 @@ ruff check <file>             # Python lint
 
 | Outcome           | Action                                                                 |
 | ----------------- | ---------------------------------------------------------------------- |
-| Pass              | Move to next file                                                      |
+| Pass              | On Lite and Full, apply [implementation-feedback.md](./implementation-feedback.md) before dependent work; continue editing if the slice is not runnable yet. Micro keeps its fast check. |
 | Fail              | Fix immediately. **Max 3 attempts on the same failure.**               |
 | Still failing     | Stop iterating; reassess the approach (re-read the surrounding code, revisit `plan.md`, ask if root assumption is wrong) |
 
@@ -316,7 +316,7 @@ Skill("ux")
 
 | Behavior                       | Detail                                                              |
 | ------------------------------ | ------------------------------------------------------------------- |
-| When to invoke                 | After the UI files are written, before Phase 4 testing              |
+| When to invoke                 | On each runnable UI slice and its captures, per [implementation-feedback.md](./implementation-feedback.md), before dependent work |
 | Purpose                        | Catch accessibility / design issues while changes are fresh         |
 | If skill missing               | Log `ux() — skipped (not installed)`; do a manual a11y scan if confident |
 | Progress Log entry             | `[TIMESTAMP] Phase 3: ux() — ran` (or `skipped (<reason>)`) |
@@ -373,6 +373,7 @@ from this section. Registry: [`companion-skills.md`](./companion-skills.md#regis
 - [ ] All planned files modified
 - [ ] Code follows existing patterns
 - [ ] Fast check passes after each edit (max 3 attempts per failure)
+- [ ] Lite / Full runnable slices and their changed connections exercised before dependent work; unavailable boundaries named under `Not checked:`
 - [ ] TDD invoked if pure logic / business rules
 - [ ] UX invoked if UI files touched
 - [ ] UI components are locatable by role / label without `data-testid`, or any `data-testid` is committed in the source diff alongside its consumer

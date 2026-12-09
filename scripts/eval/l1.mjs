@@ -538,12 +538,12 @@ const renderReport = (payload) => {
   }
 
   // The runner must reject an unknown --suite: CI drives it from a generated matrix, so a no-op exit 0 reads as a pass.
-  const bad = spawnSync(process.execPath, [join(REPO_ROOT, "scripts/eval/l2.mjs"), "--suite", "no-such-suite"],
+  const bad = spawnSync(process.execPath, [join(REPO_ROOT, "scripts/eval/l2.mjs"), "--backend", "anthropic", "--suite", "no-such-suite"],
     { encoding: "utf8", env: { ...process.env, ANTHROPIC_API_KEY: "" } });
   s.check("G21h l2.mjs exits non-zero on an unknown --suite name", bad.status !== 0, `exit ${bad.status}`);
 
   // The detection runner skips without a key; that skip must say so rather than pass silently.
-  const noKey = spawnSync(process.execPath, [join(REPO_ROOT, DETECTION.runner)], { encoding: "utf8", env: { ...process.env, ANTHROPIC_API_KEY: "" } });
+  const noKey = spawnSync(process.execPath, [join(REPO_ROOT, DETECTION.runner), "--backend", "anthropic"], { encoding: "utf8", env: { ...process.env, ANTHROPIC_API_KEY: "", EVAL_REQUIRE_KEY: "" } });
   s.check("G39c the detection runner skips cleanly and visibly with no API key",
     noKey.status === 0 && /no ANTHROPIC_API_KEY/.test(noKey.stdout || ""));
 
