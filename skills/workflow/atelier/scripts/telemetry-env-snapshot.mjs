@@ -24,7 +24,7 @@
 // Exit: 0 match (or written), 1 mismatch, 2 error.
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -51,16 +51,16 @@ function git(dir, args) {
 // A throwaway repo whose .gitignore covers .agents/ — the same shape telemetry-env.mjs --init requires
 // before it will write (rules/telemetry.md § First run's "refuses an un-gitignored path").
 function makeRepo() {
-	const dir = mkdtempSync(join(tmpdir(), "telemetry-env-snapshot-"));
+	const dir = realpathSync(mkdtempSync(join(tmpdir(), "telemetry-env-snapshot-")));
 	git(dir, ["init", "-q"]);
 	writeFileSync(join(dir, ".gitignore"), ".agents\n");
 	git(dir, ["add", ".gitignore"]);
-	git(dir, ["-c", "user.email=demo@example.com", "-c", "user.name=demo", "commit", "-q", "-m", "init"]);
+	git(dir, ["-c", "user.email=demo@example.com", "-c", "user.name=demo", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "init"]);
 	return dir;
 }
 
 function run(args, repo) {
-	const r = spawnSync(process.execPath, [TELEMETRY_ENV, ...args, "--repo", repo], { encoding: "utf8", env: { ...process.env, ...CLEARED_EXPORT_ENV } });
+	const r = spawnSync(process.execPath, [TELEMETRY_ENV, ...args, "--repo", repo], { encoding: "utf8", env: { ...process.env, ...CLEARED_EXPORT_ENV, AW_ENV_FILE: "off", ATELIER_HARNESS: "self-test" } });
 	return (r.stdout || "").trim() + (r.stderr ? `\n${r.stderr.trim()}` : "");
 }
 

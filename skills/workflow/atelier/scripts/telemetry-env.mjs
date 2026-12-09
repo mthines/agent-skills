@@ -28,7 +28,7 @@
 // Exit: 0 ok, 1 refused or missing input, 2 usage.
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -53,6 +53,8 @@ const ENV_SOURCE_LABEL = {
 	"ATELIER_OTLP_*": "ATELIER_OTLP_ENDPOINT",
 	"PR_REVIEWER_OTLP_*": "PR_REVIEWER_OTLP_ENDPOINT",
 	"OTEL_EXPORTER_OTLP_*": "OTEL_EXPORTER_OTLP_ENDPOINT (ATELIER_TELEMETRY=on)",
+	AMP_PLUGIN: "Amp Dash0 plugin",
+	AMP_PLUGIN_DISABLED: "Amp Dash0 plugin (disabled)",
 };
 
 // `<git toplevel of repo>/.agents/aw/.env`, or null outside a git checkout — a scratch repo has no worktree
@@ -104,7 +106,7 @@ async function doCheck(repo) {
 	// No file yet: before calling this onboarding, check whether the process env already decides export
 	// (§ Export's own precedence, via exportTarget) — a file is only missing from this repo's worktree, not
 	// from the run's actual export, so re-prompting here would ask for something already answered.
-	const { source } = exportTarget(process.env);
+	const { source } = exportTarget(process.env, { cwd: repo });
 	if (source !== "none") {
 		// Falls back to the raw source string so an unmapped value (telemetry.mjs adding a new one) still
 		// prints something readable instead of "undefined" — stale, but never broken.
@@ -160,14 +162,15 @@ async function doSet(repo, { token, region, dataset, endpoint }) {
 function selfTest() {
 	const { t, done } = makeTester("telemetry-env");
 	const here = fileURLToPath(import.meta.url);
-	const tmp = mkdtempSync(join(tmpdir(), "telemetry-env-"));
+	const tmp = realpathSync(mkdtempSync(join(tmpdir(), "telemetry-env-")));
 	// Every export-relevant key cleared by default: a self-test must not depend on the host's own export
 	// settings (this orb's own PR_REVIEWER_OTLP_ENDPOINT, set for pr-reviewer, is exactly the case rules/telemetry.md
 	// § First run and this check exist for — a "missing" test run here must stay "missing" regardless).
 	const CLEARED_EXPORT_ENV = Object.fromEntries(
 		["ATELIER_TELEMETRY", "ATELIER_OTLP_ENDPOINT", "ATELIER_OTLP_HEADERS", "PR_REVIEWER_TELEMETRY", "PR_REVIEWER_OTLP_ENDPOINT", "PR_REVIEWER_OTLP_HEADERS", "OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_HEADERS"].map((k) => [k, ""]),
 	);
-	const run = (args, env = {}) => spawnSync(process.execPath, [here, ...args], { encoding: "utf8", env: { ...process.env, ...CLEARED_EXPORT_ENV, ...env } });
+	const hostEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("AMP_PLUGIN_OPTION_") && !key.startsWith("DASH0_")));
+	const run = (args, env = {}) => spawnSync(process.execPath, [here, ...args], { encoding: "utf8", env: { ...hostEnv, ...CLEARED_EXPORT_ENV, AW_ENV_FILE: "off", ATELIER_HARNESS: "self-test", ...env } });
 	try {
 		// A plain directory, no git repo at all.
 		const plain = join(tmp, "plain");
@@ -214,6 +217,14 @@ function selfTest() {
 		t("ATELIER_TELEMETRY=off wins even with an endpoint also set, same precedence as export itself", run(["--check", "--repo", envRepo], { ATELIER_TELEMETRY: "off", ATELIER_OTLP_ENDPOINT: "https://mine.example" }).stdout.trim() === "TELEMETRY_ENV: env ATELIER_TELEMETRY=off");
 		t("with nothing set, env-repo still reports missing (the baseline these tests compare against)", run(["--check", "--repo", envRepo]).stdout.trim() === `TELEMETRY_ENV: missing ${envPathCheck}`);
 		t("none of the env checks above ever wrote a file", noFileWritten());
+		const pluginHome = join(tmp, "plugin-home");
+		mkdirSync(join(pluginHome, ".amp"), { recursive: true });
+		mkdirSync(join(envRepo, ".amp"), { recursive: true });
+		writeFileSync(join(pluginHome, ".amp/dash0-agent-plugin.local.md"), '---\notlp_url: https://global.example\nauth_token: fake-global\n---\n');
+		writeFileSync(join(envRepo, ".amp/dash0-agent-plugin.local.md"), '---\nenabled: false\n---\n');
+		const pluginEnv = { HOME: pluginHome, ATELIER_HARNESS: "amp" };
+		t("--repo uses the selected project's plugin opt-out over the user default", run(["--check", "--repo", envRepo], pluginEnv).stdout.trim() === "TELEMETRY_ENV: env Amp Dash0 plugin (disabled)");
+		t("a configured user plugin needs no onboarding and exposes no credential", run(["--check", "--repo", repo], pluginEnv).stdout.trim() === "TELEMETRY_ENV: env Amp Dash0 plugin");
 
 		const created = run(["--init", "--repo", repo]);
 		t("init creates the file and reports it", created.stdout.trim() === `TELEMETRY_ENV: created ${path}` && existsSync(path));

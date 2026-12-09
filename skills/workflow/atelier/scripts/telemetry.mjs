@@ -29,7 +29,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { accessSync, appendFileSync, chmodSync, constants, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -486,7 +486,56 @@ export function counterPoints(startNs, endNs, labelSets, finalValue) {
 	]);
 }
 
-export function exportTarget(env = process.env) {
+// Match dash0-agent-plugin's config.Load/PluginOption/authToken contract. A project file replaces the
+// user file; generic DASH0_* never supplies authentication. Fixtures read no host files or keychain.
+function ampPluginTarget(env, { cwd, home, keychain }) {
+	const config = {};
+	if (home !== null) {
+		let root = cwd;
+		try { root = execFileSync("git", ["-C", cwd, "rev-parse", "--show-toplevel"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 }).trim() || cwd; } catch {}
+		for (const file of [join(root, ".amp/dash0-agent-plugin.local.md"), join(home, ".amp/dash0-agent-plugin.local.md")]) {
+			let text;
+			try { text = readFileSync(file, "utf8"); } catch { continue; }
+			let frontmatter = false;
+			for (const line of text.replace(/^\ufeff/, "").split(/\r?\n/)) {
+				if (line.trim() === "---") { if (frontmatter) break; frontmatter = true; continue; }
+				if (!frontmatter) continue;
+				const colon = line.indexOf(":");
+				if (colon < 1) continue;
+				const key = line.slice(0, colon).trim();
+				if (!key || Object.hasOwn(config, key)) continue;
+				config[key] = line.slice(colon + 1).trim().replace(/^"(.*)"$/, "$1");
+			}
+			break;
+		}
+	}
+	if (config.enabled === "false") return { endpoint: "", headers: {}, source: "AMP_PLUGIN_DISABLED" };
+	const option = (key) => env[`AMP_PLUGIN_OPTION_${key}`] || config[key.toLowerCase()] || env[`DASH0_${key}`] || "";
+	let token = "";
+	const service = option("AUTH_TOKEN_KEYCHAIN_SERVICE");
+	if (service) token = keychain(service, option("AUTH_TOKEN_KEYCHAIN_ACCOUNT"));
+	token ||= env.AMP_PLUGIN_OPTION_AUTH_TOKEN || config.auth_token || "";
+	let endpoint = option("OTLP_URL");
+	if (!endpoint || !token) return { endpoint: "", headers: {}, source: "none" };
+	if (!endpoint.includes("://")) endpoint = `https://${endpoint}`;
+	try {
+		const url = new URL(endpoint);
+		if (!["https:", "http:"].includes(url.protocol) || url.username || url.password) return { endpoint: "", headers: {}, source: "none" };
+	} catch { return { endpoint: "", headers: {}, source: "none" }; }
+	const headers = { Authorization: `Bearer ${token}` };
+	const dataset = option("DATASET");
+	if (dataset) headers["Dash0-Dataset"] = dataset;
+	return { endpoint, headers, source: "AMP_PLUGIN" };
+}
+
+function keychainToken(service, account) {
+	if (process.platform !== "darwin") return "";
+	try {
+		return execFileSync("security", ["find-generic-password", "-s", service, ...(account ? ["-a", account] : []), "-w"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 }).trim();
+	} catch { return ""; }
+}
+
+export function exportTarget(env = process.env, { cwd = process.cwd(), home = env === process.env ? homedir() : null, keychain = env === process.env ? keychainToken : () => "" } = {}) {
 	env = exportEnv(env);
 	const mode = String(env.ATELIER_TELEMETRY || "").toLowerCase();
 	if (mode === "off") return { endpoint: "", headers: {}, source: "off" };
@@ -497,6 +546,7 @@ export function exportTarget(env = process.env) {
 	if (mode === "on" && env.OTEL_EXPORTER_OTLP_ENDPOINT) {
 		return { endpoint: env.OTEL_EXPORTER_OTLP_ENDPOINT, headers: parseHeaders(env.OTEL_EXPORTER_OTLP_HEADERS), source: "OTEL_EXPORTER_OTLP_*" };
 	}
+	if (detectHarness(env) === "amp") return ampPluginTarget(env, { cwd, home, keychain });
 	return { endpoint: "", headers: {}, source: "none" };
 }
 
@@ -1193,6 +1243,46 @@ async function selfTest() {
 		&& exportTarget({ PR_REVIEWER_OTLP_ENDPOINT: "b", PR_REVIEWER_TELEMETRY: "off" }).endpoint === ""
 		&& exportTarget({ OTEL_EXPORTER_OTLP_ENDPOINT: "h" }).endpoint === ""
 		&& exportTarget({ ATELIER_TELEMETRY: "on", OTEL_EXPORTER_OTLP_ENDPOINT: "h" }).endpoint === "h");
+	const pluginTmp = mkdtempSync(join(tmpdir(), "atelier-amp-config-"));
+	try {
+		const home = join(pluginTmp, "home"), cwd = join(pluginTmp, "project");
+		mkdirSync(join(home, ".amp"), { recursive: true });
+		mkdirSync(join(cwd, ".amp"), { recursive: true });
+		const globalFile = join(home, ".amp/dash0-agent-plugin.local.md"), projectFile = join(cwd, ".amp/dash0-agent-plugin.local.md");
+		writeFileSync(globalFile, '\ufeff---\r\notlp_url: "ingress.prod.example"\r\nauth_token: "global-token"\r\ndataset: "amp-prod"\r\n---\r\nauth_token: ignored-body\r\n');
+		const opts = { home, cwd, keychain: () => "" };
+		const amp = { AMP_CURRENT_THREAD_ID: "T-local" };
+		let target = exportTarget(amp, opts);
+		t("local Amp reuses the plugin endpoint, token, and dataset", target.source === "AMP_PLUGIN" && target.endpoint === "https://ingress.prod.example"
+			&& target.headers.Authorization === "Bearer global-token" && target.headers["Dash0-Dataset"] === "amp-prod");
+		t("injected fixtures and other harnesses never read host plugin files", exportTarget(amp).endpoint === "" && exportTarget({ ATELIER_HARNESS: "claude-code" }, opts).endpoint === "");
+		t("explicit exporters and opt-outs win over the plugin fallback", exportTarget({ ...amp, ATELIER_TELEMETRY: "off" }, opts).source === "off"
+			&& exportTarget({ ...amp, ATELIER_OTLP_ENDPOINT: "https://explicit.example" }, opts).endpoint === "https://explicit.example"
+			&& exportTarget({ ...amp, PR_REVIEWER_OTLP_ENDPOINT: "https://reviewer.example" }, opts).endpoint === "https://reviewer.example"
+			&& exportTarget({ ...amp, ATELIER_TELEMETRY: "on", OTEL_EXPORTER_OTLP_ENDPOINT: "https://otel.example" }, opts).endpoint === "https://otel.example");
+		writeFileSync(projectFile, '---\nenabled: false\n---\n');
+		t("a project plugin opt-out wins over global configuration", exportTarget(amp, opts).endpoint === "" && exportTarget(amp, opts).source === "AMP_PLUGIN_DISABLED");
+		writeFileSync(projectFile, '---\notlp_url: https://project.example\n---\n');
+		t("project configuration replaces rather than merges global credentials", exportTarget(amp, opts).endpoint === "");
+		const envPlugin = { ...amp, AMP_PLUGIN_OPTION_OTLP_URL: "https://override.example", AMP_PLUGIN_OPTION_AUTH_TOKEN: "env-token", AMP_PLUGIN_OPTION_DATASET: "env-dataset" };
+		t("plugin environment options override the selected file", exportTarget(envPlugin, opts).endpoint === "https://override.example"
+			&& exportTarget(envPlugin, opts).headers.Authorization === "Bearer env-token" && exportTarget(envPlugin, opts).headers["Dash0-Dataset"] === "env-dataset");
+		t("a successful configured keychain lookup wins over file and env tokens", exportTarget({ ...envPlugin, AMP_PLUGIN_OPTION_AUTH_TOKEN_KEYCHAIN_SERVICE: "test-service" }, { ...opts, keychain: () => "keychain-token" }).headers.Authorization === "Bearer keychain-token");
+		t("generic DASH0_AUTH_TOKEN is never used for authentication", exportTarget({ ...amp, DASH0_AUTH_TOKEN: "unrelated-secret" }, opts).endpoint === "");
+		writeFileSync(projectFile, '---\notlp_url: https://project.example\nauth_token: project-token\notlp_url: https://ignored.example\n---\n');
+		t("project credentials stay paired with their endpoint and first frontmatter key wins", exportTarget(amp, opts).endpoint === "https://project.example" && exportTarget(amp, opts).headers.Authorization === "Bearer project-token");
+		execFileSync("git", ["init", "-q", cwd]);
+		const nested = join(cwd, "nested", "deeper");
+		mkdirSync(nested, { recursive: true });
+		writeFileSync(projectFile, '---\nenabled: false\n---\n');
+		target = exportTarget(amp, { ...opts, cwd: nested });
+		t("a repository-root plugin opt-out wins over global configuration from a nested cwd", target.endpoint === "" && target.source === "AMP_PLUGIN_DISABLED");
+		writeFileSync(projectFile, '---\notlp_url: https://project.example\nauth_token: project-token\n---\n');
+		target = exportTarget(amp, { ...opts, cwd: nested });
+		t("repository-root credentials stay paired with their endpoint from a nested cwd", target.endpoint === "https://project.example" && target.headers.Authorization === "Bearer project-token");
+	} finally {
+		rmSync(pluginTmp, { recursive: true, force: true });
+	}
 	t("headers parse with percent-decoding", parseHeaders("Authorization=Bearer%20tok,Dash0-Dataset=default").Authorization === "Bearer tok");
 	let otlp = null;
 	try {
