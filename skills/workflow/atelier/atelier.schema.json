@@ -70,7 +70,44 @@
                 "never"
               ],
               "default": "auto"
+            },
+            "review_sources": {
+              "description": "GitHub reviewers that supply the Ready review. When configured, all must submit a review on the current head. Omit to use pr-reviewer. Build keeps its normal reviewer.",
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "description": "One required GitHub review source.",
+                "additionalProperties": false,
+                "required": [
+                  "login"
+                ],
+                "properties": {
+                  "login": {
+                    "description": "GitHub REST reviewer login, including [bot] for GitHub Apps.",
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9-]*(\\[bot\\])?$"
+                  },
+                  "contains": {
+                    "description": "Optional literal completion marker in the submitted review body.",
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            },
+            "build_review": {
+              "type": "string",
+              "enum": [
+                "defer"
+              ],
+              "description": "Set defer to run the first review at Ready through the configured external sources. Omit to keep the draft-stage local reviewer."
             }
+          },
+          "dependentRequired": {
+            "build_review": [
+              "review_sources"
+            ]
           }
         },
         "merge": {

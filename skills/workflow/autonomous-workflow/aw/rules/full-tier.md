@@ -75,6 +75,8 @@ node "$AW_SKILL_DIR/scripts/run-checks.mjs" "$D/checks.yaml" > "$D/checks.run.lo
 
 ## Step 3 — Local review
 
+With the persisted `--defer-review-to-ready` choice, proceed to Step 4 and record the deferral per aw’s Review section.
+
 After Step 2 ends, converge the diff with `review-loop` in local mode — from this session, in the foreground:
 
 ```text

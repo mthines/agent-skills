@@ -345,3 +345,5 @@ The Phase 2 output for each PR:
 ```
 
 Pass this whole structure to Phase 3 for classification.
+
+For the external Ready route, the configured reviewer logins extend the review-bot allowlist for this invocation. Include inline threads attached to the matched review IDs even when the reviewing app is also the viewer. Keep unrelated self-notes and bot comments subject to the normal filters. Include the calling worker’s supplied body findings as individual candidates with their review URL. Match duplicate inline comments by location and issue before validation. A body-only finding has no thread to resolve. Carry its disposition and fixing commit into the report.

@@ -98,6 +98,8 @@ Full tier: [`rules/full-tier.md`](rules/full-tier.md) — read when the tier is 
 
 ## Review
 
+Atelier can pass `--defer-review-to-ready` when its validated config selects external reviewers and `build_review: defer`. Persist this in the brief, including on resumes. On every tier pass `--no-pre-review --no-post-review` to create-pr, and on Full bypass the separate Step 3 local review. Record `review-loop deferred to external Ready review` in Degraded and the Phase 6 receipt. Keep the quality pass, checks, verification and walkthrough for the chosen tier. An explicit request for a built-in review takes precedence.
+
 Every tier converges once, locally, before the PR; nothing is posted to the PR unless the user passes `--pr-review`.
 **Why:** [`references/dispatcher-rationale.md`](references/dispatcher-rationale.md#one-local-review-before-the-pr).
 

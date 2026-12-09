@@ -89,3 +89,5 @@ The no-progress guard reads observed state, never the report alone:
 
 Read `HEAD_AFTER` from the remote in PR mode (`gh pr view <n> --json headRefOid -q .headRefOid`) and from `git rev-parse HEAD` in local mode.
 `APPLIED_TOTAL` adds the cross-checked `applied + answered`, never the raw report.
+
+In external Ready mode, append the supplied review findings (review ID, URL, location and text) to the worker prompt and pass them into implement-suggestion alongside `--resolve-all`. Reconcile them with fetched threads before validation.

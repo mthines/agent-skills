@@ -222,6 +222,8 @@ A missing `ui-verify` is reported `companion: ui-verify — skipped (not install
 
 ### Phase 6 Delivery Receipt (GATE — Full + Lite)
 
+For an Atelier run with the persisted `--defer-review-to-ready` choice, every tier passes both `--no-pre-review --no-post-review`. The review receipt reads `review-loop deferred to external Ready review`. This configured deferral satisfies the local-review receipt only.
+
 Phase 6 is NOT complete until you emit this receipt. It is the mechanical proof the quality passes ran. These passes are **required**, so only a reason the run cannot fix may excuse one: `skipped (not installed)`, `skipped (not dispatchable on this host)`, `skipped (tool unavailable: <tool>)`, or `skipped (disabled (<flag>))` for a flag **the user** passed. The walkthrough line's `Lite Mode — skipped` is not a skip reason either: Lite Mode produces no walkthrough, so that line records the mode, not a collapse. `trigger not met` is never admissible here — a required pass has no trigger to miss. A receipt line carrying any other reason, or no line at all, is a Phase 6 collapse — stop and run the missing pass before declaring delivery done.
 
 ```bash

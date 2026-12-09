@@ -75,11 +75,12 @@
 // --body-file defaults to stdin; an empty body or a missing file means no state yet.
 // Exit: 0 ok, 2 error.
 
+import { requireReviewedSnapshot } from "./ready-reviews.mjs";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { gateJsonFrom } from "./config.mjs";
+import { gateJsonFrom, readRepoConfig } from "./config.mjs";
 import { ENDINGS, STAGE_TITLE, altText, cardKey, outcomeOf, outcomes, verdict } from "./card.mjs";
 import { companionDecision, isMain, makeTester, parseArgs, parseDegraded, requiredCompanions } from "./lib.mjs";
 import { isNoCiEvidence, proofCheck, proofRequired, repoSurface, userVisible } from "./merge-gate.mjs";
@@ -140,6 +141,7 @@ const KIND_BY_REASON = [
 	[/^review:/, "needs-review"],
 	[/^(?:COMPANIONS: hold — )?skipped:/, "needs-decision"],
 	[/^intake:/, "needs-decision"],
+	[/^EXTERNAL_REVIEW: pending\b/, "waiting-check"],
 	[/^CHECKS: hold\b/, "waiting-check"],
 	[/^CHECKS: human\b/, "needs-decision"],
 	[/^proof: sign-in\b/, "blocked-env"],
@@ -1074,7 +1076,8 @@ async function main() {
 		}
 		else if (a.companions) {
 			const accept = typeof a["accept-skip"] === "string" ? a["accept-skip"].split(",").map((x) => x.trim()) : [];
-			const d = companionDecision(readFileSync(a["aw-file"], "utf8"), { accept });
+			const ready = (await readRepoConfig(a["repo-dir"] ?? process.cwd()))?.stages?.ready;
+			const d = companionDecision(readFileSync(a["aw-file"], "utf8"), { accept, deferredReview: ready?.build_review === "defer" });
 			console.log(`COMPANIONS: ${d.decision}${d.reason ? ` — ${d.reason}` : ""}`);
 			const aw = parseDegraded(readFileSync(a["aw-file"], "utf8"));
 			const pr = typeof a.pr === "string" ? a.pr : null;
@@ -1094,6 +1097,7 @@ async function main() {
 			if (a.stage === "ready" && a.decision === "proceed" && !a.backfill) {
 				if (!a.pr) throw new Error("Ready proceed needs --pr: state.mjs checks the PR's own verify report live before recording it done");
 				proof = await fetchReadyProof({ pr: a.pr, head: a.head, repoDir: ciDir });
+				await requireReviewedSnapshot({ pr: a.pr, head: a.head, repoDir: ciDir, reviewed: a["review-receipt"] });
 			}
 			// The existing-PR skip loophole (adherence fix plan § 3): read this run's own journal, and
 			// — best effort, never required — the PR's real createdAt, so record() can refuse a skip on a

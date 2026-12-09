@@ -57,6 +57,8 @@ Each stage runs `config.mjs --run --at <hook>` at its hook points and maps the `
 
 ## Build suffix
 
+When validated `stages.ready.build_review: defer` is set, also pass `--defer-review-to-ready` to aw and persist that choice in its brief for resumes.
+
 The build suffix, appended verbatim to every new Build request (never to the one-time `Skill("aw", "continue")` resume in [Hand-back](./stage-0-build.md#after-build-returns), which stays bare so `aw` reads it as a continuation):
 
 ```text
