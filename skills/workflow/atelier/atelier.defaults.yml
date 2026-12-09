@@ -11,7 +11,7 @@
 #
 # Built-in human rules. These live in the scripts, and no config removes them:
 #   - irreversible door (destructive migration, auth/billing, removed route,
-#     schema file): a person records --human-verified on the live head
+#     schema file): a collaborator verifies and approves the live head on GitHub
 #   - the default branch requires an approving review and nothing in
 #     stages.merge.approval.wait_for gives it: a person reviews
 #   - a reviewer requested changes: a person reviews again
@@ -35,9 +35,6 @@ stages:
       wait_for: []              # no approval check: a required review is a person's job
       max_wait_minutes: 5       # one short wait; a hold re-checks on the next run
       start_grace_minutes: 5
-    flag_policy:
-      max_unflagged_lines: 150
-      max_new_ui_files: 2
 
   deliver:
     rollback: auto              # a failed deploy is reverted through a gated revert PR

@@ -39,10 +39,10 @@
       "decision": "refuse",
       "at": "2026-11-25T13:30:00.000Z",
       "sha": "8e0b152270c509ca9634c6cd3363da87f98bd0ad",
-      "reason": "user-visible diff, a flag is required: 180 changed UI lines, over the limit of 150"
+      "reason": "user-visible diff, a flag is required: new route src/app/reports/page.tsx"
     }
   },
   "preflight": "PREFLIGHT: ok — 0 gaps",
   "stage": "merge",
-  "refusal": "user-visible diff, a flag is required: 180 changed UI lines, over the limit of 150"
+  "refusal": "user-visible diff, a flag is required: new route src/app/reports/page.tsx"
 }

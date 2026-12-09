@@ -24,7 +24,7 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { isMain, makeTester, parseArgs, skillDir } from "./lib.mjs";
-import { diffStats, gate, hostedRepo, optOut } from "./merge-gate.mjs";
+import { changedFiles, ciCheck, diffStats, gate, hostedRepo, optOut } from "./merge-gate.mjs";
 
 const DV_DIR = () => skillDir("deployment-verify", "testing", "DEPLOYMENT_VERIFY_DIR");
 const TICK = () => join(DV_DIR(), "scripts", "tick.mjs");
@@ -108,11 +108,14 @@ const realTick = (args, cwd) => spawnSync(process.execPath, [TICK(), ...args], {
 // those decide a door's tier, which is a property of the diff alone (merge-gate.mjs's own door-tier doc
 // comment) — so this reaches `.door` with no PR state beyond the diff itself required.
 async function mergedDoorTier(ref, repoDir, gh) {
-	const view = JSON.parse(gh(["pr", "view", ref, "--json", "body,files"], repoDir));
-	const files = (view.files || []).map((f) => f.path);
-	const stats = diffStats(view.files);
-	const { door } = await gate({ files, body: view.body || "", repoDir, stats, early: true });
-	return door.tier;
+	const read = (args) => gh(args, repoDir);
+	const view = JSON.parse(read(["pr", "view", ref, "--json", "body,files,changedFiles,headRefOid"]));
+	if (!view.headRefOid) return null;
+	const entries = await changedFiles(view, ref, read);
+	const ci = await ciCheck(ref, { run: read });
+	if (ci.head !== view.headRefOid || ci.state !== "green") return null;
+	const { door, decision } = await gate({ files: entries.map((f) => f.path), body: view.body || "", repoDir, stats: diffStats(entries), ci });
+	return decision === "pass" && door.activation === "automatic" ? door.tier : null;
 }
 
 export async function verify({ pr, unattended = false, repoDir = process.cwd(), gh = realGh, tick = realTick, hosted = null }) {

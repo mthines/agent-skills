@@ -81,8 +81,9 @@ See every state in the [comment gallery](./scripts/fixtures/comments/README.md).
 ## The gates it never skips
 
 - **A user-visible change that needs a rollout ships behind a feature flag.**
-  The merge gate refuses a UI diff whose PR body has no `deployment-verify:v1` flag contract when it adds a route, touches an always-flag path, or is large (over 150 changed UI lines or 2 new UI files by default, Storybook files not counted).
-  A small change (a bugfix, copy, style, a11y, refactor, or internal change) may skip the flag with a `<!-- atelier:no-flag — <class>: <why> -->` marker; the gate counts the triggers itself, and in a hosted repo the change still carries the before/after contract, so Deliver watches its deploy.
+  For autonomous flagged merges the full gate checks default-off containment at the PR head. Outward activation stays with a person. An uncontained external effect or irreversible change requires explicit approval of the revision.
+  The merge gate refuses a UI diff whose PR body has no `deployment-verify:v1` flag contract when it adds a route, touches an always-flag path, or declares behavior that needs staged exposure.
+  A reversible change with limited rollout risk (a bugfix, copy, style, a11y, refactor, or internal change) may skip the flag with a `<!-- atelier:no-flag — <class>: <why> -->` marker; the gate counts the triggers itself, and in a hosted repo the change still carries the before/after contract, so Deliver watches its deploy.
   A repo sets its own limits and paths under `stages.merge.flag_policy` in `.agents/aw/atelier.yml` ([`rules/flag-policy.md`](./rules/flag-policy.md)).
   When a person explicitly records that they tested the change themselves (`state.mjs --human-verified`), the flag is not required either, whatever the trigger: it is never inferred from an approval, a quiet thread, or silence, and it goes stale the moment a later push touches a UI file.
 - **A change to a hosted service is verified on its deploy.**

@@ -23,7 +23,7 @@ The layout contract is [`rules/state.md`](../../../rules/state.md).
 - [Held twice at Ready, escalated](#held-twice-at-ready-escalated)
 - [Ready failed](#ready-failed)
 - [Merge refused](#merge-refused)
-- [Merge refused on a size limit alone](#merge-refused-on-a-size-limit-alone)
+- [Merge refused on a new route](#merge-refused-on-a-new-route)
 - [Ready to merge, waiting for your go](#ready-to-merge-waiting-for-your-go)
 - [Merged, delivering](#merged-delivering)
 - [Merged and delivered](#merged-and-delivered)
@@ -785,11 +785,11 @@ Re-run `/atelier https://github.com/mthines/reaper-mcp/pull/195` to resume at th
 
 </details>
 
-## Merge refused on a size limit alone
+## Merge refused on a new route
 
-CI, review threads, and proof passed; the gate's size limit is the only thing open, and the comment says so.
+CI, review threads, and proof passed. The new route requires a rollout contract.
 
-State: [`merge-refused-size.json`](merge-refused-size.json)
+State: [`merge-refused-route.json`](merge-refused-route.json)
 
 > [!NOTE]
 > Rendered as GitHub shows it; times read as a fixed date here and as "2 minutes ago" on a PR.
@@ -800,9 +800,9 @@ State: [`merge-refused-size.json`](merge-refused-size.json)
 <picture><source media="(prefers-color-scheme: dark)" srcset="../../../assets/cards/done-done-refuse-pending-dark.png"><img src="../../../assets/cards/done-done-refuse-pending-light.png" width="700" alt="Atelier: Merge refused. The gate said no. Build & review done, Verify done, Merge refused, Deliver not reached."></picture>
 
 > [!CAUTION]
-> **Merge refused: user-visible diff, a flag is required: 180 changed UI lines, over the limit of 150.**
+> **Merge refused: user-visible diff, a flag is required: new route src/app/reports/page.tsx.**
 >
-> Passed at `8e0b152`: CI, review threads, proof. Only a policy threshold is open.
+> Passed at `8e0b152`: CI, review threads, proof.
 >
 > Then re-run:
 >
@@ -819,7 +819,7 @@ State: [`merge-refused-size.json`](merge-refused-size.json)
 | :-: | --- | --- | --- | --- | --- |
 | ✅ | Build & review | done | `8e0b152` | <relative-time datetime="2026-11-25T13:02:10.000Z">Nov 25, 2026 1:02pm</relative-time> | aw Full: draft PR, review-loop converged |
 | ✅ | Verify | done | `8e0b152` | <relative-time datetime="2026-11-25T13:27:43.081Z">Nov 25, 2026 1:27pm</relative-time> | reviewed (WARN, no findings); mergeable, no open threads; CI green at head |
-| ⛔ | Merge | refused | `8e0b152` | <relative-time datetime="2026-11-25T13:30:00.000Z">Nov 25, 2026 1:30pm</relative-time> | user-visible diff, a flag is required: 180 changed UI lines, over the limit of 150 |
+| ⛔ | Merge | refused | `8e0b152` | <relative-time datetime="2026-11-25T13:30:00.000Z">Nov 25, 2026 1:30pm</relative-time> | user-visible diff, a flag is required: new route src/app/reports/page.tsx |
 | ⚪ | Deliver | not reached | | | |
 
 **CI at `8e0b152`:** 🟢 1 required check ran and passed at 8e0b152 (`test`)
@@ -831,7 +831,7 @@ Re-run `/atelier https://github.com/mthines/reaper-mcp/pull/195` to resume at th
 
 </details>
 
-<!-- atelier:v1:state {"v":1,"pr":"https://github.com/mthines/reaper-mcp/pull/195","stages":{"build":{"decision":"proceed","at":"2026-11-25T13:02:10.000Z","sha":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","reason":"aw Full: draft PR, review-loop converged"},"ready":{"decision":"proceed","at":"2026-11-25T13:27:43.081Z","sha":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","reason":"reviewed (WARN, no findings); mergeable, no open threads; CI green at head","ci":{"state":"green","ran":true,"head":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","basis":"required","ran_checks":["test"],"reason":"1 required check ran and passed at 8e0b152"},"threads":{"state":"clear","head":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","count":0,"reason":"every review thread resolved at 8e0b152 (2)"},"proof":{"state":"complete","head":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","problems":[]}},"merge":{"decision":"refuse","at":"2026-11-25T13:30:00.000Z","sha":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","reason":"user-visible diff, a flag is required: 180 changed UI lines, over the limit of 150"}},"preflight":"PREFLIGHT: ok — 0 gaps","stage":"merge","refusal":"user-visible diff, a flag is required: 180 changed UI lines, over the limit of 150"} -->
+<!-- atelier:v1:state {"v":1,"pr":"https://github.com/mthines/reaper-mcp/pull/195","stages":{"build":{"decision":"proceed","at":"2026-11-25T13:02:10.000Z","sha":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","reason":"aw Full: draft PR, review-loop converged"},"ready":{"decision":"proceed","at":"2026-11-25T13:27:43.081Z","sha":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","reason":"reviewed (WARN, no findings); mergeable, no open threads; CI green at head","ci":{"state":"green","ran":true,"head":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","basis":"required","ran_checks":["test"],"reason":"1 required check ran and passed at 8e0b152"},"threads":{"state":"clear","head":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","count":0,"reason":"every review thread resolved at 8e0b152 (2)"},"proof":{"state":"complete","head":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","problems":[]}},"merge":{"decision":"refuse","at":"2026-11-25T13:30:00.000Z","sha":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","reason":"user-visible diff, a flag is required: new route src/app/reports/page.tsx"}},"preflight":"PREFLIGHT: ok — 0 gaps","stage":"merge","refusal":"user-visible diff, a flag is required: new route src/app/reports/page.tsx"} -->
 
 <details>
 <summary>Markdown source</summary>
@@ -843,9 +843,9 @@ Re-run `/atelier https://github.com/mthines/reaper-mcp/pull/195` to resume at th
 <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/assets/cards/done-done-refuse-pending-dark.png"><img src="https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/assets/cards/done-done-refuse-pending-light.png" width="700" alt="Atelier: Merge refused. The gate said no. Build & review done, Verify done, Merge refused, Deliver not reached."></picture>
 
 > [!CAUTION]
-> **Merge refused: user-visible diff, a flag is required: 180 changed UI lines, over the limit of 150.**
+> **Merge refused: user-visible diff, a flag is required: new route src/app/reports/page.tsx.**
 >
-> Passed at `8e0b152`: CI, review threads, proof. Only a policy threshold is open.
+> Passed at `8e0b152`: CI, review threads, proof.
 >
 > Then re-run:
 >
@@ -862,7 +862,7 @@ Re-run `/atelier https://github.com/mthines/reaper-mcp/pull/195` to resume at th
 | :-: | --- | --- | --- | --- | --- |
 | ✅ | Build & review | done | `8e0b152` | <relative-time datetime="2026-11-25T13:02:10.000Z">Nov 25, 2026 1:02pm</relative-time> | aw Full: draft PR, review-loop converged |
 | ✅ | Verify | done | `8e0b152` | <relative-time datetime="2026-11-25T13:27:43.081Z">Nov 25, 2026 1:27pm</relative-time> | reviewed (WARN, no findings); mergeable, no open threads; CI green at head |
-| ⛔ | Merge | refused | `8e0b152` | <relative-time datetime="2026-11-25T13:30:00.000Z">Nov 25, 2026 1:30pm</relative-time> | user-visible diff, a flag is required: 180 changed UI lines, over the limit of 150 |
+| ⛔ | Merge | refused | `8e0b152` | <relative-time datetime="2026-11-25T13:30:00.000Z">Nov 25, 2026 1:30pm</relative-time> | user-visible diff, a flag is required: new route src/app/reports/page.tsx |
 | ⚪ | Deliver | not reached | | | |
 
 **CI at `8e0b152`:** 🟢 1 required check ran and passed at 8e0b152 (`test`)
@@ -874,7 +874,7 @@ Re-run `/atelier https://github.com/mthines/reaper-mcp/pull/195` to resume at th
 
 </details>
 
-<!-- atelier:v1:state {"v":1,"pr":"https://github.com/mthines/reaper-mcp/pull/195","stages":{"build":{"decision":"proceed","at":"2026-11-25T13:02:10.000Z","sha":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","reason":"aw Full: draft PR, review-loop converged"},"ready":{"decision":"proceed","at":"2026-11-25T13:27:43.081Z","sha":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","reason":"reviewed (WARN, no findings); mergeable, no open threads; CI green at head","ci":{"state":"green","ran":true,"head":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","basis":"required","ran_checks":["test"],"reason":"1 required check ran and passed at 8e0b152"},"threads":{"state":"clear","head":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","count":0,"reason":"every review thread resolved at 8e0b152 (2)"},"proof":{"state":"complete","head":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","problems":[]}},"merge":{"decision":"refuse","at":"2026-11-25T13:30:00.000Z","sha":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","reason":"user-visible diff, a flag is required: 180 changed UI lines, over the limit of 150"}},"preflight":"PREFLIGHT: ok — 0 gaps","stage":"merge","refusal":"user-visible diff, a flag is required: 180 changed UI lines, over the limit of 150"} -->
+<!-- atelier:v1:state {"v":1,"pr":"https://github.com/mthines/reaper-mcp/pull/195","stages":{"build":{"decision":"proceed","at":"2026-11-25T13:02:10.000Z","sha":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","reason":"aw Full: draft PR, review-loop converged"},"ready":{"decision":"proceed","at":"2026-11-25T13:27:43.081Z","sha":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","reason":"reviewed (WARN, no findings); mergeable, no open threads; CI green at head","ci":{"state":"green","ran":true,"head":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","basis":"required","ran_checks":["test"],"reason":"1 required check ran and passed at 8e0b152"},"threads":{"state":"clear","head":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","count":0,"reason":"every review thread resolved at 8e0b152 (2)"},"proof":{"state":"complete","head":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","problems":[]}},"merge":{"decision":"refuse","at":"2026-11-25T13:30:00.000Z","sha":"8e0b152270c509ca9634c6cd3363da87f98bd0ad","reason":"user-visible diff, a flag is required: new route src/app/reports/page.tsx"}},"preflight":"PREFLIGHT: ok — 0 gaps","stage":"merge","refusal":"user-visible diff, a flag is required: new route src/app/reports/page.tsx"} -->
 ````
 
 </details>

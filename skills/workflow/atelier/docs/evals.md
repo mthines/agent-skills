@@ -52,7 +52,7 @@ To add a case whenever a new gap is found:
 
 ### Acceptance cases
 
-[`scripts/holds.test.mjs`](../scripts/holds.test.mjs) holds one named case per acceptance criterion for hold kinds, escalation, the go before a merge, and the size limits, each through a script's exports or its command line.
+[`scripts/holds.test.mjs`](../scripts/holds.test.mjs) holds one named case per acceptance criterion for hold kinds, escalation, the go before a merge, and advisory UI counts, each through a script's exports or its command line.
 `node holds.test.mjs <case>` runs one case, so a PR's proof names the exact command for a criterion; with no argument, or `--self-test`, it runs them all, and `G114` runs it on every PR.
 A case lives outside the script it tests so that `aw-verify`'s checks mode can lay the file over the base and show the case failing there.
 

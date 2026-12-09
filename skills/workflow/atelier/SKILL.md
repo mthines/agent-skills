@@ -4,7 +4,7 @@ description: >
   Takes one change from request to merged PR by sequencing existing skills —
   aw builds the draft PR, prepare gets it green, a deterministic gate allows
   the squash-merge only when a user-visible diff that needs a rollout ships
-  behind a deployment-verify flag contract, or a small one carries a classed
+  behind a deployment-verify flag contract, or a reversible one carries a classed
   no-flag marker (and, in a repo with a hosted service, every diff carries a
   contract or an opt-out) — then reads the default-branch
   pipeline, fixes a red one once, verifies a no-flag change on the deploy with

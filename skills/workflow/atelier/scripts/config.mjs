@@ -342,7 +342,7 @@ export function fromLegacy(merge = {}, preflight = {}) {
 			// An empty legacy list switched a built-in glob list off; atelier.yml cannot, so the stricter default stays.
 			// An empty classes list is itself the strictest setting (no class passes), so it migrates as is.
 			if (isList && !list(v)?.length && k !== "classes") continue;
-			fp[k] = isList ? list(v) : ["max_unflagged_lines", "max_new_ui_files"].includes(k) ? Math.floor(Number(v)) : v;
+			fp[k] = isList ? list(v) : v;
 		}
 		stages.merge.flag_policy = fp;
 	}
@@ -496,7 +496,7 @@ async function selfTest() {
 	const merged = mergeConfig(builtIn, { version: 1, checks: [], human: [{ name: "infra", when: { paths: ["infra/**"] }, need: "approve" }], stages: { merge: { approval: { wait_for: ["bot"] } } } });
 	t("checks: a repo's empty list keeps the defaults' checks", merged.checks.length === 1 && merged.checks[0].name === "built-in");
 	t("human: a repo's rules are appended after the defaults'", merged.human.map((r) => r.name).join(",") === "built-in,infra");
-	t("maps merge key by key: wait_for set, max_wait_minutes kept", JSON.stringify(merged.stages.merge.approval.wait_for) === '["bot"]' && merged.stages.merge.approval.max_wait_minutes === 5 && merged.stages.merge.flag_policy.max_unflagged_lines === 150);
+	t("maps merge key by key: wait_for set, max_wait_minutes kept", JSON.stringify(merged.stages.merge.approval.wait_for) === '["bot"]' && merged.stages.merge.approval.max_wait_minutes === 5);
 	t("a repo setting replaces the default (autonomy)", mergeConfig(defaults, { version: 1, autonomy: "ask" }).autonomy === "ask" && mergeConfig(defaults, { version: 1 }).autonomy === "auto");
 	t("the shipped defaults: autonomous, no human rules, rollback auto", defaults.autonomy === "auto" && defaults.human.length === 0 && defaults.stages.deliver.rollback === "auto");
 
@@ -605,7 +605,7 @@ async function selfTest() {
 	try { toYaml({ why: `it's "both"` }); } catch (e) { bad = e.message; }
 	t("✗ toYaml refuses a string yaml-lite cannot read back", /both quote characters/.test(bad));
 
-	const legacyMerge = { version: 1, autonomy: "ask", approval: { wait_for: "Darkplane auto-approval", max_wait_minutes: 10 }, stage_requirements: { proof: "never" }, flag_policy: { always_flag: "src/billing/**", max_unflagged_lines: 300 }, manual_merge_paths: ["secrets/**"] };
+	const legacyMerge = { version: 1, autonomy: "ask", approval: { wait_for: "Darkplane auto-approval", max_wait_minutes: 10 }, stage_requirements: { proof: "never" }, flag_policy: { always_flag: "src/billing/**" }, manual_merge_paths: ["secrets/**"] };
 	const legacyPreflight = { accept: { "flag-provider": "no flag system", ci: "  " } };
 	let plan = await planSetup({ merge: legacyMerge, preflight: legacyPreflight });
 	const written = await parseYaml(plan.text);
@@ -618,14 +618,14 @@ async function selfTest() {
 	const mine = "# my comment\nversion: 1\nautonomy: ask   # keep\nchecks:\n  - name: mine\n    at: merge.before\n    run: \"true\"\n";
 	plan = await planSetup({ existing: mine, merge: { autonomy: "auto", approval: { wait_for: ["bot"] }, manual_merge_paths: ["x/**"] } });
 	t("setup on an existing file appends only missing blocks, keeping comments and the user's values", plan.action === "updated" && plan.text.startsWith(mine.trimEnd()) && /autonomy: ask {3}# keep/.test(plan.text) && (await parseYaml(plan.text)).human.length === 0 && (await parseYaml(plan.text)).checks.length === 1 && plan.kept[0] === "manual_merge_paths", plan.text);
-	plan = await planSetup({ existing: "version: 1\nstages:\n  merge:\n    flag_policy:\n      max_unflagged_lines: 9\n", merge: { approval: { wait_for: ["bot"] } } });
-	t("setup never writes into a block the user owns; it suggests the key", plan.text.includes("max_unflagged_lines: 9") && !plan.text.includes("bot") && plan.suggestions.some((s) => s.path === "stages.merge.approval"), JSON.stringify(plan.suggestions));
+	plan = await planSetup({ existing: "version: 1\nstages:\n  merge:\n    flag_policy:\n      require_flag: always\n", merge: { approval: { wait_for: ["bot"] } } });
+	t("setup never writes into a block the user owns; it suggests the key", plan.text.includes("require_flag: always") && !plan.text.includes("bot") && plan.suggestions.some((s) => s.path === "stages.merge.approval"), JSON.stringify(plan.suggestions));
 	plan = await planSetup({ existing: `${HEADER}${toYaml(fromLegacy())}\n` });
 	t("setup re-run on its own output is unchanged", plan.action === "unchanged" && plan.suggestions.length === 0, JSON.stringify(plan));
-	const odd = fromLegacy({ approval: { max_wait_minutes: 0, start_grace_minutes: 2.5 }, flag_policy: { max_unflagged_lines: 99.9, one_way_globs: [], always_flag: "src/billing/**" } });
+	const odd = fromLegacy({ approval: { max_wait_minutes: 0, start_grace_minutes: 2.5 }, flag_policy: { one_way_globs: [], always_flag: "src/billing/**" } });
 	t("legacy 0, fractions and an empty glob list migrate to a valid atelier.yml, on the stricter side",
 		validate(schema, odd).length === 0 && odd.stages.merge.approval.max_wait_minutes === 0 && odd.stages.merge.approval.start_grace_minutes === 3
-			&& odd.stages.merge.flag_policy.max_unflagged_lines === 99 && !("one_way_globs" in odd.stages.merge.flag_policy), JSON.stringify([odd, validate(schema, odd)]));
+			&& !("one_way_globs" in odd.stages.merge.flag_policy), JSON.stringify([odd, validate(schema, odd)]));
 	const noClasses = fromLegacy({ flag_policy: { classes: [] } });
 	t("a key named after an Object.prototype member is still an unknown key",
 		validate(schema, { version: 1, constructor: 5 }).some((e) => e.includes("unknown key constructor")), JSON.stringify(validate(schema, { version: 1, constructor: 5 })));

@@ -810,13 +810,12 @@ export const markGate = guarded(async ({ result, contractOnly, early = false, pr
 		// The class the no-flag marker let through, and how many hard triggers hit (a count: the trigger text names files).
 		"gate.no_flag_class": typeof result.no_flag_class === "string" ? result.no_flag_class : null,
 		"gate.flag_triggers": Array.isArray(result.flag_triggers) && result.flag_triggers.length ? result.flag_triggers.length : null,
-		// Which flag_policy rules fired, e.g. "route,size_lines" — deduped, in first-hit order — so a hold
+		// Which flag_policy rules fired, e.g. "route" — deduped, in first-hit order — so a hold
 		// reads as which check stopped it, not just how many triggers it tripped.
 		"gate.trigger_kinds": typeof result.trigger_kinds === "string" ? result.trigger_kinds : null,
-		// The matched-UI-diff line count flagTriggers() saw, split into production UI vs. Storybook/test
-		// lines: a Storybook-only PR over the size limit shows `gate.ui_lines` near 0, not folded into one
-		// combined total that reads the same as a production UI diff this large.
+		// Advisory counts for the production UI and its stories.
 		"gate.ui_lines": typeof result.ui_lines === "number" ? result.ui_lines : null,
+		"gate.new_ui_files": result.new_ui_files ?? null,
 		"gate.story_lines": typeof result.story_lines === "number" ? result.story_lines : null,
 		// Whether a recorded human-verified signal (rules/flag-policy.md § Human-verified) was still live at this head.
 		"gate.human_verified": result.human_verified ? (result.human_verified.valid ? "valid" : "stale") : null,
@@ -1184,9 +1183,9 @@ async function selfTest() {
 		await markGate({ result: { decision: "pass", user_visible: true, has_flag_contract: false, no_flag_class: "copy", flag_triggers: [] }, contractOnly: false });
 		const gateBag = readLedger(dir).filter((r) => r.t === "attr" && r.target === "stage" && r.attrs?.["gate.no_flag_class"]).at(-1)?.attrs;
 		t("markGate records the no-flag class, and no trigger count when none hit", gateBag?.["gate.no_flag_class"] === "copy" && gateBag?.["gate.flag_triggers"] === null, JSON.stringify(gateBag));
-		await markGate({ result: { decision: "refuse", user_visible: true, has_flag_contract: false, flag_triggers: ["180 changed UI lines, over the limit of 150"], trigger_kinds: "route,size_lines", ui_lines: 180, story_lines: 12 }, contractOnly: false });
+		await markGate({ result: { decision: "refuse", user_visible: true, has_flag_contract: false, flag_triggers: ["new route src/app/search/page.tsx"], trigger_kinds: "route", ui_lines: 180, story_lines: 12 }, contractOnly: false });
 		const kindsBag = readLedger(dir).filter((r) => r.t === "attr" && r.target === "stage" && r.attrs?.["gate.trigger_kinds"]).at(-1)?.attrs;
-		t("markGate records which rules fired, and the UI/story line split, separately from the trigger count", kindsBag?.["gate.trigger_kinds"] === "route,size_lines" && kindsBag?.["gate.ui_lines"] === 180 && kindsBag?.["gate.story_lines"] === 12 && kindsBag?.["gate.flag_triggers"] === 1, JSON.stringify(kindsBag));
+		t("markGate records which rules fired, and the UI/story line split, separately from the trigger count", kindsBag?.["gate.trigger_kinds"] === "route" && kindsBag?.["gate.ui_lines"] === 180 && kindsBag?.["gate.story_lines"] === 12 && kindsBag?.["gate.flag_triggers"] === 1, JSON.stringify(kindsBag));
 		await markGate({ result: { decision: "pass", user_visible: false, has_flag_contract: false }, contractOnly: false });
 		const noKindsBag = readLedger(dir).filter((r) => r.t === "attr" && r.target === "stage" && r.attrs?.["gate.decision"] === "pass" && r.attrs?.["gate.flag_triggers"] === null && !r.attrs?.["gate.trigger_kinds"]).at(-1)?.attrs;
 		t("a diff with nothing to split records no trigger kinds and no line counts", noKindsBag && noKindsBag["gate.trigger_kinds"] === null && noKindsBag["gate.ui_lines"] === null && noKindsBag["gate.story_lines"] === null, JSON.stringify(noKindsBag));
@@ -1228,7 +1227,7 @@ async function selfTest() {
 		// Hold kinds and the ask state: what a held run waits on is typed, and waiting for the user's go is not a hold.
 		const prUrl = "https://github.com/acme/web/pull/9";
 		const nh = received.length;
-		const heldOut = await markDecision({ stage: "merge", decision: "hold", kind: "policy", repeat: 2, reason: "a flag is required: 180 changed UI lines, over the limit of 150", pr: prUrl, cwd: dir, runDir: join(dir, "held-policy") }, env);
+		const heldOut = await markDecision({ stage: "merge", decision: "hold", kind: "policy", repeat: 2, reason: "a flag is required: new route src/app/search/page.tsx", pr: prUrl, cwd: dir, runDir: join(dir, "held-policy") }, env);
 		const heldRun = buildRun(readLedger(join(dir, "held-policy")));
 		t("a hold's kind and repeat reach the run, its stage, and the summary", heldRun.outcome === "held" && heldRun.holdKind === "policy" && heldRun.holdRepeat === 2 && heldRun.stages.at(-1).holdKind === "policy"
 			&& heldOut.hold_kind === "policy" && heldOut.hold_repeat === 2 && heldOut.stages.at(-1).hold_kind === "policy", JSON.stringify(heldOut));

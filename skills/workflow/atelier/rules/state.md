@@ -47,7 +47,7 @@ A reason that starts with a script's own line, or with one of the fixed prefixes
 | `waiting-approval` | an approval check that is still running | `APPROVAL_WAIT: pending` | no |
 | `waiting-pipeline` | a pipeline, a fix or revert PR, or a rollout that is still running | `PIPELINE: pending`, `PIPELINE: cancelled`, `DEPLOY_STATUS: waiting`, `verifying`, `VERIFY: hold — verifying`, `fix PR <url>`, `revert PR <url>` | no |
 | `waiting-check` | a repo check from `.agents/aw/atelier.yml` that printed `CHECK: hold` ([`repo-checks.md`](./repo-checks.md)) | `CHECKS: hold` | no |
-| `policy` | a repo policy the run cannot meet by itself (a merge freeze, a change window); the gate's own size limit is a Merge `refuse`, never this | none: pass `--kind policy` | yes |
+| `policy` | a repo policy the run cannot meet by itself (a merge freeze, a change window) | none: pass `--kind policy` | yes |
 | `needs-review` | a person's review | `APPROVAL_WAIT: manual`, `THREADS: open`, `review:` | yes |
 | `needs-decision` | a person's decision | `skipped:`, `COMPANIONS: hold — skipped:`, `intake:`, `VERIFY: hold`, `verifying — … IN PROGRESS (hold)` (a rollout parked at a `hold_after` step), any other `MERGE_GATE: refuse` (a revert PR's gate), `PIPELINE: none`, `no pipeline run for`, `revert needs a human`, `APPROVAL_WAIT: moved`, `CHECKS: human` | yes |
 | `blocked-env` | an environment the run cannot fix (no CI run, no sign-in, an expired secret) | `CI not run`, `CI_WAIT: not-run`, `CI: not-run`, `MERGE_GATE: refuse — CI not run`, `proof: sign-in` | yes |
@@ -85,7 +85,7 @@ The user's `--accept-skip` or `--merge` on an escalated run is that word too: pa
    The card is the pipeline alone on a transparent background: one node per stage with its icon, a status badge, the stage name, and a status word, so the state never rests on colour alone.
    Nothing run-specific goes in the card: one PNG serves every PR in that state, so the head and the time stay text.
 3. The action, only when a person must act: one GitHub alert, `[!CAUTION]` after `failed` or `refuse`, `[!WARNING]` after `hold`, `[!NOTE]` after Merge `ask`.
-   A `hold` names its kind and what to do about it; a stop at Verify or Merge adds `Passed at <sha>:` with whichever of CI, review threads, and proof passed on that head, and a `policy` hold, or a Merge `refuse` whose only open trigger is a size limit, with none of the three open, says only a policy threshold is open.
+   A `hold` names its kind and what to do about it; a stop at Verify or Merge adds `Passed at <sha>:` with whichever of CI, review threads, and proof passed on that head, and a `policy` hold with none of the three open, says only a policy threshold is open.
    An escalated hold says how often it was held and shows the command with `--retry`; Merge `ask` says the gate passed and shows the command with `--merge`.
    A run that is moving on or done shows no alert, since the title and card already say so; its `**Next:**` or `**Done:**` line opens Run details.
    A stop leads with a bold `<Stage> <outcome>: <reason>.`, or `<Stage> <outcome>: fix N things, then re-run.` and one numbered line per problem when the reason holds several, then the re-run command on its own fenced line with the PR's URL.
