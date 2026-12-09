@@ -345,3 +345,5 @@ The Phase 2 output for each PR:
 ```
 
 Pass this whole structure to Phase 3 for classification.
+
+For the external Ready route, include the calling worker’s supplied body findings as individual candidates with their review URL. Match duplicate inline comments by location and issue before validation. A body-only finding has no thread to resolve. Carry its disposition and fixing commit into the report.

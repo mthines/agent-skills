@@ -66,3 +66,19 @@ Each `CHECK_RESULT:` line and `CHECK_REPORT:` path goes into the stage's record 
 | `verify` | `APPROVAL_WAIT: manual` (exit 1) → Merge `hold` | a person's `state.mjs --human-verified --by "<name>" --head <sha>`, live on the head |
 
 To see which checks and rules apply to a PR before a stage runs them: `node "$C" --eval --at <hook> --pr <pr-url>` prints one `CHECK_RUN:` and one `HUMAN:` line each.
+
+## External review sources
+
+A repo can require multiple GitHub reviewers to finish on the same head. Each entry names a REST login and optionally a literal marker from that reviewer's completed review body.
+
+```yaml
+stages:
+  ready:
+    build_review: defer
+    review_sources:
+      - login: "code-review[bot]"
+        contains: "Review complete"
+      - login: "accessibility-review[bot]"
+```
+
+With this configuration, Build opens a draft and Ready runs the external review loop after undrafting. Omit `build_review` to keep the draft-stage local review too. Omit both settings for the ordinary built-in review workflow. A pending reviewer holds Ready until its review arrives. The separate `stages.merge.approval` policy still controls merge approval.

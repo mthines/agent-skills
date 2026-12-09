@@ -187,11 +187,12 @@ export function parseDegraded(text) {
 // The Build decision for companions: `hold` with `skipped: <names>` when a required one did not run
 // and the user did not accept that skip (`--accept-skip <name>[,<name>]`); `proceed` otherwise.
 // No `Degraded:` line at all is a hold too: a hand-back that hides what ran proves nothing ran.
-export function companionDecision(text, { accept = [] } = {}) {
+export function companionDecision(text, { accept = [], deferredReview = false } = {}) {
 	const d = parseDegraded(text);
 	const required = requiredCompanions({ tier: d.tier ?? "Full" });
 	if (!d.found) return { decision: "hold", reason: "skipped: unknown — no Degraded: line in aw's hand-back", missing: required, accepted: [] };
-	const missing = d.skipped.filter((n) => required.includes(n));
+	const deferred = deferredReview && d.items.includes("review-loop deferred to external Ready review");
+	const missing = d.skipped.filter((n) => required.includes(n) && !(deferred && n === "review-loop"));
 	const accepted = missing.filter((n) => accept.includes(n));
 	const open = missing.filter((n) => !accept.includes(n));
 	if (open.length) return { decision: "hold", reason: `skipped: ${open.join(", ")}`, missing: open, accepted };

@@ -73,6 +73,9 @@ export function validate(schema, doc) {
 		}
 		if (t === "object") {
 			const keys = Object.keys(v);
+			for (const [key, required] of Object.entries(s.dependentRequired ?? {})) {
+				if (Object.hasOwn(v, key)) for (const other of required) if (!Object.hasOwn(v, other)) err(`${key} requires ${other}`);
+			}
 			if (s.minProperties !== undefined && keys.length < s.minProperties) err(`needs at least ${s.minProperties} key(s)`);
 			for (const r of s.required ?? []) if (!Object.hasOwn(v, r)) err(`is missing required key ${r}`);
 			for (const k of keys) {

@@ -1,0 +1,28 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { loadSchema, validate } from "./config.mjs";
+import { companionDecision } from "./lib.mjs";
+import { matchReviews } from "./ready-reviews.mjs";
+
+const sources = [{ login: "one[bot]", contains: "**Findings (" }, { login: "two" }];
+const review = (id, login, extra = {}) => ({ id, user: { login }, commit_id: "head", state: "COMMENTED", body: "**Findings (0)**", ...extra });
+
+test("every source must submit a matching review for this head", () => {
+	const reviews = [review(1, "one"), review(2, "one[bot]", { body: "started" }), review(3, "one[bot]", { commit_id: "old" }),
+		review(4, "one[bot]", { state: "DISMISSED" }), review(5, "TWO", { state: "CHANGES_REQUESTED" })];
+	assert.deepEqual(matchReviews(sources, reviews, "head"), { head: "head", pending: ["one[bot]"], ids: "5" });
+	reviews.push(review(10, "ONE[bot]"), review(7, "two", { state: "APPROVED" }));
+	assert.deepEqual(matchReviews(sources, reviews, "head"), { head: "head", pending: [], ids: "5,7,10" });
+	assert.deepEqual(matchReviews(sources, reviews, "next").pending, ["one[bot]", "two"]);
+});
+
+test("draft review can only be deferred to configured reviewers", () => {
+	const errors = ready => validate(loadSchema(), { version: 1, stages: { ready } });
+	assert.deepEqual(errors({ build_review: "defer", review_sources: sources }), []);
+	assert.ok(errors({ build_review: "defer" }).length);
+	assert.ok(errors({ review_sources: [] }).length);
+	const receipt = "AW RUN COMPLETE — Lite\nDegraded: review-loop deferred to external Ready review";
+	assert.equal(companionDecision(receipt).decision, "hold");
+	assert.equal(companionDecision(receipt, { deferredReview: true }).decision, "proceed");
+	assert.equal(companionDecision(receipt + "; aw-verify skipped", { deferredReview: true }).decision, "hold");
+});

@@ -132,6 +132,8 @@ Step 0 refuses `--ui` + `--no-feedback`, `--ui` + `--no-preview-run`, and `--mer
 
 ## Procedure
 
+With `--external-ready` on a PR, enter [the external Ready route](./rules/external-ready.md) in place of the ordinary PR reviewer dispatch and its already-reviewed shortcut. Route here before any reviewer dispatch precondition. Return its stop reason to Ready.
+
 ### Step 0: Resolve the PR and preconditions
 
 ```bash
