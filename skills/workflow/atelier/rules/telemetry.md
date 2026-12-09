@@ -71,12 +71,24 @@ Export is opt-in; the summary (`telemetry-summary.json` next to the ledger) is w
 | `ATELIER_OTLP_ENDPOINT` (+ `ATELIER_OTLP_HEADERS`) | that endpoint |
 | `PR_REVIEWER_OTLP_ENDPOINT` (+ `_HEADERS`), unless `PR_REVIEWER_TELEMETRY=off` | the same backend pr-reviewer exports to |
 | `ATELIER_TELEMETRY=on` and `OTEL_EXPORTER_OTLP_ENDPOINT` | the host's OTLP endpoint |
+| Amp session with a configured, enabled Dash0 plugin | the plugin's endpoint, token, and dataset |
 | none of these | nothing |
 
 Each `PR_REVIEWER_*`, `ATELIER_*` and `OTEL_EXPORTER_OTLP_*` value above can also come from the repo's gitignored `.agents/aw/.env` (read from `git rev-parse --show-toplevel`, so each worktree has its own copy).
 A variable set in the process env wins over the file, even when it is empty; an endpoint and its headers are never split across the two (setting either in the env ignores the file's pair), and `ATELIER_TELEMETRY=off` still wins over both.
 `AW_ENV_FILE=off` disables the file, and `AW_ENV_FILE=<path>` reads that file instead; the self-tests set `off`.
-The resolver is pr-reviewer's `export-env.mjs`, found at `ATELIER_EXPORT_ENV_MJS` or like `otlp.mjs`; without it atelier reads the process env only.
+The file resolver is pr-reviewer's `export-env.mjs`, found at `ATELIER_EXPORT_ENV_MJS` or like `otlp.mjs`; without it explicit export settings come from process env only.
+
+In Amp, when no explicit exporter above applies, reuse `.amp/dash0-agent-plugin.local.md` at the Git worktree top-level (the supplied working directory outside a repository), or `~/.amp/dash0-agent-plugin.local.md` when no project file can be read.
+The project file replaces the user file; never borrow missing credentials from the user file.
+Honor `enabled: false`; read `AMP_PLUGIN_OPTION_*` before the file's keys, then ordinary `DASH0_*` options.
+For authentication, use the configured macOS keychain token, then `AMP_PLUGIN_OPTION_AUTH_TOKEN`, then the file's `auth_token`; never use `DASH0_AUTH_TOKEN`.
+Onboarding reports the plugin source, including a disabled plugin, without printing credentials or creating another credential file.
+
+```text
+✗ Change only the endpoint from development to production, keeping a development token.
+✓ Configure the Amp plugin's production endpoint and production token together; leave explicit Atelier/reviewer overrides unset to reuse it.
+```
 
 ```text
 ✗ OTEL_EXPORTER_OTLP_ENDPOINT set by the host → atelier exports there     # a host's own OTEL_* is never picked up silently
@@ -103,10 +115,10 @@ A repo with an `origin` remote is never marked smoke by the scripts: a real run 
 
 ## First run
 
-A repo with no `.agents/aw/.env` and no process env set exports nothing — silently, which buries telemetry behind a setup step nobody is told about.
+A repo with no `.agents/aw/.env`, no process env set, and no configured Amp plugin exports nothing.
 rules/step0.md item 8 runs [`scripts/telemetry-env.mjs`](../scripts/telemetry-env.mjs) once per repo to fix that, before preflight starts the run's trace.
 
-The process env already deciding export (same precedence as [Export](#export)) is exactly as done as the file existing: a fresh clone whose orb or CI already sets `PR_REVIEWER_OTLP_ENDPOINT`, say, has nothing missing, so `--check` reports it instead of asking.
+The process env or Amp plugin already deciding export (same precedence as [Export](#export)) is exactly as done as the file existing: `--check` reports the source instead of asking.
 
 ```text
 ✗ --check only looks for .agents/aw/.env → missing on every fresh clone → Step 0 prompts anyway
