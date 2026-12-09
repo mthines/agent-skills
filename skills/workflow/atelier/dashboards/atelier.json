@@ -893,7 +893,7 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "time() - (last_over_time({otel_metric_name=\"atelier.friction.started_at\",service_name=\"atelier\",atelier_smoke=\"\"}[$__range]) unless on (atelier_friction_episode) last_over_time({otel_metric_name=\"atelier.friction.recovery\",service_name=\"atelier\",atelier_smoke=\"\"}[$__range]))",
+                    "query": "time() - (last_over_time({otel_metric_name=\"atelier.friction.started_at\",service_name=\"atelier\",atelier_smoke=\"\"}[$__range] @ end()) unless on (atelier_friction_episode) last_over_time({otel_metric_name=\"atelier.friction.recovery\",service_name=\"atelier\",atelier_smoke=\"\"}[$__range] @ end()))",
                     "seriesNameFormat": "{{atelier_work_ref}} · {{atelier_friction_cause}}"
                   }
                 }

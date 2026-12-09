@@ -803,10 +803,10 @@ export const markFriction = guarded(async ({ pr, runDir, ...observation }, env =
 	const url = prFacts(pr, run.facts.repo).pr_url;
 	if (!url) return;
 	const { action, open, closed, event, outcome } = observe(dir, url, { ...observation, run: run.runId });
-	if (!action) return;
+	if (!action && !open) return;
 	const episode = open || closed;
 	const attrs = { "friction.action": action, "friction.cause": episode?.cause, "friction.impediment": episode?.impediment, "friction.outcome": outcome, "friction.mismatch": event.code };
-	appendRecord(dir, { t: "friction", attrs });
+	if (action) appendRecord(dir, { t: "friction", attrs });
 	const { endpoint, headers } = exportTarget(env);
 	if (!endpoint) return;
 	const otlp = await loadOtlp(env);
@@ -814,7 +814,7 @@ export const markFriction = guarded(async ({ pr, runDir, ...observation }, env =
 	const ex = new otlp.OtlpExporter({ endpoint, headers, scopeName: SCOPE_NAME, resource: resource({}, action === "mismatch" ? traceId : episode.id) });
 	const labels = { "atelier.work.ref": url, "atelier.friction.episode": episode?.id, "atelier.friction.cause": episode?.cause, ...(run.facts.smoke ? { "atelier.smoke": true } : {}) };
 	const ns = BigInt(event.time) * 1000000n;
-	ex.spans.push({ traceId, spanId: spanId(run.runId, event.id), parentSpanId: spanId(run.runId, "root"), name: "atelier.build.friction", kind: 1,
+	if (action) ex.spans.push({ traceId, spanId: spanId(run.runId, event.id), parentSpanId: spanId(run.runId, "root"), name: "atelier.build.friction", kind: 1,
 		startTimeUnixNano: String(ns), endTimeUnixNano: String(ns + 1n), attributes: otlp.attrs({ ...identity(run), ...labels, ...prefixed(attrs), "atelier.pr.url": url }) });
 	if (action === "mismatch") {
 		const count = readLedger(dir).filter((r) => r.t === "friction" && r.attrs["friction.mismatch"] === event.code).length;
@@ -1218,6 +1218,9 @@ async function selfTest() {
 		t("a Build proceed exports the run at once: active at ready, work.ref = the PR, value = epoch seconds", live && liveAttr("atelier.run.state") === "active"
 			&& liveAttr("atelier.work.ref") === pr && liveAttr("atelier.stage.name") === "ready" && live.asDouble > 1.7e9 && live.asDouble < 4e9, JSON.stringify(live));
 		await markFriction({ pr, runDir: dir, kind: "blocked", cause: "missing_contract" }, env);
+		await markFriction({ pr, runDir: dir, kind: "blocked", cause: "proof" }, env);
+		const starts = received.flatMap(r => r.body?.resourceMetrics?.[0]?.scopeMetrics?.[0]?.metrics ?? []).filter(m => m.name === "atelier.friction.started_at");
+		t("rechecking a blocker refreshes its original start timestamp", starts.length === 2 && starts[0].gauge.dataPoints[0].asDouble === starts[1].gauge.dataPoints[0].asDouble);
 		await markFriction({ pr, runDir: dir, kind: "handoff", impediment: "budget_exhausted" }, env);
 		await markFriction({ pr, runDir: dir, kind: "mismatch", code: "wrong_category" }, env);
 		await markFriction({ pr, runDir: dir, kind: "passed" }, env);
