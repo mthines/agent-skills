@@ -171,7 +171,7 @@
       "maximum": 1440
     },
     "flagPolicy": {
-      "description": "Which changes need a feature flag or a person before they can merge. The merge gate reads every diff, user-visible or not, and decides a door: two-way (a plain revert undoes it, ships with no flag), flag-contained (risky behaviour behind a default-off flag, shipped autonomously), outward (an external effect such as an email; merges flag-off, a person flips the flag), or irreversible (a person's recorded --human-verified approval is needed, whatever flag it carries). Every key is optional; a missing key uses the gate's built-in default.",
+      "description": "Which changes need a feature flag or a person before they can merge. The merge gate reads every diff, user-visible or not, and decides a door: two-way (a plain revert undoes it, ships with no flag), flag-contained (risky behaviour behind a default-off flag, shipped autonomously), outward (an external effect such as an email; requires proven containment or explicit revision approval, a person authorizes activation), or irreversible (a collaborator must verify and approve this exact revision on GitHub, whatever flag it carries). Every key is optional; a missing key uses the gate's built-in default.",
       "type": "object",
       "additionalProperties": false,
       "properties": {

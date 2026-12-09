@@ -52,7 +52,7 @@ node "$T" wait review -- node "$W" --pr <pr-url> --head "$GATED" --gate-file gat
 
 | Exit | Last line | Do |
 | --- | --- | --- |
-| 0 | `APPROVAL_WAIT: approved` | the review decision is `APPROVED`, or no review is required: run `Skill("prepare", "<pr-url> --merge --single")` right away |
+| 0 | `APPROVAL_WAIT: approved` | the review decision is `APPROVED`, or no review is required: run `Skill("prepare", "<pr-url> --merge --single")` right away, passing the gated SHA as the required merge head |
 | 5 | `APPROVAL_WAIT: ask` | approved, and `autonomy: ask`, `--stop-before merge`, or a `need: approve` human rule wants a person's go: Merge `ask`, reason = that line, `Needs you: /atelier <pr-url> --merge`; never merge ([The go before a merge](#the-go-before-a-merge)) |
 | 0 | `APPROVAL_WAIT: merged` | already merged: carry on with [After the merge](./stage-3-deliver.md#after-the-merge) |
 | 1 | `APPROVAL_WAIT: manual` | a named check finished without approving or did not appear, its review never landed, changes were requested, a review is required and none is configured, or a `need: review` / `need: verify` human rule is still open: Merge `hold`, reason = that line, `Needs you: review and approve <pr-url>` (for `verify`: `test it and record state.mjs --human-verified --by "<name>" --head <sha>`); never use `--admin` or `--force` |

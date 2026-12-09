@@ -122,7 +122,7 @@
       ]
     },
     "flagPolicy": {
-      "description": "Which changes need a feature flag or a person before they can merge. Read by merge-gate.mjs (flagPolicyFrom). The merge gate reads every diff and decides a door: two-way (a plain revert undoes it, ships with no flag), flag-contained (risky behaviour behind a default-off flag), outward (an external effect such as an email; merges flag-off, a person flips the flag), or irreversible (a person's recorded --human-verified approval is needed). Every key is optional; a missing key uses the gate's built-in default. A glob list you set replaces the default list; it does not add to it. A value the gate cannot read stops the gate with exit 2, so it never merges on a misread policy. In atelier.yml: stages.merge.flag_policy, with the same keys.",
+      "description": "Which changes need a feature flag or a person before they can merge. Read by merge-gate.mjs (flagPolicyFrom). The merge gate reads every diff and decides a door: two-way (a plain revert undoes it, ships with no flag), flag-contained (risky behaviour behind a default-off flag), outward (an external effect such as an email; requires proven containment or explicit revision approval, a person authorizes activation), or irreversible (a collaborator must verify and approve this exact revision on GitHub). Every key is optional; a missing key uses the gate's built-in default. A glob list you set replaces the default list; it does not add to it. A value the gate cannot read stops the gate with exit 2, so it never merges on a misread policy. In atelier.yml: stages.merge.flag_policy, with the same keys.",
       "type": "object",
       "additionalProperties": false,
       "properties": {

@@ -19,11 +19,17 @@ A **one-way door** is one of three tiers. The gate decides it from the file list
 | Tier | What it is | Ships how |
 | --- | --- | --- |
 | **flag-contained** | The risky behavior sits entirely behind a default-off flag (an additive migration — a new column, table, or index — counts here too). | Autonomously: merge flag-off, deploy, verify, flip the flag, verify again, auto-revert on a failed verify. |
-| **outward** | An email, webhook, or other externally persisted effect; the merge is as safe as a two-way door, only the flip can't be undone. | Merges flag-off freely (a mechanical path match needs no marker); the flip needs a human (`/deployment-verify`). |
-| **irreversible** | A destructive migration or data rewrite, data deletion, a breaking public API/schema change, an auth/billing/permissions change, or a removed/reshaped route. | Needs a human's recorded [`--human-verified`](#human-verified) approval before the merge, whatever flag it also carries — a flag alone is never enough. |
+| **outward** | Email, webhooks, or externally persisted effects. | Merge with proven flag-off containment or explicit approval of this revision. A person authorizes activation. |
+| **irreversible** | Destructive migrations, deletion, or breaking public contracts. | A person verifies and approves this revision before Atelier can merge. |
 
 Mechanical signals only ever raise the tier; when more than one fires, the strictest wins.
 A changed auth/billing/permissions *code path* behind a declared flag reads as flag-contained instead; a migration/data file on the same path, or any match with no declared flag, still reads as irreversible (`scripts/merge-gate.mjs`'s own comments, [`../references/design.md`](../references/design.md)).
+
+## Containment and approval
+
+For an autonomous flagged merge, the repository supplies a GitHub Actions job named `atelier/flag-off/<flag.key>`. Its test must check the intended production configuration (including overrides), exercise the changed entry points with that default, and fail if the new behavior runs. For an outward effect, assert that the receiving test double recorded zero sends or writes. The full merge gate requires a unique successful run for that flag at the current PR head. Early and contract-only checks only assess readiness for verification.
+
+For an uncontained outward effect or an irreversible change, an owner, member, or collaborator verifies the exact revision and submits an **Approve** review with `atelier:verified-and-approved` on its own line. The gate reads the reviewer's latest opinion and reviewed commit from GitHub. A new commit requires fresh approval. Hosted deploy verification, CI, and other merge requirements still apply. Approving an uncontained effect authorizes what will happen on deploy. A separate flag flip for an outward effect requires a person's decision.
 
 ## Rollout scope
 
@@ -44,10 +50,10 @@ A layout-only refactor can span hundreds of lines and several components and sti
 
 Both need a reason; a marker with none refuses, naming that as the problem.
 An unrecognized `:tier` is invalid and reads as the strictest tier (`irreversible`), naming the bad suffix.
-An author-declared `atelier:one-way` hit, at any tier, always blocks the free flag-off pass a *mechanical* `outward` match alone would get — the marker exists because nothing mechanical caught it, so it still needs a flag or a human.
+Declared and mechanically detected effects follow the same tier rules.
 A removed/reshaped route is always `irreversible`; check `flag_policy.public_url_params` (`.agents/aw/atelier.yml` `stages.merge`, legacy `.agents/aw/merge.yml`) before calling a diff that drops a query or URL-state param two-way — a listed one is public API, an unlisted one is read as internal.
 
-## What a no-flag or free-outward change still needs
+## What a no-flag change still needs
 
 | Repo | Needs | Gate decision |
 | --- | --- | --- |
@@ -71,7 +77,7 @@ stages:
       migration_globs: [...]        # graded by content (classifyMigration() in merge-gate.mjs)
       one_way_globs: [...]          # schema/API-contract paths, always irreversible
       billing_auth_globs: [...]     # irreversible, unless a declared flag gates a code path (not a migration/data file)
-      outward_globs: [...]          # ships flag-off for free, flip needs a human
+      outward_globs: [...]          # containment or explicit approval; human activation
       redirect_globs: [...]
       api_route_globs: [...]
       public_url_params: [...]      # human/Intake-only check — nothing mechanical reads it
@@ -91,14 +97,14 @@ node "$S" --human-verified --by "<name>" --head <sha> [--note "<what you checked
 node "$S" --upsert --pr <pr-url> --body-file next.md
 ```
 
-clears every trigger and `require_flag: always`, whatever the tier — the only path an `irreversible` trigger can clear without a flag.
+records direct testing for an ordinary reversible change. Flag-contained, outward and irreversible changes follow the containment and approval rules above.
 A hosted repo still needs the before/after `deployment-verify:v1` contract: a human's review is not Deliver's deploy watch.
 Never inferred — a bot's approval, an `LGTM`, or a quiet thread changes nothing.
 It goes **stale** when the head moves and the diff since then touches a UI file (`is-ui-diff.mjs`); the refusal then names the sha and why. Clear a signal that no longer applies with `--human-verified --clear`.
 
 ## Explain the door decision
 
-`gate()`'s JSON carries a `door` field — `{ tier: "two-way" | "one-way-flag-contained" | "one-way-outward" | "one-way-irreversible" | "n/a", why: "<the gate's own reason>" }` — read off the contract half's own verdict, so it names the actual deciding rule, not a guess.
+`gate()`'s JSON carries a `door` field — `{ tier: "two-way" | "one-way-flag-contained" | "one-way-outward" | "one-way-irreversible" | "n/a", merge, activation, why: "<the gate's own reason>" }` — read off the contract half's own verdict, so it names the actual deciding rule, not a guess.
 Quote it (never re-derive your own) in the PR description and the atelier state comment, so a reader sees why a change shipped the way it did ([`intake.md`](./intake.md) writes it for an existing PR).
 
 ## Never
