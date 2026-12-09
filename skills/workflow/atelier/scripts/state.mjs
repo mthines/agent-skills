@@ -85,7 +85,7 @@ import { companionDecision, isMain, makeTester, parseArgs, parseDegraded, requir
 import { isNoCiEvidence, proofCheck, proofRequired, repoSurface, userVisible } from "./merge-gate.mjs";
 import { repoHasCi, repoMatchesPr } from "./preflight.mjs";
 import { journalPath, markBuilt, provenance as journalProvenance, readJournal } from "./journal.mjs";
-import { markCheckpoint, markCompanions, markDecision, markEscalated, markNext, parseMemory, resolveRunDir } from "./telemetry.mjs";
+import { markCheckpoint, markCompanions, markDecision, markEscalated, markFriction, markNext, parseMemory, resolveRunDir } from "./telemetry.mjs";
 
 export const MARKER = "<!-- atelier:v1 -->";
 const STATE_RE = /<!-- atelier:v1:state (\{.*?\}) -->/s;
@@ -294,17 +294,17 @@ export function record(state, { stage, decision, head, reason = "", pr = null, c
 	if (!ENDINGS[stage].includes(outcomeOf(decision))) throw new Error(`${stage} cannot be ${decision} (want ${DECISIONS.filter((d) => ENDINGS[stage].includes(outcomeOf(d))).join("|")})`);
 	if (stage === "deliver" && state?.stages?.merge?.decision !== "proceed") throw new Error("deliver needs a merge recorded proceed first");
 	if (stage === "build" && !backfill) {
-		if (AW_BUDGET_BLOCK.test(reason) && decision !== "hold") throw new Error("A blocked AW attempt budget needs Build hold. Record the budget line so the user can grant an allowance.");
+		if (AW_BUDGET_BLOCK.test(reason) && decision !== "hold") throw Object.assign(new Error("A blocked AW attempt budget needs Build hold. Record the budget line so the user can grant an allowance."), { frictionCode: "budget_requires_hold" });
 		if (earlyGate || (decision === "failed" && /^proof:/.test(reason)) || (decision === "refuse" && /^MERGE_GATE:/.test(reason))) {
 			if (!earlyGate || earlyGate.early_gate?.pr !== pr || !head || !sameSha(earlyGate.early_gate?.head, head)) {
-				throw new Error("Record a Build gate stop from the final merge-gate.mjs --pr <pr-url> --early output for this PR and exact head using --gate-file. Resume Build on a pass.");
+				throw Object.assign(new Error("Record a Build gate stop from the final merge-gate.mjs --pr <pr-url> --early output for this PR and exact head using --gate-file. Resume Build on a pass."), { frictionCode: "evidence_mismatch" });
 			}
-			if (earlyGate.decision !== "refuse") throw new Error("The early gate passed. Continue the Build checklist.");
+			if (earlyGate.decision !== "refuse") throw Object.assign(new Error("The early gate passed. Continue the Build checklist."), { frictionCode: "gate_passed" });
 			if (decision === "failed" && earlyGate.refused_by === "proof" && Array.isArray(earlyGate.proof) && typeof earlyGate.proof[0] === "string" && earlyGate.proof[0].trim()) {
 				reason = `proof: ${earlyGate.proof[0]}`;
 			} else if (decision === "refuse" && earlyGate.refused_by === "contract" && earlyGate.reason) {
 				reason = `MERGE_GATE: refuse — ${earlyGate.reason}`;
-			} else throw new Error("Follow the current early gate's refused_by result: repair proof or contract through AW before recording a repeated refusal.");
+			} else throw Object.assign(new Error("Follow the current early gate's refused_by result: repair proof or contract through AW before recording a repeated refusal."), { frictionCode: "wrong_category" });
 		}
 	}
 	// Closes the "existing PR" loophole (adherence fix plan § 3, cause 3): skipping Build with reason
@@ -1140,6 +1140,7 @@ async function main() {
 			process.stdout.write(`${render(s)}\n`);
 		} else throw new Error("pass one of --init, --next, --record, --companions, --checkpoint, --resume-step, --human-verified, --parse, --build-tier, --fetch, --upsert, --self-test");
 	} catch (e) {
+		if (a.record && e.frictionCode) await markFriction({ pr: a.pr, kind: "mismatch", code: e.frictionCode });
 		console.error(`state: ${e.message}`);
 		process.exit(2);
 	}
