@@ -67,6 +67,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
+import { reconcileManualChecks } from "./manual-checks.mjs";
 
 export const MARKER = "<!-- verify:report -->";
 export const SECTIONS = ["intent", "aggregate", "ui", "telemetry"];
@@ -468,12 +469,16 @@ export function checksReport(planMd, runs, { head = null, updated = "{{UPDATED}}
     ...byHand.filter((id) => !skipped.includes(id)).map((id) => `**${id} was recorded by hand, not run by the script** (not graded) → needs you: re-run it with \`--run\`, or accept the typed result`),
   ].filter(Boolean);
   // The alert is the report's only coloured block, so it appears only when a person is needed.
+  const failedChecks = failed.length || edgeFailed.length;
+  const missingEvidence = missing.length || edgePending.length || blind.length;
   const alert = bullets.length ? [
-    `> [!${green ? "NOTE" : verdict.startsWith("⚠️") ? "WARNING" : "CAUTION"}]`,
-    `> **${green ? "Needs you" : "Why not ✅"}**`,
+    `> [!${failedChecks ? "CAUTION" : missingEvidence ? "WARNING" : "NOTE"}]`,
+    `> **${failedChecks ? "Checks need a fix" : missingEvidence ? "Verification still needed" : "Needs your verification"}**`,
     ">",
-    ...bullets.slice(0, 5).map((b) => `> - ${b}`),
+    ...bullets.slice(0, 5).map((b) => `> - [ ] ${b}`),
     ...(bullets.length > 5 ? [`> - +${bullets.length - 5} more in Details`] : []),
+    ">",
+    "> Checkboxes record manual follow-up only; the verdict and merge checks still require evidence.",
   ] : null;
   // One row per promise (a requirement and the criteria covering it): the worst status wins, and trouble sorts first.
   const RANK = ["❌", "⬜", "⏭️", "⚠️", "✅"];
@@ -645,7 +650,7 @@ export function historyEntry(section, region, date) {
   return [sha ? `\`${sha}\`` : null, section, headline, `replaced ${date}`].filter(Boolean).join(" · ");
 }
 
-export function splice(existing, section, content, { replaceAll = false, now = new Date(), head = null, where = "comment", merged = false, marks = null } = {}) {
+export function splice(existing, section, content, { replaceAll = false, now = new Date(), head = null, where = "comment", merged = false, marks = null, cwd = process.cwd() } = {}) {
   if (!SECTIONS.includes(section)) throw new Error(`unknown section "${section}" (expected ${SECTIONS.join(", ")})`);
   if (marks) {
     const current = section === "intent" ? parseRegions(existing).get("intent") : null;
@@ -674,6 +679,7 @@ export function splice(existing, section, content, { replaceAll = false, now = n
   // The aggregate is stored the way it is read back: its metadata line last.
   if (section === "aggregate") { const [rest, meta] = liftMeta(fresh); if (meta) fresh = `${rest}\n\n${meta}`; }
   const old = parseRegions(existing);
+  if (section !== "intent") fresh = reconcileManualChecks(old.get(section) || "", fresh, { head, cwd });
   // A republished intent region (aw-verify's Step 6 writes the template's ⬜ lines every run) keeps the 🚀
   // deployment-verify put on a criterion: production confirmation outlives a re-publish of the text.
   if (section === "intent" && !marks && old.has("intent")) {

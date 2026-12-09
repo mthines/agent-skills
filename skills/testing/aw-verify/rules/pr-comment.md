@@ -183,7 +183,7 @@ https://github.com/user-attachments/assets/…
 | --- | --- | --- | --- |
 | 1 | Headline | `## <emoji> <Verdict> — <what the change does, in the user's words>`, at most 70 characters; verdict words from [`report.md § Verdict`](./report.md#verdict). A standalone `ui` or `telemetry` region uses `###` | An agent name, a SHA, or an environment |
 | 2 | Summary | One sentence on what works for the user; under a clean ✅, `**Nothing needs your attention.**` on the same line (§ Attention line) | The run's reasoning about its environment; an open item, a reason, or a next step |
-| 2b | Attention alert | Under every headline but a clean ✅: one GitHub alert holding `**Why not ✅**` (or `**Needs you**` under ✅) and one bullet per item (§ Attention line) | Prose, a bullet longer than one sentence, or a second alert |
+| 2b | Attention alert | One GitHub alert with the severity and title from § Attention line and one manual checkbox per item; omit under a clean ✅ | A task longer than one sentence, or a second alert |
 | 3 | Worth a look | `#### Worth a look in the preview` and a `- [ ] **AC-n:** …` checklist for each criterion covered only by tests (`⏭️`); omitted when there is none | A table, or a criterion that already passed in the browser |
 | 4 | Proof by promise | A run with media: the whole-flow recording, then one heading per promise with its screenshots under it (§ Media strip). A run without media: the promise table (§ Promise table) | Both in one report; a screenshot whose promise the reader has to work out |
 | 5 | Skipped line | `⏭️ *Not checked <where>: <what>; <what covers it instead>.*`; omitted when nothing was skipped | A skipped item as its own row |
@@ -215,19 +215,22 @@ A report with no screenshot or recording shows one row per promise, so a reviewe
 A reviewer who sees anything but ✅ finds the reasons in the same place, in the same shape, every run: one GitHub alert directly under the summary sentence, one bullet per reason.
 It is the report's only coloured block, so a clean ✅ has none.
 
-| Headline | Renders |
+| Open item | Renders |
 | --- | --- |
 | ✅, no bullets | `**Nothing needs your attention.**` on the summary's line; no alert |
-| ✅ with bullets | `> [!NOTE]`, then `> **Needs you**` |
-| ⚠️, ⏭️ | `> [!WARNING]`, then `> **Why not ✅**`, always with at least one bullet |
-| ❌, ⛔ | `> [!CAUTION]`, then `> **Why not ✅**`, always with at least one bullet |
+| A failed check, an in-scope defect, or a broken environment | `> [!CAUTION]`, then `> **Checks need a fix**` |
+| Missing or inconclusive evidence without a named human-only prerequisite | `> [!WARNING]`, then `> **Verification still needed**` |
+| Only human verification, authorization, review, or a rollout decision remains | `> [!NOTE]`, then `> **Needs your verification**` |
+
+Choose the strongest applicable alert independently of the verdict; keep the verdict's evidence requirements unchanged.
+Say `Rollout verification awaits an authorized environment` for that prerequisite, rather than `Rollout blocked` or `Do not merge` unless the merge gate actually refuses.
 
 Every line of the alert starts with `>`, the title line and the first bullet are separated by one `>` line, and the alert is followed by a blank line.
 
 **Bullet shape**, every verdict and region:
 
 ```text
-- **<what the user would notice>** (<tag>) → <next step>
+- [ ] **<what the user would notice>** (<tag>) → <next step>
 ```
 
 | Field | Holds |
@@ -250,16 +253,37 @@ Every line of the alert starts with `>`, the title line and the first bullet are
 - Every other `in_scope: false` finding is a **Notes** line and never moves the verdict ([`report.md § Verdict`](./report.md#verdict)).
 - Never a separate "Open items" block, and never a reason inline in the summary sentence: this alert is the only place open items appear above **Details**.
 
+Use unchecked tasks for actionable follow-ups, including **Worth a look in the preview**; keep unrelated observations in **Notes** as ordinary bullets.
+Keep each task's wording and scope stable across refreshes.
+Append `<!-- manual-check:v1 {"paths":["src/feature"]} -->` only when those repository-relative files or directories cover all code relevant to the task; omit it to bind the task to the entire tree.
+Publish through `verify-comment.mjs`, which reads the live report and preserves human checkmarks only when task text, scope, and committed code match.
+Missing Git objects, changed code, changed tasks, and ambiguous duplicate tasks reset to unchecked; an unchanged tree survives a rebase.
+Generated `[x]` never creates confirmation, and manual checks never change AC proof, the verdict, or merge permission.
+
+```markdown
+<!-- Wrong: a handoff presented as a defect, with no action to check. -->
+> [!CAUTION]
+> Rollout blocked. Do not merge.
+
+<!-- Right: the prerequisite and the manual verification are explicit. -->
+> [!NOTE]
+> **Needs your verification**
+>
+> - [ ] Verify AC-1 with Sub threads enabled in an authorized test environment.
+>
+> Checkboxes record manual follow-up only; the verdict and merge checks still require evidence.
+```
+
 ```markdown
 <!-- ✓ -->
 ## ⚠️ Verified with open items — Agent0 can start a test run after approval
 
 Agent0 only gets `testAutomation` when write approval is on, and the card states the 5-runs/30-minutes limit.
 
-> [!WARNING]
-> **Why not ✅**
+> [!CAUTION]
+> **Checks need a fix**
 >
-> - **Testing a disabled automation fails with a 500 and "contact Dash0 support"** (medium) → fix: let a manual trigger start it, or drop the "runs whether or not enabled" promise and return a 4xx.
+> - [ ] **Testing a disabled automation fails with a 500 and "contact Dash0 support"** (medium) → fix: let a manual trigger start it, or drop the "runs whether or not enabled" promise and return a 4xx.
 
 <!-- ✗ a heading instead of the alert: nothing sets the reasons apart from the proof below -->
 #### Why not ✅

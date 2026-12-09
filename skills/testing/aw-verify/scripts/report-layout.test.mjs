@@ -132,9 +132,9 @@ const CASES = {
     t(verdict === "❌ Not verified" && text.startsWith("## ❌ Not verified — 1 of 3 criteria failed their recorded run\n"), "the count headline is kept when the run is not green, whatever headline was given");
     t(!text.includes("Nothing needs your attention"), "a run with open items never says nothing needs attention");
     const alert = text.split("\n").filter((l) => l.startsWith(">"));
-    t(alert[0] === "> [!CAUTION]" && alert[1] === "> **Why not ✅**" && alert[2] === ">", "a failed criterion renders a caution alert titled Why not ✅");
-    const bullets = alert.slice(3);
-    t(bullets.length === 2 && bullets.every((b) => /^> - \*\*[^*]+\*\* \((failed check|blocked|not graded|inconclusive)\) → (fix|needs you): .+/.test(b)), `one bullet per item, in the rule's shape (${bullets.join(" ")})`);
+    t(alert[0] === "> [!CAUTION]" && alert[1] === "> **Checks need a fix**" && alert[2] === ">", "a failed criterion renders a caution alert naming the failure");
+    const bullets = alert.filter((line) => line.startsWith("> - "));
+    t(bullets.length === 2 && bullets.every((b) => /^> - \[ \] \*\*[^*]+\*\* \((failed check|blocked|not graded|inconclusive)\) → (fix|needs you): .+/.test(b)), `one checkbox per item, in the rule's shape (${bullets.join(" ")})`);
     t(bullets[0].includes("AC-3 fails on the branch") && bullets[0].includes(CMD("stored")) && bullets[1].includes("AC-1 also passes on the base"), "the failure comes first and names its command; the base-passing test follows");
     const rows = text.split("\n").filter((l) => /^\| (❌|⚠️|✅|⬜|⏭️) \| \*\*/.test(l));
     t(rows.length === 2 && rows[0].startsWith("| ❌ | **The new name survives a reload** | 0 of 1 · AC‑3 fails on the branch |") && rows[1].startsWith("| ⚠️ | **A view can be renamed in place** | 2 of 2 · AC‑1 passes on the base too |"), `the failed promise is listed first, then the ⚠️ one (${rows.join(" ")})`);
@@ -142,7 +142,7 @@ const CASES = {
     const body = withBlock("t", splice(splice("", "intent", intent), "aggregate", text, { head: HEAD, now: NOW }));
     t(provenProblems(body, [], { head: HEAD }).some((p) => p.includes("AC-3")), "the proven gate refuses it, naming the failed criterion");
     const warn = checksReport(PLAN, { ...RUNS, "AC-1": run("enter", { before: "pass" }) }, { head: HEAD, headline: "x" });
-    t(warn.verdict === "⚠️ Verified with open items" && warn.report.includes("> [!WARNING]\n> **Why not ✅**") && !warn.report.includes("[!CAUTION]") && !warn.report.startsWith("## ⚠️ Verified with open items — x"), "with only a base-passing test the alert is a warning");
+    t(warn.verdict === "⚠️ Verified with open items" && warn.report.includes("> [!WARNING]\n> **Verification still needed**") && !warn.report.includes("[!CAUTION]") && !warn.report.startsWith("## ⚠️ Verified with open items — x"), "with only a base-passing test the alert is a warning");
   },
   "checks-details": (t) => {
     const d = detailsOf(checksReport(PLAN, RUNS, { head: HEAD }).report);

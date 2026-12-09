@@ -3,7 +3,7 @@
 # atelier comment gallery
 
 The sticky comment `atelier` keeps on a PR, in every state, rendered by [`state.mjs`](../../state.mjs) from the `*.json` state beside it.
-Each comment opens with a status card picked from [`assets/cards/`](../../../assets/cards), pre-rendered by [`render-cards.mjs`](../../render-cards.mjs) in a light and a dark version; GitHub shows the one matching your theme.
+Human handoffs open with an informational checklist; other states show a status card from [`assets/cards/`](../../../assets/cards), pre-rendered by [`render-cards.mjs`](../../render-cards.mjs) in light and dark versions matching your theme.
 The layout contract is [`rules/state.md`](../../../rules/state.md).
 
 ## Changing a state or the art
@@ -185,14 +185,18 @@ State: [`build-held.json`](build-held.json)
 > Rendered as GitHub shows it; times read as a fixed date here and as "2 minutes ago" on a PR.
 
 <!-- atelier:v1 -->
-<img src="../../../assets/mascot/held.png" width="20" height="20" alt=""> **<a href="https://github.com/mthines/agent-skills/blob/main/skills/workflow/atelier/README.md">Atelier</a>** · Held at Build & review
+<img src="../../../assets/mascot/ready.png" width="20" height="20" alt=""> **<a href="https://github.com/mthines/agent-skills/blob/main/skills/workflow/atelier/README.md">Atelier</a>** · Build & review needs your input
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="../../../assets/cards/hold-pending-pending-pending-dark.png"><img src="../../../assets/cards/hold-pending-pending-pending-light.png" width="700" alt="Atelier: Held at Build & review. Needs you. Build & review needs you, Verify not reached, Merge not reached, Deliver not reached."></picture>
 
-> [!WARNING]
-> **Build & review held: skipped: review-loop.**
+> [!NOTE]
+> **Build & review needs your input.**
+>
+> - [ ] Confirm the next step: skipped: review-loop.
 >
 > `needs-decision` hold: a person has to decide.
+>
+> This pauses automation. It does not establish that the code is broken or that the merge gate has passed.
+> Checkboxes record manual follow-up only; approval and verification still use their existing checks.
 >
 > Decide, then re-run:
 >
@@ -225,14 +229,18 @@ Re-run `/atelier https://github.com/mthines/reaper-mcp/pull/195` to resume at th
 
 ````markdown
 <!-- atelier:v1 -->
-<img src="https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/assets/mascot/held.png" width="20" height="20" alt=""> **<a href="https://github.com/mthines/agent-skills/blob/main/skills/workflow/atelier/README.md">Atelier</a>** · Held at Build & review
+<img src="https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/assets/mascot/ready.png" width="20" height="20" alt=""> **<a href="https://github.com/mthines/agent-skills/blob/main/skills/workflow/atelier/README.md">Atelier</a>** · Build & review needs your input
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/assets/cards/hold-pending-pending-pending-dark.png"><img src="https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/assets/cards/hold-pending-pending-pending-light.png" width="700" alt="Atelier: Held at Build & review. Needs you. Build & review needs you, Verify not reached, Merge not reached, Deliver not reached."></picture>
 
-> [!WARNING]
-> **Build & review held: skipped: review-loop.**
+> [!NOTE]
+> **Build & review needs your input.**
+>
+> - [ ] Confirm the next step: skipped: review-loop.
 >
 > `needs-decision` hold: a person has to decide.
+>
+> This pauses automation. It does not establish that the code is broken or that the merge gate has passed.
+> Checkboxes record manual follow-up only; approval and verification still use their existing checks.
 >
 > Decide, then re-run:
 >
@@ -443,14 +451,18 @@ State: [`ready-held.json`](ready-held.json)
 > Rendered as GitHub shows it; times read as a fixed date here and as "2 minutes ago" on a PR.
 
 <!-- atelier:v1 -->
-<img src="../../../assets/mascot/held.png" width="20" height="20" alt=""> **<a href="https://github.com/mthines/agent-skills/blob/main/skills/workflow/atelier/README.md">Atelier</a>** · Held at Verify
+<img src="../../../assets/mascot/ready.png" width="20" height="20" alt=""> **<a href="https://github.com/mthines/agent-skills/blob/main/skills/workflow/atelier/README.md">Atelier</a>** · Verify needs your input
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="../../../assets/cards/done-hold-pending-pending-dark.png"><img src="../../../assets/cards/done-hold-pending-pending-light.png" width="700" alt="Atelier: Held at Verify. Needs you. Build & review done, Verify needs you, Merge not reached, Deliver not reached."></picture>
 
-> [!WARNING]
-> **Verify held: CI not run: draft — every required check skipped (4).**
+> [!NOTE]
+> **Verify needs your input.**
+>
+> - [ ] Confirm the next step: CI not run: draft — every required check skipped (4).
 >
 > `user-requested` hold: you asked for it.
+>
+> This pauses automation. It does not establish that the code is broken or that the merge gate has passed.
+> Checkboxes record manual follow-up only; approval and verification still use their existing checks.
 >
 > When you are ready, re-run:
 >
@@ -483,14 +495,18 @@ Re-run `/atelier https://github.com/mthines/reaper-mcp/pull/195` to resume at th
 
 ````markdown
 <!-- atelier:v1 -->
-<img src="https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/assets/mascot/held.png" width="20" height="20" alt=""> **<a href="https://github.com/mthines/agent-skills/blob/main/skills/workflow/atelier/README.md">Atelier</a>** · Held at Verify
+<img src="https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/assets/mascot/ready.png" width="20" height="20" alt=""> **<a href="https://github.com/mthines/agent-skills/blob/main/skills/workflow/atelier/README.md">Atelier</a>** · Verify needs your input
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/assets/cards/done-hold-pending-pending-dark.png"><img src="https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/assets/cards/done-hold-pending-pending-light.png" width="700" alt="Atelier: Held at Verify. Needs you. Build & review done, Verify needs you, Merge not reached, Deliver not reached."></picture>
 
-> [!WARNING]
-> **Verify held: CI not run: draft — every required check skipped (4).**
+> [!NOTE]
+> **Verify needs your input.**
+>
+> - [ ] Confirm the next step: CI not run: draft — every required check skipped (4).
 >
 > `user-requested` hold: you asked for it.
+>
+> This pauses automation. It does not establish that the code is broken or that the merge gate has passed.
+> Checkboxes record manual follow-up only; approval and verification still use their existing checks.
 >
 > When you are ready, re-run:
 >
@@ -531,14 +547,18 @@ State: [`ready-escalated.json`](ready-escalated.json)
 > Rendered as GitHub shows it; times read as a fixed date here and as "2 minutes ago" on a PR.
 
 <!-- atelier:v1 -->
-<img src="../../../assets/mascot/held.png" width="20" height="20" alt=""> **<a href="https://github.com/mthines/agent-skills/blob/main/skills/workflow/atelier/README.md">Atelier</a>** · Held at Verify
+<img src="../../../assets/mascot/ready.png" width="20" height="20" alt=""> **<a href="https://github.com/mthines/agent-skills/blob/main/skills/workflow/atelier/README.md">Atelier</a>** · Verify needs your input
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="../../../assets/cards/done-hold-pending-pending-dark.png"><img src="../../../assets/cards/done-hold-pending-pending-light.png" width="700" alt="Atelier: Held at Verify. Needs you. Build & review done, Verify needs you, Merge not reached, Deliver not reached."></picture>
 
-> [!WARNING]
-> **Verify held: review: Stop reason: cap-reached.**
+> [!NOTE]
+> **Verify needs your input.**
+>
+> - [ ] Confirm the next step: review: Stop reason: cap-reached.
 >
 > `needs-review` hold: a person has to review. Held 2 times on `8e0b152`, so atelier will not run this stage again by itself.
+>
+> This pauses automation. It does not establish that the code is broken or that the merge gate has passed.
+> Checkboxes record manual follow-up only; approval and verification still use their existing checks.
 >
 > Push a fix (a new commit resumes the run), or, once the cause is gone, re-run with `--retry`:
 >
@@ -571,14 +591,18 @@ Re-run `/atelier https://github.com/mthines/reaper-mcp/pull/195` to resume at th
 
 ````markdown
 <!-- atelier:v1 -->
-<img src="https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/assets/mascot/held.png" width="20" height="20" alt=""> **<a href="https://github.com/mthines/agent-skills/blob/main/skills/workflow/atelier/README.md">Atelier</a>** · Held at Verify
+<img src="https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/assets/mascot/ready.png" width="20" height="20" alt=""> **<a href="https://github.com/mthines/agent-skills/blob/main/skills/workflow/atelier/README.md">Atelier</a>** · Verify needs your input
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/assets/cards/done-hold-pending-pending-dark.png"><img src="https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/assets/cards/done-hold-pending-pending-light.png" width="700" alt="Atelier: Held at Verify. Needs you. Build & review done, Verify needs you, Merge not reached, Deliver not reached."></picture>
 
-> [!WARNING]
-> **Verify held: review: Stop reason: cap-reached.**
+> [!NOTE]
+> **Verify needs your input.**
+>
+> - [ ] Confirm the next step: review: Stop reason: cap-reached.
 >
 > `needs-review` hold: a person has to review. Held 2 times on `8e0b152`, so atelier will not run this stage again by itself.
+>
+> This pauses automation. It does not establish that the code is broken or that the merge gate has passed.
+> Checkboxes record manual follow-up only; approval and verification still use their existing checks.
 >
 > Push a fix (a new commit resumes the run), or, once the cause is gone, re-run with `--retry`:
 >
