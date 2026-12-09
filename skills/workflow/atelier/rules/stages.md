@@ -11,6 +11,7 @@ During Build, let `aw` own its implementation-feedback loop; keep Ready's final 
 After **every** stage decision, do both, in this order:
 
 1. Record it: `S="${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/state.mjs"; node "$S" --record --stage <s> --decision <d> --head <sha> --reason "<r>" --pr <pr-url> --body-file state.md > next.md && node "$S" --upsert --pr <pr-url> --body-file next.md && mv next.md state.md` ([`rules/state.md`](./state.md)).
+   For a repeated Build early-gate refusal pass `--gate-file gate.json` from the last repair check on this head.
    A `hold` with a free-text reason also takes `--kind <kind>`; a reason that is a script's own line decides it ([`rules/state.md` § Hold kinds](./state.md#hold-kinds)).
    Build's record also takes `--memory "lorekit=<ok|unreachable>,lessons_used=<n>"` ([`rules/telemetry.md` § What you add](./telemetry.md#what-you-add)).
    Ready `proceed` also takes `--ci-file ci.json` and `--threads-file threads.json`, the [CI evidence](./stage-1-ready.md#ci-evidence) below; `state.mjs` refuses Ready `proceed` without green CI and clear review threads at `--head` (exit 2).

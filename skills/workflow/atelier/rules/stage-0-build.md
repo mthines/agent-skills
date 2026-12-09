@@ -85,10 +85,10 @@ node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/state.mjs" --che
 4. **Early gate.** Judge step 2's `merge-gate.mjs --early` result: the contract, and a verify report in its template shape; not CI (a fresh draft has none yet) and not `--proven` (Ready decides the verdict on its final head).
    On a resumed Build, or when the head moved since step 2, run that gate command again first.
    Exit 0 → checkpoint `early-gate`; continue.
-   Exit 1 with `refused_by` = `proof` → read the checkpoint above, then send the proof work through AW once: `Skill("aw", "<pr-url>: repair the missing proof — <the gate's first problem>. Admit or resume this work against the existing plan's attempt budget; run aw-verify run checks <pr-url> --no-fix for evidence, and admit each subsequent repair yourself. <build suffix>")` (use `run preview` when the JSON's `user_visible` is true).
-   Never call the verifier's autonomous fix loop directly from Build; AW owns admission, and the verifier reports findings with `--no-fix`.
-   An AW budget blocker takes the hold path above; otherwise run the gate again, and a second proof refusal → Build `failed`, reason `proof: <the first problem>`.
-   Exit 1 with `refused_by` = `contract` → send Build back once, for that fix only: `Skill("aw", "<pr-url>: make the merge gate pass — <MERGE_GATE line> <the gate's how-to lines> <build suffix>")` (one paragraph each), then run the gate again; a second exit 1 → Build `refuse`, reason = the `MERGE_GATE:` line.
+   Exit 1 → route by the current JSON's `refused_by`. Read the attempt checkpoint **before either repair**. An exhausted or unknown budget is Build `hold` with AW's budget line and the request for an explicit allowance. A continuation waiver for a red suite leaves the result red and grants no additional attempts.
+   - `contract`: send AW the current `MERGE_GATE:` reason and how-to lines. Have it draft the contract or marker from measured facts. UI line counts and review summaries cannot supply a gate reason.
+   - `proof`: send AW the first shape problem in `proof`. AW owns repair admission and invokes `aw-verify run preview|checks <pr-url> --no-fix` for evidence. A report-only audit finding belongs to Ready's review and proven-verdict checks once Build's checks pass. Respect any user-imposed report-only restriction.
+   After an admitted repair, rerun `--early` for the resulting head, saving stdout to `gate.json`. A pass continues the checklist. If fixing the contract exposes a missing proof section (or vice versa), route that problem through its own repair once within the same AW budget. A repeated refusal in a previously attempted category is terminal: record Build `failed` for proof or `refuse` for contract with `--gate-file gate.json`. The recorder takes the reason from that file. Keep waived results and other findings in the hand-back.
    Exit 2 → Build `failed`, reason = its stderr.
 
    ```text
