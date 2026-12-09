@@ -974,7 +974,7 @@ export async function gate({ files, body, surfaceJson, surfaceFile, repoDir = pr
 	// (the same reasoning as `tiers`/`triggerSummary` above). `ui_lines`/`story_lines` are the matched-UI-diff
 	// line count this run saw, split by STORY_RE; both null when there were no stats to measure from.
 	const triggerKinds = triggers?.kinds?.length ? [...new Set(triggers.kinds)].join(",") : null;
-	return { ...rest, refused_by: refusedBy, user_visible: ui.isUI, hosted, has_flag_contract: contract.has, flag: contract.flag ?? null, no_flag_class: passedNoFlag ? noFlag.class : null, human_verified: humanVerifiedOut ?? null, flag_triggers: triggers, trigger_kinds: triggerKinds, new_ui_files: triggers?.newUiFiles ?? null, ui_lines: typeof triggers?.uiLines === "number" ? triggers.uiLines : null, story_lines: typeof triggers?.storyLines === "number" ? triggers.storyLines : null, warning: d.warning ?? null, ui_files: ui.matched, ci: ciOut, threads: threadsOut, proof_required: proofReq, proof: proofOut, door };
+	return { ...rest, blocker_code: refusedBy === "contract" && contract.missing === "contract" && !triggers?.length ? "missing_contract" : refusedBy, refused_by: refusedBy, user_visible: ui.isUI, hosted, has_flag_contract: contract.has, flag: contract.flag ?? null, no_flag_class: passedNoFlag ? noFlag.class : null, human_verified: humanVerifiedOut ?? null, flag_triggers: triggers, trigger_kinds: triggerKinds, new_ui_files: triggers?.newUiFiles ?? null, ui_lines: typeof triggers?.uiLines === "number" ? triggers.uiLines : null, story_lines: typeof triggers?.storyLines === "number" ? triggers.storyLines : null, warning: d.warning ?? null, ui_files: ui.matched, ci: ciOut, threads: threadsOut, proof_required: proofReq, proof: proofOut, door };
 }
 
 export async function changedFiles(view, pr, gh) {
@@ -1732,7 +1732,7 @@ async function main() {
 		// No CI is read from the repo, so the repo must be the PR's: under --pr its origin must match; offline, only a named --repo-dir counts.
 		const noCiRepoKnown = a.pr ? repoMatchesPr(repoDir, String(a.pr)) : typeof a["repo-dir"] === "string";
 		const r = await gate({ files, body, approval, head, surfaceJson: a["surface-json"], surfaceFile: a["surface-file"], repoDir, ci: early ? null : ci, threads: early ? null : threads, comments: contractOnly ? null : comments, early, noCiRepoKnown, requireState: !!a.pr, stats });
-		console.log(JSON.stringify(r, null, 2));
+		console.log(JSON.stringify({ ...r, ...(early && a.pr ? { early_gate: { pr: String(a.pr), head } } : {}) }, null, 2));
 		if (r.how) console.log(r.how);
 		if (r.warning) console.log(`warning: ${r.warning}`);
 		console.log(`MERGE_GATE: ${r.decision} — ${r.reason}`);

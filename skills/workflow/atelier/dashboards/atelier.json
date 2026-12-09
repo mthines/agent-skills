@@ -769,6 +769,204 @@
             }
           ]
         }
+      },
+      "friction_episodes": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Blocked Build episodes by first cause",
+            "description": "One episode per PR from its first blockage to its next pass. Includes episodes observed in the window."
+          },
+          "plugin": {
+            "kind": "BarChart",
+            "spec": {
+              "calculation": "last-number",
+              "format": {
+                "unit": "decimal"
+              },
+              "sort": "desc"
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "query": "count by (atelier_friction_cause) (last_over_time({otel_metric_name=\"atelier.friction.started_at\",service_name=\"atelier\",atelier_smoke=\"\"}[$__range]))",
+                    "seriesNameFormat": "{{atelier_friction_cause}}"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "friction_autonomous": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Autonomous recovery (%)",
+            "description": "Share of completed episodes that cleared within one run before a recorded human handoff. Resumed unknowns count in the denominator."
+          },
+          "plugin": {
+            "kind": "BarChart",
+            "spec": {
+              "calculation": "last-number",
+              "format": {
+                "unit": "decimal"
+              },
+              "sort": "desc"
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "query": "100 * ((count by (atelier_friction_cause) (last_over_time({otel_metric_name=\"atelier.friction.recovery\",service_name=\"atelier\",atelier_smoke=\"\",atelier_friction_outcome=\"autonomous\"}[$__range])) or 0 * count by (atelier_friction_cause) (last_over_time({otel_metric_name=\"atelier.friction.recovery\",service_name=\"atelier\",atelier_smoke=\"\"}[$__range]))) / count by (atelier_friction_cause) (last_over_time({otel_metric_name=\"atelier.friction.recovery\",service_name=\"atelier\",atelier_smoke=\"\"}[$__range])))",
+                    "seriesNameFormat": "{{atelier_friction_cause}}"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "friction_median": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Median time to recovery (seconds)",
+            "description": "Time from the first refusal or hold to observed recovery, including wait between invocations."
+          },
+          "plugin": {
+            "kind": "BarChart",
+            "spec": {
+              "calculation": "last-number",
+              "format": {
+                "unit": "decimal"
+              },
+              "sort": "desc"
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "query": "quantile by (atelier_friction_cause) (0.5, last_over_time({otel_metric_name=\"atelier.friction.recovery\",service_name=\"atelier\",atelier_smoke=\"\"}[$__range]))",
+                    "seriesNameFormat": "{{atelier_friction_cause}}"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "friction_open": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Unresolved episode age (seconds)",
+            "description": "Age of episodes observed in the selected window with no recorded recovery."
+          },
+          "plugin": {
+            "kind": "BarChart",
+            "spec": {
+              "calculation": "last-number",
+              "format": {
+                "unit": "decimal"
+              },
+              "sort": "desc"
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "query": "time() - (last_over_time({otel_metric_name=\"atelier.friction.started_at\",service_name=\"atelier\",atelier_smoke=\"\"}[$__range] @ end()) unless on (atelier_friction_episode) last_over_time({otel_metric_name=\"atelier.friction.recovery\",service_name=\"atelier\",atelier_smoke=\"\"}[$__range] @ end()))",
+                    "seriesNameFormat": "{{atelier_work_ref}} · {{atelier_friction_cause}}"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "friction_handoffs": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Episodes needing intervention",
+            "description": "Count episodes by first cause and each recorded repair impediment."
+          },
+          "plugin": {
+            "kind": "BarChart",
+            "spec": {
+              "calculation": "last-number",
+              "format": {
+                "unit": "decimal"
+              },
+              "sort": "desc"
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "query": "count by (atelier_friction_cause,atelier_friction_impediment) (last_over_time({otel_metric_name=\"atelier.friction.handoff\",service_name=\"atelier\",atelier_smoke=\"\"}[$__range]))",
+                    "seriesNameFormat": "{{atelier_friction_cause}} · {{atelier_friction_impediment}}"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "friction_mismatch": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Rejected Build status proposals",
+            "description": "Total rejections by reason across run totals observed in the window."
+          },
+          "plugin": {
+            "kind": "BarChart",
+            "spec": {
+              "calculation": "last-number",
+              "format": {
+                "unit": "decimal"
+              },
+              "sort": "desc"
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "query": "sum by (atelier_friction_mismatch) (last_over_time({otel_metric_name=\"atelier.friction.mismatch\",service_name=\"atelier\",atelier_smoke=\"\"}[$__range]))",
+                    "seriesNameFormat": "{{atelier_friction_mismatch}}"
+                  }
+                }
+              }
+            }
+          ]
+        }
       }
     },
     "layouts": [
@@ -807,6 +1005,73 @@
               "height": 10,
               "content": {
                 "$ref": "#/spec/panels/now_ended"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "kind": "Grid",
+        "spec": {
+          "display": {
+            "title": "Build recovery",
+            "collapse": {
+              "open": true
+            }
+          },
+          "items": [
+            {
+              "x": 0,
+              "y": 0,
+              "width": 12,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/friction_episodes"
+              }
+            },
+            {
+              "x": 12,
+              "y": 0,
+              "width": 12,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/friction_autonomous"
+              }
+            },
+            {
+              "x": 0,
+              "y": 8,
+              "width": 12,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/friction_median"
+              }
+            },
+            {
+              "x": 12,
+              "y": 8,
+              "width": 12,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/friction_open"
+              }
+            },
+            {
+              "x": 0,
+              "y": 16,
+              "width": 12,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/friction_handoffs"
+              }
+            },
+            {
+              "x": 12,
+              "y": 16,
+              "width": 12,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/friction_mismatch"
               }
             }
           ]

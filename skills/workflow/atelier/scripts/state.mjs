@@ -79,12 +79,13 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { gateJsonFrom } from "./config.mjs";
 import { ENDINGS, STAGE_TITLE, altText, cardKey, outcomeOf, outcomes, verdict } from "./card.mjs";
 import { companionDecision, isMain, makeTester, parseArgs, parseDegraded, requiredCompanions } from "./lib.mjs";
 import { isNoCiEvidence, proofCheck, proofRequired, repoSurface, userVisible } from "./merge-gate.mjs";
 import { repoHasCi, repoMatchesPr } from "./preflight.mjs";
 import { journalPath, markBuilt, provenance as journalProvenance, readJournal } from "./journal.mjs";
-import { markCheckpoint, markCompanions, markDecision, markEscalated, markNext, parseMemory, resolveRunDir } from "./telemetry.mjs";
+import { markCheckpoint, markCompanions, markDecision, markEscalated, markFriction, markNext, parseMemory, resolveRunDir } from "./telemetry.mjs";
 
 export const MARKER = "<!-- atelier:v1 -->";
 const STATE_RE = /<!-- atelier:v1:state (\{.*?\}) -->/s;
@@ -143,8 +144,11 @@ const KIND_BY_REASON = [
 	[/^CHECKS: human\b/, "needs-decision"],
 	[/^proof: sign-in\b/, "blocked-env"],
 ];
+const AW_BUDGET_BLOCK = /^BLOCKED: AW budget (?:unknown|exhausted \(\d+\/\d+\))/;
+
 export function holdKindFromReason(reason) {
 	const r = String(reason ?? "").trim();
+	if (AW_BUDGET_BLOCK.test(r)) return "needs-decision";
 	return KIND_BY_REASON.find(([re]) => re.test(r))?.[1] ?? null;
 }
 
@@ -283,12 +287,26 @@ export function findAwPlan(porcelain, branch, exists = existsSync, cwd = null) {
 	return null;
 }
 
-export function record(state, { stage, decision, head, reason = "", pr = null, ci = null, threads = null, proof = null, preflight = null, noCi = false, backfill = false, aw = null, provenance = null, awPlan = null, kind = null, at = new Date().toISOString() }) {
+export function record(state, { stage, decision, head, reason = "", pr = null, ci = null, threads = null, proof = null, preflight = null, earlyGate = null, noCi = false, backfill = false, aw = null, provenance = null, awPlan = null, kind = null, at = new Date().toISOString() }) {
 	if (!RECORDABLE.includes(stage)) throw new Error(`unknown stage ${stage} (want ${RECORDABLE.join("|")})`);
 	if (!DECISIONS.includes(decision)) throw new Error(`unknown decision ${decision} (want ${DECISIONS.join("|")})`);
 	// Every recorded pair has a pre-rendered card (card.mjs ENDINGS); any other would link a missing image.
 	if (!ENDINGS[stage].includes(outcomeOf(decision))) throw new Error(`${stage} cannot be ${decision} (want ${DECISIONS.filter((d) => ENDINGS[stage].includes(outcomeOf(d))).join("|")})`);
 	if (stage === "deliver" && state?.stages?.merge?.decision !== "proceed") throw new Error("deliver needs a merge recorded proceed first");
+	if (stage === "build" && !backfill) {
+		if (AW_BUDGET_BLOCK.test(reason) && decision !== "hold") throw Object.assign(new Error("A blocked AW attempt budget needs Build hold. Record the budget line so the user can grant an allowance."), { frictionCode: "budget_requires_hold" });
+		if (earlyGate || (decision === "failed" && /^proof:/.test(reason)) || (decision === "refuse" && /^MERGE_GATE:/.test(reason))) {
+			if (!earlyGate || earlyGate.early_gate?.pr !== pr || !head || !sameSha(earlyGate.early_gate?.head, head)) {
+				throw Object.assign(new Error("Record a Build gate stop from the final merge-gate.mjs --pr <pr-url> --early output for this PR and exact head using --gate-file. Resume Build on a pass."), { frictionCode: "evidence_mismatch" });
+			}
+			if (earlyGate.decision !== "refuse") throw Object.assign(new Error("The early gate passed. Continue the Build checklist."), { frictionCode: "gate_passed" });
+			if (decision === "failed" && earlyGate.refused_by === "proof" && Array.isArray(earlyGate.proof) && typeof earlyGate.proof[0] === "string" && earlyGate.proof[0].trim()) {
+				reason = `proof: ${earlyGate.proof[0]}`;
+			} else if (decision === "refuse" && earlyGate.refused_by === "contract" && earlyGate.reason) {
+				reason = `MERGE_GATE: refuse — ${earlyGate.reason}`;
+			} else throw Object.assign(new Error("Follow the current early gate's refused_by result: repair proof or contract through AW before recording a repeated refusal."), { frictionCode: "wrong_category" });
+		}
+	}
 	// Closes the "existing PR" loophole (adherence fix plan § 3, cause 3): skipping Build with reason
 	// "existing PR" bypasses aw's hand-back check entirely, and with it every after-Build step. `provenance`
 	// is this run's own journal.mjs verdict (main() computes it, never guessed here) for the exact PR this
@@ -484,7 +502,9 @@ function actionBlock(state) {
 		passed,
 		esc && `Held ${e.repeat} times on \`${e.sha.slice(0, 7)}\`, so atelier will not run this stage again by itself.`,
 	].filter(Boolean).join(" ");
-	const then = esc ? "Push a fix (a new commit resumes the run), or, once the cause is gone, re-run with `--retry`:" : info?.then ?? "Then re-run:";
+	const then = e.decision === "hold" && AW_BUDGET_BLOCK.test(e.reason)
+		? `Grant AW an explicit attempt allowance, then re-run${esc ? " with --retry" : ""}:`
+		: esc ? "Push a fix (a new commit resumes the run), or, once the cause is gone, re-run with `--retry`:" : info?.then ?? "Then re-run:";
 	const cmd = command(state, esc ? "--retry" : "");
 	const body = list.length > 1
 		? [`**${head}: ${info ? `${list.length} things are open.` : `fix ${list.length} things, then re-run.`}**`, "", ...list.map((p, i) => `${i + 1}. ${p}`), "", ...(context ? [context, ""] : []), ...(info || esc ? [then, ""] : []), ...cmd]
@@ -725,6 +745,15 @@ function selfTest() {
 	t("✓ Build skipped \"existing PR\" proceeds with no provenance passed at all (a caller that never checked)", record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR" }).stages.build.decision === "skipped");
 	t("✓ the provenance check only fires for the exact 'existing PR' skip reason, not any other Build skip", record(null, { stage: "build", decision: "skipped", head: "a1", reason: "some other reason", provenance: "BUILT_BY_THIS_RUN" }).stages.build.decision === "skipped");
 	t("✓ --backfill is exempt from the provenance check too (reconstructing a merge that already happened)", record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance: "BUILT_BY_THIS_RUN", backfill: true }).stages.build.decision === "skipped");
+	const throws = (f) => { try { f(); return false; } catch { return true; } };
+	const gateStop = { stage: "build", decision: "failed", head: "abc1234", pr: "https://github.com/acme/ui/pull/42", reason: "proof: review defect; contract for a 258-line UI change; suite waived for continuation" };
+	const proofGate = { early_gate: { head: gateStop.head, pr: gateStop.pr }, decision: "refuse", refused_by: "proof", proof: ["no intent region"] };
+	t("Build cannot manufacture a proof failure from review notes", throws(() => record(null, gateStop)));
+	t("Build records only the live gate problem", record(null, { ...gateStop, earlyGate: proofGate }).stages.build.reason === "proof: no intent region");
+	t("a passing gate, other head, other PR or contract refusal cannot become a proof failure", [{ decision: "pass" }, { early_gate: { ...proofGate.early_gate, head: "old" } }, { early_gate: { ...proofGate.early_gate, pr: "different" } }, { refused_by: "contract" }].every((change) => throws(() => record(null, { ...gateStop, earlyGate: { ...proofGate, ...change } }))));
+	t("a repeated contract refusal records the gate's reason", record(null, { ...gateStop, decision: "refuse", earlyGate: { ...proofGate, refused_by: "contract", reason: "missing contract" } }).stages.build.reason === "MERGE_GATE: refuse — missing contract");
+	const budgetStop = { ...gateStop, reason: "BLOCKED: AW budget exhausted (30/30)" };
+	t("an exhausted or unknown repair budget asks for an allowance", throws(() => record(null, budgetStop)) && [budgetStop.reason, "BLOCKED: AW budget unknown"].every((reason) => render(record(null, { ...budgetStop, reason, decision: "hold" })).includes("Grant AW an explicit attempt allowance")));
 	t("✗ Build proceed with no aw hand-back is refused (implemented directly, recorded by hand)", (() => { try { record(null, { stage: "build", decision: "proceed", head: "a1" }); return false; } catch (e) { return /aw's own hand-back/.test(e.message) && /--aw-file/.test(e.message); } })());
 	t("✗ Build proceed with unrelated text is still refused — the marker, not just any file, proves aw ran", (() => { try { record(null, { stage: "build", decision: "proceed", head: "a1", aw: "did the work myself, tests pass" }); return false; } catch { return true; } })());
 	t("✓ Build proceed with aw's real hand-back records", record(null, { stage: "build", decision: "proceed", head: "a1", aw: AW_OK }).stages.build.decision === "proceed");
@@ -832,7 +861,6 @@ function selfTest() {
 		threw = true;
 	}
 	t("an unknown stage is rejected", threw);
-	const throws = (f) => { try { f(); return false; } catch { return true; } };
 	t("a pair with no card is rejected", throws(() => record(null, { stage: "ready", decision: "skipped", head: "a1" })) && !throws(() => record(null, { stage: "build", decision: "refuse", head: "a1" })));
 	t("Deliver before a merge is rejected", throws(() => record(record(null, { stage: "merge", decision: "refuse", head: "a1" }), { stage: "deliver", decision: "skipped", head: "a1" })));
 	t("a reason holding '-->' cannot end the state line early", parse(render(record(null, { stage: "build", decision: "failed", reason: "a} --> b" }))).stages.build.reason === "a} --> b");
@@ -1088,7 +1116,7 @@ async function main() {
 				} catch {} // not a git checkout — cwd alone is searched
 				awPlan = findAwPlan(porcelain, headRefName, existsSync, process.cwd());
 			}
-			const s = record(parse(readBody(a)), { stage: a.stage, decision: a.decision, head: a.head, reason: a.reason === true ? "" : a.reason || "", pr: a.pr, ci, threads, proof, preflight: typeof a.preflight === "string" ? a.preflight : null, noCi: !!a["no-ci"], backfill: !!a.backfill, aw, provenance, awPlan, kind: typeof a.kind === "string" ? a.kind : null });
+			const s = record(parse(readBody(a)), { stage: a.stage, decision: a.decision, head: a.head, reason: a.reason === true ? "" : a.reason || "", pr: a.pr, ci, threads, proof, earlyGate: typeof a["gate-file"] === "string" ? gateJsonFrom(readFileSync(a["gate-file"], "utf8")) : null, preflight: typeof a.preflight === "string" ? a.preflight : null, noCi: !!a["no-ci"], backfill: !!a.backfill, aw, provenance, awPlan, kind: typeof a.kind === "string" ? a.kind : null });
 			// Build proceed through aw is the one honest way a PR enters this run's journal: from here on,
 			// a later skip/existing-PR record for this same PR (a different session, a confused resume) is
 			// refused above instead of silently accepted.
@@ -1112,6 +1140,7 @@ async function main() {
 			process.stdout.write(`${render(s)}\n`);
 		} else throw new Error("pass one of --init, --next, --record, --companions, --checkpoint, --resume-step, --human-verified, --parse, --build-tier, --fetch, --upsert, --self-test");
 	} catch (e) {
+		if (a.record && e.frictionCode) await markFriction({ pr: a.pr, kind: "mismatch", code: e.frictionCode });
 		console.error(`state: ${e.message}`);
 		process.exit(2);
 	}

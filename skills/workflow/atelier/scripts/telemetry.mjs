@@ -33,6 +33,7 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { observe } from "./friction.mjs";
 import { agentScript, isMain, makeTester, parseArgs } from "./lib.mjs";
 
 // The repo-local `.agents/aw/.env` layer is pr-reviewer's `export-env.mjs`, loaded once by path (never copied). An
@@ -794,11 +795,46 @@ export const markCheckpoint = guarded(async ({ step, pr = null, runDir } = {}) =
 	return dir;
 });
 
+// Friction evidence is diagnostic only. Failure here cannot change a gate or stop.
+export const markFriction = guarded(async ({ pr, runDir, ...observation }, env = process.env) => {
+	const dir = activeRunDir({ runDir });
+	if (!dir || !pr) return;
+	const run = buildRun(readLedger(dir));
+	const url = prFacts(pr, run.facts.repo).pr_url;
+	if (!url) return;
+	const { action, open, closed, event, outcome } = observe(dir, url, { ...observation, run: run.runId });
+	if (!action && !open) return;
+	const episode = open || closed;
+	const attrs = { "friction.action": action, "friction.cause": episode?.cause, "friction.impediment": episode?.impediment, "friction.outcome": outcome, "friction.mismatch": event.code };
+	if (action) appendRecord(dir, { t: "friction", attrs });
+	const { endpoint, headers } = exportTarget(env);
+	if (!endpoint) return;
+	const otlp = await loadOtlp(env);
+	const traceId = traceIdFor(run.runId);
+	const ex = new otlp.OtlpExporter({ endpoint, headers, scopeName: SCOPE_NAME, resource: resource({}, action === "mismatch" ? traceId : episode.id) });
+	const labels = { "atelier.work.ref": url, "atelier.friction.episode": episode?.id, "atelier.friction.cause": episode?.cause, ...(run.facts.smoke ? { "atelier.smoke": true } : {}) };
+	const ns = BigInt(event.time) * 1000000n;
+	if (action) ex.spans.push({ traceId, spanId: spanId(run.runId, event.id), parentSpanId: spanId(run.runId, "root"), name: "atelier.build.friction", kind: 1,
+		startTimeUnixNano: String(ns), endTimeUnixNano: String(ns + 1n), attributes: otlp.attrs({ ...identity(run), ...labels, ...prefixed(attrs), "atelier.pr.url": url }) });
+	if (action === "mismatch") {
+		const count = readLedger(dir).filter((r) => r.t === "friction" && r.attrs["friction.mismatch"] === event.code).length;
+		ex.gauge("atelier.friction.mismatch", count, { "atelier.friction.mismatch": event.code, "atelier.run.id": run.runId, "atelier.smoke": run.facts.smoke || null });
+	}
+	else {
+		ex.gauge("atelier.friction.started_at", episode.start / 1000, labels, "s");
+		if (action === "recovered") ex.gauge("atelier.friction.recovery", Math.max(0, event.time - episode.start) / 1000, { ...labels, "atelier.friction.outcome": outcome }, "s");
+		if (action === "handoff") ex.gauge("atelier.friction.handoff", 1, { ...labels, "atelier.friction.impediment": episode.impediment });
+	}
+	await ex.flush();
+});
+
 /** merge-gate.mjs: what the gate saw, on the open stage and the run. */
 export const markGate = guarded(async ({ result, contractOnly, early = false, pr = null, runDir } = {}) => {
 	const dir = activeRunDir({ runDir });
 	if (!dir || !result) return null;
 	if (pr) appendRecord(dir, { t: "facts", pr });
+	if (early && result.decision === "pass") await markFriction({ pr, runDir: dir, kind: "passed" });
+	if (early && result.decision === "refuse") await markFriction({ pr, runDir: dir, kind: "blocked", cause: result.blocker_code || result.refused_by });
 	const bag = {
 		"gate.decision": result.decision, "gate.refused_by": result.refused_by || null, "gate.contract_only": !!contractOnly, "gate.early": early ? true : null,
 		"gate.no_ci": result.ci?.no_ci === true ? true : null,
@@ -838,6 +874,10 @@ export const markDecision = guarded(async ({ stage, decision, reason = "", head 
 		const repo = host.repo ?? prf.repo ?? null;
 		await beginRun(dir, { ...host, ...(repo ? { repo } : {}), ...smokeFacts(env, repo), ...prf }, {}, env);
 	}
+	if (stage === "build" && decision === "hold") {
+		const impediment = reason.startsWith("BLOCKED: AW budget exhausted") ? "budget_exhausted" : reason.startsWith("BLOCKED: AW budget unknown") ? "budget_unknown" : kind;
+		await markFriction({ pr, runDir: dir, kind: "handoff", cause: impediment || "build_hold", impediment: impediment || "build_hold" }, env);
+	} else if (stage === "build" && decision === "proceed") await markFriction({ pr, runDir: dir, kind: "passed" }, env);
 	if (memory && Object.keys(memory).length) appendRecord(dir, { t: "memory", memory });
 	if (author) appendRecord(dir, { t: "facts", facts: { author } });
 	appendRecord(dir, { t: "decision", stage, decision, reason, sha: head, pr, ...(kind ? { kind } : {}), ...(repeat > 1 ? { repeat } : {}) });
@@ -1177,6 +1217,17 @@ async function selfTest() {
 		const liveAttr = (k) => live?.attributes?.find((x) => x.key === k)?.value?.stringValue;
 		t("a Build proceed exports the run at once: active at ready, work.ref = the PR, value = epoch seconds", live && liveAttr("atelier.run.state") === "active"
 			&& liveAttr("atelier.work.ref") === pr && liveAttr("atelier.stage.name") === "ready" && live.asDouble > 1.7e9 && live.asDouble < 4e9, JSON.stringify(live));
+		await markFriction({ pr, runDir: dir, kind: "blocked", cause: "missing_contract" }, env);
+		await markFriction({ pr, runDir: dir, kind: "blocked", cause: "proof" }, env);
+		const starts = received.flatMap(r => r.body?.resourceMetrics?.[0]?.scopeMetrics?.[0]?.metrics ?? []).filter(m => m.name === "atelier.friction.started_at");
+		t("rechecking a blocker refreshes its original start timestamp", starts.length === 2 && starts[0].gauge.dataPoints[0].asDouble === starts[1].gauge.dataPoints[0].asDouble);
+		await markFriction({ pr, runDir: dir, kind: "handoff", impediment: "budget_exhausted" }, env);
+		await markFriction({ pr, runDir: dir, kind: "mismatch", code: "wrong_category" }, env);
+		await markFriction({ pr, runDir: dir, kind: "passed" }, env);
+		const frictionMetrics = received.flatMap(r => r.body?.resourceMetrics?.[0]?.scopeMetrics?.[0]?.metrics ?? []);
+		for (const suffix of ["started_at", "handoff", "mismatch", "recovery"]) {
+			t("receiver recorded friction " + suffix, frictionMetrics.some(m => m.name === "atelier.friction." + suffix));
+		}
 		const base = received.length;
 		const code = await runWait("ci", [process.execPath, "-e", "process.exit(3)"]);
 		t("wait runs the command and returns its exit code", code === 3 && readLedger(dir).filter((r) => r.t === "wait").length === 2);
