@@ -25,7 +25,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { atelierConfig } from "./config.mjs";
 import { journalPath, markHandedIn, resetJournal } from "./journal.mjs";
 import { isMain, makeTester, parseArgs, skillDir, unresolvedCompanions } from "./lib.mjs";
-import { markPreflight } from "./telemetry.mjs";
+import { markPreflight, reportTelemetry } from "./telemetry.mjs";
 
 function deploymentVerifyModule(file) {
 	return import(pathToFileURL(join(skillDir("deployment-verify", "testing", "DEPLOYMENT_VERIFY_DIR"), "scripts", file)).href);
@@ -663,6 +663,7 @@ async function main() {
 			console.log([text, line, setupLine, ...(files.pipeline ? [] : [PIPELINE_MANUAL])].join("\n"));
 			return;
 		}
+		reportTelemetry();
 		if (a.json) console.log(JSON.stringify({ checks, gaps, accepted }, null, 2));
 		else console.log(table(checks, accepted));
 		console.log(line);

@@ -23,14 +23,14 @@
 //   node telemetry.mjs smoke                    exports one synthetic run and outcome marked atelier.smoke=true
 // A run is also marked smoke when ATELIER_SMOKE=1|true is set (tests) or the repo has no `origin` remote (a scratch repo).
 //   node telemetry.mjs --self-test
-// The run dir is --run-dir, else ATELIER_RUN_DIR, else `<git common dir>/atelier-telemetry` of cwd's repo.
+// Explicit run directories win. Otherwise use the shared Git directory or a clone-specific temporary directory.
 
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { accessSync, appendFileSync, chmodSync, constants, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { dirname, isAbsolute, join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { observe } from "./friction.mjs";
@@ -80,14 +80,44 @@ const warn = (msg) => process.stderr.write(`atelier-telemetry: ${msg}\n`);
 
 // The git common dir is shared by every worktree of a clone, so Build's worktree and the main checkout
 // write one ledger; ATELIER_RUN_DIR separates two concurrent runs in one clone.
+function checkRunDir(dir) {
+	mkdirSync(dir, { recursive: true, mode: 0o700 });
+	accessSync(dir, constants.W_OK | constants.X_OK);
+	for (const file of [LEDGER_FILE, SUMMARY_FILE, "run.json"]) {
+		try {
+			accessSync(join(dir, file), constants.W_OK);
+		} catch (error) {
+			if (error.code !== "ENOENT") throw error;
+		}
+	}
+}
+
 export function resolveRunDir({ dir, cwd = process.cwd(), env = process.env } = {}) {
 	if (typeof dir === "string" && dir) return dir;
 	if (env.ATELIER_RUN_DIR) return env.ATELIER_RUN_DIR;
-	try {
-		const common = execFileSync("git", ["-C", cwd, "rev-parse", "--git-common-dir"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-		if (common) return join(isAbsolute(common) ? common : join(cwd, common), "atelier-telemetry");
-	} catch {}
-	return join(tmpdir(), "atelier-telemetry", createHash("sha256").update(cwd).digest("hex").slice(0, 12));
+	const git = spawnSync("git", ["-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8" });
+	const common = git.status === 0 && git.stdout.trim();
+	if (!common) return join(tmpdir(), "atelier-telemetry", createHash("sha256").update(cwd).digest("hex").slice(0, 12));
+	const preferred = join(common, "atelier-telemetry");
+	const clone = createHash("sha256").update(common).digest("hex").slice(0, 16);
+	const uid = process.getuid?.();
+	const fallback = join(tmpdir(), `atelier-telemetry-${uid ?? "user"}-${clone}`);
+	// A Codex run can start elevated and resume inside the sandbox. Both steps need the same journal.
+	if (!env.CODEX_THREAD_ID && !existsSync(fallback)) {
+		try {
+			checkRunDir(preferred);
+			return preferred;
+		} catch (error) {
+			if (!["EACCES", "EPERM", "EROFS"].includes(error.code)) throw error;
+		}
+	}
+	mkdirSync(fallback, { recursive: true, mode: 0o700 });
+	const stat = lstatSync(fallback);
+	if (!stat.isDirectory() || (uid !== undefined && (stat.uid !== uid || (stat.mode & 0o077) !== 0))) {
+		throw new Error(`expected a private run directory at ${fallback}`);
+	}
+	checkRunDir(fallback);
+	return fallback;
 }
 
 export function readLedger(runDir) {
@@ -119,6 +149,9 @@ export function detectHarness(env = process.env, exists = existsSync) {
 	if (env.ATELIER_HARNESS) return env.ATELIER_HARNESS;
 	if (env.CLAUDECODE === "1") return "claude-code";
 	if (exists("/tmp/workspace/agent-skills/env.sh")) return "agent0";
+	if (env.AGENT === "amp" || env.AMP_CURRENT_THREAD_ID) return "amp";
+	if (env.CODEX_THREAD_ID) return "codex";
+	if (env.AMP_THREAD_ID) return "amp";
 	return null;
 }
 
@@ -993,6 +1026,21 @@ async function smoke(env = process.env) {
 	return { run: out, outcome };
 }
 
+export function reportTelemetry(options, print = console.error) {
+	print(`Harness: ${detectHarness() ?? "unknown"}`);
+	print(`Export configuration: ${exportTarget().source}`);
+	let dir;
+	try {
+		dir = resolveRunDir(options);
+		checkRunDir(dir);
+		print(`Ledger (writable): ${join(dir, LEDGER_FILE)}`);
+		return dir;
+	} catch (error) {
+		print(`Ledger (unavailable): ${dir ?? error.path ?? "unresolved"} (${error.code ?? error.message})`);
+		return null;
+	}
+}
+
 async function main(argv) {
 	const dash = argv.indexOf("--");
 	const cmd = dash >= 0 ? argv.slice(dash + 1) : [];
@@ -1002,7 +1050,9 @@ async function main(argv) {
 	const runDir = typeof a["run-dir"] === "string" ? a["run-dir"] : undefined;
 	if (verb === "wait") process.exit(await runWait(a._[1], cmd, runDir));
 	try {
-		if (verb === "finish") {
+		if (verb === "diagnose") {
+			if (!reportTelemetry({ dir: runDir }, console.log)) process.exitCode = 1;
+		} else if (verb === "finish") {
 			const dir = activeRunDir({ runDir });
 			if (!dir) return warn("finish: no open run");
 			let out;
@@ -1025,7 +1075,7 @@ async function main(argv) {
 			if (!dataset) warn(`smoke: no Dash0-Dataset header (keys: ${Object.keys(t.headers).join(",") || "none"}) — the token's org's default dataset receives the data`);
 			console.log(JSON.stringify({ exported: r.run.exported, trace_id: r.run.trace_id, run_id: r.run.run_id, outcome_exported: r.outcome?.exported ?? false, via: t.source, endpoint: t.endpoint, dataset, responses: r.run.responses ?? [] }));
 			if (!r.run.exported) process.exit(1);
-		} else warn("pass one of wait, finish, summary, smoke, --self-test");
+		} else warn("pass one of diagnose, wait, finish, summary, smoke, --self-test");
 	} catch (e) {
 		warn(String(e?.message || e).slice(0, 200));
 	}
@@ -1036,6 +1086,42 @@ async function main(argv) {
 async function selfTest() {
 	process.env.AW_ENV_FILE = "off"; // a developer's real .agents/aw/.env must not change a self-test
 	const { t, done } = makeTester("telemetry");
+	const noMarker = () => false;
+	t("Codex and Amp identify themselves per invocation", detectHarness({ CODEX_THREAD_ID: "c" }, noMarker) === "codex"
+		&& detectHarness({ AGENT: "amp", CODEX_THREAD_ID: "inherited" }, noMarker) === "amp"
+		&& detectHarness({ AMP_CURRENT_THREAD_ID: "a" }, noMarker) === "amp"
+		&& detectHarness({ AMP_THREAD_ID: "a" }, noMarker) === "amp" && detectHarness({}, noMarker) === null);
+	t("explicit and established harness labels keep precedence", detectHarness({ ATELIER_HARNESS: "custom", CODEX_THREAD_ID: "c" }, noMarker) === "custom"
+		&& detectHarness({ CLAUDECODE: "1", AMP_THREAD_ID: "a" }, noMarker) === "claude-code"
+		&& detectHarness({ AMP_THREAD_ID: "a" }, () => true) === "agent0");
+	const repo = mkdtempSync(join(tmpdir(), "atelier-ledger-test-"));
+	let fallback;
+	try {
+		execFileSync("git", ["init", "-q", repo]);
+		const preferred = resolveRunDir({ cwd: repo, env: {} });
+		t("a writable clone keeps its Git ledger", preferred.endsWith(join(".git", "atelier-telemetry")));
+		if (process.getuid?.() > 0) {
+			fallback = resolveRunDir({ cwd: repo, env: { CODEX_THREAD_ID: "c" } });
+			t("an elevated Codex preflight starts in its sandbox-safe ledger", fallback !== preferred);
+			appendRecord(fallback, { t: "probe" });
+			chmodSync(preferred, 0o500);
+			t("a sandboxed Codex stage reads the elevated preflight ledger", readLedger(resolveRunDir({ cwd: repo, env: { CODEX_THREAD_ID: "c" } }))[0]?.t === "probe");
+			rmSync(fallback, { recursive: true });
+			const nested = join(repo, "nested");
+			mkdirSync(nested);
+			fallback = resolveRunDir({ cwd: nested, env: {} });
+			t("a protected ledger falls back by clone, independent of cwd", fallback !== preferred && fallback === resolveRunDir({ cwd: repo, env: {} }));
+			chmodSync(preferred, 0o700);
+			t("an elevated stage reuses the sandbox ledger", resolveRunDir({ cwd: repo, env: {} }) === fallback);
+			appendRecord(fallback, { t: "probe" });
+			t("the selected fallback records events", readLedger(fallback)[0]?.t === "probe");
+		}
+	} finally {
+		const gitLedger = join(repo, ".git", "atelier-telemetry");
+		if (existsSync(gitLedger)) chmodSync(gitLedger, 0o700);
+		rmSync(repo, { recursive: true, force: true });
+		if (fallback && dirname(fallback) === dirname(repo)) rmSync(fallback, { recursive: true, force: true });
+	}
 	const S = 1_000_000_000_000_000_000n;
 	const at = (sec) => S + BigInt(sec) * 1_000_000_000n;
 	const rec = (r, sec) => ({ ...r, ns: String(at(sec)) });
