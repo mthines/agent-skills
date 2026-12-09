@@ -126,18 +126,6 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "max_unflagged_lines": {
-          "description": "Changed production UI lines above which a two-way change still needs a flag, a deploy contract naming a span it touches, or a person's --human-verified. Storybook files do not count. A non-negative number; anything else is an error. Default 150.",
-          "type": "number",
-          "minimum": 0,
-          "default": 150
-        },
-        "max_new_ui_files": {
-          "description": "New production UI files above which a two-way change still needs a flag, as for max_unflagged_lines. A non-negative number; anything else is an error. Default 2.",
-          "type": "number",
-          "minimum": 0,
-          "default": 2
-        },
         "route_globs": {
           "description": "Files that define pages or routes. Deleting, renaming or moving one without touching a redirect_globs file is a removed route: irreversible. Default: the Next.js App Router page files.",
           "$ref": "#/$defs/globs",

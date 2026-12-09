@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// holds.test.mjs — acceptance cases for hold kinds, escalation, the go before a merge, and the size limits,
+// holds.test.mjs — acceptance cases for hold kinds, escalation, the go before a merge, and advisory UI counts,
 // each through the scripts' own exports or command line. One case is one criterion, so a PR's proof can name
 // the exact command, and the same file run against the base shows the case failing there.
 //
@@ -71,12 +71,10 @@ const CASES = {
 		const line = (body) => body.split("\n").find((l) => /Passed at/.test(l)) ?? "";
 		const stop = (state, decision, reason, kind) => render(record(state, { stage: "merge", decision, head: H, reason, ...(kind ? { kind } : {}) }));
 		const policy = line(stop(verified(), "hold", "merge freeze until Monday", "policy"));
-		const size = line(stop(verified(), "refuse", "MERGE_GATE: refuse — user-visible diff, a flag is required: 180 changed UI lines, over the limit of 150"));
 		const otherHead = line(stop(verified({ ciHead: H2 }), "refuse", "MERGE_GATE: refuse — CI: red at the head"));
-		return ["named policy-only size-only ci-omitted", [
+		return ["named policy-only ci-omitted", [
 			policy.includes(H.slice(0, 7)) && /CI/.test(policy) && /review threads/.test(policy) && /proof/.test(policy) ? "named" : `missing:${policy}`,
 			/Only a policy threshold is open/.test(policy) ? "policy-only" : "no-policy-line",
-			/Only a policy threshold is open/.test(size) ? "size-only" : `no-size-line:${size}`,
 			/review threads/.test(otherHead) && !/\bCI\b/.test(otherHead) && !/Only a policy/.test(otherHead) ? "ci-omitted" : `wrong:${otherHead}`,
 		]];
 	},
@@ -126,17 +124,17 @@ const CASES = {
 			next(asked, H),
 		]];
 	},
-	// The size limits count production UI only: Storybook's own files raise no trigger.
-	"size-production-only": async () => {
+	// Count only production UI for review context.
+	"advisory-ui-counts": async () => {
 		const { flagTriggers } = await load("merge-gate.mjs");
 		const stat = (status, additions) => ({ status, additions, deletions: 0 });
-		const sizeTriggers = (stats) => flagTriggers({ files: Object.keys(stats), matched: Object.keys(stats), stats })?.sizeCount;
+		const uiLines = (stats) => flagTriggers({ files: Object.keys(stats), matched: Object.keys(stats), stats })?.uiLines;
 		const nineStories = Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`src/components/C${i}.stories.tsx`, stat("added", 5)]));
-		return ["0 1 0 1", [
-			sizeTriggers({ "src/components/Header.stories.tsx": stat("modified", 200), "src/components/Header.tsx": stat("modified", 10) }),
-			sizeTriggers({ "src/components/Header.tsx": stat("modified", 200) }),
-			sizeTriggers({ ...nineStories, "src/components/New.tsx": stat("added", 5) }),
-			sizeTriggers({ "src/components/stories/StoryFeed.tsx": stat("modified", 200) }),
+		return ["10 200 5 200", [
+			uiLines({ "src/components/Header.stories.tsx": stat("modified", 200), "src/components/Header.tsx": stat("modified", 10) }),
+			uiLines({ "src/components/Header.tsx": stat("modified", 200) }),
+			uiLines({ ...nineStories, "src/components/New.tsx": stat("added", 5) }),
+			uiLines({ "src/components/stories/StoryFeed.tsx": stat("modified", 200) }),
 		]];
 	},
 	// A held run's summary carries the hold's kind, and a Merge `ask` ends the run as awaiting_go.

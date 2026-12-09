@@ -1,5 +1,5 @@
 ---
-title: Flag policy — reversibility decides which changes need a feature flag, and which may ship without one
+title: Flag policy — rollout scope and reversibility decide which changes need a feature flag, and which may ship without one
 impact: HIGH
 tags: [atelier, merge, gate, flag, deployment-verify, ui, reversibility]
 ---
@@ -7,12 +7,12 @@ tags: [atelier, merge, gate, flag, deployment-verify, ui, reversibility]
 # Flag policy
 
 A flag is a rollout tool.
-Whether a change needs one, and how much caution it needs beyond that, comes down to one question: how hard is this to undo, and what does undoing it leave behind?
+Consider who experiences the change, how a failed rollout would affect them, and what a revert would undo.
 **Why, full triggers, globs, and worked examples:** [`scripts/merge-gate.mjs`](../scripts/merge-gate.mjs) (own comments) and [`../references/design.md`](../references/design.md).
 
 ## The doors
 
-**Two-way** — undone by a plain revert, nothing left over (copy, style, a reorder, a refactor with the same output). Ships with no flag: add `<!-- atelier:no-flag — <class>: <why> -->` to the PR body. The class is open — any word plus an honest reason passes (`bugfix`, `copy`, `style`, `a11y`, `refactor`, `internal`, `already-flagged <flag>` are examples, not an enum; a repo narrows it with `flag_policy.classes`).
+**Two-way** — limited rollout risk and fully undone by a plain revert (copy, style, a reorder, a refactor with the same output). Ships with no flag: add `<!-- atelier:no-flag — <class>: <why> -->` to the PR body. The class is open — any word plus an honest reason passes (`bugfix`, `copy`, `style`, `a11y`, `refactor`, `internal`, `already-flagged <flag>` are examples, not an enum; a repo narrows it with `flag_policy.classes`).
 
 A **one-way door** is one of three tiers. The gate decides it from the file list, a migration's own content, and the author's own marker — never from the no-flag marker's class alone, and a mechanical or author-declared hit always wins over a claim of two-way:
 
@@ -25,15 +25,11 @@ A **one-way door** is one of three tiers. The gate decides it from the file list
 Mechanical signals only ever raise the tier; when more than one fires, the strictest wins.
 A changed auth/billing/permissions *code path* behind a declared flag reads as flag-contained instead; a migration/data file on the same path, or any match with no declared flag, still reads as irreversible (`scripts/merge-gate.mjs`'s own comments, [`../references/design.md`](../references/design.md)).
 
-## Large two-way doors
+## Rollout scope
 
-A diff that is honestly two-way but large (over `max_unflagged_lines`/`max_new_ui_files`) still needs the flag path, unless it carries a before/after `deployment-verify:v1` contract naming a touched span, or a fresh [human-verified](#human-verified) signal — size is a blast-radius check, not a reversibility one, so no one-way trigger of any tier is ever cleared this way.
-Both limits count production UI only: a Storybook file (`*.stories.*`, or one under `.storybook/`) ships to no user, so neither its lines nor the file itself counts.
+Assess which users and workflows change, what effects persist after a revert, and whether limiting exposure or disabling the behavior independently would materially reduce harm. Record that reason in the PR marker. Use the existing flag-contained tier for a workflow that needs staged exposure, and the outward or irreversible tier for effects that survive rollback.
 
-```text
-✗ 200 changed lines in Header.stories.tsx + 10 in Header.tsx → "210 changed UI lines, over the limit of 150"
-✓ same diff → 10 changed UI lines → no size trigger; 200 changed lines in Header.tsx alone → the trigger fires
-```
+A layout-only refactor can span hundreds of lines and several components and still ship with a reasoned no-flag marker. A one-line change enabling notifications for every workspace needs an outward declaration because recipients keep messages already sent. The gate reports production UI lines and new UI files as review context.
 
 ## The markers
 
@@ -70,8 +66,6 @@ The gate reads `stages.merge.flag_policy` from `.agents/aw/atelier.yml` ([`../at
 stages:
   merge:
     flag_policy:
-      max_unflagged_lines: 150
-      max_new_ui_files: 2
       route_globs: [...]
       always_flag: [...]
       migration_globs: [...]        # graded by content (classifyMigration() in merge-gate.mjs)
@@ -85,7 +79,7 @@ stages:
       require_flag: always          # every user-visible diff needs a flag
 ```
 
-A value the gate cannot read (a negative limit, an unknown class, `require_flag` set to anything but `always`) stops it with exit 2, and it never merges on a policy it misread.
+A value the gate cannot read (an unknown class, `require_flag` set to anything but `always`) stops it with exit 2, and it never merges on a policy it misread.
 
 ## Human-verified
 

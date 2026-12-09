@@ -16,8 +16,6 @@ manual_merge_paths:                  # never merged by Atelier; a person merges 
 stage_requirements:
   proof: always                      # always or never; leave out to follow .agents/aw/environments.yml
 flag_policy:
-  max_unflagged_lines: 200
-  max_new_ui_files: 3
   route_globs: ["**/app/**/page.tsx", "src/pages/**/*.tsx"]
   always_flag: ["src/billing/**"]
   migration_globs: ["db/migrations/**"]

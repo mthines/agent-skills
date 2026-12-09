@@ -35,9 +35,6 @@ stages:
       wait_for: []              # no approval check: a required review is a person's job
       max_wait_minutes: 5       # one short wait; a hold re-checks on the next run
       start_grace_minutes: 5
-    flag_policy:
-      max_unflagged_lines: 150
-      max_new_ui_files: 2
 
   deliver:
     rollback: auto              # a failed deploy is reverted through a gated revert PR
