@@ -87,6 +87,7 @@ import { isNoCiEvidence, proofCheck, proofRequired, repoSurface, userVisible } f
 import { repoHasCi, repoMatchesPr } from "./preflight.mjs";
 import { journalPath, markBuilt, provenance as journalProvenance, readJournal } from "./journal.mjs";
 import { markCheckpoint, markCompanions, markDecision, markEscalated, markFriction, markNext, parseMemory, resolveRunDir } from "./telemetry.mjs";
+import { reconcileManualChecks } from "../../../testing/aw-verify/scripts/manual-checks.mjs";
 
 export const MARKER = "<!-- atelier:v1 -->";
 const STATE_RE = /<!-- atelier:v1:state (\{.*?\}) -->/s;
@@ -446,6 +447,7 @@ export const README_URL = "https://github.com/mthines/agent-skills/blob/main/ski
 
 // GitHub alert type per outcome: red for a stop that failed or refused, amber for a hold.
 const ALERT = { failed: "CAUTION", refuse: "CAUTION", hold: "WARNING" };
+const humanHandoff = (entry) => entry?.decision === "hold" && ["needs-review", "needs-decision", "user-requested"].includes(entry.kind);
 const STOP_WORD = { hold: "held", failed: "failed", refuse: "refused" };
 const sentence = (x) => {
 	const t = oneLine(x).replace(/[.;\s]+$/, "");
@@ -508,6 +510,14 @@ function actionBlock(state) {
 		? `Grant AW an explicit attempt allowance, then re-run${esc ? " with --retry" : ""}:`
 		: esc ? "Push a fix (a new commit resumes the run), or, once the cause is gone, re-run with `--retry`:" : info?.then ?? "Then re-run:";
 	const cmd = command(state, esc ? "--retry" : "");
+	if (humanHandoff(e)) return quote("NOTE", [
+		`**${title(state.stage)} needs your input.**`, "",
+		...list.map((p) => `- [ ] Confirm the next step: ${p}`), "",
+		...(context ? [context, ""] : []),
+		"This pauses automation. It does not establish that the code is broken or that the merge gate has passed.",
+		"Checkboxes record manual follow-up only; approval and verification still use their existing checks.", "",
+		then, "", ...cmd,
+	]);
 	const body = list.length > 1
 		? [`**${head}: ${info ? `${list.length} things are open.` : `fix ${list.length} things, then re-run.`}**`, "", ...list.map((p, i) => `${i + 1}. ${p}`), "", ...(context ? [context, ""] : []), ...(info || esc ? [then, ""] : []), ...cmd]
 		: [`**${head}${list.length ? `: ${list[0].slice(0, -1)}` : ""}.**`, "", ...(context ? [context, ""] : []), then, "", ...cmd];
@@ -559,7 +569,8 @@ export function render(state, { assetBase = ASSET_BASE } = {}) {
 		}`;
 	const hv = state.human_verified;
 	const hvLine = hv && `**Human-verified at \`${String(hv.sha || "").slice(0, 7)}\`:** 🟢 by ${cell(hv.by)}${hv.note ? ` — ${cell(hv.note)}` : ""} (${when(hv.at)})`;
-	const v = verdict(o);
+	const handoff = humanHandoff(last);
+	const v = handoff ? { mood: "ready", title: `${title(state.stage)} needs your input` } : verdict(o);
 	const meta = [last?.sha && `head <code>${last.sha.slice(0, 7)}</code>`, latest && `updated ${when(latest)}`].filter(Boolean);
 	const action = actionBlock(state);
 	const status = statusLine(state);
@@ -567,7 +578,7 @@ export function render(state, { assetBase = ASSET_BASE } = {}) {
 		MARKER,
 		`<img src="${assetBase}/mascot/${v.mood}.png" width="20" height="20" alt=""> **<a href="${README_URL}">Atelier</a>** · ${v.title}`,
 		"",
-		`<picture><source media="(prefers-color-scheme: dark)" srcset="${assetBase}/cards/${key}-dark.png"><img src="${assetBase}/cards/${key}-light.png" width="700" alt="${altText(o)}"></picture>`,
+		...(handoff ? [] : [`<picture><source media="(prefers-color-scheme: dark)" srcset="${assetBase}/cards/${key}-dark.png"><img src="${assetBase}/cards/${key}-light.png" width="700" alt="${altText(o)}"></picture>`]),
 		"",
 		...(action ? [action, ""] : []),
 		...(meta.length ? [`<sub>${meta.join(" · ")}</sub>`, ""] : []),
@@ -706,10 +717,17 @@ function findComment(pr) {
 	return first ? JSON.parse(first) : null;
 }
 
+export function refreshComment(existing, incoming, options = {}) {
+	const state = parse(incoming);
+	return reconcileManualChecks(existing, incoming, { head: state?.stages?.[state.stage]?.sha ?? null, ...options });
+}
+
 function upsert(pr, bodyFile) {
 	const c = findComment(pr);
 	const path = c ? `repos/${repoSlug(pr)}/issues/comments/${c.id}` : `repos/${repoSlug(pr)}/issues/${prNumber(pr)}/comments`;
-	execFileSync("gh", ["api", "-X", c ? "PATCH" : "POST", path, "-F", `body=@${bodyFile}`], { stdio: ["ignore", "ignore", "inherit"] });
+	const head = execFileSync("gh", ["api", `repos/${repoSlug(pr)}/pulls/${prNumber(pr)}`, "--jq", ".head.sha"], { encoding: "utf8" }).trim();
+	const body = refreshComment(c?.body || "", readFileSync(bodyFile, "utf8"), { head });
+	execFileSync("gh", ["api", "-X", c ? "PATCH" : "POST", path, "--input", "-"], { input: JSON.stringify({ body }), stdio: ["pipe", "ignore", "inherit"] });
 	console.log(c ? `updated comment ${c.id}` : "created comment");
 }
 
@@ -828,16 +846,16 @@ function selfTest() {
 	tampered.stages.ready.ci.head = "b2";
 	t("evidence from a head other than the entry's re-runs ready", next(tampered, "b2") === "ready");
 	const heldBody = render(record(s, { stage: "ready", decision: "hold", head: "a1", reason: "CI not run: draft" }));
-	t("a hold is an amber alert naming its one problem", heldBody.includes("> [!WARNING]\n> **Verify held: CI not run: draft.**") && heldBody.includes("> `user-requested` hold: you asked for it.") && heldBody.includes("> When you are ready, re-run:"));
+	t("a user-requested hold is an informational handoff with a manual task", heldBody.includes("> [!NOTE]\n> **Verify needs your input.**") && heldBody.includes("> - [ ] Confirm the next step: CI not run: draft.") && heldBody.includes("> When you are ready, re-run:"));
 	const twoBody = render(record({ ...s, pr: "https://github.com/a/b/pull/7" }, { stage: "ready", decision: "failed", head: "a1", reason: "merge gate could not run: GraphQL 403; review-loop cap-reached, last fixes unreviewed" }));
 	t("a failure with two problems is a red alert with a count and one problem per line", twoBody.includes("> [!CAUTION]\n> **Verify failed: fix 2 things, then re-run.**") && twoBody.includes("> 1. merge gate could not run: GraphQL 403.\n> 2. review-loop cap-reached, last fixes unreviewed."));
 	t("the re-run command is its own fenced line with the PR's URL", twoBody.includes("> ```text\n> /atelier https://github.com/a/b/pull/7\n> ```") && !twoBody.includes("<this PR>"));
 	const machine = render(record(s, { stage: "ready", decision: "hold", head: "a1", reason: "CI_WAIT: pending — l1 still running; typecheck queued" }));
 	t("a script's machine line stays one problem, never a fix list", machine.includes("**Verify held: CI_WAIT: pending — l1 still running; typecheck queued.**") && !machine.includes("fix 2 things"));
 	t("a refusal is a red alert", render(record(s, { stage: "merge", decision: "refuse", head: "a1", reason: "no flag contract" })).includes("> [!CAUTION]\n> **Merge refused: no flag contract.**"));
-	t("a hold picks the held card for both themes", heldBody.includes(`${ASSET_BASE}/cards/skipped-hold-pending-pending-dark.png`) && heldBody.includes(`${ASSET_BASE}/cards/skipped-hold-pending-pending-light.png`));
-	t("the title line shows the mascot in the state's mood and names the state", heldBody.includes(`<img src="${ASSET_BASE}/mascot/held.png" width="20" height="20" alt=""> **<a href="${README_URL}">Atelier</a>** · Held at Verify`));
-	t("the card shows at its design width, 700", heldBody.includes('width="700"'));
+	t("a human handoff omits the amber card", !heldBody.includes("<picture>"));
+	t("the title line names the human handoff", heldBody.includes(`<img src="${ASSET_BASE}/mascot/ready.png" width="20" height="20" alt=""> **<a href="${README_URL}">Atelier</a>** · Verify needs your input`));
+	t("a machine hold keeps the card at its design width, 700", machine.includes('width="700"'));
 	t("a failure names its reason under the card", render(record(s, { stage: "ready", decision: "failed", head: "a1", reason: "CI red" })).includes("**Verify failed: CI red.**"));
 	t("a proceed shows no box; Run details names the next stage", !render(s).includes("> [!") && render(s).includes("**Next:** Merge runs the merge gate"));
 	t("the title links Atelier to the skill's README and names the next step", render(s).includes(`**<a href="${README_URL}">Atelier</a>** · Verified, merge next`));

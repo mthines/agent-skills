@@ -247,9 +247,11 @@ Gates: `--check`: passes · `--proven`: passes
 5 of 5 criteria pass on the branch; 4 of them are caught by a test that fails on the base.
 
 > [!WARNING]
-> **Why not ✅**
+> **Verification still needed**
 >
-> - **AC-2 also passes on the base, so its test does not show the change** (inconclusive) → fix: tighten the test until it fails on the base
+> - [ ] **AC-2 also passes on the base, so its test does not show the change** (inconclusive) → fix: tighten the test until it fails on the base <!-- manual-check:v1 {"key":"c50eedf931d8b15ded1a1723b0612864a71cc72b9781ec2319872b324d6dc933","revision":null} -->
+>
+> Checkboxes record manual follow-up only; the verdict and merge checks still require evidence.
 
 | | Promise | Proven |
 | :-: | :-- | :-- |
@@ -317,9 +319,11 @@ Re-run: `/aw-verify run checks`
 5 of 5 criteria pass on the branch; 4 of them are caught by a test that fails on the base.
 
 > [!WARNING]
-> **Why not ✅**
+> **Verification still needed**
 >
-> - **AC-2 also passes on the base, so its test does not show the change** (inconclusive) → fix: tighten the test until it fails on the base
+> - [ ] **AC-2 also passes on the base, so its test does not show the change** (inconclusive) → fix: tighten the test until it fails on the base <!-- manual-check:v1 {"key":"c50eedf931d8b15ded1a1723b0612864a71cc72b9781ec2319872b324d6dc933","revision":null} -->
+>
+> Checkboxes record manual follow-up only; the verdict and merge checks still require evidence.
 
 | | Promise | Proven |
 | :-: | :-- | :-- |
@@ -395,10 +399,12 @@ Gates: `--check`: passes · `--proven`: refuses
 4 of 5 criteria pass on the branch; 3 of them are caught by a test that fails on the base.
 
 > [!CAUTION]
-> **Why not ✅**
+> **Checks need a fix**
 >
-> - **AC-4 fails on the branch** (failed check) → fix: make `pnpm vitest run views -t stored` pass
-> - **AC-2 also passes on the base, so its test does not show the change** (inconclusive) → fix: tighten the test until it fails on the base
+> - [ ] **AC-4 fails on the branch** (failed check) → fix: make `pnpm vitest run views -t stored` pass <!-- manual-check:v1 {"key":"aea0c0d2e6dcecba84fc764b3238cfc73e5f9127bee14d887e3638963fb8b8ef","revision":null} -->
+> - [ ] **AC-2 also passes on the base, so its test does not show the change** (inconclusive) → fix: tighten the test until it fails on the base <!-- manual-check:v1 {"key":"c50eedf931d8b15ded1a1723b0612864a71cc72b9781ec2319872b324d6dc933","revision":null} -->
+>
+> Checkboxes record manual follow-up only; the verdict and merge checks still require evidence.
 
 | | Promise | Proven |
 | :-: | :-- | :-- |
@@ -466,10 +472,12 @@ Re-run: `/aw-verify run checks`
 4 of 5 criteria pass on the branch; 3 of them are caught by a test that fails on the base.
 
 > [!CAUTION]
-> **Why not ✅**
+> **Checks need a fix**
 >
-> - **AC-4 fails on the branch** (failed check) → fix: make `pnpm vitest run views -t stored` pass
-> - **AC-2 also passes on the base, so its test does not show the change** (inconclusive) → fix: tighten the test until it fails on the base
+> - [ ] **AC-4 fails on the branch** (failed check) → fix: make `pnpm vitest run views -t stored` pass <!-- manual-check:v1 {"key":"aea0c0d2e6dcecba84fc764b3238cfc73e5f9127bee14d887e3638963fb8b8ef","revision":null} -->
+> - [ ] **AC-2 also passes on the base, so its test does not show the change** (inconclusive) → fix: tighten the test until it fails on the base <!-- manual-check:v1 {"key":"c50eedf931d8b15ded1a1723b0612864a71cc72b9781ec2319872b324d6dc933","revision":null} -->
+>
+> Checkboxes record manual follow-up only; the verdict and merge checks still require evidence.
 
 | | Promise | Proven |
 | :-: | :-- | :-- |
@@ -544,10 +552,12 @@ Gates: `--check`: refuses · `--proven`: refuses
 
 4 of 5 criteria pass on the branch; 4 of them are caught by a test that fails on the base.
 
-> [!CAUTION]
-> **Why not ✅**
+> [!WARNING]
+> **Verification still needed**
 >
-> - **AC-5 has no recorded run** (blocked) → fix: record it with `/aw-verify run checks`
+> - [ ] **AC-5 has no recorded run** (blocked) → fix: record it with `/aw-verify run checks` <!-- manual-check:v1 {"key":"96cbe44d2ce4cbfecd5451688a989865bcec05792b689d5ee69e1c5738a2aa4f","revision":null} -->
+>
+> Checkboxes record manual follow-up only; the verdict and merge checks still require evidence.
 
 | | Promise | Proven |
 | :-: | :-- | :-- |
@@ -614,10 +624,12 @@ Re-run: `/aw-verify run checks`
 
 4 of 5 criteria pass on the branch; 4 of them are caught by a test that fails on the base.
 
-> [!CAUTION]
-> **Why not ✅**
+> [!WARNING]
+> **Verification still needed**
 >
-> - **AC-5 has no recorded run** (blocked) → fix: record it with `/aw-verify run checks`
+> - [ ] **AC-5 has no recorded run** (blocked) → fix: record it with `/aw-verify run checks` <!-- manual-check:v1 {"key":"96cbe44d2ce4cbfecd5451688a989865bcec05792b689d5ee69e1c5738a2aa4f","revision":null} -->
+>
+> Checkboxes record manual follow-up only; the verdict and merge checks still require evidence.
 
 | | Promise | Proven |
 | :-: | :-- | :-- |
@@ -692,10 +704,12 @@ Gates: `--check`: passes · `--proven`: passes
 
 4 of 5 criteria pass on the branch; 4 of them are caught by a test that fails on the base.
 
-> [!WARNING]
-> **Why not ✅**
+> [!NOTE]
+> **Needs your verification**
 >
-> - **AC-4 could not be run on this machine** (not graded) → needs you: confirm it where it can run
+> - [ ] **AC-4 could not be run on this machine** (not graded) → needs you: confirm it where it can run <!-- manual-check:v1 {"key":"3cec38c41b1282b1c82c9a829a2168104b9998fb5d323b2a92c2d5c17e467567","revision":null} -->
+>
+> Checkboxes record manual follow-up only; the verdict and merge checks still require evidence.
 
 | | Promise | Proven |
 | :-: | :-- | :-- |
@@ -762,10 +776,12 @@ Re-run: `/aw-verify run checks`
 
 4 of 5 criteria pass on the branch; 4 of them are caught by a test that fails on the base.
 
-> [!WARNING]
-> **Why not ✅**
+> [!NOTE]
+> **Needs your verification**
 >
-> - **AC-4 could not be run on this machine** (not graded) → needs you: confirm it where it can run
+> - [ ] **AC-4 could not be run on this machine** (not graded) → needs you: confirm it where it can run <!-- manual-check:v1 {"key":"3cec38c41b1282b1c82c9a829a2168104b9998fb5d323b2a92c2d5c17e467567","revision":null} -->
+>
+> Checkboxes record manual follow-up only; the verdict and merge checks still require evidence.
 
 | | Promise | Proven |
 | :-: | :-- | :-- |
@@ -840,10 +856,12 @@ Gates: `--check`: passes · `--proven`: passes
 
 All 5 criteria pass on the branch, and each test fails on the base, so each one catches the change.
 
-> [!WARNING]
-> **Why not ✅**
+> [!NOTE]
+> **Needs your verification**
 >
-> - **Browser verification did not run on this UI diff: the path rule says checks** (not graded) → needs you: check the UI change in a browser
+> - [ ] **Browser verification did not run on this UI diff: the path rule says checks** (not graded) → needs you: check the UI change in a browser <!-- manual-check:v1 {"key":"13c836559cda419eda7e29ca319e4d54186afffa5997da70c3ebd6249c10a6fe","revision":null} -->
+>
+> Checkboxes record manual follow-up only; the verdict and merge checks still require evidence.
 
 | | Promise | Proven |
 | :-: | :-- | :-- |
@@ -910,10 +928,12 @@ Re-run: `/aw-verify run checks`
 
 All 5 criteria pass on the branch, and each test fails on the base, so each one catches the change.
 
-> [!WARNING]
-> **Why not ✅**
+> [!NOTE]
+> **Needs your verification**
 >
-> - **Browser verification did not run on this UI diff: the path rule says checks** (not graded) → needs you: check the UI change in a browser
+> - [ ] **Browser verification did not run on this UI diff: the path rule says checks** (not graded) → needs you: check the UI change in a browser <!-- manual-check:v1 {"key":"13c836559cda419eda7e29ca319e4d54186afffa5997da70c3ebd6249c10a6fe","revision":null} -->
+>
+> Checkboxes record manual follow-up only; the verdict and merge checks still require evidence.
 
 | | Promise | Proven |
 | :-: | :-- | :-- |
@@ -1151,9 +1171,9 @@ Gates: `--check`: passes · `--proven`: refuses
 Renaming a view saves on Enter, cancels on Escape, and survives a reload, but an empty name is saved.
 
 > [!CAUTION]
-> **Why not ✅**
+> **Checks need a fix**
 >
-> - **Saving an empty name stores a view with no name** (failed check) → fix: reject an empty name in the field and in `PUT /api/views/:id`
+> - [ ] **Saving an empty name stores a view with no name** (failed check) → fix: reject an empty name in the field and in `PUT /api/views/:id` <!-- manual-check:v1 {"key":"2bd6e6c59e6cc43088ef326dada118a28ea5dd2e2d5cdd78984f16e651f8aa44","revision":null} -->
 
 ▶️ ❌ <b>Save an empty name</b> → the view loses its name <sup> · AC-3 · 3e8b1d2</sup>
 
@@ -1233,9 +1253,9 @@ Re-run: `/aw-verify run preview`
 Renaming a view saves on Enter, cancels on Escape, and survives a reload, but an empty name is saved.
 
 > [!CAUTION]
-> **Why not ✅**
+> **Checks need a fix**
 >
-> - **Saving an empty name stores a view with no name** (failed check) → fix: reject an empty name in the field and in `PUT /api/views/:id`
+> - [ ] **Saving an empty name stores a view with no name** (failed check) → fix: reject an empty name in the field and in `PUT /api/views/:id` <!-- manual-check:v1 {"key":"2bd6e6c59e6cc43088ef326dada118a28ea5dd2e2d5cdd78984f16e651f8aa44","revision":null} -->
 
 ▶️ ❌ <b>Save an empty name</b> → the view loses its name <sup> · AC-3 · 3e8b1d2</sup>
 

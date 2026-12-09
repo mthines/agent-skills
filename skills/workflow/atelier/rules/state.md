@@ -84,7 +84,9 @@ The user's `--accept-skip` or `--merge` on an escalated run is that word too: pa
 2. The status card, its stages titled by `card.mjs`'s `STAGE_TITLE` ("Build & review", "Verify", "Merge", "Deliver"); the stored stage keys stay `build`, `ready`, `merge`, and `deliver`, so `--next`, `--record`, and old comments are unchanged: `assets/cards/<build>-<ready>-<merge>-<deliver>-<light|dark>.png` in a `<picture>` at `width="700"` (its design width; GitHub caps it at the comment width on narrow screens), picked by `card.mjs` from the last recorded stage (`state.stage`), linked from `main` on `raw.githubusercontent.com`.
    The card is the pipeline alone on a transparent background: one node per stage with its icon, a status badge, the stage name, and a status word, so the state never rests on colour alone.
    Nothing run-specific goes in the card: one PNG serves every PR in that state, so the head and the time stay text.
-3. The action, only when a person must act: one GitHub alert, `[!CAUTION]` after `failed` or `refuse`, `[!WARNING]` after `hold`, `[!NOTE]` after Merge `ask`.
+3. The action, only when a person must act: one GitHub alert, `[!CAUTION]` after `failed` or `refuse`, `[!WARNING]` after an environment or machine hold, and `[!NOTE]` after a `needs-review`, `needs-decision`, or `user-requested` hold or Merge `ask`.
+   A human handoff titles the comment `<Stage> needs your input`, omits the amber held card, and lists each action as `- [ ]`.
+   Keep the stored decision and merge gate unchanged; a human handoff pauses automation without claiming either broken code or permission to merge.
    A `hold` names its kind and what to do about it; a stop at Verify or Merge adds `Passed at <sha>:` with whichever of CI, review threads, and proof passed on that head, and a `policy` hold with none of the three open, says only a policy threshold is open.
    An escalated hold says how often it was held and shows the command with `--retry`; Merge `ask` says the gate passed and shows the command with `--merge`.
    A run that is moving on or done shows no alert, since the title and card already say so; its `**Next:**` or `**Done:**` line opens Run details.
@@ -97,6 +99,10 @@ The user's `--accept-skip` or `--merge` on an escalated run is that word too: pa
 
 Write a recorded reason as one clause per problem, separated by `; `, each naming what is wrong in words a reader can act on; the comment turns each clause into its own line.
 A script's machine line (`CI_WAIT: …`, `APPROVAL_WAIT: …`, `PIPELINE: …`) stays one problem: its own `; ` joins parts of one result.
+Name the human prerequisite when it is the only remaining action: `Approve rollout verification in the authorized environment`, rather than `Rollout blocked; do not merge`.
+Publish with `state.mjs --upsert` so the live comment's manual checkmarks survive unchanged tasks on unchanged code.
+Changed task text or code resets the checkbox; missing Git objects reset it too.
+Checkboxes never set `human_verified`, clear a hold, or approve a merge.
 
 ```text
 ✗ --reason "merge gate could not run, gh GraphQL is blocked (HTTP 403) and companions hold since review-loop hit its cap"

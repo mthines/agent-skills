@@ -81,9 +81,9 @@ const BROWSER_FAILED = `## ❌ Not verified — ${HEADLINE}
 Renaming a view saves on Enter, cancels on Escape, and survives a reload, but an empty name is saved.
 
 > [!CAUTION]
-> **Why not ✅**
+> **Checks need a fix**
 >
-> - **Saving an empty name stores a view with no name** (failed check) → fix: reject an empty name in the field and in \`PUT /api/views/:id\`
+> - [ ] **Saving an empty name stores a view with no name** (failed check) → fix: reject an empty name in the field and in \`PUT /api/views/:id\`
 
 ▶️ ❌ <b>Save an empty name</b> → the view loses its name <sup> · AC-3 · ${SHA}</sup>
 
