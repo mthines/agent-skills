@@ -21,7 +21,7 @@ function tasks(markdown) {
     if (!match) return { line };
     let stamp = {};
     const saved = STAMP.exec(match[3]);
-    if (saved) { try { stamp = JSON.parse(saved[1]); } catch {} }
+    if (saved) { try { stamp = JSON.parse(saved[1]); } catch { stamp = {}; } }
     const text = match[3].replace(STAMP, "").trim();
     const paths = Array.isArray(stamp.paths) && stamp.paths.length && stamp.paths.every((p) => typeof p === "string" && p && !p.startsWith("/") && !p.split("/").includes(".."))
       ? [...new Set(stamp.paths)].sort() : [];
