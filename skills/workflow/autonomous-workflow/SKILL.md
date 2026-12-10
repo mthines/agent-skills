@@ -188,9 +188,10 @@ Lite proves every change before the PR: a UI change in the browser, the same way
 Route first, passing `--ui-diff` from `ui-verify`'s `is-ui-diff.mjs` (`UI_DIFF: yes|no`):
 
 ```bash
-node "${AW_VERIFY_DIR:-$HOME/.claude/skills/aw-verify}/scripts/verify-env.mjs" --base origin/<base> --tier lite --ui-diff <yes|no>   # last line: VERIFY_RUN: …
+node "${AW_VERIFY_ROUTER:-${AW_VERIFY_DIR:-$HOME/.claude/skills/aw-verify}/scripts/verify-env.mjs}" --base origin/<base> --tier lite --ui-diff <yes|no>   # last line: VERIFY_RUN: …
 ```
 
+When Atelier supplies `AW_VERIFY_ROUTER`, persist its absolute path in the brief and restore it on resume; its router sizes guidance-only verification before applying this table.
 It reads the repo's path rules (`ui.yml` → `verify:`, aw-verify's `rules/config.md`) and whether `.agents/aw/environments.yml` exists; its last line picks the step.
 
 | `VERIFY_RUN:` | Run |

@@ -58,10 +58,12 @@ Each stage runs `config.mjs --run --at <hook>` at its hook points and maps the `
 ## Build suffix
 
 When validated `stages.ready.build_review: defer` is set, also pass `--defer-review-to-ready` to aw and persist that choice in its brief for resumes.
+Resolve this skill's `scripts/verify-env.mjs` to an absolute path before Build; substitute that path for `<atelier-verify-router>` in the suffix below ([verification scope](./verification.md)).
 
 The build suffix, appended verbatim to every new Build request (never to the one-time `Skill("aw", "continue")` resume in [Hand-back](./stage-0-build.md#after-build-returns), which stays bare so `aw` reads it as a continuation):
 
 ```text
+Use AW_VERIFY_ROUTER=<atelier-verify-router> for verification routing; persist the absolute path in the brief and restore it on resume. Follow Atelier's rules/verification.md: recognised documentation/guidance-only diffs use focused checks instead of the repository's fallback product stack; explicit path rules and mixed/runtime changes keep their applicable proof. Checks mode still proves each criterion and writes the normal report.
 Atelier merges this PR. Rollout scope and reversibility decide whether it needs a flag, not whether it is user-visible (a one-way door the gate counts whether or not it touches a pixel — `rules/flag-policy.md` § Two-way and one-way doors, § The one-way tiers), and a one-way door is one of three tiers, each marked `<!-- atelier:one-way:<tier> — <why> -->` when no file pattern catches it (the tier suffix is `flag-contained`, `outward`, or `irreversible`; a bare `<!-- atelier:one-way — <why> -->` with no suffix defaults to `outward`):
 - **flag-contained** — the risky behavior sits entirely behind a default-off flag (an additive migration — a new nullable column, table, or index — counts here too): provide the atelier/flag-off/<flag.key> CI check and draft the same deployment-verify:v1 contract as any flagged change (`node <deployment-verify>/scripts/tick.mjs --draft-contract --pr <n>`, fill "flag": {"key": "<flag>"}, adding "provider"/"cohort" only when release.yml declares a provider), and leave `"reversibility"` unset or `"flag"`. Atelier can then ship this one itself: merge flag-off, deploy, verify, flip the flag, verify again, and flip it back off automatically if the second verify fails ([`rules/stage-3-deliver.md`](./stage-3-deliver.md) § Verify) — no person needs to step this rollout by hand.
 - **outward** — Require a verified default-off flag or a current revision-specific approval. Leave flag activation to a person.

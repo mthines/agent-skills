@@ -19,7 +19,7 @@ Run Step 0 items 1–2 (paths, GitHub), preflight, and LoreKit; skip the ticket 
    It edits nothing: the author adds the contract.
 3. **Review.** One `pr-reviewer` dispatch, `Task(subagent_type="pr-reviewer", prompt="<pr-url>")`, what `/pr-review` does, with no other flag.
    It takes no caller context beyond `--context <ctx.json>`, so it does not see the criteria; aw-verify's `spec-drift` and `criterion-quality` findings (step 4) cover the diff against them.
-4. **Proof.** `node "${AW_VERIFY_DIR:-$HOME/.claude/skills/aw-verify}/scripts/verify-env.mjs" --base origin/<base>` picks the environment, then `Skill("aw-verify", "run <env> <pr-url> --no-fix")`.
+4. **Proof.** Compute `UI_DIFF` with the repository's surface using the same classifier as Build ([verification scope](./verification.md)), then `node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/verify-env.mjs" --base origin/<base> --ui-diff <yes|no>` picks the environment, then `Skill("aw-verify", "run <env> <pr-url> --no-fix")`.
    On someone else's PR aw-verify already reports only, and sends its blocking findings to review threads.
 5. **Stop.** Print this block, never the `ATELIER RUN` one:
 
