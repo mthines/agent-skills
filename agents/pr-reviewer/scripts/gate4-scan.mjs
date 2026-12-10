@@ -9,13 +9,16 @@
 // the sentence's meaning?" test) and adds any AI-stub findings, which stay
 // judgment-only and are never mechanical. `validate-judgments.mjs` (Phase 2)
 // owns the rule that a `secret` pre-candidate can never be exempted — that is
-// a validation-time policy, not a scan-time one, so this file makes no
-// distinction between categories when it emits candidates.
+// a validation-time policy. The generic assignment pattern excludes explicit
+// synthetic word-and-short-ID placeholders; credential-format patterns do not.
 //
 // Input shape matches the PR-files rows every other pipeline script already
 // consumes (delta-triage.mjs, route-depth.mjs's upstream): `{filename, patch}`
 // — gh's own per-file unified-diff fragment, starting at the first `@@`. No
 // I/O — the caller (prepare-review.mjs, D10) supplies the files.
+
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 /** @typedef {{filename: string, patch?: string|null}} PatchFile */
 /** @typedef {{category: string, file: string, line: number, text: string}} Gate4Precandidate */
@@ -89,7 +92,7 @@ const CATEGORIES = [
   {
     category: "secret",
     patterns: [
-      /(?:api[_-]?key|secret|password|token)\s*[:=]\s*['"][A-Za-z0-9\-_.]{12,}['"]/i,
+      /(?:api[_-]?key|secret|password|token)\s*[:=]\s*['"](?!synthetic-(?:[a-z]{2,12}-){1,5}[0-9a-f]{4,8}['"])[A-Za-z0-9\-_.]{12,}['"]/i,
       /\bsk-[A-Za-z0-9]{16,}\b/,
       /\bAKIA[0-9A-Z]{16}\b/,
       /\bghp_[A-Za-z0-9]{20,}\b/,
@@ -263,6 +266,9 @@ function selfTest() {
     { filename: "b.ts", patch: "@@ -1,1 +1,2 @@\n context\n+// FIXME later\n" },
   ]);
   ok("scanGate4 aggregates across files in order", multi.length === 2 && multi[0].file === "a.ts" && multi[1].file === "b.ts", JSON.stringify(multi));
+
+  const regression = spawnSync(process.execPath, ["--test", fileURLToPath(new URL("./gate4-scan.test.mjs", import.meta.url))], { encoding: "utf8" });
+  ok("placeholder and credential boundary regressions", regression.status === 0, regression.stderr || regression.stdout);
 
   console.log(`${fails.length === 0 ? "✓" : "✗"} gate4-scan self-test: ${fails.length === 0 ? "all checks passed" : `${fails.length} failed`}`);
   for (const f of fails) console.log(`    ✗ ${f}`);
