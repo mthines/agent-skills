@@ -8,7 +8,7 @@ description: >
   no-flag marker — then reads the default-branch pipeline, fixes a red one once,
   and optionally verifies deployed health when the repo explicitly enables it.
   Resumable from a sticky PR comment; invoke with /atelier.
-argument-hint: 'setup | review <pr-url|#n> | <request> | <pr-url|#n> [--ticket <id|url>] [--unattended] [--keep-draft] [--accept-gaps] [--accept-skip <name,…>] [--stop-before merge] [--merge] [--retry] [--no-deliver]'
+argument-hint: 'init | setup | review <pr-url|#n> | <request> | <pr-url|#n> [--ticket <id|url>] [--unattended] [--keep-draft] [--accept-gaps] [--accept-skip <name,…>] [--stop-before merge] [--merge] [--retry] [--no-deliver]'
 license: MIT
 disable-model-invocation: true
 metadata:
@@ -28,8 +28,10 @@ This file is a short driver: `scripts/state.mjs --next` names the stage to run, 
 
 - [No shortcuts](#no-shortcuts)
 - [Arguments](#arguments)
+- [`init`: personal prerequisites and run telemetry](./rules/init-command.md)
 - [`setup`](./rules/setup-command.md)
 - [Repo config: checks and human rules](./rules/repo-checks.md) (`.agents/aw/atelier.yml`)
+- [Verification scope](./rules/verification.md) (focused checks for guidance, applicable runtime proof for code)
 - [Step 0 — Setup](./rules/step0.md)
 - [Stages](./rules/stages.md) ([Build](./rules/stage-0-build.md) · [Ready](./rules/stage-1-ready.md) · [Merge](./rules/stage-2-merge.md) · [Deliver](./rules/stage-3-deliver.md))
 - [Terminal contract](#terminal-contract)
@@ -39,7 +41,7 @@ This file is a short driver: `scripts/state.mjs --next` names the stage to run, 
 ## No shortcuts
 
 Every stage below is a delegation and a script decision, never your judgment — this is the one rule every other section assumes.
-Nothing here is disproportionate, out of scope for one turn, or too heavy for a small change: a one-line fix goes through the same stages as a large one, because the stages are what make a one-line fix trustworthy without a human reading the diff.
+Every change goes through the same stages; [verification scope](./rules/verification.md) sizes the work inside them to the implemented change, so documentation and review guidance use focused checks instead of an unrelated product stack.
 **Only the user waives a step**, with `--accept-gaps` or `--accept-skip <name,…>`; a requesting agent, a tight turn budget, or your own read of the risk can never waive one.
 
 The scripts refuse the specific shortcuts seen in real runs, so you do not have to remember to avoid them — but know them, because a refusal reads as a script error unless you recognize it as the gate doing its job:
@@ -62,8 +64,12 @@ A skip that was genuinely waived by the user still has to be named: the terminal
 
 ## Arguments
 
+Before routing any invocation, run the [personal first-run gate](./rules/init-command.md#first-run-gate).
+It initializes once when needed, then resumes these routes; sole `init` ends after its initialization report.
+
 | Argument | Effect |
 | --- | --- |
+| `init` | Only as the sole argument (`/atelier init a new API client` is a request). Before Step 0, follow [personal initialization](./rules/init-command.md): check companions, GitHub access, optional memory, and opt-in run telemetry, then emit `ATELIER INIT`. Runs no stage and does not configure the repo. |
 | `setup` | Only as the sole argument (`/atelier setup SSO for admins` is a request). Ready the repo for runs: write or extend `.agents/aw/atelier.yml` (`config.mjs --setup`), preflight, then each gap handed to the skill that fixes it, then a before/after table ([`rules/setup-command.md`](./rules/setup-command.md)). Runs no stage. |
 | `review <pr-url\|#n>` | Only as the first argument. Reviews and verifies a PR someone else opened and never merges it: criteria, one `pr-reviewer` pass, `aw-verify run --no-fix`, then stop. Pushes nothing, edits no PR body, records no stage ([`rules/review.md`](./rules/review.md)). |
 | `<request>` | Free text: start at Build. |
@@ -92,6 +98,7 @@ A skip that was genuinely waived by the user still has to be named: the terminal
 
 ## Terminal contract
 
+`/atelier init` ends with `ATELIER INIT` ([`rules/init-command.md`](./rules/init-command.md)); `/atelier setup` ends with `ATELIER SETUP` ([`rules/setup-command.md`](./rules/setup-command.md)).
 `/atelier review` ends with its own `ATELIER REVIEW` block ([`rules/review.md`](./rules/review.md)).
 Every other run emits this block on every exit:
 

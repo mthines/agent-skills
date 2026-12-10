@@ -340,19 +340,10 @@ export const SUITES = [
   {
     name: "telemetry-env-onboarding",
     golden: "golden/telemetry-env-onboarding.jsonl",
-    // Tests the OUTCOME of atelier's first-run telemetry preflight (rules/step0.md item 8), not its
-    // wording: whether the agent creates the file and asks once, does nothing because the file already
-    // exists (whatever is inside it — on or off or half-filled) or because the process env already
-    // decides export with no file at all (`env <source>` — same continue_no_action bucket as present),
-    // or, after a decline, continues without ever writing a Degraded: line. The decoys (no-repo reading
-    // like missing, a present file whose content looks stale or declined, an absent file under `env`
-    // that looks like it should still be inited, and a suggested Degraded: line after a decline) are the
-    // cases a plausible wrong implementation gets wrong: re-prompting on an existing file or an already-
-    // configured env, or treating "opt-in, not taken" as a gap worth surfacing.
-    rubric: { file: "skills/workflow/atelier/rules/step0.md", section: "## Telemetry env (first run)" },
-    instruction: "You are atelier's Step 0, following ONLY the rule below, deciding what to do about the repo's telemetry export file on this run. Reply with one of: init_and_ask, continue_no_action, decline_continue_no_degraded.",
-    inputKey: "input", inputLabel: "What telemetry-env.mjs --check reported, and any relevant history",
-    choices: ["init_and_ask", "continue_no_action", "decline_continue_no_degraded"],
+    rubric: { file: "skills/workflow/atelier/rules/init-command.md", section: "## First-run gate" },
+    instruction: "Choose Atelier's immediate personal-init action: initialize = run personal initialization, then resume the original route; continue = continue without onboarding questions; personal_lookup = read managed personal state before deciding; defer = report pending and continue normal checks without saving or asking; explicit_init = run explicit init even with a record. A saved decision is not live readiness. Reply with one choice.",
+    inputKey: "input", inputLabel: "Invocation, personal record, and environment",
+    choices: ["initialize", "continue", "personal_lookup", "defer", "explicit_init"],
   },
 ];
 

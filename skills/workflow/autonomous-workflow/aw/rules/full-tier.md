@@ -98,9 +98,10 @@ A follow-up on an open PR runs this step again before pushing; only with `--pr-r
 1. **Verify (C5).** Every diff is verified. Route with the repo's path rules, passing `--ui-diff` from `ui-verify`'s `is-ui-diff.mjs`:
 
    ```bash
-   node "${AW_VERIFY_DIR:-$HOME/.claude/skills/aw-verify}/scripts/verify-env.mjs" --base origin/<base> --tier full --ui-diff <yes|no>   # last line: VERIFY_RUN: …
+   node "${AW_VERIFY_ROUTER:-${AW_VERIFY_DIR:-$HOME/.claude/skills/aw-verify}/scripts/verify-env.mjs}" --base origin/<base> --tier full --ui-diff <yes|no>   # last line: VERIFY_RUN: …
    ```
 
+   When Atelier supplies `AW_VERIFY_ROUTER`, persist its absolute path in the brief and restore it on resume; its router sizes guidance-only verification before applying the steps below.
    With no `verify:` block it prints what this step did before path rules: `local` on a UI diff with `.agents/aw/environments.yml`, `checks` otherwise.
    When the diff touches UI files, write `specs.md` against the built UI first, whatever the route.
    - `VERIFY_RUN: checks before-pr`, or before the PR on `… after-pr` → `Skill("aw-verify", "run checks --no-push --no-comment")` (aw-verify's `rules/checks-mode.md`): each AC's sealed command before on the base and after on the branch, rendered into `.agent/<branch>/verify/`; continue only after `--check --local .agent/<branch>/verify` prints `local report complete`. On a diff with no UI file, skip to Step 4.2.

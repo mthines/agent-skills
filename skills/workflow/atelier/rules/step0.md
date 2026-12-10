@@ -77,24 +77,6 @@ Run `/atelier` at the top level of a session, never inside a dispatched sub-agen
    `RESUME: none` → record Build as `skipped` (reason `existing PR`) through `state.mjs`, which refuses it on a PR created after the run journal started when `aw`'s `.agent/<branch>/plan.md` exists (then resume `aw` with `continue` per [`stage-0-build.md`](./stage-0-build.md)) and otherwise records it flagged user-supplied when the PR postdates the run journal.
    Then run [Intake](./intake.md) (criteria, then the contract gate; a resumed Build `hold` whose reason starts `intake:` re-runs it), then `--next`, so it returns `ready` and `aw` never runs on a PR that exists.
    With a request: the stage is `build`.
-8. **Telemetry env (first run).** [§ Telemetry env (first run)](#telemetry-env-first-run) below, once per repo.
-
-## Telemetry env (first run)
-
-Run `node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/telemetry-env.mjs" --check`, which resolves the exact file pr-reviewer's `export-env.mjs` already reads for the export settings (`<git toplevel>/.agents/aw/.env`, gitignored, one copy per worktree — [`rules/telemetry.md` § Export](./telemetry.md#export)), and, with no file, checks the process env by that same § Export precedence before calling anything missing.
-
-| Prints | Do |
-| --- | --- |
-| `TELEMETRY_ENV: present <path>` | Nothing: continue. A run never re-prompts once the file exists, whatever is in it — this step is first-run only. |
-| `TELEMETRY_ENV: env <source>` | Nothing: continue, and never ask. The process env already decides export — an `ATELIER_OTLP_ENDPOINT`/`PR_REVIEWER_OTLP_ENDPOINT`/`OTEL_EXPORTER_OTLP_ENDPOINT` already set (by § Export's own precedence), or `ATELIER_TELEMETRY=off` deciding not to — so there is nothing missing and no file to write. |
-| `TELEMETRY_ENV: no-repo` | Nothing: continue. No git checkout, no worktree to keep the file in. |
-| `TELEMETRY_ENV: missing <path>` | Run `... telemetry-env.mjs --init` (writes every key present and commented out; refuses and prints `blocked` instead of writing an un-gitignored path — fix `.gitignore` first, then re-run). Then ask the user once, in your own words: "Set up atelier's run telemetry with Dash0? It exports traces about this run itself — which stage, how long CI took, what merged — not your application's own telemetry." |
-
-- **No** → leave the file as `--init` wrote it (every key present, commented, no token) and continue; this is never a `Degraded:` line — telemetry export is opt-in, not a gap ([`references/design.md`](../references/design.md)).
-- **Yes** → ask for the Dash0 auth token, and only if the user wants a non-default endpoint, the region (default `eu-west-1`) and dataset (default `default`); then run `... telemetry-env.mjs --set --token "<token>" [--region <r>] [--dataset <d>]` (or `--endpoint <url>` for a non-AWS or self-hosted ingress). Never print the token back, and never write it anywhere but this file.
-
-Once the file exists, this step is a single `--check` and nothing else: never ask again, whatever the file holds, and a user who declined is never a `Degraded:` line — telemetry export is opt-in, not a gap.
-[`rules/telemetry.md` § First run](./telemetry.md#first-run) documents enabling or disabling it later by hand.
 
 ## Preflight
 
@@ -131,4 +113,3 @@ A row whose value reads `unknown (could not parse …)` is not a gap and decides
 ✗ PREFLIGHT: limited — 1 gap (flag-provider) → stop       # no criterion is about the rollout; a human flips the flag
 ✓ PREFLIGHT: limited — 1 gap (telemetry), request "prove the span is emitted", no --accept-gaps → stop, Needs you:
 ```
-
