@@ -29,7 +29,23 @@ Point atelier at it, and it picks up from where the PR is:
 /atelier https://github.com/owner/repo/pull/123
 ```
 
-First time in a repo?
+The first interactive Atelier invocation checks your companion skills, GitHub access, optional memory connection, and personal run telemetry, then continues your request.
+Recheck personal setup explicitly with:
+
+```text
+/atelier init
+```
+
+Init reuses working telemetry credentials and respects an explicit opt-out.
+It asks before enabling telemetry or sending a synthetic test, then reports what works and what still needs you.
+In Amp, it uses the Dash0 plugin's personal configuration on your machine, or managed personal settings in an orb.
+Claude remembers onboarding in `~/.config/atelier/init-state`; Amp remembers it in personal settings shared with fresh orbs.
+Declined and deferred telemetry choices are remembered too, so a new checkout does not ask again.
+Automatic initialization sends no smoke test, and unattended runs defer unanswered setup instead of asking.
+The saved record never replaces live access checks or proves export succeeded.
+Explicit init creates no PR and changes no repository setup.
+
+First time in a repo after personal initialization?
 Let atelier check what it can prove there, and fix the gaps with you:
 
 ```text
