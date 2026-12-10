@@ -51,7 +51,11 @@ function main() {
 		console.error("init: cannot save personal record; check permissions for ~/.config/atelier and rerun /atelier init");
 		return 1;
 	} finally {
-		try { rmSync(temp, { force: true }); } catch {}
+		try {
+			rmSync(temp, { force: true });
+		} catch {
+			console.error("init: cannot remove temporary personal record; check ~/.config/atelier for leftover .tmp files");
+		}
 	}
 	console.log(`INIT: done ${a.telemetry} ${source}`);
 	return 0;
