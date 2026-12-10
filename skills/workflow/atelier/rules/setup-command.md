@@ -7,6 +7,7 @@ tags: [atelier, setup, preflight]
 # `setup`
 
 `/atelier setup` readies a repo for atelier runs: it reads preflight, hands each gap to the skill that owns the fix, and shows what changed.
+For personal GitHub access and Atelier run telemetry, use [`/atelier init`](./init-command.md); keep application telemetry and repo configuration here.
 It writes one config itself, `.agents/aw/atelier.yml`, records no stage, and starts no trace.
 The setup skills it calls ask the user questions, so it runs interactively only: under `--unattended`, print `Needs you: run /atelier setup interactively` and stop.
 `preflight.mjs --setup` prints the plan from this table, in this order (`deployment-verify`'s setup reads the `telemetry.yml` that `aw-verify`'s writes):
@@ -55,4 +56,3 @@ ATELIER SETUP
 - Files to review and commit: [.agents/aw/atelier.yml when config.mjs --setup wrote or updated it, and the paths the setup skills printed, or "none"]
 - Needs you: [the MANUAL: lines and each remaining gap with its fix, or "nothing"]
 ```
-

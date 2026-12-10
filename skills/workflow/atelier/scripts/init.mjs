@@ -1,0 +1,107 @@
+#!/usr/bin/env node
+// Non-secret personal onboarding record. Amp persists the same value through manage_amp,
+// not an orb's home directory. This records decisions, never credentials or live readiness.
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { isMain, makeTester, parseArgs } from "./lib.mjs";
+import { detectHarness } from "./telemetry.mjs";
+
+const choices = ["configured", "disabled", "declined", "deferred"];
+const valid = (value) => choices.some((choice) => value === `v1:${choice}`);
+
+function main() {
+	const a = parseArgs(process.argv.slice(2));
+	if (a["self-test"]) return selfTest();
+	if (a.help) {
+		console.log("init.mjs --check | --complete --telemetry configured|disabled|declined|deferred | --self-test\nRecords onboarding decisions only. Amp completion prints the personal setting to persist with manage_amp.");
+		return 0;
+	}
+	if (Boolean(a.check) === Boolean(a.complete) || (a.complete && !choices.includes(a.telemetry))) {
+		console.error("init: use --check, or --complete --telemetry configured|disabled|declined|deferred; see --help");
+		return 2;
+	}
+	const amp = detectHarness() === "amp";
+	const source = amp ? "personal-amp-settings" : "personal-file";
+	const dir = join(homedir(), ".config/atelier");
+	const path = join(dir, "init-state");
+	if (a.check) {
+		let value;
+		try {
+			value = amp ? process.env.ATELIER_INIT_STATE : readFileSync(path, "utf8").trim();
+		} catch (e) {
+			if (e.code !== "ENOENT") value = "invalid";
+		}
+		console.log(`INIT: ${value === undefined ? "missing" : valid(value) ? `done ${value.slice(3)}` : "invalid"} ${source}`);
+		return 0;
+	}
+	const value = `v1:${a.telemetry}`;
+	if (amp) {
+		console.log(`INIT: persist-personal ATELIER_INIT_STATE=${value}`);
+		return 0;
+	}
+	const temp = `${path}.${process.pid}.tmp`;
+	try {
+		mkdirSync(dir, { recursive: true, mode: 0o700 });
+		writeFileSync(temp, `${value}\n`, { mode: 0o600 });
+		renameSync(temp, path);
+	} catch {
+		console.error("init: cannot save personal record; check permissions for ~/.config/atelier and rerun /atelier init");
+		return 1;
+	} finally {
+		try { rmSync(temp, { force: true }); } catch {}
+	}
+	console.log(`INIT: done ${a.telemetry} ${source}`);
+	return 0;
+}
+
+function selfTest() {
+	const { t, done } = makeTester("init");
+	const tmp = mkdtempSync(join(tmpdir(), "atelier-init-"));
+	const home = join(tmp, "home");
+	const state = join(home, ".config/atelier/init-state");
+	const run = (args, extra = {}, cwd = tmp) => spawnSync(process.execPath, [fileURLToPath(import.meta.url), ...args], {
+		cwd, encoding: "utf8", env: { PATH: process.env.PATH, HOME: home, ATELIER_HARNESS: "claude-code", AW_ENV_FILE: "off", ...extra },
+	});
+	try {
+		t("first local invocation needs onboarding", run(["--check"]).stdout.trim() === "INIT: missing personal-file");
+		t("checking does not create a marker", !existsSync(state));
+		const marked = run(["--complete", "--telemetry", "declined"]);
+		t("a decline is remembered locally", marked.status === 0 && run(["--check"]).stdout.trim() === "INIT: done declined personal-file");
+		t("local record is owner-only", existsSync(state) && (statSync(state).mode & 0o777) === 0o600);
+		mkdirSync(join(tmp, "another-checkout"));
+		t("another checkout shares the person's decision", run(["--check"], {}, join(tmp, "another-checkout")).stdout.trim() === "INIT: done declined personal-file");
+		t("local Claude auto-detection uses the persistent record", run(["--check"], { ATELIER_HARNESS: undefined, CLAUDECODE: "1" }).stdout.trim() === "INIT: done declined personal-file");
+		t("a local marker cannot initialize an Amp orb", run(["--check"], { ATELIER_HARNESS: "amp" }).stdout.trim() === "INIT: missing personal-amp-settings");
+		const before = existsSync(state) ? readFileSync(state, "utf8") : "";
+		const amp = run(["--complete", "--telemetry", "configured"], { ATELIER_HARNESS: "amp" });
+		t("Amp requests managed persistence instead of claiming success", amp.status === 0 && amp.stdout.trim() === "INIT: persist-personal ATELIER_INIT_STATE=v1:configured");
+		t("Amp leaves local state untouched", existsSync(state) && readFileSync(state, "utf8") === before);
+		t("orb auto-detection ignores the local file", run(["--check"], { ATELIER_HARNESS: undefined, AMP_THREAD_ID: "T-fixture" }).stdout.trim() === "INIT: missing personal-amp-settings");
+		t("local Amp shares managed state with orbs", run(["--check"], { ATELIER_HARNESS: undefined, AGENT: "amp", ATELIER_INIT_STATE: "v1:disabled" }).stdout.trim() === "INIT: done disabled personal-amp-settings");
+		for (const choice of ["configured", "disabled", "declined", "deferred"]) {
+			t(`fresh Amp home restores ${choice} from personal settings`, run(["--check"], {
+				HOME: join(tmp, "fresh-orb"), ATELIER_HARNESS: "amp", ATELIER_INIT_STATE: `v1:${choice}`,
+			}).stdout.trim() === `INIT: done ${choice} personal-amp-settings`);
+		}
+		t("unknown record version does not suppress onboarding", run(["--check"], { ATELIER_HARNESS: "amp", ATELIER_INIT_STATE: "v2:configured" }).stdout.trim() === "INIT: invalid personal-amp-settings");
+		t("a forged choice is not echoed or accepted", run(["--check"], { ATELIER_HARNESS: "amp", ATELIER_INIT_STATE: "v1:token-value" }).stdout.trim() === "INIT: invalid personal-amp-settings");
+		t("unsupported completion cannot overwrite the record", run(["--complete", "--telemetry", "exported"]).status === 2 && existsSync(state) && readFileSync(state, "utf8") === before);
+		t("mutually exclusive commands are rejected", run(["--check", "--complete", "--telemetry", "configured"]).status === 2);
+		t("help is side-effect free", run(["--help"]).status === 0 && existsSync(state) && readFileSync(state, "utf8") === before);
+		writeFileSync(state, "v1:untrusted-value\n");
+		t("malformed local state cannot suppress onboarding", run(["--check"]).stdout.trim() === "INIT: invalid personal-file");
+		const blockedHome = join(tmp, "blocked-home");
+		mkdirSync(blockedHome);
+		writeFileSync(join(blockedHome, ".config"), "not a directory");
+		const blocked = run(["--complete", "--telemetry", "declined"], { HOME: blockedHome });
+		t("an unwritable state location reports failure without claiming completion", blocked.status === 1 && !blocked.stdout.includes("done") && blocked.stderr.includes("cannot save personal record"));
+	} finally {
+		rmSync(tmp, { recursive: true, force: true });
+	}
+	return done();
+}
+
+if (isMain(import.meta.url)) process.exit(main());

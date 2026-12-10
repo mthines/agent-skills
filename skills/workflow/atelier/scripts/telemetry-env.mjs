@@ -1,12 +1,10 @@
 #!/usr/bin/env node
-// telemetry-env.mjs — first-run onboarding for atelier's own run telemetry (rules/telemetry.md § First run).
+// telemetry-env.mjs — explicit worktree-only configuration for Atelier run telemetry.
 //
 // The export settings atelier and pr-reviewer read (ATELIER_OTLP_*, PR_REVIEWER_OTLP_*, OTEL_EXPORTER_OTLP_*,
 // ATELIER_TELEMETRY) can come from this checkout's gitignored .agents/aw/.env — pr-reviewer's `export-env.mjs`
-// (`repoEnvFile`), one copy per worktree, already documented in rules/telemetry.md § Export. Without that file,
-// and with no process env set either, a run exports nothing — silently, which makes reaching the dashboard
-// harder than it needs to be. This script is the one-time nudge SKILL.md Step 0 runs: create the file from a
-// template the first time atelier sees a repo, and never touch it again once the file exists.
+// (`repoEnvFile`), one copy per worktree, documented in rules/telemetry.md § Export.
+// Personal onboarding uses init.mjs; this helper neither records nor proves personal initialization.
 //
 //   node telemetry-env.mjs --check [--repo <dir>]
 //        TELEMETRY_ENV: present <path> | env <source> | missing <path> | no-repo

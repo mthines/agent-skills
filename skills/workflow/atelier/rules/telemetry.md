@@ -115,17 +115,20 @@ A repo with an `origin` remote is never marked smoke by the scripts: a real run 
 
 ## First run
 
-A repo with no `.agents/aw/.env`, no process env set, and no configured Amp plugin exports nothing.
-rules/step0.md item 8 runs [`scripts/telemetry-env.mjs`](../scripts/telemetry-env.mjs) once per repo to fix that, before preflight starts the run's trace.
-
-The process env or Amp plugin already deciding export (same precedence as [Export](#export)) is exactly as done as the file existing: `--check` reports the source instead of asking.
+Run the [personal first-run gate](./init-command.md#first-run-gate) before routing an Atelier invocation.
+It remembers onboarding decisions across checkouts through a local personal record for Claude or managed personal settings for Amp, including fresh orbs.
+Existing exporters and explicit opt-outs are reused; a saved choice suppresses onboarding questions, not live access checks.
+Use `/atelier init` to recheck or repair personal setup explicitly.
 
 ```text
-✗ --check only looks for .agents/aw/.env → missing on every fresh clone → Step 0 prompts anyway
-✓ --check also asks exportTarget's own precedence first → PR_REVIEWER_OTLP_ENDPOINT already set → env PR_REVIEWER_OTLP_*, no prompt
+✗ New worktree has no .agents/aw/.env → ask for credentials again despite completed personal init.
+✓ Personal init recorded declined → continue without telemetry questions or a Degraded line.
 ```
 
-![The first-run flow: check, init (commented template), set with a Dash0 token, then check again showing no re-prompt.](../assets/telemetry-onboarding.gif)
+For explicitly requested worktree-only export settings, keep using [`scripts/telemetry-env.mjs`](../scripts/telemetry-env.mjs); never use the presence of that file as personal-init completion.
+Collect credentials through secure local input, never chat or a credential-bearing command in the transcript.
+
+![The worktree-only helper: check, create a commented template, set credentials, then check again.](../assets/telemetry-onboarding.gif)
 
 The recording above is a visual demo only (rendered by [`scripts/render-telemetry-tape.sh`](../scripts/render-telemetry-tape.sh) from [`assets/telemetry-onboarding.tape`](../assets/telemetry-onboarding.tape)); VHS samples a real terminal at a framerate, so its own text export is not byte-reproducible run to run even with zero typing delay. [`scripts/telemetry-env-snapshot.mjs`](../scripts/telemetry-env-snapshot.mjs) is the thing CI actually diffs: it drives `telemetry-env.mjs` directly (no pty) against a committed golden transcript, and a separate CI step asserts the resulting `.env` contents.
 
@@ -136,8 +139,7 @@ The recording above is a visual demo only (rendered by [`scripts/render-telemetr
 | `--set --token <t> [--region r] [--dataset d] [--endpoint url]` | Only after `--init`: uncomments and fills `ATELIER_OTLP_ENDPOINT` and `ATELIER_OTLP_HEADERS` in the existing file. Region defaults to `eu-west-1`, dataset to `default`; `--endpoint` overrides the region-derived Dash0 ingress URL for a self-hosted or non-AWS region. Never prints the token or the headers it builds. |
 
 The file this writes is exactly the one [Export](#export) already documents: `.agents/aw/.env`, gitignored by the repo's `.agents` entry, one copy per worktree.
-A repo that already has the file — from an earlier atelier run, or hand-written for pr-reviewer — is left alone: `--check` prints `present` and rules/step0.md's Step 0 does nothing further, so a run never re-prompts once onboarding has happened once.
-Same for a repo with no file whose process env already configures (or turns off) export — a Mads-style Amp orb with `PR_REVIEWER_OTLP_ENDPOINT` set as an env var and `PR_REVIEWER_OTLP_HEADERS` as a secret, say: `--check` prints `env PR_REVIEWER_OTLP_*` and rules/step0.md's Step 0 does nothing further, with no file ever written for that worktree — the file is one way to configure export, not the only one, and onboarding's job is making export happen at least once, not making the file exist.
+`--check` reports only file presence or an already-selected exporter, never successful initialization or verified export.
 
 Template `--init` writes:
 
@@ -151,7 +153,8 @@ Template `--init` writes:
 ```
 
 **Enabling it later by hand**, with no script: uncomment those two lines in `.agents/aw/.env` and fill in a real token (find it in the Dash0 UI under *Organization Settings → Auth Tokens*; the endpoint is your org's ingress host, usually `https://ingress.<region>.aws.dash0.com`).
-**Disabling it again** without losing the lines: set `ATELIER_TELEMETRY=off` in the same file, or delete the file outright — a deleted file is `missing` again, so the next run's Step 0 recreates the commented template rather than re-asking into a vacuum.
+**Disabling it again** without losing the lines: set `ATELIER_TELEMETRY=off` in the same file.
+Deleting the file removes only this worktree's exporter settings; it does not reset the personal onboarding record or disable another configured source.
 
 ```text
 ✗ preflight.mjs writes .agents/aw/telemetry.yml itself when the OTLP env is unset   # that file is the *application's* telemetry config (telemetry-verify), a different concern entirely

@@ -9,7 +9,7 @@ description: >
   contract or an opt-out) — then reads the default-branch
   pipeline, fixes a red one once, verifies a no-flag change on the deploy with
   deployment-verify, and says what a human does next. Resumable from a sticky PR comment; invoke with /atelier.
-argument-hint: 'setup | review <pr-url|#n> | <request> | <pr-url|#n> [--ticket <id|url>] [--unattended] [--keep-draft] [--accept-gaps] [--accept-skip <name,…>] [--stop-before merge] [--merge] [--retry] [--no-deliver]'
+argument-hint: 'init | setup | review <pr-url|#n> | <request> | <pr-url|#n> [--ticket <id|url>] [--unattended] [--keep-draft] [--accept-gaps] [--accept-skip <name,…>] [--stop-before merge] [--merge] [--retry] [--no-deliver]'
 license: MIT
 disable-model-invocation: true
 metadata:
@@ -29,6 +29,7 @@ This file is a short driver: `scripts/state.mjs --next` names the stage to run, 
 
 - [No shortcuts](#no-shortcuts)
 - [Arguments](#arguments)
+- [`init`: personal prerequisites and run telemetry](./rules/init-command.md)
 - [`setup`](./rules/setup-command.md)
 - [Repo config: checks and human rules](./rules/repo-checks.md) (`.agents/aw/atelier.yml`)
 - [Step 0 — Setup](./rules/step0.md)
@@ -63,8 +64,12 @@ A skip that was genuinely waived by the user still has to be named: the terminal
 
 ## Arguments
 
+Before routing any invocation, run the [personal first-run gate](./rules/init-command.md#first-run-gate).
+It initializes once when needed, then resumes these routes; sole `init` ends after its initialization report.
+
 | Argument | Effect |
 | --- | --- |
+| `init` | Only as the sole argument (`/atelier init a new API client` is a request). Before Step 0, follow [personal initialization](./rules/init-command.md): check companions, GitHub access, optional memory, and opt-in run telemetry, then emit `ATELIER INIT`. Runs no stage and does not configure the repo. |
 | `setup` | Only as the sole argument (`/atelier setup SSO for admins` is a request). Ready the repo for runs: write or extend `.agents/aw/atelier.yml` (`config.mjs --setup`), preflight, then each gap handed to the skill that fixes it, then a before/after table ([`rules/setup-command.md`](./rules/setup-command.md)). Runs no stage. |
 | `review <pr-url\|#n>` | Only as the first argument. Reviews and verifies a PR someone else opened and never merges it: criteria, one `pr-reviewer` pass, `aw-verify run --no-fix`, then stop. Pushes nothing, edits no PR body, records no stage ([`rules/review.md`](./rules/review.md)). |
 | `<request>` | Free text: start at Build. |
@@ -93,6 +98,7 @@ A skip that was genuinely waived by the user still has to be named: the terminal
 
 ## Terminal contract
 
+`/atelier init` ends with `ATELIER INIT` ([`rules/init-command.md`](./rules/init-command.md)); `/atelier setup` ends with `ATELIER SETUP` ([`rules/setup-command.md`](./rules/setup-command.md)).
 `/atelier review` ends with its own `ATELIER REVIEW` block ([`rules/review.md`](./rules/review.md)).
 Every other run emits this block on every exit:
 
