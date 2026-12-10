@@ -49,10 +49,10 @@ This is proof sized to risk, not proof skipped: Micro still needs its criteria p
 ✓ TIER: Micro → run checks <pr-url>, whatever the path rule says — the criteria still get proven, by the right-sized run
 ```
 
-Then, when the tier is not Micro, ask the repo's path rules which environment proves this PR (aw-verify's `rules/config.md` § verify), from the PR's checkout:
+Then, when the tier is not Micro, compute `UI_DIFF` with the repository's surface and run Atelier's router from the PR's checkout ([verification scope](./verification.md)); Build uses the same classifier and router:
 
 ```bash
-node "${AW_VERIFY_DIR:-$HOME/.claude/skills/aw-verify}/scripts/verify-env.mjs" --base origin/<base>   # last line: VERIFY_ENV: …
+node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/verify-env.mjs" --base origin/<base> --ui-diff <yes|no>   # last line: VERIFY_ENV: …
 ```
 
 `VERIFY_ENV: preview …` → add `--browser` to the check: a checks-only or local report, or a preview run on an older commit, is not a browser report for this head.
@@ -181,4 +181,3 @@ Never raise `--max-wait` to cover a slow CI run instead of subscribing — a lon
 ✗ create_github_subscription throws (bad sha) → Needs you: nothing anyway            # the PR is now stuck with no subscription and no re-run instruction
 ✓ create_github_subscription throws → Needs you: re-run /atelier <pr-url> when CI finishes   # the old, always-true fallback
 ```
-

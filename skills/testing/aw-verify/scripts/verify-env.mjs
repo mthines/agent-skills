@@ -108,17 +108,17 @@ function parseArgs(argv) {
   return a;
 }
 
-function resolveFiles(a) {
+export function resolveFiles(a) {
   if (typeof a.files === "string") return a.files.split(/[,\n]/);
   if (typeof a.base === "string") {
     const head = typeof a.head === "string" ? a.head : "HEAD";
-    return execFileSync("git", ["diff", "--name-only", `${a.base}...${head}`], { encoding: "utf8" }).split("\n");
+    return execFileSync("git", ["diff", "--no-renames", "--name-only", "-z", `${a.base}...${head}`], { encoding: "utf8" }).split("\0");
   }
   if (!process.stdin.isTTY) { try { return readFileSync(0, "utf8").split("\n"); } catch { return []; } }
   return [];
 }
 
-function resolveVerify(a) {
+export function resolveVerify(a) {
   if (typeof a["verify-json"] === "string") return JSON.parse(a["verify-json"]);
   const path = typeof a["ui-yml"] === "string" ? a["ui-yml"] : ".agents/aw/ui.yml";
   if (!existsSync(path)) return null;
