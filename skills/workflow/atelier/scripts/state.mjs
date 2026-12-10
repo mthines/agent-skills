@@ -28,6 +28,9 @@
 //                                                          `Skill("aw", …)`; refused without it (exit 2) — a change implemented
 //                                                          directly and then hand-recorded `proceed` is not a completed Build
 //                                                          (SKILL.md § After Build returns, § Hard rules)
+//                  [--handback-file <f>]                    or handback.mjs's handback.json, from the builder adapters.build
+//                                                          names (config.mjs --adapters); a hand-back from another
+//                                                          builder is refused. Also taken by --companions and --checkpoint.
 //                                                          Ready `proceed` live-checks the PR's own verify report — never a flag,
 //                                                          never a file the caller passes: with --pr (required, not --backfill),
 //                                                          this script itself fetches the PR body and comments (gh) and runs the
@@ -80,8 +83,9 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { gateJsonFrom, readRepoConfig } from "./config.mjs";
+import { gateJsonFrom, readRepoConfig, resolveAdapters } from "./config.mjs";
 import { ENDINGS, STAGE_TITLE, altText, cardKey, outcomeOf, outcomes, verdict } from "./card.mjs";
+import { decide as handbackDecision, shapeProblems } from "./handback.mjs";
 import { companionDecision, isMain, makeTester, parseArgs, parseDegraded, requiredCompanions } from "./lib.mjs";
 import { isNoCiEvidence, proofCheck, proofRequired, repoSurface, userVisible } from "./merge-gate.mjs";
 import { repoHasCi, repoMatchesPr } from "./preflight.mjs";
@@ -290,7 +294,7 @@ export function findAwPlan(porcelain, branch, exists = existsSync, cwd = null) {
 	return null;
 }
 
-export function record(state, { stage, decision, head, reason = "", pr = null, ci = null, threads = null, proof = null, preflight = null, earlyGate = null, noCi = false, backfill = false, aw = null, provenance = null, awPlan = null, kind = null, at = new Date().toISOString() }) {
+export function record(state, { stage, decision, head, reason = "", pr = null, ci = null, threads = null, proof = null, preflight = null, earlyGate = null, noCi = false, backfill = false, aw = null, provenance = null, awPlan = null, kind = null, handback = null, buildAdapter = "aw", at = new Date().toISOString() }) {
 	if (!RECORDABLE.includes(stage)) throw new Error(`unknown stage ${stage} (want ${RECORDABLE.join("|")})`);
 	if (!DECISIONS.includes(decision)) throw new Error(`unknown decision ${decision} (want ${DECISIONS.join("|")})`);
 	// Every recorded pair has a pre-rendered card (card.mjs ENDINGS); any other would link a missing image.
@@ -345,7 +349,15 @@ export function record(state, { stage, decision, head, reason = "", pr = null, c
 	// recorded proceed is not a completed Build: the stage is "delegate to aw", so proceed needs aw's own
 	// hand-back text, matching its real shape and naming this exact PR — never a summary of what was done
 	// directly (the dash0hq/dash0#31309 failure), and never a well-formed block copied from another run.
-	if (stage === "build" && decision === "proceed" && !backfill) {
+	// A hand-back file (handback.mjs) is the same proof for any adapter, but only from the builder this repo
+	// configured: a session hand-back in a repo whose builder is aw is still a Build aw never ran.
+	if (stage === "build" && decision === "proceed" && !backfill && handback) {
+		const problems = shapeProblems(handback, { pr });
+		if (problems.length) throw new Error(`Build proceed needs a valid hand-back for this exact PR: ${problems[0]} (handback.mjs --check --file <f> --pr <url>)`);
+		if (handback.adapter !== buildAdapter) throw new Error(`Build proceed: the hand-back came from ${handback.adapter}, but this repo builds with ${buildAdapter} (config.mjs --adapters). Run Build through ${buildAdapter}, or change adapters.build in .agents/aw/atelier.yml.`);
+		if (handback.adapter === "aw") aw = handback.aw;
+	}
+	if (stage === "build" && decision === "proceed" && !backfill && !(handback && handback.adapter !== "aw")) {
 		const handback = isAwHandback(aw, pr);
 		if (!handback.ok) {
 			throw new Error(`Build proceed needs aw's own hand-back (--aw-file <path to its "${AW_HANDBACK_MARKER}" block>) for this exact PR: ${handback.reason}. Build delegates to Skill("aw", …) and records what aw returned, never a summary of work done directly. No block because aw stopped early? Resume it once with Skill("aw", "continue") in the branch's worktree and pass the block it prints; still no block → record Build failed. Implemented by hand? Run it through aw. Never record proceed without the block.`);
@@ -374,6 +386,10 @@ export function record(state, { stage, decision, head, reason = "", pr = null, c
 	if (stage === "build" && decision === "proceed" && aw) {
 		const tier = parseDegraded(aw).tier;
 		if (tier) entry.tier = tier;
+	}
+	if (stage === "build" && decision === "proceed" && handback) {
+		entry.tier ??= handback.tier;
+		entry.adapter = handback.adapter;
 	}
 	if (ci) entry.ci = { state: ci.state, ran: ci.ran, head: ci.head, basis: ci.basis, ran_checks: (ci.ran_checks || []).slice(0, 5), reason: ci.reason, ...(noCi && isNoCiEvidence(ci) ? { no_ci: true } : {}) };
 	if (threads) entry.threads = { state: threads.state, head: threads.head, count: threads.count ?? 0, reason: threads.reason };
@@ -630,7 +646,7 @@ export function readChecklist(path) {
 export function checkpoint(list, { step, head, aw = null, result = null, at = new Date().toISOString() }) {
 	if (!CHECKLIST.includes(step)) throw new Error(`unknown step ${step} (want ${CHECKLIST.join("|")})`);
 	if (!head) throw new Error("--checkpoint needs --head");
-	if (step === "companions" && !aw && !list?.steps?.companions?.aw) throw new Error("--step companions needs --aw-file (aw's hand-back)");
+	if (step === "companions" && !aw && !list?.steps?.companions?.aw) throw new Error("--step companions needs --aw-file (aw's block) or --handback-file (handback.json)");
 	const c = list ? structuredClone(list) : { v: 1, steps: {} };
 	c.steps[step] = { head, at, ...(result ? { result } : {}), ...(step === "companions" ? { aw: aw ?? list.steps.companions.aw } : {}) };
 	return c;
@@ -778,6 +794,17 @@ function selfTest() {
 	t("✗ Build proceed with unrelated text is still refused — the marker, not just any file, proves aw ran", (() => { try { record(null, { stage: "build", decision: "proceed", head: "a1", aw: "did the work myself, tests pass" }); return false; } catch { return true; } })());
 	t("✓ Build proceed with aw's real hand-back records", record(null, { stage: "build", decision: "proceed", head: "a1", aw: AW_OK }).stages.build.decision === "proceed");
 	t("Build proceed stores the tier aw's hand-back named, for Ready's proof step to size itself to", record(null, { stage: "build", decision: "proceed", head: "a1", aw: AW_OK }).stages.build.tier === "Full");
+	{
+		const P = "https://github.com/o/r/pull/7";
+		const sess = { v: 1, adapter: "session", tier: "Lite", pr: P, head: "abc1234", evidence: [{ kind: "review", ref: "x" }, { kind: "pr", ref: "y" }, { kind: "quality", ref: "z" }, { kind: "proof", ref: "w" }], degraded: [] };
+		const rec = (o) => record(null, { stage: "build", decision: "proceed", head: "abc1234", pr: P, ...o });
+		t("✓ a session hand-back records Build proceed in a session repo, storing adapter and tier", (() => { const b = rec({ handback: sess, buildAdapter: "session" }).stages.build; return b.adapter === "session" && b.tier === "Lite"; })());
+		t("✗ a session hand-back in an aw repo is refused (a hand-built PR is not an aw Build)", (() => { try { rec({ handback: sess, buildAdapter: "aw" }); return false; } catch (e) { return /builds with aw/.test(e.message); } })());
+		t("✗ a hand-back for another PR is refused", (() => { try { rec({ handback: { ...sess, pr: "https://github.com/o/r/pull/8" }, buildAdapter: "session" }); return false; } catch (e) { return /not https/.test(e.message); } })());
+		const awHb = { v: 1, adapter: "aw", tier: "Full", pr: P, head: "abc1234", evidence: [], degraded: [], aw: AW_OK.replace("https://x/pull/7", P) };
+		t("✓ an aw hand-back file records like --aw-file, keeping aw's tier", rec({ handback: awHb }).stages.build.tier === "Full");
+		t("✗ an aw hand-back whose block names another PR is still refused", (() => { try { rec({ handback: { ...awHb, aw: AW_OK } }); return false; } catch (e) { return /hand-back is for/.test(e.message); } })());
+	}
 	t("a Micro build stores Micro, not a default Full", record(null, { stage: "build", decision: "proceed", head: "a1", aw: "AW RUN COMPLETE — Micro, PR https://x/pull/7, Degraded: none, Needs you: nothing" }).stages.build.tier === "Micro");
 	t("a backfilled Build proceed stores no tier (no aw file to read it from)", record(null, { stage: "build", decision: "proceed", head: "a1", reason: "ran", backfill: true }).stages.build.tier === undefined);
 	t("✓ a backfilled Build proceed needs no aw file (a merge that already happened)", record(null, { stage: "build", decision: "proceed", head: "a1", reason: "ran", backfill: true }).stages.build.decision === "proceed");
@@ -1066,7 +1093,8 @@ async function main() {
 		else if (a["build-tier"]) console.log(`TIER: ${parse(readBody(a))?.stages?.build?.tier ?? "unknown"}`);
 		else if (a.checkpoint) {
 			const path = checklistPath(a.pr);
-			const aw = typeof a["aw-file"] === "string" ? readFileSync(a["aw-file"], "utf8") : null;
+			const file = typeof a["aw-file"] === "string" ? a["aw-file"] : typeof a["handback-file"] === "string" ? a["handback-file"] : null;
+			const aw = file ? readFileSync(file, "utf8") : null;
 			const c = checkpoint(readChecklist(path), { step: a.step, head: a.head, aw, result: typeof a.result === "string" ? a.result : null });
 			mkdirSync(join(path, ".."), { recursive: true });
 			writeFileSync(path, `${JSON.stringify(c, null, 2)}\n`, "utf8");
@@ -1095,11 +1123,21 @@ async function main() {
 		else if (a.companions) {
 			const accept = typeof a["accept-skip"] === "string" ? a["accept-skip"].split(",").map((x) => x.trim()) : [];
 			const ready = (await readRepoConfig(a["repo-dir"] ?? process.cwd()))?.stages?.ready;
-			const d = companionDecision(readFileSync(a["aw-file"], "utf8"), { accept, deferredReview: ready?.build_review === "defer" });
-			console.log(`COMPANIONS: ${d.decision}${d.reason ? ` — ${d.reason}` : ""}`);
-			const aw = parseDegraded(readFileSync(a["aw-file"], "utf8"));
+			const deferredReview = ready?.build_review === "defer";
 			const pr = typeof a.pr === "string" ? a.pr : null;
-			await markCompanions({ decision: d.decision, tier: aw.tier, skipped: d.missing, accepted: d.accepted, pr, author: prAuthor(pr) });
+			let d;
+			let tier;
+			if (typeof a["handback-file"] === "string") {
+				const h = JSON.parse(readFileSync(a["handback-file"], "utf8"));
+				d = handbackDecision(h, { accept, deferredReview, pr });
+				if (d.decision === "invalid") throw new Error(`--handback-file: ${d.reason}`);
+				tier = h.tier;
+			} else {
+				d = companionDecision(readFileSync(a["aw-file"], "utf8"), { accept, deferredReview });
+				tier = parseDegraded(readFileSync(a["aw-file"], "utf8")).tier;
+			}
+			console.log(`COMPANIONS: ${d.decision}${d.reason ? ` — ${d.reason}` : ""}`);
+			await markCompanions({ decision: d.decision, tier, skipped: d.missing, accepted: d.accepted, pr, author: prAuthor(pr) });
 		}
 		else if (a.record) {
 			const ci = typeof a["ci-file"] === "string" ? JSON.parse(readFileSync(a["ci-file"], "utf8").replace(/\n?CI: .*\s*$/, "")) : null;
@@ -1109,6 +1147,7 @@ async function main() {
 			if (a["no-ci"] && a.pr && !repoMatchesPr(ciDir, String(a.pr))) throw new Error(`--no-ci: ${ciDir} is not a clone of the PR's repository (origin differs), so it cannot say the repo has no CI; run from the clone or pass --repo-dir`);
 			if (a["no-ci"] && repoHasCi(ciDir)) throw new Error("--no-ci: this repo has a workflow that runs on pull_request or push, so no checks reported is not \"no CI\"");
 			const aw = typeof a["aw-file"] === "string" ? readFileSync(a["aw-file"], "utf8") : null;
+			const handback = typeof a["handback-file"] === "string" ? JSON.parse(readFileSync(a["handback-file"], "utf8")) : null;
 			// Ready proceed always re-checks the PR's own verify report live, the same discipline --no-ci
 			// already applies to the CI claim: never a flag, never a file the caller could forget to pass.
 			let proof = null;
@@ -1138,7 +1177,7 @@ async function main() {
 				} catch {} // not a git checkout — cwd alone is searched
 				awPlan = findAwPlan(porcelain, headRefName, existsSync, process.cwd());
 			}
-			const s = record(parse(readBody(a)), { stage: a.stage, decision: a.decision, head: a.head, reason: a.reason === true ? "" : a.reason || "", pr: a.pr, ci, threads, proof, earlyGate: typeof a["gate-file"] === "string" ? gateJsonFrom(readFileSync(a["gate-file"], "utf8")) : null, preflight: typeof a.preflight === "string" ? a.preflight : null, noCi: !!a["no-ci"], backfill: !!a.backfill, aw, provenance, awPlan, kind: typeof a.kind === "string" ? a.kind : null });
+			const s = record(parse(readBody(a)), { stage: a.stage, decision: a.decision, head: a.head, reason: a.reason === true ? "" : a.reason || "", pr: a.pr, ci, threads, proof, earlyGate: typeof a["gate-file"] === "string" ? gateJsonFrom(readFileSync(a["gate-file"], "utf8")) : null, preflight: typeof a.preflight === "string" ? a.preflight : null, noCi: !!a["no-ci"], backfill: !!a.backfill, aw, provenance, awPlan, kind: typeof a.kind === "string" ? a.kind : null, handback, buildAdapter: handback ? resolveAdapters(await readRepoConfig(ciDir)).build.value : "aw" });
 			// Build proceed through aw is the one honest way a PR enters this run's journal: from here on,
 			// a later skip/existing-PR record for this same PR (a different session, a confused resume) is
 			// refused above instead of silently accepted.

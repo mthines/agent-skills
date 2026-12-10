@@ -605,7 +605,7 @@ async function selfTest() {
 				threw = e;
 			}
 			t("✗ a copy with no skills/ siblings and no HOME install blocks before the gap table, naming every companion",
-				threw?.status === 2 && /PREFLIGHT: blocked — cannot resolve 9 companion skills/.test(threw.stderr) && /aw:/.test(threw.stderr) && /ticket:/.test(threw.stderr), threw?.stderr);
+				threw?.status === 2 && /PREFLIGHT: blocked — cannot resolve 10 companion skills/.test(threw.stderr) && /aw:/.test(threw.stderr) && /ticket:/.test(threw.stderr), threw?.stderr);
 			t("✓ the real checkout (every companion a sibling of this script) resolves and prints its normal table", (() => {
 				try {
 					const out = execFileSync(process.execPath, ["preflight.mjs", "--repo", targetRepo], {

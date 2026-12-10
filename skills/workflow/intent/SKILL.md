@@ -6,7 +6,7 @@ description: >
   intent-report:v1 verdicts in a PR description. intent.mjs lints the region,
   decides whether every criterion is proven on a head, and lists which criteria a
   loop must prove again. Read by any builder or verifier; owned by none.
-argument-hint: '--check | --proven --head <sha> | --affected --since <sha> (--body-file <path> | --pr <url>)'
+argument-hint: '--check | --proven --head <sha> | --affected --since <sha> | --mark <AC-n> (--body-file <path> | --pr <url>)'
 license: MIT
 disable-model-invocation: false
 metadata:
@@ -92,6 +92,7 @@ I="${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/intent}/scripts/intent.mjs"
 node "$I" --check   --body-file <file> | --pr <url>
 node "$I" --proven  --head <sha>  --body-file <file> | --pr <url> [--changed-file <path>…] [--shared <glob,…>]
 node "$I" --affected --since <sha> [--head <sha>] --body-file <file> | --pr <url> [--changed-file <path>…] [--shared <glob,…>]
+node "$I" --mark AC-<n> --verdict <pass|fail|carried> --head <sha> --evidence <ref> [--files <path,…>] --body-file <file>
 ```
 
 | Mode | Prints | Exit |
@@ -99,6 +100,9 @@ node "$I" --affected --since <sha> [--head <sha>] --body-file <file> | --pr <url
 | `--check` | `INTENT: ok — <n> criteria (<k> need a human)` or `INTENT: invalid — <first problem>` | 0 / 1 |
 | `--proven` | `INTENT: proven` or `INTENT: unproven — <id and why>; …` | 0 / 1 |
 | `--affected` | `AFFECTED: <ids\|all\|none> — <reason>` | 0 |
+| `--mark` | `MARKED: <id> <verdict> @<sha>`, the report row replaced in place or added in ID order | 0 / 1 |
+
+A verifier writes each verdict with `--mark`, never by editing the report region by hand; it creates the region when there is none.
 
 Exit 2 is a usage, read, or `git diff` error: report its stderr, never treat it as a verdict.
 Without `--changed-file`, the script reads `git diff --name-only --no-renames <sha>..<head>` in the current directory, per verdict.

@@ -61,6 +61,7 @@ export const COMPANION_SKILLS = {
 	"aw-verify": ["testing", "aw-verify", "AW_VERIFY_DIR"],
 	"ui-verify": ["testing", "ui-verify", "UI_VERIFY_DIR"],
 	"deployment-verify": ["testing", "deployment-verify", "DEPLOYMENT_VERIFY_DIR"],
+	intent: ["workflow", "intent", "INTENT_DIR"],
 };
 
 // Resolves every companion in `names` (default: every key of COMPANION_SKILLS) and returns the

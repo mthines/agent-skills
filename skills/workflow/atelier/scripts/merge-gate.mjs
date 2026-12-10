@@ -111,9 +111,38 @@ export function decideThreads(th) {
 // classifier the contract half already resolved for `isUI`, so a stale screenshot is judged by the one UI-file
 // definition this gate uses everywhere, never a second guess.
 export async function proofCheck({ body, comments = [], ui = false, head = null, proven = true, repoDir = null, surfaceJson = null, surfaceFile = null }) {
+	if (INTENT_REPORT_LINE.test(body ?? "")) return intentProofProblems({ body, head, proven, repoDir });
 	const { checkReport, provenProblems, mediaFreshnessProblems } = await import(pathToFileURL(join(skillDir("aw-verify", "testing", "AW_VERIFY_DIR"), "scripts", "verify-comment.mjs")).href);
 	const media = proven && repoDir ? mediaFreshnessProblems(body, comments, { head, diffFiles: gitDiffFiles(repoDir), classify: (files) => userVisible(files, { surfaceJson, surfaceFile }) }) : [];
 	return [...checkReport(body, comments, { ui }), ...(proven ? provenProblems(body, comments, { head }) : []), ...media];
+}
+
+// The shared intent contract (skills/workflow/intent): a body whose `intent-report:v1` marker sits on its own
+// line is judged by intent.mjs instead of the verify report, so any verifier that writes report rows can prove a
+// PR. A marker quoted inside prose (`<!-- intent:v1 -->` in backticks) never matches, so such a body keeps the old
+// verify-report check. Early: the regions parse. Proven: every criterion holds a verdict that counts on `head`,
+// a carried one only when none of its files changed since its sha (intent's rules/re-proof.md).
+export const INTENT_REPORT_LINE = /^<!-- intent-report:v1 -->[ \t]*$/m;
+export async function intentProofProblems({ body, head = null, proven = true, repoDir = null }) {
+	const intent = await import(pathToFileURL(join(skillDir("intent", "workflow", "INTENT_DIR"), "scripts", "intent.mjs")).href);
+	const criteria = intent.parseIntent(body);
+	const report = intent.parseReport(body);
+	const shape = [...criteria.problems, ...report.problems];
+	if (shape.length || !proven) return shape;
+	if (!head) return ["no head to judge the intent report on"];
+	try {
+		return intent.proven({
+		criteria: criteria.criteria, verdicts: report.verdicts, head,
+		changedSince: (sha) => {
+			if (!repoDir || !existsSync(join(repoDir, ".git"))) throw new Error(`a verdict carried from ${sha.slice(0, 7)} needs the PR's checkout to diff against`);
+			const r = spawnSync("git", ["diff", "--name-only", "--no-renames", `${sha}..${head}`], { cwd: repoDir, encoding: "utf8" });
+			if (r.status !== 0) throw new Error((r.stderr || "git diff failed").trim().split("\n")[0]);
+			return r.stdout.split("\n").map((x) => x.trim()).filter(Boolean);
+		},
+		});
+	} catch (e) {
+		return [e.message];
+	}
 }
 
 // The real `diffFiles` mediaFreshnessProblems takes: changed paths between a stale media item's own capture
@@ -1700,6 +1729,33 @@ async function selfTest() {
 	r = await gate({ files: ["src/billing/charge.ts"], body: mark("internal: tidy the charge path"), repoDir: oneWayPolicyDir, stats: billingStats });
 	t("a repo can widen one_way_globs in merge.yml to name its own one-way-door paths", r.decision === "refuse" && /billing\/charge\.ts is a one-way-door path/.test(r.reason), r.reason);
 	rmSync(oneWayPolicyDir, { recursive: true, force: true });
+
+	// The shared intent contract: a real intent-report region replaces the verify report; quoted markers do not.
+	{
+		const allPass = readFileSync(join(skillDir("intent", "workflow", "INTENT_DIR"), "scripts", "fixtures", "all-pass.md"), "utf8");
+		t("intent: an all-pass report on the judged head is proven", (await proofCheck({ body: allPass, head: "aaaaaaa" })).length === 0);
+		t("intent: the early gate asks only that both regions parse", (await proofCheck({ body: allPass, head: null, proven: false })).length === 0);
+		const failed = allPass.replace("- AC-2 pass", "- AC-2 fail");
+		t("✗ intent: a failed criterion refuses, naming it", (await proofCheck({ body: failed, head: "aaaaaaa" }))[0] === "AC-2 failed");
+		const carried = await proofCheck({ body: allPass, head: "bbbbbbb", repoDir: null });
+		t("✗ intent: a carried verdict with no checkout to diff is a problem, never a pass", carried.length === 1 && /needs the PR's checkout/.test(carried[0]), JSON.stringify(carried));
+		const quoted = "The criteria live in an `<!-- intent:v1 -->` region; the report in `<!-- intent-report:v1 -->`.";
+		t("intent: a marker quoted in prose keeps the old verify-report check", !INTENT_REPORT_LINE.test(quoted));
+		const g = mkdtempSync(join(tmpdir(), "gate-intent-"));
+		const git = (...args) => execFileSync("git", ["-c", "commit.gpgsign=false", "-c", "user.email=t@t", "-c", "user.name=t", ...args], { cwd: g, encoding: "utf8" }).trim();
+		git("init", "-q");
+		mkdirSync(join(g, "apps", "api", "sso"), { recursive: true });
+		writeFileSync(join(g, "apps", "api", "sso", "enable.ts"), "a");
+		git("add", "."); git("commit", "-qm", "a");
+		const a1 = git("rev-parse", "HEAD");
+		writeFileSync(join(g, "apps", "api", "sso", "enable.ts"), "b");
+		git("commit", "-qam", "b");
+		const b1 = git("rev-parse", "HEAD");
+		const body = allPass.replaceAll("@aaaaaaa", `@${a1.slice(0, 7)}`);
+		const r1 = await proofCheck({ body, head: b1, repoDir: g });
+		t("✗ intent: a carried verdict whose owned file changed is re-proven", r1.length === 1 && /^AC-2 carried from/.test(r1[0]), JSON.stringify(r1));
+		rmSync(g, { recursive: true, force: true });
+	}
 	for (const d of [noProv, withProv, hostedDir]) rmSync(d, { recursive: true, force: true });
 	rmSync(empty, { recursive: true, force: true });
 	rmSync(withSurface, { recursive: true, force: true });

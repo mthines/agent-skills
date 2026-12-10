@@ -3,6 +3,7 @@
 //   --check                      is the intent region well formed?
 //   --proven --head <sha>        does every criterion hold a verdict that counts on this head?
 //   --affected --since <sha>     which criteria must a loop prove again (rules/re-proof.md)?
+//   --mark <AC-n> --verdict <v> --head <sha> --evidence <ref> [--files a,b]   upsert one report row in --body-file
 // Input: --body-file <path> (a PR body or .agent/<branch>/intent.md) or --pr <url> (read with gh).
 // Exit: 0 yes, 1 no, 2 usage or IO error. Stdlib only.
 
@@ -113,6 +114,34 @@ export function parseReport(body) {
 	return { found: true, verdicts, problems };
 }
 
+// Writes one verdict into the report region and returns the new body: replaces the criterion's row, or adds it in
+// ID order, creating the region right after the intent region when there is none. Any verifier uses this.
+export function mark(body, { id, verdict, head, evidence, files = [] }) {
+	const intent = parseIntent(body);
+	if (intent.problems.length) throw new Error(intent.problems[0]);
+	if (!intent.criteria.some((c) => c.id === id)) throw new Error(`the intent region has no criterion ${id}`);
+	if (!VERDICTS.includes(verdict)) throw new Error(`--verdict must be one of ${VERDICTS.join("|")}`);
+	if (!SHA.test(head ?? "")) throw new Error("--head must be a 7–40 hex sha");
+	if (!evidence || /[—\n]/.test(evidence) || evidence === "none") throw new Error("--evidence must be a one-line ref with no em dash, never none");
+	const row = `- ${id} ${verdict} @${head} — evidence: ${evidence} — files: ${files.length ? files.join(", ") : "none"}`;
+	const report = parseReport(body);
+	if (report.problems.length) throw new Error(report.problems[0]);
+	const num = (x) => Number(x.slice(3));
+	if (!report.found) {
+		const close = "<!-- /intent -->";
+		const at = body.indexOf(close) + close.length;
+		return `${body.slice(0, at)}\n\n<!-- intent-report:v1 -->\n${row}\n<!-- /intent-report -->${body.slice(at)}`;
+	}
+	const open = "<!-- intent-report:v1 -->";
+	const start = body.indexOf(open) + open.length;
+	const end = body.indexOf("<!-- /intent-report -->", start);
+	const rows = body.slice(start, end).split("\n").map((l) => l.trim()).filter((l) => l.startsWith("- "));
+	const kept = rows.filter((l) => l.match(REPORT_ROW)?.[1] !== id);
+	kept.push(row);
+	kept.sort((a, b) => num(a.match(REPORT_ROW)[1]) - num(b.match(REPORT_ROW)[1]));
+	return `${body.slice(0, start)}\n${kept.join("\n")}\n${body.slice(end)}`;
+}
+
 // Minimal glob: ** spans directories, * and ? stay within one segment.
 export function globToRegExp(glob) {
 	let re = "";
@@ -196,8 +225,19 @@ function parseArgs(argv) {
 
 export function run(argv, { cwd = process.cwd(), readPr } = {}) {
 	const a = parseArgs(argv);
-	const modes = ["check", "proven", "affected"].filter((m) => a[m]);
-	if (modes.length !== 1) return { code: 2, err: "intent: pass exactly one of --check, --proven --head <sha>, --affected --since <sha>" };
+	const modes = ["check", "proven", "affected", "mark"].filter((m) => a[m]);
+	if (modes.length !== 1) return { code: 2, err: "intent: pass exactly one of --check, --proven --head <sha>, --affected --since <sha>, --mark <AC-n>" };
+	if (a.mark) {
+		if (typeof a["body-file"] !== "string") return { code: 2, err: "intent: --mark edits --body-file in place" };
+		try {
+			const before = readFileSync(a["body-file"], "utf8");
+			const after = mark(before, { id: a.mark, verdict: a.verdict, head: a.head, evidence: typeof a.evidence === "string" ? a.evidence.trim() : "", files: list(typeof a.files === "string" ? a.files : "") });
+			writeFileSync(a["body-file"], after, "utf8");
+			return { code: 0, out: `MARKED: ${a.mark} ${a.verdict} @${a.head}` };
+		} catch (e) {
+			return { code: 1, out: `INTENT: invalid — ${e.message}` };
+		}
+	}
 	let body;
 	try {
 		if (typeof a["body-file"] === "string") body = readFileSync(a["body-file"], "utf8");
@@ -319,6 +359,24 @@ function selfTest() {
 		t("a bad sha is a git error", ["--affected", "--since", "deadbeef", ...carried], /git diff failed/, 2, { cwd: dir });
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
+	}
+	{
+		const dir = mkdtempSync(join(tmpdir(), "intent-mark-"));
+		const b = join(dir, "body.md");
+		try {
+			writeFileSync(b, readFileSync(f("valid.md"), "utf8"));
+			t("--mark creates the report region with the row", ["--mark", "AC-2", "--verdict", "pass", "--head", "abc1234", "--evidence", "ci:test", "--files", "a.ts, b.ts", "--body-file", b], "MARKED: AC-2 pass @abc1234", 0);
+			run(["--mark", "AC-1", "--verdict", "fail", "--head", "abc1234", "--evidence", "ui#1", "--body-file", b]);
+			run(["--mark", "AC-2", "--verdict", "pass", "--head", "def5678", "--evidence", "ci:test", "--body-file", b]);
+			const rows = parseReport(readFileSync(b, "utf8"));
+			const ok = rows.problems.length === 0 && [...rows.verdicts.keys()].join() === "AC-1,AC-2" && rows.verdicts.get("AC-2").sha === "def5678" && rows.verdicts.get("AC-1").verdict === "fail";
+			if (!ok) failed++;
+			console.log(`${ok ? "PASS" : "FAIL"}: --mark replaces a row in place and keeps ID order, never appending a second`);
+			t("--mark refuses an unknown criterion", ["--mark", "AC-9", "--verdict", "pass", "--head", "abc1234", "--evidence", "x", "--body-file", b], /no criterion AC-9/, 1);
+			t("--mark refuses evidence none", ["--mark", "AC-1", "--verdict", "pass", "--head", "abc1234", "--evidence", "none", "--body-file", b], /never none/, 1);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
 	}
 	console.log(failed ? `${failed} failed` : "intent self-test: all passed");
 	return failed ? 1 : 0;

@@ -52,6 +52,25 @@
         }
       }
     },
+    "adapters": {
+      "description": "Which skill or command does the work of a stage. Atelier judges the result with the same gates whatever adapter ran: Build must leave a .agent/<branch>/handback.json that handback.mjs --check accepts, and Verify must prove every acceptance criterion. Unset keys resolve at run time: build is aw when the aw skill is installed, otherwise session; verify is aw-verify.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "build": {
+          "description": "Who builds the change and opens the PR. aw: Skill(\"aw\", …), which writes its own hand-back. session: the agent running /atelier builds in this session, then writes the hand-back with handback.mjs --write --adapter session. skill:<name>: Skill(\"<name>\", …), then the same session hand-back. command:<cmd>: a shell command, then the same session hand-back.",
+          "type": "string",
+          "pattern": "^(aw|session|skill:[A-Za-z0-9._-]+|command:\\S.*)$",
+          "examples": ["aw", "session", "skill:my-flow", "command:make pr"]
+        },
+        "verify": {
+          "description": "Who proves the acceptance criteria. aw-verify: Skill(\"aw-verify\", …). command:<cmd>: a shell command that writes intent-report rows with intent.mjs --mark. none: no verifier; only valid where proof is not required (stages.ready.proof never, or auto with no environments.yml).",
+          "type": "string",
+          "pattern": "^(aw-verify|none|command:\\S.*)$",
+          "examples": ["aw-verify", "none"]
+        }
+      }
+    },
     "stages": {
       "description": "Settings for the built-in stages. Only the settings listed here can be changed; the stages themselves always run in order.",
       "type": "object",

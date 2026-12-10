@@ -6,6 +6,7 @@
 //
 //   node config.mjs --explain  [--repo-dir <path>]            the merged config as JSON, and where it came from
 //   node config.mjs --validate [--repo-dir <path>]            CONFIG: valid|none|invalid; exit 2 when invalid
+//   node config.mjs --adapters [--repo-dir <path>]            ADAPTERS: build <a> (<source>) · verify <a> (<source>)
 //   node config.mjs --setup    [--repo-dir <path>]            write or extend .agents/aw/atelier.yml; never rewrites a key
 //   node config.mjs --eval --at <hook> (--pr <url> | --facts-file <json>) [--gate-file <json>]
 //        prints `CHECK_RUN: <name>` per check that runs at <hook>, `HUMAN: <need> — <name>: <why>` per matching rule
@@ -149,6 +150,25 @@ export async function deploymentVerificationEnabled(repoDir) {
 export async function atelierConfig(repoDir) {
 	const repo = await readRepoConfig(repoDir);
 	return repo ? mergeConfig(await loadDefaults(), repo) : null;
+}
+
+// The adapter for each stage and where it came from. An unset build is aw when the aw skill is installed (so a
+// repo with no config behaves as it always did), otherwise session; an unset verify is aw-verify.
+export function resolveAdapters(repoConfig, { awInstalled = awIsInstalled() } = {}) {
+	const set = repoConfig?.adapters ?? {};
+	return {
+		build: set.build ? { value: set.build, source: CONFIG_FILE } : { value: awInstalled ? "aw" : "session", source: awInstalled ? "default: aw installed" : "default: aw not installed" },
+		verify: set.verify ? { value: set.verify, source: CONFIG_FILE } : { value: "aw-verify", source: "default" },
+	};
+}
+
+function awIsInstalled() {
+	try {
+		skillDir("aw", "workflow/autonomous-workflow", "AW_DISPATCHER_DIR");
+		return true;
+	} catch {
+		return false;
+	}
 }
 
 // merge.yml's value at legacyPath when the repo's atelier.yml does not set atelierPath (or does not exist), so an
@@ -648,6 +668,12 @@ async function selfTest() {
 	t("the schema's no-flag classes are merge-gate.mjs's NO_FLAG_CLASSES",
 		JSON.stringify([...schema.$defs.flagPolicy.properties.classes.items.enum].sort()) === JSON.stringify([...NO_FLAG_CLASSES].sort()));
 
+	t("adapters: no config with aw installed builds with aw, verifies with aw-verify", JSON.stringify(Object.values(resolveAdapters(null, { awInstalled: true })).map((x) => x.value)) === '["aw","aw-verify"]');
+	t("adapters: no config without aw builds in the session", resolveAdapters(null, { awInstalled: false }).build.value === "session");
+	t("adapters: atelier.yml wins over an installed aw, and names its file", resolveAdapters({ adapters: { build: "session" } }, { awInstalled: true }).build.source === CONFIG_FILE);
+	t("adapters: aw, session, skill:<name>, command:<cmd> and verify none are valid", ["aw", "session", "skill:my-flow", "command:make pr"].every((b) => v({ version: 1, adapters: { build: b, verify: "none" } }).length === 0));
+	t("✗ adapters: an unknown builder, a bare skill:, or an unknown key is invalid", v({ version: 1, adapters: { build: "cursor" } }).length === 1 && v({ version: 1, adapters: { build: "skill:" } }).length === 1 && v({ version: 1, adapters: { rollout: "x" } }).length === 1);
+
 	rmSync(repo, { recursive: true, force: true });
 	return done();
 }
@@ -682,6 +708,11 @@ async function main() {
 			const { source, config } = await loadConfig(repoDir);
 			console.log(JSON.stringify(config, null, 2));
 			console.log(`CONFIG: ${source === "defaults" ? "none" : "valid"} — merged from ${source === "defaults" ? "atelier.defaults.yml only" : `atelier.defaults.yml + ${CONFIG_FILE}`}`);
+			return;
+		}
+		if (a.adapters) {
+			const r = resolveAdapters(await readRepoConfig(repoDir));
+			console.log(`ADAPTERS: build ${r.build.value} (${r.build.source}) · verify ${r.verify.value} (${r.verify.source})`);
 			return;
 		}
 		if (a.setup) return await setup(repoDir);

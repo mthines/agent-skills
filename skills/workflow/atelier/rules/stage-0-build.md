@@ -6,6 +6,30 @@ tags: [atelier, build, aw, companions, sentinel, early-gate]
 
 # After Build returns
 
+## Build adapters
+
+`node "$A/config.mjs" --adapters` names the builder: `adapters.build` in `.agents/aw/atelier.yml`, else `aw` when the aw skill is installed, else `session`.
+Every builder ends in the same file, `.agent/<branch>/handback.json`, and the checklist below judges that file, never the builder:
+
+| Builder | Build runs | Hand-back |
+| --- | --- | --- |
+| `aw` | `Skill("aw", "<request> <build suffix>")`, as [`stages.md`](./stages.md) says | `node "$A/handback.mjs" --write --adapter aw --aw-file aw.txt --pr <url> --head <sha> --out .agent/<branch>/handback.json` |
+| `session` | this session builds the change and opens the PR, following the build suffix | `node "$A/handback.mjs" --write --adapter session --pr <url> --head <sha> --tier <tier> --evidence <kind>=<ref> … --out .agent/<branch>/handback.json` |
+| `skill:<name>` | `Skill("<name>", "<request> <build suffix>")` | as `session`, with `--adapter skill:<name>` |
+| `command:<cmd>` | the command, in the branch's worktree | as `session`, with `--adapter command:<cmd>` |
+
+`--evidence` takes one `<kind>=<ref>` per companion that ran: `review` (review-loop), `pr` (create-pr), `quality` (quality pass, Lite and Full), `proof` (the verifier, Lite and Full).
+A ref is a file path, a check name, or a link a reader can open; a kind with no real ref is left out, so the companions check holds on it.
+Pass `--handback-file .agent/<branch>/handback.json` wherever the steps below say `--aw-file aw.txt`: `--companions`, `--checkpoint --step companions`, and the Build `--record`.
+`state.mjs` refuses a hand-back from any builder other than the configured one.
+
+```text
+✗ adapters.build is aw → build in the session → handback.mjs --write --adapter session → record proceed   # refused: this repo builds with aw
+✓ adapters.build is session → build here → handback.mjs --write --adapter session --evidence review=.agent/b/findings.jsonl … → --companions --handback-file … → record proceed
+```
+
+## Checklist
+
 `aw` can run for hours in this context; do these in order before anything else, and re-read this section when unsure where the run is:
 
 Before resuming AW or requesting a Build repair, read its current `.agent/{branch}/plan.md` checkpoint using `autonomous-workflow`'s `rules/attempt-budget.md`.
