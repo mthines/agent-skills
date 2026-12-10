@@ -5,7 +5,7 @@
 // head-independent fingerprint of the failure: the same failure twice in a row is no progress, and stops.
 //
 //   node atelier.mjs next --head <sha> --body-file state.md [--retry]
-//        NEXT: <build|ready|merge|stop|escalated>                       (state.mjs --next, unchanged)
+//        NEXT: <build|ready|merge|stop|escalated>                       (state.mjs --next, with its telemetry)
 //   node atelier.mjs next --head <sha> --body-file state.md --failure <edge> --detail "<failing lines>" --out next.md
 //                         [--repo-dir <path>] [--retry] [--pr <url>]
 //        NEXT: loop <edge> → <stage> (<n>/<max>) — <first detail line>   exit 0; next.md holds the counted state
@@ -18,9 +18,10 @@
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 
-import { loadLayered, loadSchema } from "./config.mjs";
+import { loadLayered, loadSchema, resolveAdapters } from "./config.mjs";
 import { isMain, makeTester, parseArgs } from "./lib.mjs";
-import { next as stateNext, parse, render, STAGES } from "./state.mjs";
+import { parse, render, runNext, STAGES } from "./state.mjs";
+import { markLoop } from "./telemetry.mjs";
 
 // Each edge is one named gate failure. `to` is where the loop goes; `max` 0 stops at the first failure.
 // These defaults are the rounds atelier always allowed implicitly (rules/loops.md § Defaults).
@@ -78,10 +79,10 @@ export function decideLoop(state, { edge, detail, head, table, budget = {}, retr
 	s.loop_started ??= now.toISOString();
 	const minutes = (now - new Date(s.loop_started)) / 60000;
 	const resume = `/atelier ${pr ?? s.pr ?? "<pr-url>"} --retry`;
-	const stop = (why, act) => {
+	const stop = (why, act, kind) => {
 		s.loops[edge] = { ...prior, fingerprints: [...prior.fingerprints, fp].slice(-5), stopped: why, head: head ?? null };
 		return {
-			go: false, stage: "stop", state: s, why,
+			go: false, stage: "stop", state: s, why, edge, to: rule.to, iteration: prior.n, max: rule.max, fingerprint: fp, stop: kind,
 			line: [
 				`NEEDS_YOU: decide — loop ${edge} stopped: ${why}`,
 				`  done: ${doneLine(s)}`,
@@ -90,14 +91,14 @@ export function decideLoop(state, { edge, detail, head, table, budget = {}, retr
 			].join("\n"),
 		};
 	};
-	if (prior.fingerprints.at(-1) === fp) return stop("no progress (the same failure as the last round)", `fix what the last round could not: ${first}`);
-	if (prior.n >= rule.max) return stop(`max ${prior.n}/${rule.max}`, `${first}; fix it, or raise loops.${edge}.max in .agents/aw/atelier.yml`);
-	if (budget.attempts !== undefined && used >= budget.attempts) return stop(`budget ${used}/${budget.attempts} attempts`, `${first}; fix it, or raise budget.attempts`);
-	if (budget.wall_minutes !== undefined && minutes >= budget.wall_minutes) return stop(`budget ${Math.round(minutes)}/${budget.wall_minutes} minutes`, `${first}; fix it, or raise budget.wall_minutes`);
+	if (prior.fingerprints.at(-1) === fp) return stop("no progress (the same failure as the last round)", `fix what the last round could not: ${first}`, "no-progress");
+	if (prior.n >= rule.max) return stop(`max ${prior.n}/${rule.max}`, `${first}; fix it, or raise loops.${edge}.max in .agents/aw/atelier.yml`, "max");
+	if (budget.attempts !== undefined && used >= budget.attempts) return stop(`budget ${used}/${budget.attempts} attempts`, `${first}; fix it, or raise budget.attempts`, "budget");
+	if (budget.wall_minutes !== undefined && minutes >= budget.wall_minutes) return stop(`budget ${Math.round(minutes)}/${budget.wall_minutes} minutes`, `${first}; fix it, or raise budget.wall_minutes`, "budget");
 	const n = prior.n + 1;
 	s.loops[edge] = { n, fingerprints: [...prior.fingerprints, fp].slice(-5), head: head ?? null };
 	const reprove = rule.to === "build" ? `; then prove again only what intent.mjs --affected --since ${head ? head.slice(0, 7) : "<proven head>"} lists` : "";
-	return { go: true, stage: rule.to, state: s, line: `NEXT: loop ${edge} → ${rule.to} (${n}/${rule.max}) — ${first}${reprove}` };
+	return { go: true, stage: rule.to, state: s, edge, to: rule.to, iteration: n, max: rule.max, fingerprint: fp, stop: null, line: `NEXT: loop ${edge} → ${rule.to} (${n}/${rule.max}) — ${first}${reprove}` };
 }
 
 function selfTest() {
@@ -133,6 +134,7 @@ function selfTest() {
 	t("the fingerprint ignores shas, durations, and URLs", fingerprint("e", "x at abc1234 in 3s https://a/b") === fingerprint("e", "x at 9999999 in 40s https://c/d"));
 	t("the schema's loop edges are exactly EDGES", JSON.stringify(Object.keys(loadSchema().properties.loops.properties)) === JSON.stringify(EDGES));
 	t("the default table equals the documented defaults", JSON.stringify(loopTable()) === JSON.stringify(DEFAULT_LOOPS));
+	t("a decision names its stop kind for telemetry: no-progress, max, budget, or none on a loop", same.stop === "no-progress" && capped.stop === "max" && spent.stop === "budget" && late.stop === "budget" && retried.stop === null && retried.iteration === 1 && retried.max === 3);
 	return done();
 }
 
@@ -142,7 +144,7 @@ async function main() {
 	const cmd = a._[0];
 	try {
 		const repoDir = typeof a["repo-dir"] === "string" ? a["repo-dir"] : process.cwd();
-		const { config } = await loadLayered(repoDir, { profile: typeof a.profile === "string" ? a.profile : null });
+		const { config, provenance, profile } = await loadLayered(repoDir, { profile: typeof a.profile === "string" ? a.profile : null });
 		if (cmd === "loops") {
 			for (const [e, r] of Object.entries(loopTable(config))) console.log(`LOOP: ${e} → ${r.to} max ${r.max}`);
 			console.log(`BUDGET: ${config.budget ? Object.entries(config.budget).map(([k, v]) => `${k} ${v}`).join(", ") : "none"}`);
@@ -151,13 +153,16 @@ async function main() {
 		if (cmd !== "next") throw new Error("pass next, loops, or --self-test");
 		const body = typeof a["body-file"] === "string" ? readFileSync(a["body-file"], "utf8") : "";
 		const state = parse(body);
+		const adapters = Object.fromEntries(Object.entries(resolveAdapters(config, { provenance })).map(([k, v]) => [k, v.value]));
 		if (typeof a.failure !== "string") {
-			console.log(`NEXT: ${stateNext(state, a.head, { retry: !!a.retry })}`);
+			await markLoop({ adapters, profile });
+			console.log(`NEXT: ${await runNext(state, { head: a.head, retry: !!a.retry, pr: typeof a.pr === "string" ? a.pr : null })}`);
 			return;
 		}
 		if (typeof a.out !== "string") throw new Error("--failure needs --out <file>: the counted state is written there for state.mjs --upsert");
 		const r = decideLoop(state, { edge: a.failure, detail: typeof a.detail === "string" ? a.detail : "", head: typeof a.head === "string" ? a.head : null, table: loopTable(config), budget: config.budget ?? {}, retry: !!a.retry, pr: typeof a.pr === "string" ? a.pr : null });
 		writeFileSync(a.out, `${render(r.state)}\n`, "utf8");
+		await markLoop({ adapters, profile, loop: r });
 		console.log(r.line);
 		process.exit(r.go ? 0 : 3);
 	} catch (e) {

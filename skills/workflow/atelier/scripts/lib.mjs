@@ -222,3 +222,10 @@ export function agentScript(name, file, envVar, env = process.env) {
 	if (!hit) throw new Error(`cannot find ${name}/scripts/${file} (set ${envVar}, tried ${candidates.join(", ")})`);
 	return hit;
 }
+
+// What a person must do for a hold, as one typed request (rules/terminal-contract.md § Needs you); a waiting-* hold needs nobody.
+export const NEEDS_YOU_TYPES = ["decide", "approve", "provide", "fix-env", "review"];
+export function needsYou(kind, reason = "") {
+	if (kind === "blocked-env") return /\b(secret|token|credential|key)s?\b/i.test(reason) && /\b(missing|no|unset|expired)\b/i.test(reason) ? "provide" : "fix-env";
+	return { "needs-decision": "decide", policy: "approve", "user-requested": "approve", "needs-review": "review" }[kind] ?? null;
+}

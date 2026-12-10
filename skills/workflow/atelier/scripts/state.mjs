@@ -67,6 +67,7 @@
 //                  --human-verified --clear                 removes a recorded signal (the diff moved on, or it was a mistake)
 //                                                          (rules/flag-policy.md § Human-verified)
 //   node state.mjs --parse  [--body-file <f>]               prints the state JSON, or null
+//   node state.mjs --needs-you --kind <hold kind> [--reason <r>]   prints `NEEDS_YOU: decide|approve|provide|fix-env|review|none`
 //   node state.mjs --build-tier [--body-file <f>]           prints `TIER: Micro|Lite|Full|unknown`, the tier aw's hand-back
 //                                                          named when Build was recorded proceed (stored on the entry so a
 //                                                          later Ready, in the same run or a resumed one, can size its own
@@ -87,7 +88,7 @@ import { join } from "node:path";
 import { gateJsonFrom, loadLayered, readRepoConfig, resolveAdapters } from "./config.mjs";
 import { ENDINGS, STAGE_TITLE, altText, cardKey, outcomeOf, outcomes, verdict } from "./card.mjs";
 import { decide as handbackDecision, shapeProblems } from "./handback.mjs";
-import { companionDecision, isMain, makeTester, parseArgs, parseDegraded, requiredCompanions } from "./lib.mjs";
+import { companionDecision, isMain, makeTester, NEEDS_YOU_TYPES, needsYou, parseArgs, parseDegraded, requiredCompanions } from "./lib.mjs";
 import { isNoCiEvidence, proofCheck, proofRequired, repoSurface, userVisible } from "./merge-gate.mjs";
 import { repoHasCi, repoMatchesPr } from "./preflight.mjs";
 import { journalPath, markBuilt, provenance as journalProvenance, readJournal } from "./journal.mjs";
@@ -118,6 +119,7 @@ const KIND_INFO = {
 	"blocked-env": { what: "the environment blocks the run", then: "Fix the environment, then re-run:" },
 	"user-requested": { what: "you asked for it", then: "When you are ready, re-run:" },
 };
+export { NEEDS_YOU_TYPES, needsYou };
 // A hold that waits on a machine, or on the user's own word, is expected to repeat; every other kind escalates.
 const NEVER_ESCALATES = new Set(["waiting-ci", "waiting-approval", "waiting-pipeline", "waiting-check", "user-requested"]);
 /** How many times the same hold is recorded on one head before `--next` stops returning its stage. */
@@ -757,6 +759,9 @@ function selfTest() {
 	const { t, done } = makeTester("state");
 	const AW_OK = "AW RUN COMPLETE\n- Tier: Full\n- Delivered: https://x/pull/7\n- Degraded: none\n- Needs you: nothing";
 	t("no state starts at build", next(null, "a1") === "build");
+	t("every hold kind maps to one NEEDS_YOU type, or none for a wait", HOLD_KINDS.every((k) => (k.startsWith("waiting-") ? needsYou(k) === null : NEEDS_YOU_TYPES.includes(needsYou(k)))));
+	t("blocked-env names provide only for a missing credential", needsYou("blocked-env", "missing secret DASH0_TOKEN") === "provide" && needsYou("blocked-env", "docker daemon not running") === "fix-env");
+	t("a policy hold asks for approval, a review hold for a review", needsYou("policy") === "approve" && needsYou("needs-review") === "review" && needsYou("needs-decision") === "decide");
 	t("a body without the marker has no state", parse("hello") === null);
 	t("a marker with a bad version has no state", parse(`${MARKER}\n<!-- atelier:v1:state {"v":2,"stages":{}} -->`) === null);
 	t("render(empty stages) is the --init placeholder: Build pending, no action box, 'Starting' headline", (() => {
@@ -1080,6 +1085,19 @@ async function fetchReadyProof({ pr, head, repoDir }) {
 	return { required: true, head, problems };
 }
 
+// `--next` for both CLIs (this one and atelier.mjs next): the stage to run, marking the resumed run's telemetry.
+export async function runNext(state, { head, retry = false, pr = null } = {}) {
+	const stage = next(state, head, { retry });
+	if (state) await markNext({ stage, state, pr, author: prAuthor(pr ?? state.pr ?? null) });
+	// No stage runs after `escalated`, so the run ends here, naming the hold it would have repeated.
+	if (stage === "escalated") {
+		const heldStage = STAGES.find((s) => escalated(state, s, head));
+		const held = state.stages[heldStage];
+		await markEscalated({ stage: heldStage, kind: held.kind, repeat: held.repeat });
+	}
+	return stage;
+}
+
 async function main() {
 	const a = parseArgs(process.argv.slice(2));
 	// The shortcut regression suite (adherence fix plan § 8; #404/#410) now lives in shortcut-suite.mjs,
@@ -1096,6 +1114,10 @@ async function main() {
 			process.stdout.write(c ? c.body : "");
 		} else if (a.upsert) upsert(a.pr, a["body-file"]);
 		else if (a.parse) console.log(JSON.stringify(parse(readBody(a)), null, 2));
+		else if (a["needs-you"]) {
+			if (!HOLD_KINDS.includes(a.kind)) throw new Error(`--needs-you needs --kind <${HOLD_KINDS.join("|")}>`);
+			console.log(`NEEDS_YOU: ${needsYou(a.kind, typeof a.reason === "string" ? a.reason : "") ?? "none"}`);
+		}
 		else if (a["build-tier"]) console.log(`TIER: ${parse(readBody(a))?.stages?.build?.tier ?? "unknown"}`);
 		else if (a.checkpoint) {
 			const path = checklistPath(a.pr);
@@ -1113,19 +1135,7 @@ async function main() {
 			if (typeof a["aw-out"] === "string" && list?.steps?.companions?.aw) writeFileSync(a["aw-out"], list.steps.companions.aw, "utf8");
 			console.log(`RESUME: ${step}`);
 		}
-		else if (a.next) {
-			const state = parse(readBody(a));
-			const stage = next(state, a.head, { retry: !!a.retry });
-			console.log(stage);
-			const pr = typeof a.pr === "string" ? a.pr : (state?.pr ?? null);
-			if (state) await markNext({ stage, state, pr: typeof a.pr === "string" ? a.pr : null, author: prAuthor(pr) });
-			// No stage runs after `escalated`, so the run ends here, naming the hold it would have repeated.
-			if (stage === "escalated") {
-				const heldStage = STAGES.find((s) => escalated(state, s, a.head));
-				const held = state.stages[heldStage];
-				await markEscalated({ stage: heldStage, kind: held.kind, repeat: held.repeat });
-			}
-		}
+		else if (a.next) console.log(await runNext(parse(readBody(a)), { head: a.head, retry: !!a.retry, pr: typeof a.pr === "string" ? a.pr : null }));
 		else if (a.companions) {
 			const accept = typeof a["accept-skip"] === "string" ? a["accept-skip"].split(",").map((x) => x.trim()) : [];
 			const ready = (await readRepoConfig(a["repo-dir"] ?? process.cwd()))?.stages?.ready;

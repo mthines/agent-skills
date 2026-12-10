@@ -2,13 +2,13 @@
 name: atelier
 description: >
   Takes one change from request to merged PR by sequencing existing skills —
-  aw builds the draft PR, prepare gets it green, a deterministic gate allows
+  a configured builder (aw by default) opens the draft PR, prepare gets it green, a deterministic gate allows
   the squash-merge only when a user-visible diff that needs a rollout ships
   behind a deployment-verify flag contract, or a reversible one carries a classed
   no-flag marker — then reads the default-branch pipeline, fixes a red one once,
   and optionally verifies deployed health when the repo explicitly enables it.
   Resumable from a sticky PR comment; invoke with /atelier.
-argument-hint: 'init | setup | review <pr-url|#n> | <request> | <pr-url|#n> [--ticket <id|url>] [--unattended] [--keep-draft] [--accept-gaps] [--accept-skip <name,…>] [--stop-before merge] [--merge] [--retry] [--no-deliver]'
+argument-hint: 'init | setup | flow | review <pr-url|#n> | <request> | <pr-url|#n> [--ticket <id|url>] [--unattended] [--keep-draft] [--accept-gaps] [--accept-skip <name,…>] [--stop-before merge] [--merge] [--retry] [--no-deliver] [--profile <name>]'
 license: MIT
 disable-model-invocation: true
 metadata:
@@ -22,7 +22,7 @@ metadata:
 
 Sequences existing skills from a request to a merged PR, checks the default-branch pipeline it started, then stops.
 It owns no build, review, verify, or deploy logic: each stage is one delegation, and every decision between stages is a script — never your judgment.
-This file is a short driver: `scripts/state.mjs --next` names the stage to run, and the linked rule file for that stage carries the actual procedure. **Why:** [`references/design.md`](./references/design.md). A real failure runs `/create-skill diagnose atelier` against [`rules/diagnostic-surface.md`](./rules/diagnostic-surface.md).
+This file is a short driver: `scripts/atelier.mjs next` names the stage to run, or the loop a failure takes, and the linked rule file for that stage carries the actual procedure. **Why:** [`references/design.md`](./references/design.md). A real failure runs `/create-skill diagnose atelier` against [`rules/diagnostic-surface.md`](./rules/diagnostic-surface.md).
 
 ## Contents
 
@@ -36,7 +36,7 @@ This file is a short driver: `scripts/state.mjs --next` names the stage to run, 
 - [Profiles](./rules/profiles.md) (a person picks the builder and tightens loops and budget; the repo owns the rest)
 - [Loops](./rules/loops.md) (a named gate failure loops back or stops, decided by `atelier.mjs next`)
 - [Stages](./rules/stages.md) ([Build](./rules/stage-0-build.md) · [Ready](./rules/stage-1-ready.md) · [Merge](./rules/stage-2-merge.md) · [Deliver](./rules/stage-3-deliver.md))
-- [Terminal contract](#terminal-contract)
+- [Terminal contract](#terminal-contract) ([how each line is filled](./rules/terminal-contract.md))
 - [Hard rules](#hard-rules)
 - [Eval suite](./docs/evals.md)
 
@@ -93,7 +93,7 @@ It initializes once when needed, then resumes these routes; sole `init` ends aft
 ## Running a request
 
 1. Run [Step 0](./rules/step0.md) at the top level of a session, never inside a dispatched sub-agent (its own first line explains why). It resolves script paths and the GitHub access path, decides the ticket, runs preflight, probes LoreKit, and — with an existing PR — runs the author guard and reads its state.
-2. `state.mjs --next --head <sha> [--body-file state.md]` names the stage to run: `build`, `ready`, `merge`, or `stop`.
+2. `atelier.mjs next --head <sha> --body-file state.md [--profile <name>]` names the stage to run: `build`, `ready`, `merge`, or `stop`.
    `escalated` is not a stage: the same hold already ran twice on this head, so run nothing and end at the terminal contract, with the hold's reason and `/atelier <pr-url> --retry` under `Needs you:`.
 3. Run that stage from [`rules/stages.md`](./rules/stages.md)'s table, which links [`rules/stage-0-build.md`](./rules/stage-0-build.md), [`rules/stage-1-ready.md`](./rules/stage-1-ready.md), and [`rules/stage-2-merge.md`](./rules/stage-2-merge.md) for the full procedure behind each cell.
 4. After every stage decision, record it and write the bus event, in that order — [`rules/stages.md`](./rules/stages.md) gives the exact commands; the record is part of the stage, not an afterword.
@@ -116,18 +116,15 @@ ATELIER RUN
 - Merge: [merged <sha> | waiting for your go | refused: <reason> | not reached]
 - Deliver: [green <run url> | verified PASS <run url> | verifying: <reason> | verify failed: <reason> | red: <reason> | fix PR <url> | revert PR <url> | reverted <revert PR url> | skipped: <reason> | not reached]
 - Degraded: [steps skipped and why, or "none"]
-- Needs you: [the next human step, or "nothing"]
+- Needs you: [<decide|approve|provide|fix-env|review>: <the one action> — then <resume command>, or "nothing"]
 ```
 
-`Stages:` is read straight off the state comment (`state.mjs --parse`, one entry per recorded stage): the decision each one actually got, never summarized as if every stage simply ran. A merged PR whose Verify stage was ever `hold`, `failed`, or `refuse` at any point says so here even though the PR later merged — merging on a later pass is not the same as the proof having held the first time, and the chat summary never flattens that history into a single "shipped" line. State a skip, a substitution, or an override as what it is (a stage that did not run as designed, or a gate that was bypassed) and never as a mere caveat on an otherwise-clean run; the reader must be able to tell, from this block alone, whether every required stage actually passed.
-Proof, criteria, and visual tests are reported `not run (not configured for this repo)` when `merge-gate.mjs`'s `proof_required` is `false` — that is not a gap and never reads as `blocked` or `hold`; it is what the repo configured. When they are configured (`proof_required: true`) and still did not run, report that plainly as `blocked: <reason>` or the stage's real outcome, never folded into "not run".
-Deployment-health verification is opt-in through `.agents/aw/atelier.yml` → `stages.deliver.verify: true` (default `false`); report disabled health checks as `not opted in; deployed health not checked`, never as verified.
-This setting changes neither premerge proof nor CI, risk containment, or required approval.
+Fill every line from scripts, never from memory, as [`rules/terminal-contract.md`](./rules/terminal-contract.md) says: `Stages:` off the state comment, proof and deployed health as configured, and `Needs you:` as one typed request.
 
 ## Hard rules
 
 - **Delegate, never re-implement.** A stage that needs build, fix, review, verify, or merge logic calls the owning skill.
-- **Scripts decide.** The next stage comes from `state.mjs --next`, the merge from `merge-gate.mjs`, outcomes from `outcomes.mjs`; never from your judgment.
+- **Scripts decide.** The next stage and every loop come from `atelier.mjs next`, the merge from `merge-gate.mjs`, outcomes from `outcomes.mjs`; never from your judgment.
 - **LoreKit is evidence, never a gate.** A failed write is one `Degraded:` line; the stage outcome stands.
 - **Deployment verification requires opt-in.** Follow [Deliver](./rules/stage-3-deliver.md#verify) only when `stages.deliver.verify: true`; `release.yml` or a PR contract alone never enables it. Direct `/deployment-verify` remains available on explicit request; disabling the integration never authorizes a flag flip or deployment.
 - **Top level only.** Never dispatch `/atelier` or its Build into a sub-agent; a nested run drops companions.
