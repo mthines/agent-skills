@@ -101,7 +101,13 @@ node "$I" --affected --since <sha> [--head <sha>] --body-file <file> | --pr <url
 | `--affected` | `AFFECTED: <ids\|all\|none> — <reason>` | 0 |
 
 Exit 2 is a usage, read, or `git diff` error: report its stderr, never treat it as a verdict.
-Without `--changed-file`, the script reads `git diff --name-only <sha>..<head>` in the current directory.
+Without `--changed-file`, the script reads `git diff --name-only --no-renames <sha>..<head>` in the current directory, per verdict.
+Prefer that: one `--changed-file` list is applied to every verdict, so it must cover the oldest verdict's sha to the head.
+
+```text
+✗ --proven --head <new> --changed-file <files from the last commit only>   # an older carried verdict is judged on too short a range
+✓ --proven --head <new>                                                     # git diff per verdict, from its own sha
+```
 
 After a loop, prove again only what `--affected` lists, per [`rules/re-proof.md`](./rules/re-proof.md).
 

@@ -26,7 +26,8 @@ Done when: <one sentence>
 | `{<globs>}` | optional, directly after the surface; comma-separated; `**` spans directories, `*` stays in one segment |
 | ` — proof: ` | an em dash, then one of `test`, `ui`, `api`, `telemetry`, `human` |
 
-Lines outside `- ` rows and the `Done when:` line are ignored, so prose may sit inside the region.
+Prose may sit inside the region, but a line that starts with an `AC-<n>` (bare, `*`, `+`, or numbered) and is not a `- ` row is an error.
+A body holds exactly one intent region and at most one report region; put an example inside a fenced block only when it does not repeat the opening marker.
 
 ```text
 ✗ - AC-1 Admin sees a toggle — proof: ui                       # no surface: unparsable

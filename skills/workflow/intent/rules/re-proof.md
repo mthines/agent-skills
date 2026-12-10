@@ -25,5 +25,6 @@ The script applies these rules in order; the first that holds decides:
 ✓ AFFECTED: all — docs/unrelated.md is owned by no criterion → re-prove every criterion, or add the file to a criterion's globs first
 ```
 
-A criterion you re-proved gets a new report row on the new head; the others keep their row and become carried.
+A criterion you re-proved has its report row replaced with one on the new head; never append a second row for an ID, which `intent.mjs` refuses.
+The others keep their row and become carried.
 `--proven` accepts a carried row only while rule 4 would not list it.
