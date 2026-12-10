@@ -10,7 +10,7 @@
 //                         [--repo-dir <path>] [--retry] [--pr <url>]
 //        NEXT: loop <edge> → <stage> (<n>/<max>) — <first detail line>   exit 0; next.md holds the counted state
 //        NEEDS_YOU: decide — loop <edge> stopped: <max|budget|no progress> …  exit 3; next.md holds the counted state
-//   node atelier.mjs loops [--repo-dir <path>]                          the merged loop table and budget
+//   node atelier.mjs loops [--repo-dir <path>] [--profile <name>]                          the merged loop table and budget
 //   node atelier.mjs --self-test
 //
 // Exit 0 go, 3 stop for a person, 2 usage or IO error. --retry is the user's word: it clears the edge's counter.
@@ -18,7 +18,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 
-import { loadConfig, loadSchema } from "./config.mjs";
+import { loadLayered, loadSchema } from "./config.mjs";
 import { isMain, makeTester, parseArgs } from "./lib.mjs";
 import { next as stateNext, parse, render, STAGES } from "./state.mjs";
 
@@ -142,7 +142,7 @@ async function main() {
 	const cmd = a._[0];
 	try {
 		const repoDir = typeof a["repo-dir"] === "string" ? a["repo-dir"] : process.cwd();
-		const { config } = await loadConfig(repoDir);
+		const { config } = await loadLayered(repoDir, { profile: typeof a.profile === "string" ? a.profile : null });
 		if (cmd === "loops") {
 			for (const [e, r] of Object.entries(loopTable(config))) console.log(`LOOP: ${e} → ${r.to} max ${r.max}`);
 			console.log(`BUDGET: ${config.budget ? Object.entries(config.budget).map(([k, v]) => `${k} ${v}`).join(", ") : "none"}`);

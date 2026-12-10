@@ -1,0 +1,21 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/atelier.schema.json
+#
+# atelier.session.example.yml — copy to .agents/aw/atelier.yml for a team without aw.
+# The agent running /atelier builds in its own session, then writes .agent/<branch>/handback.json
+# (handback.mjs --write --adapter session); the same gates judge it as an aw build.
+version: 1
+autonomy: ask
+
+adapters:
+  build: session               # or skill:<name>, or command:<cmd>
+  verify: aw-verify
+  rollout: none
+
+loops:
+  ready.ci-red: { max: 2 }
+
+budget:
+  attempts: 4
+
+checks: []
+human: []

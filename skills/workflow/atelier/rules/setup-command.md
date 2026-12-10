@@ -31,6 +31,8 @@ The setup skills it calls ask the user questions, so it runs interactively only:
 
 1. Resolve script paths and probe GitHub as [Step 0](./step0.md) items 1–2, with `A="${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts"`.
    Then run `node "$A/config.mjs" --setup` and print its output: it writes `.agents/aw/atelier.yml` when the repo has none (carrying over `.agents/aw/merge.yml` and `preflight.yml`), or appends only the top-level blocks the file lacks; it never removes or rewrites a key, and prints a `SETUP_SUGGEST:` line instead of writing into a block the user owns.
+   On a repo with no `atelier.yml` it also prints `SETUP_PROPOSE: adapters.build <aw|session>` (aw when installed): ask the user once which builder to use, accepting any (`aw`, `session`, `skill:<name>`, `command:<cmd>`), and re-run `config.mjs --setup --builder <answer>` with it; under `--unattended` keep the proposal.
+   A builder the user wants only for themselves goes in their profile ([`profiles.md`](./profiles.md)), not the team file.
    Exit 2 → print its `CONFIG:` line under `Needs you:` and continue; never edit the file to make it pass.
    `ACCESS_PATH` is `mcp` or `none` → keep `MANUAL: github — run gh auth login for <owner/repo>; the scripts' --pr, --fetch, and --upsert modes need gh` for the end, and continue: setup itself needs no GitHub.
 2. Before: run `node "$A/preflight.mjs" --setup --json > setup-before.json`, then `node "$A/preflight.mjs" --setup`, and print its table and lines.

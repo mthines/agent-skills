@@ -33,6 +33,7 @@ This file is a short driver: `scripts/state.mjs --next` names the stage to run, 
 - [Repo config: checks and human rules](./rules/repo-checks.md) (`.agents/aw/atelier.yml`)
 - [Verification scope](./rules/verification.md) (focused checks for guidance, applicable runtime proof for code)
 - [Step 0 — Setup](./rules/step0.md)
+- [Profiles](./rules/profiles.md) (a person picks the builder and tightens loops and budget; the repo owns the rest)
 - [Loops](./rules/loops.md) (a named gate failure loops back or stops, decided by `atelier.mjs next`)
 - [Stages](./rules/stages.md) ([Build](./rules/stage-0-build.md) · [Ready](./rules/stage-1-ready.md) · [Merge](./rules/stage-2-merge.md) · [Deliver](./rules/stage-3-deliver.md))
 - [Terminal contract](#terminal-contract)
@@ -72,9 +73,11 @@ It initializes once when needed, then resumes these routes; sole `init` ends aft
 | --- | --- |
 | `init` | Only as the sole argument (`/atelier init a new API client` is a request). Before Step 0, follow [personal initialization](./rules/init-command.md): check companions, GitHub access, optional memory, and opt-in run telemetry, then emit `ATELIER INIT`. Runs no stage and does not configure the repo. |
 | `setup` | Only as the sole argument (`/atelier setup SSO for admins` is a request). Ready the repo for runs: write or extend `.agents/aw/atelier.yml` (`config.mjs --setup`), preflight, then each gap handed to the skill that fixes it, then a before/after table ([`rules/setup-command.md`](./rules/setup-command.md)). Runs no stage. |
+| `flow` | Only as the sole argument. Render the merged config (stages, adapters, loop edges, human stops) as one self-contained HTML page to share: `node "$A/flow.mjs" [--profile <name>]` writes `.agent/atelier-flow.html` and prints its `FLOW:` line; open it or attach it. Runs no stage. |
 | `review <pr-url\|#n>` | Only as the first argument. Reviews and verifies a PR someone else opened and never merges it: criteria, one `pr-reviewer` pass, `aw-verify run --no-fix`, then stop. Pushes nothing, edits no PR body, records no stage ([`rules/review.md`](./rules/review.md)). |
 | `<request>` | Free text: start at Build. |
 | `<pr-url\|#n>` | An existing PR: skip Build (`skipped`, reason `existing PR`), run [Intake](./rules/intake.md), and resume from its state comment. A PR someone else opened stops first ([`rules/step0.md`](./rules/step0.md) item 7). |
+| `--profile <name>` | Use this profile from `~/.config/atelier/profile.yml` instead of its `default:`; pass it to every `config.mjs`, `atelier.mjs`, `state.mjs`, and `flow.mjs` call ([`rules/profiles.md`](./rules/profiles.md)). |
 | `--ticket <id\|url>` | The ticket this work belongs to; [Step 0](./rules/step0.md) links it instead of asking. |
 | `--unattended` | No human is present: Build forwards `--no-confirm` to `aw` and tells it to run `interview` with `--non-interactive`, so a `blocking` question ends the run as `failed` instead of waiting. |
 | `--keep-draft` | Ready leaves the PR a draft; when CI did not run on the draft (`ci-ran.mjs` prints `CI: not-run`), Ready records `hold` (reason `CI not run: draft — <its reason>`). |

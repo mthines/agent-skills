@@ -126,6 +126,13 @@
             "aw-verify",
             "none"
           ]
+        },
+        "rollout": {
+          "description": "How a change reaches users after the merge. none (the default): no flag system; a one-way door stops for a person's approval before the merge. deployment-verify: changes ship behind default-off flags that /deployment-verify steps and rolls back. Unset, it is deployment-verify only when stages.deliver.verify is true.",
+          "enum": [
+            "none",
+            "deployment-verify"
+          ]
         }
       }
     },

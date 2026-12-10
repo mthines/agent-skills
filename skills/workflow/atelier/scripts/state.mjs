@@ -31,6 +31,7 @@
 //                  [--handback-file <f>]                    or handback.mjs's handback.json, from the builder adapters.build
 //                                                          names (config.mjs --adapters); a hand-back from another
 //                                                          builder is refused. Also taken by --companions and --checkpoint.
+//                  [--profile <name>]                       the personal profile this run uses (~/.config/atelier/profile.yml)
 //                                                          Ready `proceed` live-checks the PR's own verify report — never a flag,
 //                                                          never a file the caller passes: with --pr (required, not --backfill),
 //                                                          this script itself fetches the PR body and comments (gh) and runs the
@@ -83,7 +84,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { gateJsonFrom, readRepoConfig, resolveAdapters } from "./config.mjs";
+import { gateJsonFrom, loadLayered, readRepoConfig, resolveAdapters } from "./config.mjs";
 import { ENDINGS, STAGE_TITLE, altText, cardKey, outcomeOf, outcomes, verdict } from "./card.mjs";
 import { decide as handbackDecision, shapeProblems } from "./handback.mjs";
 import { companionDecision, isMain, makeTester, parseArgs, parseDegraded, requiredCompanions } from "./lib.mjs";
@@ -250,6 +251,11 @@ export function next(state, head, { retry = false } = {}) {
 // it instead of restating a second regex; the PR check reuses this file's own `repoSlug`/`prNumber`, the
 // same comparison `--pr`/`--fetch` already use for a bare number vs. a full URL.
 export const AW_HANDBACK_MARKER = "AW RUN COMPLETE";
+// The builder this run is configured with: the repo's adapters.build, or the run's --profile / atelier.local.yml choice.
+async function configuredBuilder(repoDir, profile) {
+	const { config, provenance } = await loadLayered(repoDir, { profile: typeof profile === "string" ? profile : null });
+	return resolveAdapters(config, { provenance }).build.value;
+}
 // The hand-back's own named PR: the multi-line form's `- Delivered: <url>` line, or the collapsed
 // one-line Micro/Lite form's `PR <url>,`. Null when neither names an actual PR reference (a bare
 // marker, already caught by the shape check below; or `aw`'s own documented `Delivered:` contract —
@@ -1177,7 +1183,7 @@ async function main() {
 				} catch {} // not a git checkout — cwd alone is searched
 				awPlan = findAwPlan(porcelain, headRefName, existsSync, process.cwd());
 			}
-			const s = record(parse(readBody(a)), { stage: a.stage, decision: a.decision, head: a.head, reason: a.reason === true ? "" : a.reason || "", pr: a.pr, ci, threads, proof, earlyGate: typeof a["gate-file"] === "string" ? gateJsonFrom(readFileSync(a["gate-file"], "utf8")) : null, preflight: typeof a.preflight === "string" ? a.preflight : null, noCi: !!a["no-ci"], backfill: !!a.backfill, aw, provenance, awPlan, kind: typeof a.kind === "string" ? a.kind : null, handback, buildAdapter: handback ? resolveAdapters(await readRepoConfig(ciDir)).build.value : "aw" });
+			const s = record(parse(readBody(a)), { stage: a.stage, decision: a.decision, head: a.head, reason: a.reason === true ? "" : a.reason || "", pr: a.pr, ci, threads, proof, earlyGate: typeof a["gate-file"] === "string" ? gateJsonFrom(readFileSync(a["gate-file"], "utf8")) : null, preflight: typeof a.preflight === "string" ? a.preflight : null, noCi: !!a["no-ci"], backfill: !!a.backfill, aw, provenance, awPlan, kind: typeof a.kind === "string" ? a.kind : null, handback, buildAdapter: handback ? await configuredBuilder(ciDir, a.profile) : "aw" });
 			// Build proceed through aw is the one honest way a PR enters this run's journal: from here on,
 			// a later skip/existing-PR record for this same PR (a different session, a confused resume) is
 			// refused above instead of silently accepted.
