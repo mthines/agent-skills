@@ -31,6 +31,7 @@ A run that picks up an existing PR writes the comment first: the Build `skipped`
 The merge gate never accepts a backfilled Ready as the live record, so a backfill is for a merge that already happened, not a way past the gate.
 Say so under `Degraded:` (`state recorded after the fact: <stages>`).
 
+A gate failure on a named edge (CI red, a failed criterion, a gate refusal on CI, threads, or proof, a red pipeline) goes through `atelier.mjs next --failure <edge>` before this table's `Otherwise` cell: `NEXT: loop …` re-runs the stage it names, and `NEEDS_YOU:` records the hold ([`loops.md`](./loops.md)).
 A decision of `refuse`, `hold`, `failed`, or `ask` ends the run at Step 4.
 `--next` printing `escalated` ends it too, with nothing recorded: the same hold already ran twice on this head ([`rules/state.md` § Hold kinds](./state.md#hold-kinds)).
 A Build that fails before a PR exists has nowhere to record: skip step 1, write the bus event, end the trace (`node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/telemetry.mjs" finish --stage build --decision failed --reason "<r>"`), and stop.

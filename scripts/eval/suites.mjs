@@ -100,6 +100,14 @@ export const SUITES = [
     choices: ["human", "telemetry", "ui", "api", "test"],
   },
   {
+    name: "atelier-loop-edge",
+    golden: "golden/atelier-loop-edge.jsonl",
+    rubric: { file: "skills/workflow/atelier/rules/loops.md", sections: ["## Name the edge", "## What is not a loop"] },
+    instruction: "You are running atelier. Using ONLY the rules below, name the loop edge for this gate failure, or answer stop when it is not a loop (it always stops, or it is a wait).",
+    inputKey: "input", inputLabel: "Failure",
+    choices: ["build.gate", "verify.fail", "ready.ci-red", "ready.review", "merge.gate", "deliver.red", "stop"],
+  },
+  {
     name: "tier-routing",
     golden: "golden/tier-routing.jsonl",
     // The dispatcher (skills/workflow/autonomous-workflow/aw/SKILL.md) deliberately

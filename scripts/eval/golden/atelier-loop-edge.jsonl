@@ -1,0 +1,16 @@
+{"id": "early-gate-proof", "input": "After aw opened the PR, merge-gate.mjs --early exited 1 with refused_by proof: no intent region.", "expected": "build.gate"}
+{"id": "early-gate-contract", "input": "merge-gate.mjs --pr 41 --early exit 1: refused_by contract, no flag contract or no-flag marker.", "expected": "build.gate"}
+{"id": "intent-unproven", "input": "intent.mjs --proven printed INTENT: unproven \u2014 AC-2 failed.", "expected": "verify.fail"}
+{"id": "report-failed-row", "input": "The verify report lists AC-3 as failed after aw-verify ran checks mode.", "expected": "verify.fail"}
+{"id": "ci-red-ready", "input": "At Ready, ci-ran.mjs printed CI: red \u2014 l1 failed.", "expected": "ready.ci-red"}
+{"id": "ci-red-typecheck", "input": "Ready: CI: red \u2014 typecheck: 3 errors in state.mjs.", "expected": "ready.ci-red"}
+{"id": "review-cap", "input": "review-loop stopped with Stop reason: cap-reached, two fixable threads still open.", "expected": "ready.review"}
+{"id": "review-no-progress", "input": "review-loop's Stop reason: no-progress; the open threads ask for code changes.", "expected": "ready.review"}
+{"id": "merge-gate-threads", "input": "At Merge, merge-gate.mjs refused with refused_by threads: 1 unresolved review thread.", "expected": "merge.gate"}
+{"id": "merge-gate-proof", "input": "At Merge, the gate refused with refused_by proof: AC-1 carried from abc1234 but its file changed.", "expected": "merge.gate"}
+{"id": "pipeline-red", "input": "After the merge, pipeline.mjs printed PIPELINE: red \u2014 deploy job failed on main.", "expected": "deliver.red"}
+{"id": "merge-contract", "input": "At Merge, merge-gate.mjs refused with refused_by contract: the diff drops a database column.", "expected": "stop"}
+{"id": "human-proof", "input": "AC-4 has proof: human and no person has approved the copy yet.", "expected": "stop"}
+{"id": "outward-flag", "input": "The rollout needs an outward flag flip that sends customer emails.", "expected": "stop"}
+{"id": "human-rule", "input": "config.mjs --run printed CHECKS: human \u2014 infra rule matched.", "expected": "stop"}
+{"id": "ci-pending-decoy", "input": "At Ready, ci-ran.mjs printed CI: pending \u2014 l1 still running.", "expected": "stop"}

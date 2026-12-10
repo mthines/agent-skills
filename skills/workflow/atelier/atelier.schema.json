@@ -52,6 +52,56 @@
         }
       }
     },
+    "loops": {
+      "description": "Where a named gate failure sends the run, and how many times. Each key is one edge; atelier.mjs next counts the rounds on the PR's state comment and stops for a person at max, when the budget runs out, or when the same failure repeats with no progress. An unset edge keeps its default (atelier.mjs loops prints the table). Holds that wait on CI, an approval, or a pipeline are not loops and spend nothing.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "build.gate": {
+          "$ref": "#/$defs/loop",
+          "description": "The early merge gate refused right after Build (contract or proof shape). Default: to build, max 1."
+        },
+        "verify.fail": {
+          "$ref": "#/$defs/loop",
+          "description": "A criterion failed its proof. Default: to build, max 1; the next round re-proves only what intent.mjs --affected lists."
+        },
+        "ready.ci-red": {
+          "$ref": "#/$defs/loop",
+          "description": "CI is red on the PR. Default: to ready, max 3."
+        },
+        "ready.review": {
+          "$ref": "#/$defs/loop",
+          "description": "The review left fixable threads. Default: to ready, max 2."
+        },
+        "merge.gate": {
+          "$ref": "#/$defs/loop",
+          "description": "The merge gate refused on CI, threads, or proof. Default: to ready, max 1."
+        },
+        "deliver.red": {
+          "$ref": "#/$defs/loop",
+          "description": "The default-branch pipeline went red after the merge. Default: to fix-pr, max 1."
+        }
+      }
+    },
+    "budget": {
+      "description": "A cap on every loop of one run together. Unset: no cap beyond each edge's max.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "attempts": {
+          "description": "Loop rounds across all edges before the run stops for a person.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 50
+        },
+        "wall_minutes": {
+          "description": "Minutes from the first loop round before the run stops for a person.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10080
+        }
+      }
+    },
     "adapters": {
       "description": "Which skill or command does the work of a stage. Atelier judges the result with the same gates whatever adapter ran: Build must leave a .agent/<branch>/handback.json that handback.mjs --check accepts, and Verify must prove every acceptance criterion. Unset keys resolve at run time: build is aw when the aw skill is installed, otherwise session; verify is aw-verify.",
       "type": "object",
@@ -61,13 +111,21 @@
           "description": "Who builds the change and opens the PR. aw: Skill(\"aw\", …), which writes its own hand-back. session: the agent running /atelier builds in this session, then writes the hand-back with handback.mjs --write --adapter session. skill:<name>: Skill(\"<name>\", …), then the same session hand-back. command:<cmd>: a shell command, then the same session hand-back.",
           "type": "string",
           "pattern": "^(aw|session|skill:[A-Za-z0-9._-]+|command:\\S.*)$",
-          "examples": ["aw", "session", "skill:my-flow", "command:make pr"]
+          "examples": [
+            "aw",
+            "session",
+            "skill:my-flow",
+            "command:make pr"
+          ]
         },
         "verify": {
           "description": "Who proves the acceptance criteria. aw-verify: Skill(\"aw-verify\", …). command:<cmd>: a shell command that writes intent-report rows with intent.mjs --mark. none: no verifier; only valid where proof is not required (stages.ready.proof never, or auto with no environments.yml).",
           "type": "string",
           "pattern": "^(aw-verify|none|command:\\S.*)$",
-          "examples": ["aw-verify", "none"]
+          "examples": [
+            "aw-verify",
+            "none"
+          ]
         }
       }
     },
@@ -480,6 +538,28 @@
           "description": "One line telling the person why they are needed, shown under Needs you: in the PR comment.",
           "type": "string",
           "minLength": 1
+        }
+      }
+    },
+    "loop": {
+      "description": "One loop edge: the stage a failure sends the run back to, and how many rounds it gets.",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "to": {
+          "description": "The stage the run goes back to.",
+          "enum": [
+            "build",
+            "ready",
+            "fix-pr"
+          ]
+        },
+        "max": {
+          "description": "Rounds before the run stops for a person; 0 stops at the first failure.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10
         }
       }
     }

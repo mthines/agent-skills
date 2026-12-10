@@ -33,6 +33,7 @@ This file is a short driver: `scripts/state.mjs --next` names the stage to run, 
 - [Repo config: checks and human rules](./rules/repo-checks.md) (`.agents/aw/atelier.yml`)
 - [Verification scope](./rules/verification.md) (focused checks for guidance, applicable runtime proof for code)
 - [Step 0 — Setup](./rules/step0.md)
+- [Loops](./rules/loops.md) (a named gate failure loops back or stops, decided by `atelier.mjs next`)
 - [Stages](./rules/stages.md) ([Build](./rules/stage-0-build.md) · [Ready](./rules/stage-1-ready.md) · [Merge](./rules/stage-2-merge.md) · [Deliver](./rules/stage-3-deliver.md))
 - [Terminal contract](#terminal-contract)
 - [Hard rules](#hard-rules)
@@ -93,7 +94,8 @@ It initializes once when needed, then resumes these routes; sole `init` ends aft
    `escalated` is not a stage: the same hold already ran twice on this head, so run nothing and end at the terminal contract, with the hold's reason and `/atelier <pr-url> --retry` under `Needs you:`.
 3. Run that stage from [`rules/stages.md`](./rules/stages.md)'s table, which links [`rules/stage-0-build.md`](./rules/stage-0-build.md), [`rules/stage-1-ready.md`](./rules/stage-1-ready.md), and [`rules/stage-2-merge.md`](./rules/stage-2-merge.md) for the full procedure behind each cell.
 4. After every stage decision, record it and write the bus event, in that order — [`rules/stages.md`](./rules/stages.md) gives the exact commands; the record is part of the stage, not an afterword.
-5. A decision of `refuse`, `hold`, `failed`, or `ask` ends the run here, at the terminal contract below. A `proceed` (or a skipped Build) goes back to step 2.
+5. A gate failure on a named [edge](./rules/loops.md#name-the-edge) first asks `atelier.mjs next --failure <edge>`: `NEXT: loop …` runs the named stage again, `NEEDS_YOU:` records a hold.
+   Otherwise a decision of `refuse`, `hold`, `failed`, or `ask` ends the run here, at the terminal contract below. A `proceed` (or a skipped Build) goes back to step 2.
 6. Once Merge records `proceed`, run [Deliver](./rules/stage-3-deliver.md) unless `--no-deliver`, then emit the terminal contract with its `Needs you:` line from [`rules/stage-3-deliver.md` § Needs you after the merge](./rules/stage-3-deliver.md#needs-you-after-the-merge).
 
 ## Terminal contract
