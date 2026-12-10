@@ -92,6 +92,14 @@ export const SUITES = [
     choices: ["applied", "declined", "flagged"],
   },
   {
+    name: "intent-proof-method",
+    golden: "golden/intent-proof-method.jsonl",
+    rubric: { file: "skills/workflow/intent/SKILL.md", section: "## Choose the proof method" },
+    instruction: "You are writing an intent region. Using ONLY the proof-method table below (first row that holds wins), pick the proof method for the criterion.",
+    inputKey: "input", inputLabel: "Criterion",
+    choices: ["human", "telemetry", "ui", "api", "test"],
+  },
+  {
     name: "tier-routing",
     golden: "golden/tier-routing.jsonl",
     // The dispatcher (skills/workflow/autonomous-workflow/aw/SKILL.md) deliberately
