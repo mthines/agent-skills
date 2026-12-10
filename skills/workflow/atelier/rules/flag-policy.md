@@ -18,7 +18,7 @@ A **one-way door** is one of three tiers. The gate decides it from the file list
 
 | Tier | What it is | Ships how |
 | --- | --- | --- |
-| **flag-contained** | The risky behavior sits entirely behind a default-off flag (an additive migration — a new column, table, or index — counts here too). | Autonomously: merge flag-off, deploy, verify, flip the flag, verify again, auto-revert on a failed verify. |
+| **flag-contained** | The risky behavior sits entirely behind a default-off flag (an additive migration — a new column, table, or index — counts here too). | Merge flag-off with proven containment. With validated `stages.deliver.verify: true`, eligible rollouts verify, activate, verify again and auto-revert on failure. Otherwise a person authorizes activation; deployed health remains unchecked. |
 | **outward** | Email, webhooks, or externally persisted effects. | Merge with proven flag-off containment or explicit approval of this revision. A person authorizes activation. |
 | **irreversible** | Destructive migrations, deletion, or breaking public contracts. | A person verifies and approves this revision before Atelier can merge. |
 
@@ -29,7 +29,7 @@ A changed auth/billing/permissions *code path* behind a declared flag reads as f
 
 For an autonomous flagged merge, the repository supplies a GitHub Actions job named `atelier/flag-off/<flag.key>`. Its test must check the intended production configuration (including overrides), exercise the changed entry points with that default, and fail if the new behavior runs. For an outward effect, assert that the receiving test double recorded zero sends or writes. The full merge gate requires a unique successful run for that flag at the current PR head. Early and contract-only checks only assess readiness for verification.
 
-For an uncontained outward effect or an irreversible change, an owner, member, or collaborator verifies the exact revision and submits an **Approve** review with `atelier:verified-and-approved` on its own line. The gate reads the reviewer's latest opinion and reviewed commit from GitHub. A new commit requires fresh approval. Hosted deploy verification, CI, and other merge requirements still apply. Approving an uncontained effect authorizes what will happen on deploy. A separate flag flip for an outward effect requires a person's decision.
+For an uncontained outward effect or an irreversible change, an owner, member, or collaborator verifies the exact revision and submits an **Approve** review with `atelier:verified-and-approved` on its own line. The gate reads the reviewer's latest opinion and reviewed commit from GitHub. A new commit requires fresh approval. Opted-in deployment verification, CI, and other merge requirements still apply. Approving an uncontained effect authorizes what will happen on deploy. A separate flag flip for an outward effect requires a person's decision.
 
 ## Rollout scope
 
@@ -54,6 +54,9 @@ Declared and mechanically detected effects follow the same tier rules.
 A removed/reshaped route is always `irreversible`; check `flag_policy.public_url_params` (`.agents/aw/atelier.yml` `stages.merge`, legacy `.agents/aw/merge.yml`) before calling a diff that drops a query or URL-state param two-way — a listed one is public API, an unlisted one is read as internal.
 
 ## What a no-flag change still needs
+
+The hosted requirements in this table apply only with `stages.deliver.verify: true` in `.agents/aw/atelier.yml`.
+Without that opt-in, the marker suffices for a reversible change with no rollout trigger; deployed health remains unchecked.
 
 | Repo | Needs | Gate decision |
 | --- | --- | --- |
@@ -98,7 +101,7 @@ node "$S" --upsert --pr <pr-url> --body-file next.md
 ```
 
 records direct testing for an ordinary reversible change. Flag-contained, outward and irreversible changes follow the containment and approval rules above.
-A hosted repo still needs the before/after `deployment-verify:v1` contract: a human's review is not Deliver's deploy watch.
+A hosted repo that opted into deployment verification still needs the before/after `deployment-verify:v1` contract: a human's review is not Deliver's deploy watch.
 Never inferred — a bot's approval, an `LGTM`, or a quiet thread changes nothing.
 It goes **stale** when the head moves and the diff since then touches a UI file (`is-ui-diff.mjs`); the refusal then names the sha and why. Clear a signal that no longer applies with `--human-verified --clear`.
 

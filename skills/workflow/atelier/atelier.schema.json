@@ -152,10 +152,15 @@
           }
         },
         "deliver": {
-          "description": "The deliver stage, after the merge: watch the default-branch pipeline, verify the deploy, and fix or revert on a failure. Deploy verification always runs where .agents/aw/release.yml detects production deploys; no setting turns it off.",
+          "description": "The deliver stage, after the merge: watch the default-branch pipeline and fix or revert on failure. Deployed-health verification runs only when verify is true; release.yml alone does not enable it.",
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "verify": {
+              "description": "Explicitly opt this repo into deployed-health contracts and post-merge deployment verification. False skips that controller and the hosted-service contract obligation, never CI, pre-merge proof, flag containment, human approvals, or repository checks. Existing release.yml files and PR contracts do not opt in. Direct /deployment-verify remains available.",
+              "type": "boolean",
+              "default": false
+            },
             "rollback": {
               "description": "What happens when the pipeline stays red after one fix, or the deploy verify asks for a rollback. auto: open a revert PR and ship it through the same gates, with no person. ask: ask once in an interactive session; an unattended run holds for a person. never: stop and print the revert command. inherit: use policies.rollback from ~/.agents/aw/config.yml, or auto when it sets none.",
               "enum": [

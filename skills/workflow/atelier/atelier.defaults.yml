@@ -37,6 +37,7 @@ stages:
       start_grace_minutes: 5
 
   deliver:
+    verify: false              # opt in explicitly; release.yml alone never enables health checks
     rollback: auto              # a failed deploy is reverted through a gated revert PR
 
 checks: []

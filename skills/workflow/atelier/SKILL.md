@@ -5,10 +5,9 @@ description: >
   aw builds the draft PR, prepare gets it green, a deterministic gate allows
   the squash-merge only when a user-visible diff that needs a rollout ships
   behind a deployment-verify flag contract, or a reversible one carries a classed
-  no-flag marker (and, in a repo with a hosted service, every diff carries a
-  contract or an opt-out) — then reads the default-branch
-  pipeline, fixes a red one once, verifies a no-flag change on the deploy with
-  deployment-verify, and says what a human does next. Resumable from a sticky PR comment; invoke with /atelier.
+  no-flag marker — then reads the default-branch pipeline, fixes a red one once,
+  and optionally verifies deployed health when the repo explicitly enables it.
+  Resumable from a sticky PR comment; invoke with /atelier.
 argument-hint: 'init | setup | review <pr-url|#n> | <request> | <pr-url|#n> [--ticket <id|url>] [--unattended] [--keep-draft] [--accept-gaps] [--accept-skip <name,…>] [--stop-before merge] [--merge] [--retry] [--no-deliver]'
 license: MIT
 disable-model-invocation: true
@@ -117,13 +116,15 @@ ATELIER RUN
 
 `Stages:` is read straight off the state comment (`state.mjs --parse`, one entry per recorded stage): the decision each one actually got, never summarized as if every stage simply ran. A merged PR whose Verify stage was ever `hold`, `failed`, or `refuse` at any point says so here even though the PR later merged — merging on a later pass is not the same as the proof having held the first time, and the chat summary never flattens that history into a single "shipped" line. State a skip, a substitution, or an override as what it is (a stage that did not run as designed, or a gate that was bypassed) and never as a mere caveat on an otherwise-clean run; the reader must be able to tell, from this block alone, whether every required stage actually passed.
 Proof, criteria, and visual tests are reported `not run (not configured for this repo)` when `merge-gate.mjs`'s `proof_required` is `false` — that is not a gap and never reads as `blocked` or `hold`; it is what the repo configured. When they are configured (`proof_required: true`) and still did not run, report that plainly as `blocked: <reason>` or the stage's real outcome, never folded into "not run".
+Deployment-health verification is opt-in through `.agents/aw/atelier.yml` → `stages.deliver.verify: true` (default `false`); report disabled health checks as `not opted in; deployed health not checked`, never as verified.
+This setting changes neither premerge proof nor CI, risk containment, or required approval.
 
 ## Hard rules
 
 - **Delegate, never re-implement.** A stage that needs build, fix, review, verify, or merge logic calls the owning skill.
 - **Scripts decide.** The next stage comes from `state.mjs --next`, the merge from `merge-gate.mjs`, outcomes from `outcomes.mjs`; never from your judgment.
 - **LoreKit is evidence, never a gate.** A failed write is one `Degraded:` line; the stage outcome stands.
-- **No flag flips, no deploys.** Those belong to a human or `/deployment-verify`; Deliver runs `deployment-verify` only on a contract with no flag, where nothing is flipped.
+- **Deployment verification requires opt-in.** Follow [Deliver](./rules/stage-3-deliver.md#verify) only when `stages.deliver.verify: true`; `release.yml` or a PR contract alone never enables it. Direct `/deployment-verify` remains available on explicit request; disabling the integration never authorizes a flag flip or deployment.
 - **Top level only.** Never dispatch `/atelier` or its Build into a sub-agent; a nested run drops companions.
 - **Telemetry never decides.** The trace records stages; no stage reads it, and a failed export is never a `Degraded:` item.
 - **Only the user waives.** A skipped companion or a blocking preflight gap is overridden only by the user's `--accept-skip` or `--accept-gaps`, never by your judgment ([No shortcuts](#no-shortcuts)); `--merge` and `--retry` are the user's words too.

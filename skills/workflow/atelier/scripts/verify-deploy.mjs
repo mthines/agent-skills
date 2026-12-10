@@ -18,12 +18,13 @@
 // Exit: 0 proceed or skipped, 1 failed, 3 hold, 2 error.
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { isMain, makeTester, parseArgs, skillDir } from "./lib.mjs";
+import { deploymentVerificationEnabled } from "./config.mjs";
 import { changedFiles, ciCheck, diffStats, gate, hostedRepo, optOut } from "./merge-gate.mjs";
 
 const DV_DIR = () => skillDir("deployment-verify", "testing", "DEPLOYMENT_VERIFY_DIR");
@@ -118,7 +119,8 @@ async function mergedDoorTier(ref, repoDir, gh) {
 	return decision === "pass" && door.activation === "automatic" ? door.tier : null;
 }
 
-export async function verify({ pr, unattended = false, repoDir = process.cwd(), gh = realGh, tick = realTick, hosted = null }) {
+export async function verify({ pr, unattended = false, repoDir = process.cwd(), gh = realGh, tick = realTick, hosted = null, enabled = null }) {
+	if (!(enabled ?? await deploymentVerificationEnabled(repoDir))) return { decision: "skipped", reason: "deployment verification not enabled (stages.deliver.verify: true opts in); deployed health not checked", revert: false };
 	if (!dv) throw new Error(`deployment-verify not loadable: ${dvError?.message}`);
 	const number = String(pr).match(/(\d+)\/?$/)?.[1] ?? String(pr);
 	// gh gets the PR as given (a URL keeps its repo) and runs in repoDir, the repo tick.mjs runs in.
@@ -147,6 +149,7 @@ export async function verify({ pr, unattended = false, repoDir = process.cwd(), 
 
 function selfTest() {
 	const { t, done } = makeTester("verify-deploy");
+	const configuredVerify = (options) => verify({ ...options, enabled: true });
 	const L = (s) => `deployment-verify #5: ${s}`;
 	const m = (s) => mapOutcome(L(s));
 	t("PASS → proceed", m("PASS — every probed route held").decision === "proceed");
@@ -181,6 +184,7 @@ function selfTest() {
 	const gh = (body, mergedAt = "2026-11-26T08:00:00Z") => (args, cwd) => (calls.push(args.join(" ")), cwds.push(cwd), args[1] === "view" ? JSON.stringify({ body, mergedAt }) : "");
 	const tickWith = (stdout, status = 0) => (args) => (calls.push(`tick ${args.join(" ")}`), { stdout, status });
 	return (async () => {
+		const verify = configuredVerify;
 		let r = await verify({ pr: "https://github.com/a/b/pull/5", gh: gh(contract({})), tick: tickWith(L("PASS — held\n")), hosted: true });
 		t("interactive: runs tick --run and proceeds on PASS", r.decision === "proceed" && calls.includes("tick --pr 5 --run") && !calls.some((c) => /--add-label/.test(c)), JSON.stringify(calls));
 		calls.length = 0;
@@ -202,7 +206,11 @@ function selfTest() {
 		// A deployment-verify that cannot load is an error (exit 2), never a failed verify (exit 1).
 		const fake = mkdtempSync(join(tmpdir(), "verify-deploy-"));
 		writeFileSync(join(fake, "SKILL.md"), "fake");
-		const broken = spawnSync(process.execPath, [fileURLToPath(import.meta.url), "--pr", "5"], { encoding: "utf8", env: { ...process.env, DEPLOYMENT_VERIFY_DIR: fake } });
+		mkdirSync(join(fake, "scripts"));
+		copyFileSync(join(DV_DIR(), "scripts", "yaml-lite.mjs"), join(fake, "scripts", "yaml-lite.mjs"));
+		mkdirSync(join(fake, ".agents", "aw"), { recursive: true });
+		writeFileSync(join(fake, ".agents", "aw", "atelier.yml"), "version: 1\nstages:\n  deliver:\n    verify: true\n");
+		const broken = spawnSync(process.execPath, [fileURLToPath(import.meta.url), "--pr", "5", "--repo-dir", fake], { encoding: "utf8", env: { ...process.env, DEPLOYMENT_VERIFY_DIR: fake } });
 		t("a deployment-verify that cannot load exits 2, not 1", broken.status === 2 && /not loadable/.test(broken.stderr), `${broken.status} ${broken.stderr}`);
 		rmSync(fake, { recursive: true, force: true });
 		return done();

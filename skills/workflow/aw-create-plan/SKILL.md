@@ -68,6 +68,11 @@ For initialization, unknown usage, and user-authorized extensions, read `autonom
    The one exception is `## Edge Cases`: write it whenever its trigger holds ([`rules/extended-sections.md` § Edge Cases](rules/extended-sections.md#edge-cases)), at most 6 `EC-{n}` rows, outside the 60-line count.
 3. On an iteration, append a Progress Log entry naming the new version: `- [{TIMESTAMP}] Phase 4: plan version 3 written (auto-replan after re-trace)`.
 
+Keep premerge behavior checks separate from postdeployment health measurements.
+An Atelier run adds deployed-health obligations only when `.agents/aw/atelier.yml` sets `stages.deliver.verify: true`; a `release.yml` alone is not consent.
+Test a changed deployment detector or controller before merge, but reserve measurements across a real deployment for the opted-in Deliver step.
+Preserve an existing user-stated production requirement until the user explicitly changes it; disabled integration never turns missing evidence into a pass.
+
 ### Step 3: Derive and seal `checks.yaml`
 
 Write one entry per `AC-{n}`, plus one per checkable `EC-{n}` row, per [checks.yaml](#checksyaml), then seal the immutable fields:

@@ -58,6 +58,9 @@ The `intent` operation ends by printing the source as a label, decided by this t
 
 With source 1, still read the PR and ticket: a behavior they state that no `AC-{n}` covers is a `spec-drift` finding, never a silent new criterion.
 Never renumber an `/aw` criterion; the IDs tie the brief, `checks.yaml`, the specs, and this report together.
+Do not derive a premerge criterion requiring a real postmerge deployment merely because `release.yml` or a deployment contract exists.
+Keep changed detector/controller tests in premerge proof and actual deployed-health measurements in the opted-in Deliver step.
+An existing criterion still applies until the user authorizes its amendment; report missing deployment evidence as unchecked, never verified.
 
 ### Gathering for sources 2 and 3
 
