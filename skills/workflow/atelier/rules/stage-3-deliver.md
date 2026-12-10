@@ -1,5 +1,5 @@
 ---
-title: Deliver — follow the merge into the default-branch pipeline; fix a red one once, then revert; verify a no-flag deploy
+title: Deliver — follow the merge pipeline; verify deployed health when opted in
 impact: HIGH
 tags: [atelier, deliver, pipeline, post-merge, ci, release, revert, deployment-verify]
 ---
@@ -9,7 +9,7 @@ tags: [atelier, deliver, pipeline, post-merge, ci, release, revert, deployment-v
 A merged PR is not delivered until the pipeline GitHub starts for the merge commit on the default branch has gone green.
 That pipeline builds, versions, and releases the change, and PR CI does not exercise all of it: a release job that only runs on `main` can fail on a PR that was green.
 Deliver runs after the merge, reads that pipeline with `scripts/pipeline.mjs`, and starts one bounded fix when it is red; when the fix does not turn it green, it reverts the merge through a PR.
-Once the pipeline is green, it [verifies](#verify) a change with no flag on the deploy itself, with `deployment-verify`, and reverts it through the same lane when that verify asks a human to roll back.
+Once the pipeline is green, an opted-in repo [verifies](#verify) eligible changes on the deploy itself, with `deployment-verify`, and reverts through the same lane when that verify asks a human to roll back.
 **Why:** [`../references/design.md`](../references/design.md#delivery).
 
 ## Run
@@ -63,7 +63,10 @@ No field of `deploy_status` is repo-specific to this skill: `comment_marker`, `a
 ## Verify
 
 A green pipeline proves the release built, not that the deployed change keeps working.
-In a repo with a hosted production service, every merged PR carries a `deployment-verify:v1` contract or a `deployment-verify:none` opt-out ([`merge-gate.md`](./merge-gate.md#contract-half)); Deliver runs `deployment-verify`'s controller for a contract with **no flag**, which compares before and after the deploy and rolls back by itself only through a `release.yml` platform rollback.
+Deployment-health verification runs only when `.agents/aw/atelier.yml` explicitly sets `stages.deliver.verify: true`.
+The default is `false`; an existing `release.yml` or deployment contract does not enable it.
+When disabled, `verify-deploy.mjs` returns `skipped` before reading the PR or invoking the controller; report `not opted in; deployed health not checked` and continue the normal pipeline checks.
+When enabled in a hosted repo, every PR needs a `deployment-verify:v1` contract or a `deployment-verify:none` opt-out ([`merge-gate.md`](./merge-gate.md#contract-half)); Deliver delegates measurement and rollback decisions to `deployment-verify`'s controller.
 When the PR's `run preview` also compiled and committed a smoke script (`aw-verify`'s `rules/smoke-compile.md`) and the repo opted a production identity into `environments.yml` (`deployment-verify`'s `rules/probes.md` § Identity — a browser session), that replay stands in for the volume real traffic has not sent yet, so a low-traffic route can still `PASS — verified by synthetic run` instead of `INCONCLUSIVE`; Deliver reads this from `tick.mjs`'s status line the same as any other verdict and adds nothing itself. Neither opt-in present → the controller falls back to the service-wide before/after comparison alone, and the report says plainly that is all it checked — never implying a per-route or smoke-backed check that did not run.
 `scripts/verify-deploy.mjs` decides whether to run, runs `tick.mjs`, and maps its status line; it owns no verdict.
 
@@ -83,17 +86,18 @@ node "$V" --pr <pr-url> --unattended    # one tick, then exit; the scheduled tic
 
 | Line | Deliver decision |
 | --- | --- |
-| `VERIFY: skipped` | `proceed`, reason `pipeline green <run url>; verify skipped: <reason>` (a flag contract, an opt-out, no contract, or no hosted service) |
+| `VERIFY: skipped` | `proceed`, reason `pipeline green <run url>; verify skipped: <reason>` (not opted in, a flag contract requiring human activation, an opt-out, no contract, or no hosted service); never label deployed health verified |
 | `VERIFY: proceed` (PASS) | `proceed`, reason `verified PASS; pipeline green <run url>` |
 | `VERIFY: hold` (INCONCLUSIVE, STOPPED, a hold, still running) | `hold`, reason = the line; `Needs you:` names the deployment-verify report comment on the PR |
 | `VERIFY: failed` (ROLLED_BACK, ESCALATE) | `failed`, reason = the line; `Needs you:` carries the report's `next:` line |
 | `REVERT: yes`, then `VERIFY: failed` (ESCALATE `rollback needs a human`) | the [revert lane](#revert-lane) on the merged PR's squash sha, under `policies.rollback`; its revert PR's green pipeline records `proceed`, reason `reverted <revert PR url>` |
 
 ```text
-✗ pipeline green → Deliver: green, while the deploy doubled /memories' latency and nobody looked
+✗ verification opted in, pipeline green → Deliver: green, while the deploy doubled /memories' latency and nobody looked
 ✓ pipeline green → verify-deploy.mjs (background) → VERIFY: failed — ESCALATE rollback needs a human → revert lane → Deliver: reverted <url>
-✗ verify-deploy.mjs sets a flag, or Deliver runs /deployment-verify on a flag contract
-✓ flag contract → VERIFY: skipped — flag f: a human steps it with /deployment-verify → Step 4's rollout row
+✗ verification disabled → Deliver activates a flag
+✓ verification disabled → VERIFY: skipped — deployed health not checked; flag activation stays with a person
+✓ verification opted in, eligible flag-contained contract → controller steps and verifies the flag; outward or irreversible rollout → human activation
 ```
 
 ## Improve
@@ -250,7 +254,7 @@ fi
 2. Exit 2, or no LoreKit → `Degraded: quality finding outcomes — not recorded (<stderr or lorekit unreachable>)`; the merge decision stands.
 3. Never run it on a merge that did not happen: a refused or held merge scores nothing.
 
-This skill still runs unless `--no-deliver`: the merge is not the end while the default-branch pipeline is red, or while the deploy of a no-flag change is unverified ([Verify](#verify)).
+This skill still runs unless `--no-deliver`: the merge is not the end while the default-branch pipeline is red, or while opted-in deployment verification remains unsettled ([Verify](#verify)).
 Under `--no-deliver`, still record Deliver `skipped` (reason `--no-deliver`) on a merged PR, so the comment does not stay on "Next: Deliver checks…".
 Record Deliver's result on the state comment with `--record --stage deliver` (same command as [Stages](./stages.md) step 1, `--head` the merge commit): `proceed` for green (and verified, when Verify ran), `hold` while a fix PR is open or the verify is still running, `failed` for red, reverted, or a failed verify, `skipped` with its reason.
 It is display-only: `--next` stops at the merge, so Deliver also reports through a `bus` event and the terminal contract's `Deliver:` line.
@@ -258,15 +262,17 @@ It is display-only: `--next` stops at the merge, so Deliver also reports through
 ## Needs you after the merge
 
 
-Atelier never flips a flag: Deliver runs `deployment-verify` only for a contract with no flag ([Verify](#verify)), and a flag rollout stays with a human.
+With verification disabled, flag activation stays with a person and deployed health remains unchecked.
+With verification enabled, the controller may step an eligible flag-contained rollout; other flag rollouts stay with a person ([Verify](#verify)).
 After a merge, put the next human step under `Needs you:`, from the first row that matches:
 
 | The merged PR | `Needs you:` |
 | --- | --- |
+| Deliver's verify ended `hold` or `failed` | the `VERIFY:` line and what [Verify](#verify) puts under `Needs you:` for it |
+| has a flag and deployment verification is disabled | `activate <flag> separately when ready; deployed health not checked (not opted in)` |
+| the controller completed an eligible flag-contained rollout | `nothing — rollout verified <outcome>` |
 | has a contract whose provider `release.yml` declares `rollout: pr` | `open a follow-up PR that only flips <flag> in <the provider's flip>, with a contract that has no flag, then run /deployment-verify <flip-pr> to measure it before/after` |
 | has a contract whose flag provider `release.yml` declares | `run /deployment-verify <pr> to roll <flag> out; when release.yml sets hold_after, the rollout waits there for /deployment-verify approve <pr> (tick.mjs --approve) or override <pr> (--override)` |
 | has a contract the gate passed with the no-provider warning | `flip <flag> on by hand — deployment-verify cannot step it here (no provider)` |
-| Deliver's verify ended `hold` or `failed` | the `VERIFY:` line and what [Verify](#verify) puts under `Needs you:` for it |
 | has an `atelier:no-flag` marker (a user-visible diff the gate passed with no flag) | `nothing — no rollout (<class>); verified <outcome>` after Verify passed, or `nothing — no rollout (<class>); no deploy verify runs here` when the gate passed it with that warning |
 | has no user-visible diff | `nothing — not user-visible`, or `nothing — verified <outcome>` after Verify passed |
-

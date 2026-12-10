@@ -83,11 +83,14 @@ See every state in the [comment gallery](./scripts/fixtures/comments/README.md).
 - **A user-visible change that needs a rollout ships behind a feature flag.**
   For autonomous flagged merges the full gate checks default-off containment at the PR head. Outward activation stays with a person. An uncontained external effect or irreversible change requires explicit approval of the revision.
   The merge gate refuses a UI diff whose PR body has no `deployment-verify:v1` flag contract when it adds a route, touches an always-flag path, or declares behavior that needs staged exposure.
-  A reversible change with limited rollout risk (a bugfix, copy, style, a11y, refactor, or internal change) may skip the flag with a `<!-- atelier:no-flag — <class>: <why> -->` marker; the gate counts the triggers itself, and in a hosted repo the change still carries the before/after contract, so Deliver watches its deploy.
+  A reversible change with limited rollout risk (a bugfix, copy, style, a11y, refactor, or internal change) may skip the flag with a `<!-- atelier:no-flag — <class>: <why> -->` marker; the gate counts the triggers itself.
   A repo sets its own limits and paths under `stages.merge.flag_policy` in `.agents/aw/atelier.yml` ([`rules/flag-policy.md`](./rules/flag-policy.md)).
   When a person explicitly records that they tested the change themselves (`state.mjs --human-verified`), the flag is not required either, whatever the trigger: it is never inferred from an approval, a quiet thread, or silence, and it goes stale the moment a later push touches a UI file.
-- **A change to a hosted service is verified on its deploy.**
-  In a repo whose `release.yml` detects production deploys, every PR carries a contract or a `<!-- deployment-verify:none — <reason> -->` opt-out, and after the pipeline is green Deliver runs `deployment-verify` on a no-flag change: verify, and revert through a PR only when it asks a human to roll back.
+- **Deployment-health verification is opt-in.**
+  Set `stages.deliver.verify: true` in `.agents/aw/atelier.yml` to require a contract or explicit opt-out for hosted changes and run the controller after the pipeline is green.
+  The default is `false`, including repos that already have `release.yml`; the report says deployed health was not checked.
+  CI, premerge proof, containment, and required reviews remain enforced.
+  Direct `/deployment-verify` remains available for experiments.
 - **CI must have actually run.**
   A draft whose checks were all skipped is not green CI.
 - **Every acceptance criterion has proof.**

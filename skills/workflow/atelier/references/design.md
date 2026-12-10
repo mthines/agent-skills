@@ -63,15 +63,15 @@ Auth, billing, and permissions paths started as always `one-way-irreversible`, f
 
 A migration's own content decides which of the two stricter tiers it is, because "migration" alone conflates `ADD COLUMN` with `DROP COLUMN`: an additive statement is flag-contained (the concession the user asked for explicitly — a new nullable column or table genuinely has nothing to revert once the flag that reads it is off), a destructive one is irreversible, and — the conservative half — content the gate cannot read or cannot classify is also irreversible, never guessed safe just because the pattern did not match.
 A removed route also needed a mechanical definition past "the file is gone": a rename with no redirect is exactly as broken for an old link as a delete, and a route whose dynamic segment changes name (`[id]` → `[slug]`) breaks every link built from the old name even when a redirect exists for the path itself — a redirect from `/checks/:id` to `/checks/:id` says nothing about `?id=` moving to `?slug=`. An API route's removal gets its own trigger rather than folding into "removed route", because its callers are programs that get no 404 page to read, and a removed query parameter is a case the gate names but cannot detect mechanically — nothing in a file list shows a parameter disappearing from a handler, so it is read against a repo's own declared `public_url_params` list instead of guessed.
-Skipping the flag does not skip the safety net: in a hosted repo the change still carries the before/after contract, so Deliver watches its deploy and opens a revert PR when it regresses, the same way it does for a change to a backend service.
-That is why the flag is optional only where a deploy check stands in for it, or where a human has tested the change directly and recorded it; with neither, the gate warns that nothing watches the change.
+Deployment-health verification is a separate opt-in: a hosted repo that sets `stages.deliver.verify: true` requires the before/after contract on no-flag changes and delegates its deploy watch to Deliver.
+Without that setting, premerge checks still apply and deployed health is reported unchecked.
 The limits are defaults a repo overrides under `stages.merge.flag_policy` in `.agents/aw/atelier.yml`, because only the repo knows which directories are routes and which are navigation, and which paths are its own migrations or contracts; `require_flag: always` restores the old rule for a repo that wants it.
 Every decision now carries its own explanation: the gate's `door` field names the tier and quotes the exact reason that decided it, so a PR description or state comment can say why a change shipped the way it did without an agent re-deriving the rule from scratch — and a reader checking the gate's reasoning later reads the same sentence the gate used, not a paraphrase that can drift from it.
 
 A trigger, and `require_flag: always` with it, exist to catch one thing: a change nobody looked at before it shipped.
 Once a person explicitly has, by testing it themselves on a preview or local stack, that reason is gone, and the gate stops asking for a flag whatever the diff's size, naming it `human-verified` rather than treating the signal as another no-flag class — it is not the author's estimate of "small", it is a different kind of evidence the author's estimate never carries.
 It must be recorded, not inferred: `state.mjs --human-verified` is the only writer, on the PR's own atelier comment, so a bot's approval or a reviewer's `LGTM` never counts, and the gate keeps judging every PR it cannot see that comment on exactly as it always did.
-A hosted repo still gets its before/after contract on a no-flag change the signal let through: a human's review of the diff is not Deliver's watch over the live deploy, and the two stay separate checks for separate failures.
+A hosted repo that opted in still gets its before/after contract on a no-flag change the signal let through: a human's review of the diff is not Deliver's watch over the live deploy, and the two stay separate checks for separate failures.
 The signal names the commit it was taken at, so a later push that touches a UI file makes it stale, read by `is-ui-diff.mjs` the same way a stale screenshot in the verify report is: the gate never trusts a verdict about pixels nobody has seen.
 Offering to remove a flag the signal makes unnecessary, rather than refusing to let one stand, keeps the call a human's: atelier never deletes a rollout control itself.
 
@@ -185,7 +185,8 @@ A repo still knows things atelier cannot: that its infrastructure changes need a
 Checks and human rules only add.
 `checks:` and `human:` are appended to the defaults, never replaced, and the built-in human rules (irreversible doors, required reviews, requested changes, outward flips, release operations) live in the scripts, out of the config's reach.
 A config that could switch a built-in off would turn one line of YAML into a bypass of the gate that makes unattended merges safe.
-The settings moved over from `merge.yml` and `preflight.yml` (`proof`, `flag_policy`, `approval`, `autonomy`, `preflight.accept`) behave as they did there and can loosen a run, as they always could: `proof: never` skips the proof, and a `flag_policy` glob list replaces the defaults. No new setting loosens a run, which is why there is no switch for deploy verification.
+The settings moved over from `merge.yml` and `preflight.yml` (`proof`, `flag_policy`, `approval`, `autonomy`, `preflight.accept`) behave as they did there: `proof: never` skips the proof, and a `flag_policy` glob list replaces the defaults.
+`stages.deliver.verify` enables deployment-health verification explicitly; its default is `false`, and `release.yml` only describes capability.
 
 Conditions and check results are decided by `config.mjs`, never by the agent: a condition reads facts from the PR and the merge gate's JSON, and a check speaks a one-line `CHECK:` contract with matching exit codes.
 An agent asked "does this PR touch infrastructure?" sometimes says no; a glob does not.
@@ -234,16 +235,17 @@ It is scoped `branch::{owner}/{repo}::{head-branch}`, like `pr-review-state`, so
 A merge is not the end of the change: the default-branch pipeline versions, builds, and releases it, and it can fail where PR CI passed (a release job that runs only on `main`; a missing tag on a version step).
 Deliver reads that run with a script (`pipeline.mjs`), treats a skipped required job as red, and starts one fix PR when the merged change caused the failure; when the fix is red too, it reverts through a PR, as `policies.rollback` allows (`pipeline.on_red: revert-first` swaps the order).
 Tags, force pushes, and release re-runs stay with the user, because they change shared release state and a wrong one is hard to undo.
-Once the pipeline is green, it verifies a change with no flag on the deploy itself (`verify-deploy.mjs` → `deployment-verify`'s `tick.mjs`): a green build says the release shipped, not that the service still works, and nobody else watches a change that has no flag to roll out.
-That is why a repo with a hosted service needs a contract (or an explicit opt-out) on every PR before the merge: `--draft-contract` refuses a merged PR, so a contract cannot be added after the fact.
-Deliver runs the controller in the background or as one scheduled tick, never as a foreground loop, so a clean deploy costs no model tokens; a flag contract stays with a human, because atelier never flips a flag, and an ESCALATE that asks a human to roll back goes to the same revert lane as a red pipeline.
+Once the pipeline is green, an opted-in repo verifies deployed health (`verify-deploy.mjs` → `deployment-verify`'s `tick.mjs`): a green build says the release shipped, not that the service still works.
+Only an opted-in hosted repo needs a contract (or an explicit opt-out) on every PR before the merge; disabled verification returns `skipped` without running the controller and never implies healthy deployment.
+Deliver runs the opted-in controller in the background or as one scheduled tick, never as a foreground loop; only eligible flag-contained contracts permit automatic activation, while other flag rollouts stay with a person.
+An ESCALATE that asks a human to roll back goes to the same revert lane as a red pipeline.
 It is a step, not a stage the machine resumes: its result is recorded on the PR state comment for display (`--stage deliver`), while `--next` and the run trace keep their three-stage shape.
 
 ## Out of scope
 
-This skeleton records evidence and stops after the merge, its pipeline, and the verify of a no-flag deploy.
+This skeleton records evidence and stops after the merge, its pipeline, and any opted-in deployment verification.
 These later steps will read the decision log and are not built here:
 
-- Earned autonomy: atelier flipping the flag itself once a repo's record of clean outcomes earns it.
+- Earned autonomy beyond eligible flag-contained rollouts, based on a repo's record of clean outcomes.
 - The policy for that, in a `promotion:` block of `.agents/aw/release.yml`.
 - The decision, in a pure `promote.mjs` that takes the events and the policy and returns whether to flip.

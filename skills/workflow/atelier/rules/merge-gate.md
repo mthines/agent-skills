@@ -1,5 +1,5 @@
 ---
-title: Merge gate — green CI, proven criteria, a flag (or a classed no-flag marker) for a one-way door, and a contract or opt-out for every diff to a hosted service
+title: Merge gate — CI, proof, risk containment, and opted-in deployment health
 impact: HIGH
 tags: [atelier, merge, gate, deployment-verify, ui, reversibility]
 ---
@@ -45,7 +45,10 @@ When the remedy itself cannot run (no preview environment, no browser, no teleme
 ## Contract half
 
 The diff, the body, and the repo decide the contract half.
-A repo is **hosted** when `.agents/aw/release.yml` loads a `production` environment whose `deploy.detect` is set and is not `manual`: there is a deployed service `deployment-verify` can watch, and Deliver [verifies](./stage-3-deliver.md#verify) every no-flag change on it.
+A repo is **hosted** when `.agents/aw/release.yml` loads a `production` environment whose `deploy.detect` is set and is not `manual`.
+The hosted-contract requirements below apply only when `.agents/aw/atelier.yml` also sets `stages.deliver.verify: true`; otherwise use the non-hosted rows for that obligation.
+Risk triggers, flag contracts, containment, CI, proof, threads, and approval remain enforced regardless of this opt-in.
+The JSON's `hosted` still reports the real hosting capability; disabling deployment health also prevents automatic flag activation.
 
 | Diff | PR body | Exit | Decision |
 | --- | --- | --- | --- |

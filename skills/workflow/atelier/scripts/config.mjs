@@ -141,6 +141,10 @@ export async function loadConfig(repoDir, { defaults } = {}) {
 	return { source: repo ? CONFIG_FILE : "defaults", config: mergeConfig(base, repo ?? undefined) };
 }
 
+export async function deploymentVerificationEnabled(repoDir) {
+	return (await loadConfig(repoDir)).config.stages.deliver.verify === true;
+}
+
 // The merged config when the repo has an atelier.yml, else null (the caller then reads its legacy file).
 export async function atelierConfig(repoDir) {
 	const repo = await readRepoConfig(repoDir);
@@ -479,7 +483,9 @@ async function selfTest() {
 	rejects("an unknown preflight gap", { ...base, preflight: { accept: { pipelines: "x" } } }, /preflight\.accept\.pipelines/);
 	rejects("a bad check name", { ...base, checks: [{ name: "Profile Verify", at: "merge.before", run: "true" }] }, /checks\[0\]\.name: must match/);
 	rejects("a duplicate check name", { ...base, checks: [{ name: "x-y", at: "merge.before", run: "a" }, { name: "x-y", at: "build.after", run: "b" }] }, /x-y is used twice/);
-	rejects("a removed deliver.verify switch", { ...base, stages: { deliver: { verify: false } } }, /unknown key verify/);
+	t("deploy verification is off by default", defaults.stages.deliver.verify === false);
+	t("schema accepts explicit deployment verification", v({ ...base, stages: { deliver: { verify: true } } }).length === 0);
+	rejects("a string deployment verification switch", { ...base, stages: { deliver: { verify: "false" } } }, /verify: must be boolean/);
 	t("schema accepts nested any/all/not", v({ ...base, human: [{ name: "x-y", when: { any: [{ labels: ["a"] }, { all: [{ not: { flagged: true } }, { door: ["two-way"] }] }] }, need: "approve" }] }).length === 0);
 	t("the schema's hook points are HOOKS", JSON.stringify(schema.$defs.check.properties.at.enum) === JSON.stringify(HOOKS));
 	const { CHECK_NAMES } = await import("./preflight.mjs");

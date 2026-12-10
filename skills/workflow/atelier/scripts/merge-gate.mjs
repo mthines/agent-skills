@@ -39,7 +39,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { atelierConfig, legacyMergeValue } from "./config.mjs";
+import { atelierConfig, deploymentVerificationEnabled, legacyMergeValue } from "./config.mjs";
 import { globToRegExp, isMain, makeTester, parseArgs, skillDir } from "./lib.mjs";
 import { repoHasCi, repoMatchesPr } from "./preflight.mjs";
 import { markGate } from "./telemetry.mjs";
@@ -899,6 +899,7 @@ export async function gate({ files, body, surfaceJson, surfaceFile, repoDir = pr
 	const ui = userVisible(files, { surfaceJson, surfaceFile });
 	const contract = await flagContract(body, repoDir);
 	const hosted = await hostedRepo(repoDir);
+	const deploymentVerification = await deploymentVerificationEnabled(repoDir);
 	const policy = await loadFlagPolicy(repoDir);
 	// Computed for every diff, not only a user-visible one: a migration or an always-flag path is a one-way
 	// door whether or not it also touches a pixel (flagTriggers' own comment; rules/flag-policy.md § Two-way and one-way doors).
@@ -914,7 +915,7 @@ export async function gate({ files, body, surfaceJson, surfaceFile, repoDir = pr
 	const approved = approvalRequired && !!head && approval?.sha === head;
 	const humanVerified = approvalRequired ? (approved ? { ...approval, valid: true } : null)
 		: riskTier === "one-way-flag-contained" ? null : humanVerifiedStatus(humanVerifiedRaw, { head, repoDir, surfaceJson, surfaceFile });
-	let d = decide({ isUI: ui.isUI, contract, hosted, optOut: optOut(body), noFlag, triggers, policy, humanVerified });
+	let d = decide({ isUI: ui.isUI, contract, hosted: hosted && deploymentVerification, optOut: optOut(body), noFlag, triggers, policy, humanVerified });
 	let refusedBy = d.decision === "refuse" ? "contract" : null;
 	// Explain the door decision (rules/flag-policy.md § Explain the door decision): `decide()` and every path
 	// it delegates to (decideNoFlag, decideNonUI, decideHumanVerified, decideHosted) already worked out the
@@ -931,7 +932,7 @@ export async function gate({ files, body, surfaceJson, surfaceFile, repoDir = pr
 	const merge = approved ? "human-approved"
 		: tier === "one-way-irreversible" || (tier === "one-way-outward" && !contract.has) ? "human-required"
 		: needsContainment && !containmentProven ? "containment-required" : d.decision === "pass" ? "autonomous" : "blocked";
-	const canStep = tier === "one-way-flag-contained" && hosted && !contract.warning && (contract.reversibility ?? "flag") === "flag";
+	const canStep = deploymentVerification && tier === "one-way-flag-contained" && hosted && !contract.warning && (contract.reversibility ?? "flag") === "flag";
 	const activation = canStep ? "automatic" : tier === "one-way-outward" || contract.has ? "human" : "on-deploy";
 	const door = { tier, merge, activation, why: d.reason };
 	if (merge === "human-required") d.how = "A repository collaborator must verify this revision and submit an approving GitHub review with atelier:verified-and-approved on its own line." + (tier === "one-way-outward" ? " Alternatively, supply a flag contract and prove the external effect is disabled at merge." : "");
@@ -1295,6 +1296,7 @@ async function selfTest() {
 	const hostedDir = mkdtempSync(join(tmpdir(), "atelier-gate-"));
 	mkdirSync(join(hostedDir, ".agents", "aw"), { recursive: true });
 	writeFileSync(join(hostedDir, ".agents", "aw", "release.yml"), "environments:\n  production:\n    url: x\n    deploy:\n      detect: { attribute: service.version, equals: merge_sha }\nflags:\n  providers: []\n");
+	writeFileSync(join(hostedDir, ".agents", "aw", "atelier.yml"), "version: 1\nstages:\n  deliver:\n    verify: true\n");
 	const BEFORE_AFTER = FLAG_BODY.replace(/, "flag": \{[^}]*\}, "cohort": \{[^}]*\}, "reversibility": "flag"/, "");
 	t("hostedRepo: detect attribute is hosted, manual and none are not", (await hostedRepo(hostedDir)) && !(await hostedRepo(noProv)) && !(await hostedRepo(empty)));
 	r = await gate({ files: ["scripts/worker.mjs"], body: "no contract", repoDir: hostedDir });
