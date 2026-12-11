@@ -67,8 +67,8 @@ The batch changes the order of reads, never what a read decides: a missing or in
    A resumed PR keeps the ticket its body links; the script absent or exiting 1 → `TICKET=none` and `Degraded: ticket — <reason>`.
 4. **Preflight.** `node "$A/preflight.mjs" --model "<your model id>" --ticket "$TICKET" --task "<request title, ≤ 120 chars>" [--pr <pr-url>]` (drop `--ticket` when `TICKET=none`).
    Print its table and keep its last line, `PREFLIGHT: ok|limited — <n> gaps (…)`, for the first `--record --preflight "<line>"`.
-   A `telemetry: ok` row only means `telemetry.yml` names a backend: every run, call that tool once for a span of this repo's services in the last 7 days, in the named dataset, even if another step already used it.
-   No tool, an error, or no span → `telemetry` is a gap on the line (`this session's <name> server shows no <repo> telemetry`). **Why:** [`references/design.md` § Preflight](../references/design.md#preflight).
+   A `telemetry: ok` row only means `telemetry.yml` names a backend: every run, call that tool once for a span of this repo's services in the last hour, in the named dataset, even if another step already used it; widen to 24 hours only when that finds none, and retry an error once with the 1-hour window.
+   No tool, an error on the retry, or no span in 24 hours → `telemetry` is a gap on the line (`this session's <name> server shows no <repo> telemetry`). **Why:** [`references/design.md` § Preflight](../references/design.md#preflight).
    Decide with the [preflight table](#preflight); [`telemetry.md`](./telemetry.md) lists what you add to the trace preflight starts.
    When the stage will be `build`, run [Before Build](#before-build) next.
 
@@ -77,7 +77,14 @@ The batch changes the order of reads, never what a read decides: a missing or in
    ✓ telemetry: ok (dash0-mcp) → one call finds this repo's spans → PREFLIGHT: ok
    ```
 
-5. **Existing PR.** With a request, the stage is `build`; skip this item.
+5. **Existing PR.** With a request, the stage is `build`: first check the work is not already done, then skip the rest of this item.
+   `gh pr list --repo <owner/repo> --state all --limit 20 --search "<TICKET, else 2–3 keywords of the request>" --json number,title,state,body`; a merged or open PR whose title or body covers the request → start no Build, and end with `Needs you: decide — already covered by <pr-url> (<state>)`.
+
+   ```text
+   ✗ request "pressing the Canvas opens it" → Build, while merged #32687 "a click anywhere on a canvas card opens the Canvas" covers it
+   ✓ the same request → gh pr list --search AI-3854 → Needs you: decide — already covered by …/pull/32687 (MERGED)
+   ```
+
    With a PR (pass the URL, not a bare number) and a first argument other than `review`:
    1. **Author guard.** `gh pr view <pr-url> --json author -q .author.login` differs from `gh api user -q .login`, and is not in `~/.agents/aw/config.yml` `policies.trusted_bots` → record nothing; terminal contract with `Stage reached: build` and `Needs you: PR by <author>: atelier would merge it; re-run with 'review' to review only (/atelier review <pr-url>)`.
       Never switch to review mode on your own.

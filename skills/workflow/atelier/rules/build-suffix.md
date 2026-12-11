@@ -12,7 +12,7 @@ Load this file before handing a new request to the builder ([`build.md`](./build
    Never append it to the one-time `Skill("aw", "continue")` resume ([`build.md`](./build.md#after-build-returns) step 1), which stays bare.
 2. Add each line that applies:
    - under `--unattended`: `No human is present: run interview with --non-interactive; a blocking question ends the run.`
-   - with a ticket: `Link ticket <TICKET>: put "<node "$TK" --pr-line --ticket <TICKET>>" in the PR body.`
+   - with a ticket: `Link ticket <TICKET>: put "<node "$TK" --pr-line --ticket <TICKET> [--part]>" in the PR body.`, adding `--part` when the request is one item of the ticket's work (one reply of a feedback thread), so merging it does not close the ticket.
    - when `atelier.mjs config --explain` shows `preflight.baseline`: `Before attributing a test failure, classify it with node <atelier-scripts>/atelier.mjs baseline --compare --base origin/<base> --output-file <saved output>; a pre-existing failure is not this change's to fix.` (substitute the absolute scripts dir)
    - with `--improve <id>`: `Put <!-- improve:v1 id=<id> --> on its own line in the PR body.`
 
