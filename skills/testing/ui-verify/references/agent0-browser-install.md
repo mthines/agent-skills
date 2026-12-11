@@ -35,7 +35,7 @@ The outer `timeout 300` in the on-demand block stays as a hard backstop against 
 
 ## Why the Chrome-for-Testing fallback, and why headless-shell first
 
-A LoreKit lesson (`global::aw-lessons::agent0-sandbox-headless-chrome-in-trusted-hosts-mode`) recorded that some Agent0 network modes allow `storage.googleapis.com` but block the Playwright CDN Playwright's own installer uses.
+Some Agent0 network modes allow `storage.googleapis.com` but block the Playwright CDN Playwright's own installer uses.
 `agent0-playwright.sh` reads the `chromium-headless-shell` revision and `browserVersion` Playwright itself pinned in `node_modules/playwright-core/browsers.json`, then downloads the matching build directly from `chrome-for-testing-public` — the same binary the CDN would have served, from a host reachable when the CDN is not.
 It also best-effort downloads the full `chrome-linux64.zip` at the same revision into the `chromium-<rev>` directory (`chromium-headless-shell` and `chromium` are both Chrome for Testing at the same version): marking both `INSTALLATION_COMPLETE` makes a later, idempotent `playwright install chromium` a no-op instead of a failing CDN download, since Playwright's own idempotency check is "does the marked directory already exist."
 

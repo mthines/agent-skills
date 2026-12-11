@@ -11,7 +11,7 @@ description: >
 disable-model-invocation: false
 argument-hint: '[author|run|verify] [pr-url|pr-number|specs-path] [--env preview|local] [--as <role>] [--url <url>] [--driver auto|chrome|playwright] [--no-screenshots] [--no-recording] [--no-telemetry] [--no-motion] [--post-findings] [--no-comment] [--wait-preview <min>] [--unattended]'
 license: MIT
-allowed-tools: Bash(gh *) Bash(git *) Bash(jq *) Bash(node *) Read Edit Write Grep Glob Skill Task Agent AskUserQuestion mcp__github__pull_request_read mcp__github__update_pull_request mcp__github__pull_request_review_write mcp__github__add_comment_to_pending_review mcp__github__issue_read mcp__github__add_issue_comment mcp__github__update_issue_comment mcp__Dash0__getWebEvents mcp__Dash0__getAttributeKeys mcp__Dash0__generateDash0Url mcp__lorekit__memory_list mcp__lorekit__memory_search mcp__lorekit__memory_read mcp__lorekit__memory_write
+allowed-tools: Bash(gh *) Bash(git *) Bash(jq *) Bash(node *) Read Edit Write Grep Glob Skill Task Agent AskUserQuestion mcp__github__pull_request_read mcp__github__update_pull_request mcp__github__pull_request_review_write mcp__github__add_comment_to_pending_review mcp__github__issue_read mcp__github__add_issue_comment mcp__github__update_issue_comment mcp__Dash0__getWebEvents mcp__Dash0__getAttributeKeys mcp__Dash0__generateDash0Url
 metadata:
   author: mthines
   version: '2.3.0'
@@ -23,8 +23,6 @@ metadata:
     - pull-request
     - aw-tester
     - github-deployments
-    - lorekit
-    - self-improvement
     - telemetry
     - screen-recording
 ---
@@ -50,7 +48,7 @@ This skill's own rules are linked where they apply below. It reuses these and ne
 | Concern | Owner |
 | --- | --- |
 | Spec formats: intent (`Format: intent`) and grammar (`WHEN/THEN/AND`, locators, `url:`, `network:`, `semantic:` via [`jev-assert`](../../quality/jev-assert/SKILL.md)) | [`intent-spec.md.template`](./templates/intent-spec.md.template) and [`specs.md.template`](./templates/specs.md.template); why intent specs: [`references/intent-specs-rationale.md`](./references/intent-specs-rationale.md) |
-| Spec-run contract (locators, auth, verdict, intent grading — § 6, `--record-video`) | [`spec-run-contract.md`](./rules/spec-run-contract.md); `aw-tester`'s own rules: [`aw-tester-auth.md`](./rules/aw-tester-auth.md), [`aw-tester-captures.md`](./rules/aw-tester-captures.md), [`aw-tester-intent-probe.md`](./rules/aw-tester-intent-probe.md), [`aw-tester-lessons.md`](./rules/aw-tester-lessons.md) |
+| Spec-run contract (locators, auth, verdict, intent grading — § 6, `--record-video`) | [`spec-run-contract.md`](./rules/spec-run-contract.md); `aw-tester`'s own rules: [`aw-tester-auth.md`](./rules/aw-tester-auth.md), [`aw-tester-captures.md`](./rules/aw-tester-captures.md), and [`aw-tester-intent-probe.md`](./rules/aw-tester-intent-probe.md) |
 | Config: environments, login, fixtures, UI surface, layout settings | `.agents/aw/environments.yml` and `.agents/aw/ui.yml` — the `aw-verify` skill's `rules/config.md`; written by `/aw-verify setup` |
 | The PR comment: one per PR, this skill owns its `ui` region | the `aw-verify` skill's `rules/pr-comment.md` and `scripts/verify-comment.mjs` |
 | Telemetry of the run | `telemetry-verify`, dispatched per window with `--no-comment` ([`rules/runner.md § Step 4c`](./rules/runner.md#step-4c-telemetry--telemetry-verify-on-each-window)) |
@@ -237,12 +235,11 @@ node ${CLAUDE_SKILL_DIR}/scripts/is-ui-diff.mjs --files "$(gh pr diff <pr> --nam
 On the `mcp` path, build the `--files` list from `mcp__github__pull_request_read` with `method: "get_files"`.
 Never gate a PR reference on the local merge-base: the checkout may be another branch or another repo, and the gate would classify the wrong diff.
 Read the final `UI_DIFF:` line: `no` → stop with `not authored (no UI files in diff)`; `yes` → continue.
-A misclassified diff is a signal to refine `ui.yml`'s `surface` ([`rules/memory.md § The UI surface`](./rules/memory.md#the-ui-surface)).
+A misclassified diff is a signal to refine `ui.yml`'s `surface` ([`rules/surface.md`](./rules/surface.md)).
 
-1. **Read memory first** — spec-authoring and locator lessons per [`rules/memory.md § Read at author time`](./rules/memory.md).
-2. **Take the specs from the sealed criteria** ([`rules/spec-sources.md`](./rules/spec-sources.md)): one `## Spec N:` per `ui` criterion in the sealed `intent:v1` region, its target as `**Changed:**`, its text as `**Expected:**`, else lift `.agent/{branch}/specs.md` verbatim. With neither, write an intent spec from the diff per [`rules/spec-format.md § Writing an intent spec (v2)`](./rules/spec-format.md#writing-an-intent-spec-v2): 1 to 3 specs, each with a `**Changed:**` target, a `[must-follow]` step, and `**Expected:**` outcomes.
-3. Edge cases (a double press, leaving mid-flow, a retry, wrong input) are not authored here: they are `ui-component` profile items, so they arrive as sealed criteria and become specs like any other.
-4. **Wrap and inject** the block per [`rules/spec-format.md`](./rules/spec-format.md) with the body-write call for your [access path](#step-0-resolve-your-github-access-path), preserving everything already in the body. When that write cannot be made, report `failed (no GitHub access path)` — never the drafted specs.
+1. **Take the specs from the sealed criteria** ([`rules/spec-sources.md`](./rules/spec-sources.md)): one `## Spec N:` per `ui` criterion in the sealed `intent:v1` region, its target as `**Changed:**`, its text as `**Expected:**`, else lift `.agent/{branch}/specs.md` verbatim. With neither, write an intent spec from the diff per [`rules/spec-format.md § Writing an intent spec (v2)`](./rules/spec-format.md#writing-an-intent-spec-v2): 1 to 3 specs, each with a `**Changed:**` target, a `[must-follow]` step, and `**Expected:**` outcomes.
+2. Edge cases (a double press, leaving mid-flow, a retry, wrong input) are not authored here: they are `ui-component` profile items, so they arrive as sealed criteria and become specs like any other.
+3. **Wrap and inject** the block per [`rules/spec-format.md`](./rules/spec-format.md) with the body-write call for your [access path](#step-0-resolve-your-github-access-path), preserving everything already in the body. When that write cannot be made, report `failed (no GitHub access path)` — never the drafted specs.
 
 The block is exempt from the `create-pr` description length ceiling and preserved verbatim by `review-loop`'s body refresh ([`rules/spec-format.md`](./rules/spec-format.md), [description contract](../../delivery/create-pr/rules/description-contract.md)).
 
@@ -257,7 +254,6 @@ Follow [`rules/runner.md`](./rules/runner.md). In outline:
 3. **Materialize** `.agent/{branch}/.ui-verify/specs.md` and `aw-tester`'s target (`.agent/{branch}/aw-target.<env>.yml`, or `aw-target.<env>.<role>.yml` under `--as`) from `.agents/aw/environments.yml` and `ui.yml` ([`runner.md § Step 3`](./rules/runner.md#step-3-materialize-the-ephemeral-files)).
 4. **Run** with the selected driver, mode `--all` ([`runner.md § Step 4`](./rules/runner.md#step-4-select-the-driver-and-run)). Then the layout check against every passing spec at several viewport widths ([`rules/layout-check.md`](./rules/layout-check.md); no flag skips it — [opt-out is config-only](./rules/layout-check.md#opt-out)) and `telemetry-verify` on the spec window ([`runner.md § Step 4c`](./rules/runner.md#step-4c-telemetry--telemetry-verify-on-each-window); `--no-telemetry` skips). When `is-motion-diff.mjs` finds motion in the diff, a motion profile follows ([`rules/motion-profile.md`](./rules/motion-profile.md); `--no-motion` skips). The telemetry and motion passes never change the verdict; **the layout check does** — an overlap, a clipped label, or horizontal overflow is folded into `findings.jsonl` at `severity: high` ([`rules/layout-check.md § The check caps the verdict`](./rules/layout-check.md#the-check-caps-the-verdict)), so it caps the report at `❌ not verified` until it is fixed. Every spec is recorded as an `.mp4` through `screencast` ([`rules/recording.md`](./rules/recording.md); `--no-recording` skips).
 5. **Report** per [`runner.md § Step 5`](./rules/runner.md#step-5-report-the-verdict): per-spec verdict, intent-spec routes, evidence and deviations, screenshots, recordings, then the layout, telemetry, and motion lines and findings. Then **post** the `ui` region of the PR's verify comment, with every screenshot and recording uploaded ([`runner.md § Step 5a`](./rules/runner.md#step-5a-post-the-ui-region)); `--no-comment` skips it, and a parent that posts its own report always passes it. `--post-findings` also writes blocking results as review threads ([`rules/post-findings.md`](./rules/post-findings.md)). `--attach-media`, from older callers, is accepted and changes nothing.
-6. **Write lessons** per [`rules/memory.md § Write at run time`](./rules/memory.md) for a navigation or precondition failure — never for a locator miss, which is the runner's own lesson.
 
 ## Operation `verify`
 
@@ -271,7 +267,7 @@ Follow [`rules/runner.md`](./rules/runner.md). In outline:
 - **Never fork either spec format.** Both are `aw-tester`'s: the grammar in `specs.md.template`, the intent format in `intent-spec.md.template`. If a behavior cannot be expressed in them, say so — never invent syntax or fields.
 - **A route may change; an outcome may not.** An intent spec passes only when every `**Expected:**` item was observed with an evidence line, every `[must-follow]` step was performed as written, and the `**Changed:**` target was exercised — the contract's grading table decides. Deviations on plain steps are reported, never failed.
 - **Never weaken a spec to make it pass, and never fix code.** A red verdict is a finding; the runner reports.
-- **Never store a secret in the spec, the target file, or a lesson.** Credentials live in the environment, named by `.agents/aw/environments.yml`; the spec is public.
+- **Never store a secret in the spec, or the target file.** Credentials live in the environment, named by `.agents/aw/environments.yml`; the spec is public.
 - **On Agent0, `aw-tester` is still a dispatched sub-agent** — a `general` sub-agent pointed at its definition file ([`rules/agent0-runtime.md`](./rules/agent0-runtime.md)). A missing sandbox browser is `NOT RUN (…)`, never `red`.
 - **`--unattended` never asks** ([`rules/unattended.md`](./rules/unattended.md)): no `AskUserQuestion` on any path, and a run with no driver is `inconclusive`, never a hang or `red`.
 - **Telemetry never changes the verdict, and this skill never queries it** — `telemetry-verify` reads each window ([`rules/runner.md § Step 4c`](./rules/runner.md#step-4c-telemetry--telemetry-verify-on-each-window)).

@@ -27,7 +27,7 @@ Format: intent
 - <user-observable outcome on the changed target — concrete text, value, or count>
 - `POST /api/<endpoint>` returns 201
 **Hints:**
-- <a locator or navigation quirk from lessons, e.g. {role: "dialog", name: "<Result>"}>
+- <a locator or navigation quirk, e.g. {role: "dialog", name: "<Result>"}>
 
 </details>
 <!-- /ui-verify:v2 -->

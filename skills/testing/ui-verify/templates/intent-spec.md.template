@@ -43,8 +43,8 @@ Format: intent                     # Markdown intent spec — Steps guide the ru
 #                      list of only absences ("no X is shown") passes on base.
 #                      Network form (checked mechanically):
 #                        `METHOD /path` returns NNN
-#   **Hints:**         optional bullets. Locators and navigation quirks from
-#                      lessons. Advisory — never a reason to skip an Expected.
+#   **Hints:**         optional bullets. Locators and navigation quirks.
+#                      Advisory — never a reason to skip an Expected.
 #   **Out of scope:**  optional bullets. What this spec deliberately ignores.
 #
 # Never put CSS selectors, nth-child, or XPath anywhere in a spec. A hint names

@@ -94,7 +94,7 @@ Each block carries, in this order:
 | `**Preconditions:**` | no | Bullets naming the state the run needs — a feature flag, a seeded record. Name each one: the runner may call an item unreachable only for a flag or record named here. End each bullet with whether the run's target reaches it: `— reachable`, or `— not reachable (feature flag)` / `(seed data)`. |
 | `**Steps:**` | yes | A numbered list of imperative user actions, one per step. Plain steps are guidance the runner may adapt. Start the step that exercises the `Changed` target with `[must-follow]` — at least one per spec. |
 | `**Expected:**` | yes | Bullets, one user-observable outcome each, observable on the `Changed` target or its direct effect. Name concrete text, values, or counts. At least one bullet states something the base build cannot show. A network outcome uses exactly `` `METHOD /path` returns NNN ``. |
-| `**Hints:**` | no | Bullets carrying locators and navigation quirks from lessons ([`memory.md`](./memory.md)), in the single-braces locator form: `{role: "textbox", name: "Dashboard name"}`. |
+| `**Hints:**` | no | Bullets carrying locators and navigation quirks the author knows from the code or an earlier run, in the single-braces locator form: `{role: "textbox", name: "Dashboard name"}`. |
 | `**Out of scope:**` | no | Bullets naming what the spec deliberately does not check. |
 
 Five authoring rules decide whether the run can prove anything:

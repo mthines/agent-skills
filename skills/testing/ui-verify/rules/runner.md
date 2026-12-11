@@ -11,7 +11,7 @@ tags:
 # Runner
 
 The `run` operation: get the spec, point the selected runner at the live preview, and report its verdict.
-The runner is an **on-demand orchestrator** — it resolves once, dispatches the spec run, then the layout check and the telemetry read, and writes lessons. It does not watch, retry the browser, or fix code. It picks between two runners with `--driver`; both emit the same verdict per the [spec-run contract](./spec-run-contract.md).
+The runner is an **on-demand orchestrator** — it resolves once, dispatches the spec run, then the layout check and the telemetry read. It does not watch, retry the browser, or fix code. It picks between two runners with `--driver`; both emit the same verdict per the [spec-run contract](./spec-run-contract.md).
 
 ## Contents
 
@@ -26,7 +26,6 @@ The runner is an **on-demand orchestrator** — it resolves once, dispatches the
 - [Step 5: Report the verdict](#step-5-report-the-verdict)
 - [Step 5a: Post the `ui` region](#step-5a-post-the-ui-region)
 - [Step 5b: Post findings (under `--post-findings`)](#step-5b-post-findings-under---post-findings)
-- [Step 6: Write lessons](#step-6-write-lessons)
 
 ## Step 0: Resolve the config and the environment
 
@@ -378,8 +377,3 @@ Print `comment: <comment-url> (region ui)`, or the `not posted (<reason>)` / `fa
 Only when the caller passed `--post-findings`: write every failing spec, every layout finding, and every `critical` or `high` telemetry finding to the PR as a file-level review thread, deduped by fingerprint, and fill the `threads:` line of the `ui` region Step 5a posts.
 Full procedure: [`post-findings.md`](./post-findings.md).
 `run` with a local `specs-path` has no PR and ignores the flag with the note `post-findings: skipped (no PR)`.
-
-## Step 6: Write lessons
-
-Write to `ui-verify-lessons` **only** when a spec failed for a navigation or precondition reason that a better spec would have avoided, or an intent spec passed with an `adapted` or `added` deviation the author could have written as a step or hint — see [`memory.md § Write at run time`](./memory.md) for exactly what qualifies and what does not.
-A locator miss that the runner healed is the runner's lesson (`aw-tester-lessons`), not this skill's; do not duplicate it.

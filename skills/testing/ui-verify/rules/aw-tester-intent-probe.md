@@ -24,7 +24,7 @@ route. The engine-agnostic rules — parsing, the must-follow and detour rules, 
 evidence forms, the closed `unreachable` list, grading, the route cache, and the
 verdict keys — are [contract § 6](./spec-run-contract.md#6-intent-specs).
 This file is how Playwright carries them out. Auth, the bypass header, bail
-mode, auto-capture, and lessons work exactly as for a grammar spec.
+mode, and auto-capture work exactly as for a grammar spec.
 
 For each `## Spec N:` block, in order:
 

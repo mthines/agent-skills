@@ -10,14 +10,6 @@ tools:
   - Read
   - Bash
   - Skill
-  # LoreKit self-improvement loop — reads cross-run lessons at start, writes
-  # locator-healing lessons at end. Sub-agents do NOT inherit the parent session's
-  # MCP tools, so they are granted here by their Claude Code names (server-prefixed,
-  # dots→underscores) or the loop silently no-ops.
-  - mcp__lorekit__memory_list
-  - mcp__lorekit__memory_search
-  - mcp__lorekit__memory_read
-  - mcp__lorekit__memory_write
 model: sonnet
 ---
 
@@ -31,7 +23,6 @@ model: sonnet
 - [Playwright Execution](#playwright-execution)
 - [Intent specs (`Format: intent`)](#intent-specs-format-intent)
 - [Output Schema (MANDATORY — do not deviate)](#output-schema-mandatory--do-not-deviate)
-- [Self-Improvement — Slow Tier (cross-run lessons)](#self-improvement--slow-tier-cross-run-lessons)
 - [Hard Rules](#hard-rules)
 
 ## Identity
@@ -64,25 +55,7 @@ handoff. The `hot_loop:` block is yours alone; the Chrome runner omits it.
 
 ## Critical First Actions
 
-### 1. Read cross-run lessons (slow tier)
-
-```
-memory.list { scope: "repo::{owner}/{repo}", tags: ["loop::aw-tester-lessons"], limit: 50 }
-memory.list { scope: "global",               tags: ["loop::aw-tester-lessons"], limit: 50 }
-```
-
-If LoreKit's `memory.*` tools are not connected, skip it and log one line:
-```
-aw-tester-lessons: memory.* not connected, continuing
-```
-
-After the lessons load, match each lesson's **Applies when** line against the
-aw-target name and spec flow patterns. Consider full entries only for matches.
-Apply matching lessons as fast-tier heuristics for this run — particularly
-locator-healing transformations. A lesson that recurs (`seen_count >= 3`)
-is promotion-eligible; surface the one-line suggestion to the caller.
-
-### 2. Parse inputs
+### 1. Parse inputs
 
 Resolve the following from the invocation prompt:
 
@@ -96,7 +69,7 @@ Resolve the following from the invocation prompt:
 | `auto_capture` | `--auto-capture` flag — off unless passed; see [Auto-capture](../rules/aw-tester-captures.md#auto-capture-always-on-documentation-screenshots) | No |
 | `record_video` | `--record-video` flag — off unless passed; see [Record video](../rules/aw-tester-captures.md#record-video-one-mp4-per-spec) | No |
 
-### 3. Load the aw-target
+### 2. Load the aw-target
 
 Read the aw-target file at `aw_target_path`. Missing → stop with `verdict: inconclusive` and `notes: no aw-target at <path> — the caller writes it from .agents/aw/environments.yml (run /aw-verify setup)`. Parse:
 - `base_url`
@@ -105,7 +78,7 @@ Read the aw-target file at `aw_target_path`. Missing → stop with `verdict: inc
 - `constraints.parallelism` and `constraints.reset_between_specs`
 - `adversarial.allowed_origins`, when present — an intent spec's probe passes it as `apiOrigins`
 
-### 4. Parse specs.md
+### 3. Parse specs.md
 
 **Detect the format first.** When the file's header — the lines before the first
 `## Spec N:` heading — carries the line `Format: intent`, it is an intent spec:
@@ -263,22 +236,16 @@ Walk the locator ladder in order — never skip a rung:
 3. `getByTestId` — escape hatch only
 4. **NO** CSS selectors, nth-child, or XPath
 
-### Fast-tier locator healing (in-run)
+### Locator healing (in-run)
 
 If a locator fails to resolve within the configured timeout:
 
-1. Check fast-tier lessons loaded at startup for a known transformation for
-   this locator pattern.
-2. Apply the first matching transformation (e.g. "Radix Dialog: fall back to
-   `[role=dialog] >> internal:has-text=...`").
-3. If the transformation succeeds, record the successful mapping in working
-   memory for the rest of this run.
-4. If no lesson matches, try `getByRole` with `exact: false`, then `getByText`
-   with partial match.
+1. Try `getByRole` with `exact: false`, then `getByText` with partial match.
+2. If a looser rung resolves, record the successful mapping in working memory
+   for the rest of this run.
+3. Never drop to CSS selectors, nth-child, or XPath.
 
-**Do NOT record a fast-tier transformation to the slow-tier (cross-run lessons)
-during execution** — only record it in the verdict `notes` field. The caller
-writes slow-tier lessons after reading the verdict.
+Record every healing that worked in the verdict `notes` field.
 
 ### Network capture
 
@@ -411,12 +378,6 @@ notes: <optional one-paragraph context; omit if nothing notable>
   `unreachable` list, then a `not-observed` item, are `fail`; then an
   `unreachable` cause is `skipped`; then `changed: not-exercised` is `fail`.
   An `observed` item with no evidence line is `not-observed`.
-
----
-
-## Self-Improvement — Slow Tier (cross-run lessons)
-
-After delivering the verdict, read [`rules/aw-tester-lessons.md`](../rules/aw-tester-lessons.md) and write lessons for healed locators, auth refreshes, `inconclusive` verdicts, new failure patterns, and healed or detoured intent routes.
 
 ---
 

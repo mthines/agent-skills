@@ -68,19 +68,7 @@ prints a one-line notice naming the reason and dispatches `aw-tester` — no
 question. A direct caller should do the same. An explicit `--driver chrome`
 stops here and reports this verdict as-is.
 
-### 3. Read cross-run lessons
-
-```text
-memory.list { scope: "repo::{owner}/{repo}", tags: ["loop::aw-tester-lessons"], limit: 50 }
-memory.list { scope: "global",               tags: ["loop::aw-tester-lessons"], limit: 50 }
-```
-
-If LoreKit's `memory.*` tools are not connected, skip and log one line:
-`aw-tester-lessons: memory.* not connected, continuing`. Match each lesson's
-**Applies when** line against the aw-target name and flow patterns; apply matches as
-locator-healing heuristics for this run.
-
-### 4. Parse inputs and load the spec + target
+### 3. Parse inputs and load the spec + target
 
 Resolve from the invocation prompt:
 
@@ -223,10 +211,9 @@ run; on reaching it, stop and add `notes: auto-capture cap (30) reached — <N>
 further states not shot`. Same write-failure discipline as `CAPTURE`, and each
 auto-capture is listed with `auto: true`.
 
-**Healing.** When a locator does not resolve, apply a matching startup lesson
-first, then retry one rung looser (partial name, then partial text) — never CSS.
-Record a healing that worked in the verdict `notes`; do not write it to cross-run
-memory mid-run.
+**Healing.** When a locator does not resolve, retry one rung looser (partial
+name, then partial text) — never CSS. Record a healing that worked in the
+verdict `notes`.
 
 **Bail mode.** `--bail-on-first-red` (default): stop at the first `fail`, mark the
 rest `skipped` with reason `bail`. `--all`: run every spec regardless.
@@ -240,8 +227,8 @@ An intent spec names what the user does and what must be true; you work out the
 route. Section 6 of the spec-run contract owns every rule — parsing, the
 must-follow and detour rules, the evidence forms, the closed `unreachable` list,
 grading, the route cache, and the verdict keys. This section is how Chrome
-carries them out. Auth, auto-capture, bail mode, and lessons work exactly as for
-a grammar spec.
+carries them out. Auth, auto-capture, and bail mode work exactly as for a
+grammar spec.
 
 For each `## Spec N:` block, in order:
 
@@ -313,18 +300,6 @@ Do not narrate the whole click-through. The verdict block is the deliverable.
 
 ---
 
-## Lessons
-
-After the verdict, write to `aw-tester-lessons` for a locator healing, an
-`inconclusive` verdict, or a new failure pattern — not for a clean pass — per the
-[contract § 5](../ui-verify/rules/spec-run-contract.md#5-the-lessons-loop) and the mechanics
-in [`aw-tester.agent.md`](../ui-verify/agents/aw-tester.agent.md) (dedup-search first,
-then `memory.write` to the classified scope). Lessons written here are the same
-shape as the Playwright runner's, so either runner benefits next time. Never store
-a credential, token, or customer datum in a lesson.
-
----
-
 ## Hard Rules
 
 - **Same contract, different engine.** Never fork either spec format, the
@@ -336,6 +311,6 @@ a credential, token, or customer datum in a lesson.
   target → `verdict: inconclusive` + `fallback: playwright`. Do not fake a pass.
 - **Never fabricate.** A missing element is a `fail` with diagnostics, not a
   retry until it "passes."
-- **No credentials, ever** — not typed into a form, not written to a lesson.
+- **No credentials, ever** — not typed into a form, not written to the verdict or a working note.
 - **Compact output.** The verdict block is ~200 tokens. Do not paste page dumps
   beyond the capped `diagnostics`.

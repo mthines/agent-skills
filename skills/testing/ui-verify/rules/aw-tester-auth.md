@@ -64,7 +64,7 @@ page (or, without it, the page returns HTTP 401):
 4. If the session is still invalid, mark the spec `skipped` with reason
    `auth-refresh-failed` and continue (do not block the whole run).
 
-Write a slow-tier lesson if auth refresh was needed:
+Add a line to the verdict `notes` if auth refresh was needed:
 ```
 auth refresh triggered on aw-target "{aw_target_name}" — command: {command}
 ```

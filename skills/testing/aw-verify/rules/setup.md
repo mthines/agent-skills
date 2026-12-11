@@ -107,7 +107,6 @@ When `.agents/aw/release.yml` is absent or has no `pipeline:` block, add `run /d
 | Value | Probe | Fallback |
 | --- | --- | --- |
 | `ui-verify`, `telemetry-verify`, `attach-media`, `ux` | in the available skills | Note what degrades |
-| LoreKit | `memory.list` callable | Lessons loop is a no-op |
 | gh auth | `gh auth status` exits 0 | `blocked — run gh auth login` |
 | Driver tool | `stack.cli.check` / `docker compose version` / the `run` binary on `PATH` | `blocked (<install hint>)` |
 
@@ -172,7 +171,7 @@ verify setup — acme/shop
   preview    ok  pr-deployment · login storage-state + bypass header · unconfirmed (no preview yet)
   telemetry  ok  dash0-mcp · local alice-local (personal) · preview default
   ui         ok  surface: apps/web/**
-  deps       ok  ui-verify, telemetry-verify, attach-media, lorekit, gh
+  deps       ok  ui-verify, telemetry-verify, attach-media, gh
   wrote .agents/aw/{environments,ui,telemetry}.yml, notes.md, scripts/auth/login-headful.mjs — review and commit
   wrote ~/.agents/aw/config.yml (repos.acme/shop)
 ```

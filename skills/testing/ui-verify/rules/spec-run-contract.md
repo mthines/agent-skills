@@ -167,12 +167,9 @@ directly; the Chrome runner reads the accessibility tree and matches by role and
 name, then by visible text, then by `data-testid`. The rungs and their order do
 not change.
 
-**Healing.** When a locator does not resolve, apply a matching fast-tier lesson
-first (loaded at start from `aw-tester-lessons`), then retry one rung looser
-(role with `exact: false`, then partial text) — never drop to CSS. Record a
-healing that worked in the run's working notes and in the verdict `notes` field.
-Do not write it to cross-run memory mid-run; the caller writes lessons after
-reading the verdict.
+**Healing.** When a locator does not resolve, retry one rung looser (role with
+`exact: false`, then partial text) — never drop to CSS. Record a healing that
+worked in the run's working notes and in the verdict `notes` field.
 
 ## 3. Auth-strategy semantics
 
@@ -191,7 +188,7 @@ HTTP 401, run `auth.refresh.command` with its `timeout_seconds` (one that reads 
 repo credentials file only when `auth.sign_in_host` equals its login host, per `aw-tester-auth.md`), retry the spec
 once, and if it still 401s mark the spec `skipped` with reason
 `auth-refresh-failed` rather than failing the whole run. **Never** put a
-credential in the spec, the target file, or a lesson — auth lives in the refresh
+credential in the spec or the target file — auth lives in the refresh
 command or the environment.
 
 ## 4. Verdict schema (MANDATORY — do not deviate)
@@ -267,18 +264,6 @@ maps to the step result by its verdict token — the mapping is total, and
   truncated with `... (truncated)` past that.
 - `reason` is a single line. No multi-line reasons.
 - No silent skips. Every skipped spec has a `reason`.
-
-## 5. The lessons loop
-
-Both runners read `aw-tester-lessons` at start and write to it at end, per the
-[self-improvement loop](../../../../agents/shared/rules/self-improvement-loop.md) and the mechanics in each
-runner. A locator healing, an auth refresh, an `inconclusive` verdict, or a new
-failure pattern is worth a lesson; a clean pass is not. Lessons are advisory —
-they bias healing, never change the verdict schema or silently skip a spec.
-For an intent spec, a route heal (§ 6.6) and a locator that needed a detour to
-resolve are worth an `aw-tester-lessons` entry; a guidance-step deviation the
-spec's author could have avoided is the caller's lesson (`ui-verify-lessons`),
-not the runner's.
 
 ## 6. Intent specs
 

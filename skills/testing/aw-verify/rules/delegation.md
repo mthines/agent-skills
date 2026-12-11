@@ -31,7 +31,6 @@ When the builder sealed criteria or wrote `specs.md`, reuse them; never describe
 | Screenshots and recordings on the PR | `attach-media` (`--to urls`), embedded by [`pr-comment.md`](./pr-comment.md) | List local paths in the terminal; `not attached (<reason>)` in the comment |
 | UX judgment | `ux` | Decide from the repo's existing components and say so |
 | Commit messages | The repo's `commit` skill, `notes.md`, or `CONTRIBUTING.md` | Recent `git log` style, then Conventional Commits |
-| Lessons | LoreKit `memory.*` | Silent no-op |
 
 A repo skill may be slash-only so `Skill()` refuses it; then follow its `SKILL.md` in place — [`fix-loop.md § Delegates`](./fix-loop.md#delegates-that-refuse-skill).
 
