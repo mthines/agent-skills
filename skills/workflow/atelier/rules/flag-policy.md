@@ -7,9 +7,20 @@ tags: [atelier, merge, gate, flag, reversibility]
 # Flag policy
 
 Load this file when the gate names a flag, a marker, a one-way door, or human verification in a `MERGE_GATE:` line.
+A repo with `stages.merge.flags: false` reads only [No flags](#no-flags); every other section is about flags.
 Flags are optional: the flag rules apply only when the PR carries a `deployment-verify:v1` flag contract or a [one-way tier](#the-one-way-tiers) needs one; `flag_policy` only tunes the defaults.
 Without either, `merge-gate.mjs` asks a user-visible change for the classed no-flag marker and a non-UI change with no trigger for nothing.
 A hosted repo (`release.yml` detects deploys) that also sets `stages.deliver.verify: true` adds the before/after contract to both ([What a no-flag change still needs](#what-a-no-flag-change-still-needs)).
+
+## No flags
+
+`stages.merge.flags: false` (set by `/atelier setup --flags no`) means the repo ships without feature flags.
+
+- Never write a no-flag marker, a flag contract, or the word flag in the PR, the comment, or `Needs you:`.
+- A change a plain revert undoes merges on its own.
+- A one-way change (the gate's migration, schema, route, auth, billing, or outward triggers, or an `atelier:one-way:<tier>` marker) refuses with `MERGE_GATE: refuse — a one-way change needs a person's approval: …`.
+  Record Merge `hold` (kind `policy`) with `Needs you: approve: a collaborator tests this revision and submits an approving review with atelier:verified-and-approved on its own line — then /atelier <pr-url>`.
+- An opted-in hosted repo still needs the before/after contract, which names no flag.
 
 ## Two-way and one-way doors
 

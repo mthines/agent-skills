@@ -22,7 +22,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { atelierConfig } from "./config.mjs";
+import { atelierConfig, flagsEnabled } from "./config.mjs";
 import { journalPath, markHandedIn, resetJournal } from "./journal.mjs";
 import { isMain, makeTester, parseArgs, skillDir, unresolvedCompanions } from "./lib.mjs";
 import { markPreflight, reportTelemetry } from "./telemetry.mjs";
@@ -423,7 +423,9 @@ export async function gather(repo) {
 		}
 	}
 	const workflows = readWorkflows(repo);
-	return [flagCheck(flag), telemetryCheck(await readYaml(join(aw, "telemetry.yml"))), signInCheck(await readYaml(join(aw, "environments.yml"))), ciDraftCheck(workflows), ciCheck(workflows), mergeProtectionCheck(await readYaml(join(aw, "merge.yml")))];
+	// A repo without feature flags (stages.merge.flags: false) has no flag provider to miss.
+	const flags = await flagsEnabled(repo).catch(() => true);
+	return [...(flags ? [flagCheck(flag)] : []), telemetryCheck(await readYaml(join(aw, "telemetry.yml"))), signInCheck(await readYaml(join(aw, "environments.yml"))), ciDraftCheck(workflows), ciCheck(workflows), mergeProtectionCheck(await readYaml(join(aw, "merge.yml")))];
 }
 
 // `.agents/aw/atelier.yml` `preflight.accept` when that file exists, else the legacy preflight.yml.

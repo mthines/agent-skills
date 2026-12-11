@@ -32,7 +32,7 @@ const edgeFrom = (edge) => edge.split(".")[0];
 // What a person is asked for when a stage stops (rules/terminal-contract.md § Needs you), one per NEEDS_YOU type.
 const STOP_TEXT = {
 	decide: "choose how to go on: fix it, change the plan, or --retry",
-	approve: "give the go: --merge, an approval, or a flag flip",
+	approve: "give the go: --merge or an approving review",
 	"fix-env": "repair the machine, a credential, or the setup the run needs",
 	review: "read, test, or verify it as a person",
 };
@@ -41,7 +41,7 @@ const NEED_TYPE = { approve: "approve", review: "review", verify: "review" };
 
 // Per stage, every condition that stops it for a person, each with its request type. A loop edge stops when it
 // hits its max or repeats a failure (atelier.mjs next); the rest come from the stage rules and the repo config.
-export function stageStops(config, loops, { flags, verifier }) {
+export function stageStops(config, loops, { flags, rollout, verifier }) {
 	const loopStop = (edge) => {
 		const l = loops.find((x) => x.edge === edge);
 		return { type: "decide", when: l.max === 0 ? `${edge} fails once (loops off)` : `${edge} fails ${l.max + 1}× or repeats` };
@@ -64,27 +64,30 @@ export function stageStops(config, loops, { flags, verifier }) {
 		ready: [loopStop("ready.ci-red"), loopStop("ready.review"), { type: "review", when: "a thread only a person can answer" }, ...checkStops("ready")],
 		merge: [
 			loopStop("merge.gate"),
-			{ type: "approve", when: "an irreversible change (migration, deletion, contract)" },
-			{ type: "approve", when: flags ? "an outward flag flip (email, webhook)" : "any one-way change (no flags)" },
+			...(flags
+				? [{ type: "approve", when: "an irreversible change (migration, deletion, contract)" }, { type: "approve", when: "an outward flag flip (email, webhook)" }]
+				: [{ type: "approve", when: "a change a revert cannot undo (migration, deletion, contract, outward effect)" }]),
 			...(config.autonomy === "ask" ? [{ type: "approve", when: "every merge (autonomy: ask)" }] : []),
 			...checkStops("merge"),
 			...human,
 		],
-		deliver: [{ type: "decide", when: "the pipeline is red after the merge (a fix PR)" }, ...(flags ? [{ type: "decide", when: "the rollout holds or rolls back" }] : []), ...checkStops("deliver")],
+		deliver: [{ type: "decide", when: "the pipeline is red after the merge (a fix PR)" }, ...(rollout ? [{ type: "decide", when: "the rollout holds or rolls back" }] : []), ...checkStops("deliver")],
 	};
 }
 
 // The facts the page draws, separate from the HTML so a test can check them without parsing markup.
 export function flowModel(config, { provenance = {}, awInstalled, verifyInstalled } = {}) {
 	const adapters = resolveAdapters(config, { provenance, ...(awInstalled === undefined ? {} : { awInstalled }), ...(verifyInstalled === undefined ? {} : { verifyInstalled }) });
-	const flags = config.stages?.deliver?.verify === true;
+	const flags = config.stages?.merge?.flags !== false;
+	const rollout = flags && config.stages?.deliver?.verify === true;
 	const loops = Object.entries(loopTable(config)).map(([edge, r]) => ({ edge, from: edgeFrom(edge), to: r.to, max: r.max }));
-	const stops = stageStops(config, loops, { flags, verifier: adapters.verify.value });
-	const stageAdapter = { intent: "intent skill", build: adapters.build.value, verify: adapters.verify.value, ready: "prepare + review-loop", merge: "prepare --merge", deliver: flags ? "pipeline + rollout" : "pipeline" };
+	const stops = stageStops(config, loops, { flags, rollout, verifier: adapters.verify.value });
+	const stageAdapter = { intent: "intent skill", build: adapters.build.value, verify: adapters.verify.value, ready: "prepare + review-loop", merge: "prepare --merge", deliver: rollout ? "pipeline + rollout" : "pipeline" };
 	return {
 		stages: FLOW_STAGES.map((s) => ({ ...s, stops: stops[s.id], adapter: stageAdapter[s.id], checks: (config.checks ?? []).filter((c) => c.at.startsWith(`${s.id}.`)).map((c) => c.name) })),
 		loops,
 		flags,
+		rollout,
 		autonomy: config.autonomy ?? "auto",
 		sources: { build: adapters.build.source, verify: adapters.verify.source },
 	};
@@ -148,7 +151,7 @@ svg text{font-family:inherit}.stage rect{fill:var(--bg);stroke:var(--acc);stroke
 </style></head><body><main>
 <h1>Atelier flow</h1>
 <p class="lead">How this repository ships a change: each stage runs its adapter, a script judges the result, and named failures loop back until a limit stops the run for a person.</p>
-<div class="chips">${chip("autonomy", m.autonomy === "ask" ? "ask before merge" : "auto")}${chip("flags", m.flags ? "deployment-verify" : "none")}</div>
+<div class="chips">${chip("autonomy", m.autonomy === "ask" ? "ask before merge" : "auto")}${m.flags ? chip("flags", m.rollout ? "on, rolled out" : "on") : ""}</div>
 <div class="board"><svg viewBox="0 0 ${width} 400" width="100%" role="img" aria-label="Atelier stages and loop edges">
 <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--acc)"/></marker>
 <marker id="al" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--loop)"/></marker></defs>
@@ -162,7 +165,7 @@ ${arcs}${boxes}
 <div class="col"><h2>What a stop asks for</h2><ul style="list-style:none;padding:0">${Object.entries(STOP_TYPES).map(([k, v]) => `<li><span class="ty ${k}">${esc(k)}</span>${esc(v)}</li>`).join("")}</ul>
 <p style="color:var(--mute);font-size:13px">Every stop prints NEEDS_YOU: &lt;type&gt; with the one action and the command that resumes the run.</p></div>
 <div class="col"><h2>Adapters</h2><ul>${Object.entries(m.sources).map(([k, v]) => `<li><b>${esc(k)}</b> — ${esc(m.stages.find((s) => s.id === k).adapter)} <span style="color:var(--mute)">(${esc(v)})</span></li>`).join("")}</ul>
-<p class="flag">${m.flags ? "Flags on: one-way changes ship behind default-off flags." : "No flags: a one-way change waits for a person's approval before the merge."}</p></div>
+${m.flags ? '<p class="flag">Flags on: a one-way change ships behind a default-off flag, or waits for a person.</p>' : ""}</div>
 </div></main></body></html>
 `;
 }
@@ -171,10 +174,10 @@ function selfTest() {
 	const { t, done } = makeTester("flow");
 	const base = { version: 1, autonomy: "auto", checks: [], human: [], stages: { deliver: { verify: false } } };
 	let m = flowModel(base, { awInstalled: true, verifyInstalled: true });
-	t("defaults draw six stages, aw building, aw-verify proving, no flags", m.stages.length === 6 && m.stages[1].adapter === "aw" && m.stages[2].adapter === "aw-verify" && !m.flags);
+	t("defaults draw six stages, aw building, aw-verify proving, flags on with no rollout", m.stages.length === 6 && m.stages[1].adapter === "aw" && m.stages[2].adapter === "aw-verify" && m.flags && !m.rollout);
 	t("every loop edge the driver has is drawn once, from its own stage", JSON.stringify(m.loops.map((l) => l.edge)) === JSON.stringify(Object.keys(loopTable())) && m.loops.every((l) => FLOW_STAGES.some((s) => s.id === l.from)));
 	m = flowModel({ ...base, autonomy: "ask", adapters: { build: "session", verify: "command:pnpm ac" }, stages: { deliver: { verify: true } }, loops: { "ready.ci-red": { max: 1 } }, human: [{ name: "infra", need: "approve", why: "infra/**" }], checks: [{ name: "sbom", at: "merge.before", run: "x" }] }, { awInstalled: true });
-	t("config reaches the model: builder, verifier, flags, loop max, ask, human rule, repo check", m.stages[1].adapter === "session" && m.stages[2].adapter === "command:pnpm ac" && m.flags && m.loops.find((l) => l.edge === "ready.ci-red").max === 1 && m.stages[4].stops.some((x) => /every merge/.test(x.when)) && m.stages[4].stops.some((x) => x.type === "approve" && /^infra: infra\/\*\*/.test(x.when)) && m.stages[4].checks[0] === "sbom");
+	t("config reaches the model: builder, verifier, flags, loop max, ask, human rule, repo check", m.stages[1].adapter === "session" && m.stages[2].adapter === "command:pnpm ac" && m.rollout && m.loops.find((l) => l.edge === "ready.ci-red").max === 1 && m.stages[4].stops.some((x) => /every merge/.test(x.when)) && m.stages[4].stops.some((x) => x.type === "approve" && /^infra: infra\/\*\*/.test(x.when)) && m.stages[4].checks[0] === "sbom");
 	const html = renderFlow(m);
 	t("the page is self-contained: no script, no external URL but the svg namespace", !/<script|src=|href="http/i.test(html));
 	t("the page shows each edge label", /ready\.ci-red · max 1/.test(html) && /merge\.gate · max 1/.test(html));
@@ -186,7 +189,9 @@ function selfTest() {
 	t("a loop stop names its limit; max 0 stops on the first failure", st("ready").some((x) => x.when === "ready.ci-red fails 4× or repeats") && st("merge").some((x) => x.when === "merge.gate fails once (loops off)"));
 	t("verify: none asks a person for every criterion", st("verify").some((x) => x.type === "review" && /every criterion/.test(x.when)));
 	t("a human rule lands on Merge with its need mapped to a type", st("merge").some((x) => x.type === "review" && /^infra: infra changes/.test(x.when)));
-	t("no flags: every one-way change waits for approval, and Deliver has no rollout stop", st("merge").some((x) => /any one-way change/.test(x.when)) && !st("deliver").some((x) => /rollout/.test(x.when)));
+	const off = flowModel({ ...base, stages: { merge: { flags: false }, deliver: { verify: true } } }, { awInstalled: true });
+	const offHtml = renderFlow(off);
+	t("flags off: one approve stop for a change a revert cannot undo, no rollout, and the page never says flag", off.stages[4].stops.some((x) => x.type === "approve" && /revert cannot undo/.test(x.when)) && !off.rollout && !off.stages[5].stops.some((x) => /rollout/.test(x.when)) && !/flag/i.test(offHtml.replace(/<style>[\s\S]*?<\/style>/, "").replace(/<[^>]+>/g, " ")));
 	t("the page draws each stage's stops and the type legend", (() => { const h = renderFlow(stopped); return /aria-label="Merge stops"/.test(h) && /class="ty fix-env">fix-env/.test(h) && /What a stop asks for/.test(h); })());
 	const ch = flowModel({ ...base, checks: [{ name: "lic", at: "ready.after-proof", run: "x", on_fail: "human" }, { name: "rep", at: "ready.after-review", run: "x" }, { name: "smk", at: "deliver.after-pipeline", run: "x", on_fail: "block" }] }, { awInstalled: true });
 	const whens = (id) => ch.stages.find((s) => s.id === id).stops.map((x) => x.when);
@@ -204,7 +209,7 @@ async function main() {
 		const out = typeof a.out === "string" ? a.out : ".agent/atelier-flow.html";
 		mkdirSync(dirname(out), { recursive: true });
 		writeFileSync(out, renderFlow(m), "utf8");
-		console.log(`FLOW: wrote ${out} — build ${m.stages[1].adapter}, ${m.loops.filter((l) => l.max > 0).length} loop edges, flags ${m.flags ? "on" : "off"}, ${m.stages.reduce((a, s) => a + s.stops.length, 0)} stops for a person`);
+		console.log(`FLOW: wrote ${out} — build ${m.stages[1].adapter}, ${m.loops.filter((l) => l.max > 0).length} loop edges, ${m.flags ? "flags on, " : ""}${m.stages.reduce((a, s) => a + s.stops.length, 0)} stops for a person`);
 	} catch (e) {
 		console.error(`flow.mjs: ${e.message}`);
 		process.exit(2);

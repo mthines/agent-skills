@@ -212,16 +212,60 @@ const CASES = {
 		try {
 			const file = (d) => join(d, ".agents", "aw", "atelier.yml");
 			const ask = node("config.mjs", ["--setup", "--repo-dir", dirs[0]]);
-			const aw = node("config.mjs", ["--setup", "--repo-dir", dirs[1], "--preset", "aw"]);
-			const none = node("config.mjs", ["--setup", "--repo-dir", dirs[2], "--preset", "none"]);
+			const aw = node("config.mjs", ["--setup", "--repo-dir", dirs[1], "--preset", "aw", "--flags", "yes"]);
+			const none = node("config.mjs", ["--setup", "--repo-dir", dirs[2], "--preset", "none", "--flags", "no"]);
 			const { parseRepoConfig, validate, loadSchema } = await load("./config.mjs");
 			const awDoc = existsSync(file(dirs[1])) ? await parseRepoConfig(readFileSync(file(dirs[1]), "utf8")) : null;
 			const noneText = existsSync(file(dirs[2])) ? readFileSync(file(dirs[2]), "utf8") : "";
-			const ok = /^SETUP_ASK: preset aw\|none\b/m.test(ask.stdout) && !existsSync(file(dirs[0]))
+			const half = mkdtempSync(join(tmpdir(), "atelier-setup-"));
+			dirs.push(half);
+			const presetOnly = node("config.mjs", ["--setup", "--repo-dir", half, "--preset", "aw"]);
+			const ok = /^SETUP_ASK: preset aw\|none\b/m.test(ask.stdout) && /^SETUP_ASK: flags yes\|no\b/m.test(ask.stdout) && !existsSync(file(dirs[0]))
+				&& /^SETUP_ASK: flags yes\|no\b/m.test(presetOnly.stdout) && !/SETUP_ASK: preset/.test(presetOnly.stdout) && !existsSync(file(half))
+				&& awDoc?.stages?.merge?.flags === true && /flags: false/.test(noneText)
 				&& awDoc?.adapters?.build === "aw" && awDoc?.adapters?.verify === "aw-verify" && validate(loadSchema(), awDoc).length === 0
 				&& noneText && !/adapters/.test(noneText);
-			return [ok, `a fresh repo is asked for a preset; aw pins aw and aw-verify, none pins nothing:\n${out(ask)}\n${out(aw)}\n${out(none)}`];
+			return [ok, `a fresh repo is asked for a preset and whether it uses flags; aw pins aw and aw-verify, none pins nothing:\n${out(ask)}\n${out(aw)}\n${out(none)}`];
 		} finally { for (const d of dirs) rmSync(d, { recursive: true, force: true }); }
+	},
+	async "no-flags-gate"() {
+		const d = mkdtempSync(join(tmpdir(), "atelier-noflags-"));
+		try {
+			mkdirSync(join(d, ".agents", "aw"), { recursive: true });
+			spawnSync("git", ["init", "-q"], { cwd: d });
+			writeFileSync(join(d, ".agents", "aw", "atelier.yml"), "version: 1\nstages:\n  merge:\n    flags: false\n    flag_policy:\n      migration_globs: [\"db/**\"]\n");
+			mkdirSync(join(d, "db"));
+			writeFileSync(join(d, "db", "1.sql"), "ALTER TABLE t ADD COLUMN c text;\n");
+			writeFileSync(join(d, "body.md"), "x\n");
+			const gate = (path, type) => {
+				writeFileSync(join(d, "f.json"), JSON.stringify({ files: [{ path, additions: 2, deletions: 1, changeType: type }] }));
+				return node("merge-gate.mjs", ["--files", path, "--files-json", join(d, "f.json"), "--body-file", join(d, "body.md"), "--contract-only", "--repo-dir", d]);
+			};
+			const mig = gate("db/1.sql", "ADDED"), ui = gate("src/Button.tsx", "MODIFIED");
+			const last = (r) => r.stdout.trim().split("\n").at(-1);
+			const ok = /^MERGE_GATE: refuse — a one-way change needs a person's approval: db\/1\.sql/.test(last(mig)) && !/flag/i.test(last(mig))
+				&& /^MERGE_GATE: pass — a plain revert undoes this change/.test(last(ui)) && !/flag/i.test(last(ui));
+			return [ok, `flags: false: a migration waits for a person and a UI change merges, neither mentions flags:\n${last(mig)}\n${last(ui)}`];
+		} finally { rmSync(d, { recursive: true, force: true }); }
+	},
+	async "revert-proof"() {
+		const d = mkdtempSync(join(tmpdir(), "atelier-revert-"));
+		try {
+			const g = (...a) => spawnSync("git", ["-c", "user.email=a@b", "-c", "user.name=a", "-c", "commit.gpgsign=false", ...a], { cwd: d, encoding: "utf8" });
+			g("init", "-q"); writeFileSync(join(d, "f"), "a\n"); g("add", "."); g("commit", "-qm", "base");
+			writeFileSync(join(d, "f"), "b\n"); g("commit", "-qam", "change"); const m = g("rev-parse", "HEAD").stdout.trim();
+			g("revert", "--no-edit", m); const r = g("rev-parse", "HEAD").stdout.trim();
+			mkdirSync(join(d, ".agents", "aw"), { recursive: true });
+			writeFileSync(join(d, ".agents", "aw", "atelier.yml"), "version: 1\nadapters:\n  verify: none\n");
+			const pr = join(d, "pr.md");
+			writeFileSync(pr, "x\n<!-- intent:v1 -->\nDone when: reverted.\n- AC-1 [lib:revert]{**} The revert undoes the change exactly — proof: test\n<!-- /intent -->\n");
+			const prove = node("atelier.mjs", ["prove", "--revert", m, "--head", r, "--body-file", pr, "--repo-dir", d]);
+			const check = node("atelier.mjs", ["prove", "--check", "--head", r, "--body-file", pr, "--repo-dir", d]);
+			writeFileSync(pr, readFileSync(pr, "utf8").replace(`revert: ${m}`, "revert: 0000000"));
+			const forged = node("atelier.mjs", ["prove", "--check", "--head", r, "--body-file", pr, "--repo-dir", d]);
+			const ok = /PROVE: AC-1 pass/.test(prove.stdout) && check.status === 0 && /PROOF: ok/.test(check.stdout) && forged.status !== 0;
+			return [ok, `verify: none still proves a revert by git, and a row naming another sha is refused:\n${out(prove)}\n${out(check)}\n${out(forged)}`];
+		} finally { rmSync(d, { recursive: true, force: true }); }
 	},
 	async "examples-valid"() {
 		const { parseRepoConfig, validate, loadSchema } = await load("./config.mjs");

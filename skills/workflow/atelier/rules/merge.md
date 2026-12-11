@@ -24,7 +24,8 @@ Send a `MERGE_GATE: refuse …` line to `atelier.mjs next --failure-line "<line>
 | other `refused_by: ci`, or a CI wait still `pending` | **Ready** `hold` (`not-run`, `pending`) or `failed` (`red`), reason = the line | `--next` runs Ready |
 | `refused_by: threads` or `proof` | **Ready** `failed`, reason = the line | Ready's `prepare` or [proof](./ready.md#proof) step |
 | `refused_by: state` | Ready `proceed` on the live head (`--ci-file ci.json --threads-file threads.json`) | the gate once more |
-| `refused_by: contract` | Merge `refuse`, reason = the line | the gate's how-to under `Needs you:`; never edit the PR body |
+| `refused_by: contract`, `a one-way change needs a person's approval` | Merge `hold` (kind `policy`), reason = the line | `Needs you: approve:` an approving review of this revision ([No flags](./flag-policy.md#no-flags)) |
+| other `refused_by: contract` | Merge `refuse`, reason = the line | the gate's how-to under `Needs you:`; never edit the PR body |
 | `APPROVAL_WAIT: approved`, then `merge.before` `CHECKS: pass` | — | `Skill("prepare", "<pr-url> --merge --single")`, requiring head `GATED` |
 | `APPROVAL_WAIT: ask` | Merge `ask`, reason = the line | `Needs you: /atelier <pr-url> --merge` ([the go](#the-go-before-a-merge)) |
 | `APPROVAL_WAIT: manual` or `pending` | Merge `hold`, reason = the line | `Needs you:` from the [exit table](#waiting-for-approval) |

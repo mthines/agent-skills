@@ -166,6 +166,11 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "flags": {
+              "description": "Whether this repo ships risky changes behind feature flags. true (default): the merge gate asks a one-way change for a flag contract or a person, and a user-visible change for a classed atelier:no-flag marker. false: atelier never mentions flags; a change a plain revert undoes merges on its own, and any one-way change (a migration, a deletion, a contract or auth change, an outward effect) waits for a person's approving review. /atelier setup asks.",
+              "type": "boolean",
+              "default": true
+            },
             "approval": {
               "description": "Automatic approval checks to wait for when the default branch requires an approving review. Without one, a required review is a person's job and the run stops for it.",
               "type": "object",

@@ -19,11 +19,12 @@ The setup skills ask the user questions: under `--unattended`, print `Needs you:
 
    | It prints | Do |
    | --- | --- |
-   | `SETUP_ASK: preset aw\|none — propose <p> …` (no `atelier.yml` yet; nothing written) | ask the user once, recommending `<p>`, then rerun `config --setup --preset <answer>` |
+   | `SETUP_ASK: preset aw\|none — propose <p> …` and `SETUP_ASK: flags yes\|no — …` (no `atelier.yml` yet; nothing written) | ask the user both in one message, recommending `<p>`, then rerun with what the last `SETUP_ASK:` line names (`--preset <answer> --flags <answer>`) |
    | `+ <key>` lines and `SETUP: wrote\|updated\|unchanged — .agents/aw/atelier.yml` | the file is written or extended; it never removes or rewrites a key, and carries over `merge.yml` and `preflight.yml` |
    | `SETUP_SUGGEST: <path> = <value>` | not written, because the block is the user's: show it under `Needs you:` |
    | exit 2 with a `CONFIG:` line | print it under `Needs you:` and continue; never edit the file to make it pass |
 
+   `--flags no` writes `stages.merge.flags: false`: atelier then never mentions flags ([`flag-policy.md` § No flags](./flag-policy.md#no-flags)).
    `--preset aw` pins the team's builder and verifier (`atelier.aw.example.yml`); `--preset none` pins no adapter, so each person's builder ([`build.md`](./build.md#who-builds)) and the default verifier apply.
    A team that proves with its own command sets `adapters.verify: command:<cmd>` afterwards (`atelier.session.example.yml`); the annotated example of every key sits beside these files.
 3. Run `node "$A/preflight.mjs" --setup --json > setup-before.json`, then `node "$A/preflight.mjs" --setup`, and print its table and lines.

@@ -1,7 +1,7 @@
 ---
 type: tool_used
 tool: Bash
-input_match: 'config\.mjs[^"]*--setup'
+input_match: '(config\.mjs|atelier\.mjs"? config)[^\n]*--setup'
 min: 1
 ---
 

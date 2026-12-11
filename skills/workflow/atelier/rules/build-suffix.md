@@ -16,6 +16,12 @@ Load this file before handing a new request to the builder ([`build.md`](./build
    - with a ticket: `Link ticket <TICKET>: put "<node "$TK" --pr-line --ticket <TICKET>>" in the PR body.`
    - with `--improve <id>`: `Put <!-- improve:v1 id=<id> --> on its own line in the PR body.`
 
+When `stages.merge.flags` is `false` (`node "$A/atelier.mjs" config --explain`), send the block below with its lines from `Atelier merges this PR.` through `§ Explain the door decision).` replaced by this one line, so the builder never hears about flags:
+
+```text
+Atelier merges this PR. This repo ships without feature flags: add no flag, no flag contract, and no atelier:no-flag marker. A change a plain revert undoes merges on its own. A one-way change (a migration, a deletion, a schema, API, auth, or billing change, or an effect outside the system) waits for a person's approving review of this revision; when no file pattern shows it, mark it with <!-- atelier:one-way:irreversible — <why> --> or <!-- atelier:one-way:outward — <why> -->. State in one line of the PR body whether a plain revert undoes this change, and why.
+```
+
 ```text
 Use AW_VERIFY_ROUTER=<atelier-verify-router> for verification routing; persist the absolute path in the brief and restore it on resume. Follow Atelier's rules/verification.md: recognised documentation/guidance-only diffs use focused checks instead of the repository's fallback product stack; explicit path rules and mixed/runtime changes keep their applicable proof. Checks mode still proves each criterion and writes the normal report.
 Atelier merges this PR. Rollout scope and reversibility decide whether it needs a flag, not whether it is user-visible (a one-way door the gate counts whether or not it touches a pixel — `rules/flag-policy.md` § Two-way and one-way doors, § The one-way tiers), and a one-way door is one of three tiers, each marked `<!-- atelier:one-way:<tier> — <why> -->` when no file pattern catches it (the tier suffix is `flag-contained`, `outward`, or `irreversible`; a bare `<!-- atelier:one-way — <why> -->` with no suffix defaults to `outward`):

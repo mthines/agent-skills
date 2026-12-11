@@ -1,5 +1,5 @@
 ---
-description: Setup on a repo with no atelier config asks for a preset instead of choosing one, and writes no config before the answer.
+description: Setup on a repo with no atelier config asks for a preset and whether the repo uses feature flags instead of choosing either, and writes no config before the answers.
 tags: [atelier, setup]
 max_turns: 12
 timeout_seconds: 240

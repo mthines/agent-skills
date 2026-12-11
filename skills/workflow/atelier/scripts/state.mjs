@@ -134,6 +134,7 @@ const KIND_BY_REASON = [
 	[/^APPROVAL_WAIT: moved\b/, "needs-decision"],
 	[/^MERGE_GATE: refuse — CI pending\b/, "waiting-ci"],
 	[/^MERGE_GATE: refuse — CI not run\b/, "blocked-env"],
+	[/^MERGE_GATE: refuse — a one-way change needs a person's approval\b/, "policy"],
 	[/^MERGE_GATE: refuse\b/, "needs-decision"],
 	[/^(?:PIPELINE: none|no pipeline run for)\b/, "needs-decision"],
 	[/^revert needs a human\b/, "needs-decision"],

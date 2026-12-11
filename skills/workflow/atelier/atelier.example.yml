@@ -39,6 +39,7 @@ stages:
     # build_review: defer      # skip the draft-stage review and let review_sources do the first one
 
   merge:
+    flags: true                # false: no feature flags; any one-way change waits for a person's approving review, and nothing mentions flags
     approval:
       wait_for: []             # check runs that approve the PR when the branch requires an approving review
       # wait_for: ["Darkplane auto-approval"]

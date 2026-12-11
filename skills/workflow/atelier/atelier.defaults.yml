@@ -31,6 +31,7 @@ stages:
     proof: auto                 # required once .agents/aw/environments.yml exists
 
   merge:
+    flags: true                # false: no feature flags; any one-way change waits for a person
     approval:
       wait_for: []              # no approval check: a required review is a person's job
       max_wait_minutes: 5       # one short wait; a hold re-checks on the next run

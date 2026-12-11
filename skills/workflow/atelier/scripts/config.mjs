@@ -8,8 +8,8 @@
 //   node config.mjs --validate [--repo-dir <path>]            CONFIG: valid|none|invalid; exit 2 when invalid
 //   node config.mjs --adapters [--repo-dir <path>]            ADAPTERS: build <a> (<src>) · verify <a> (<src>)
 //   node config.mjs --explain  [--repo-dir <path>]            also prints FROM: <key> = <value> (<file>) for every non-default key
-//   node config.mjs --setup    [--repo-dir <path>] [--preset aw|none]   write or extend .agents/aw/atelier.yml; never rewrites a key;
-//        a fresh file needs a preset: without one it prints SETUP_ASK and writes nothing. aw pins aw and aw-verify
+//   node config.mjs --setup    [--repo-dir <path>] [--preset aw|none] [--flags yes|no]   write or extend .agents/aw/atelier.yml; never rewrites a key;
+//        a fresh file needs a preset and a flags answer: without both it prints SETUP_ASK and writes nothing. aw pins aw and aw-verify
 //        (atelier.aw.example.yml); none pins no adapter, so each person's builder applies (rules/build.md § Who builds)
 //   node config.mjs --eval --at <hook> (--pr <url> | --facts-file <json>) [--gate-file <json>]
 //        prints `CHECK_RUN: <name>` per check that runs at <hook>, `HUMAN: <need> — <name>: <why>` per matching rule
@@ -147,6 +147,11 @@ export async function loadConfig(repoDir, { defaults } = {}) {
 
 export async function deploymentVerificationEnabled(repoDir) {
 	return (await loadConfig(repoDir)).config.stages.deliver.verify === true;
+}
+
+// Whether this repo ships behind feature flags (stages.merge.flags, default true). false: nothing mentions flags.
+export async function flagsEnabled(repoDir) {
+	return (await loadConfig(repoDir)).config.stages.merge.flags !== false;
 }
 
 // The merged config when the repo has an atelier.yml, else null (the caller then reads its legacy file).
@@ -484,9 +489,10 @@ function missingLeaves(detected, doc, path = "") {
 
 // { action: wrote|updated|unchanged, text, added: [lines], suggestions: [{path, value}], kept: [merge.yml keys] }. Pure: no I/O.
 export const PRESETS = { aw: { build: "aw", verify: "aw-verify" }, none: null };
-export async function planSetup({ existing = null, merge = {}, preflight = {}, preset = "none" }) {
+export async function planSetup({ existing = null, merge = {}, preflight = {}, preset = "none", flags = null }) {
 	const detected = fromLegacy(merge, preflight);
 	if (PRESETS[preset] && existing === null) detected.adapters = { ...PRESETS[preset] };
+	if (flags !== null && existing === null) detected.stages = { ...detected.stages, merge: { flags, ...detected.stages?.merge } };
 	const kept = list(merge.manual_merge_paths)?.length ? ["manual_merge_paths"] : [];
 	if (existing === null) {
 		const text = `${HEADER}${toYaml(detected)}\n`;
@@ -504,17 +510,21 @@ async function readYamlFile(path) {
 	return existsSync(path) ? ((await parseYaml(readFileSync(path, "utf8"))) ?? {}) : {};
 }
 
-async function setup(repoDir, { preset = null } = {}) {
+async function setup(repoDir, { preset = null, flags = null } = {}) {
 	const path = join(repoDir, CONFIG_FILE);
 	const fresh = !existsSync(path);
 	if (preset !== null && !(preset in PRESETS)) throw new Error(`--preset must be ${Object.keys(PRESETS).join(" or ")}, got ${preset}`);
-	if (fresh && preset === null) {
+	if (flags !== null && !["yes", "no"].includes(flags)) throw new Error(`--flags must be yes or no, got ${flags}`);
+	if (fresh && (preset === null || flags === null)) {
 		const propose = awIsInstalled() ? "aw" : "none";
-		console.log(`SETUP_ASK: preset aw|none — propose ${propose}. aw: the team builds with aw and proves with aw-verify (atelier.aw.example.yml). none: the repo pins no adapter; each person's builder applies. Re-run with --preset <answer>; nothing was written`);
+		if (preset === null) console.log(`SETUP_ASK: preset aw|none — propose ${propose}. aw: the team builds with aw and proves with aw-verify (atelier.aw.example.yml). none: the repo pins no adapter; each person's builder applies`);
+		if (flags === null) console.log("SETUP_ASK: flags yes|no — does this repo ship risky changes behind feature flags? no: atelier never mentions flags, and any one-way change (a migration, a deletion, a contract change) waits for a person's approval");
+		console.log(`SETUP_ASK: re-run with ${[preset === null && "--preset <answer>", flags === null && "--flags <answer>"].filter(Boolean).join(" ")}; nothing was written`);
 		return;
 	}
 	const plan = await planSetup({
 		preset: preset ?? "none",
+		flags: flags === null ? null : flags === "yes",
 		existing: fresh ? null : readFileSync(path, "utf8"),
 		merge: await readYamlFile(join(repoDir, ".agents", "aw", "merge.yml")),
 		preflight: await readYamlFile(join(repoDir, ".agents", "aw", "preflight.yml")),
@@ -751,7 +761,7 @@ async function selfTest() {
 			const bare = mkdtempSync(join(tmpdir(), "atelier-setup-"));
 			const log = console.log;
 			console.log = () => {};
-			try { await setup(bare, { preset: "aw" }); } finally { console.log = log; }
+			try { await setup(bare, { preset: "aw", flags: "no" }); } finally { console.log = log; }
 			const written = existsSync(join(bare, CONFIG_FILE)) ? await parseYaml(readFileSync(join(bare, CONFIG_FILE), "utf8")) : null;
 			t("setup on a repo with no .agents/aw creates the directory and writes the preset", written?.adapters?.build === "aw" && written?.adapters?.verify === "aw-verify");
 			rmSync(bare, { recursive: true, force: true });
@@ -760,6 +770,8 @@ async function selfTest() {
 		rmSync(r2, { recursive: true, force: true });
 	}
 	t("verify: aw-verify when installed, else none, a person's word per criterion", resolveAdapters(null, { verifyInstalled: true }).verify.value === "aw-verify" && resolveAdapters(null, { verifyInstalled: false }).verify.value === "none");
+	t("setup: --flags no writes stages.merge.flags false on a fresh file", (await parseYaml((await planSetup({ preset: "none", flags: false })).text)).stages.merge.flags === false);
+	t("the shipped defaults keep flags on", defaults.stages.merge.flags === true);
 	t("setup: preset none writes no adapters", !/adapters/.test((await planSetup({ preset: "none" })).text));
 	t("setup: an existing file never gets a preset written", !/adapters/.test((await planSetup({ existing: "version: 1\n", preset: "aw" })).text));
 
@@ -808,7 +820,7 @@ async function main() {
 			console.log(`ADAPTERS: build ${r.build.value} (${r.build.source}) · verify ${r.verify.value} (${r.verify.source})`);
 			return;
 		}
-		if (a.setup) return await setup(repoDir, { preset: typeof a.preset === "string" ? a.preset : null });
+		if (a.setup) return await setup(repoDir, { preset: typeof a.preset === "string" ? a.preset : null, flags: typeof a.flags === "string" ? a.flags : null });
 		if (a.rollback) {
 			const r = await resolveRollback({ repoConfig: await readRepoConfig(repoDir), slug: typeof a.repo === "string" ? a.repo : null });
 			console.log(`ROLLBACK: ${r.policy} — ${r.source}`);

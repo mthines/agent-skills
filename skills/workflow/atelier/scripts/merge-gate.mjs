@@ -39,7 +39,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { atelierConfig, deploymentVerificationEnabled, legacyMergeValue } from "./config.mjs";
+import { atelierConfig, deploymentVerificationEnabled, flagsEnabled, legacyMergeValue } from "./config.mjs";
 import { globToRegExp, isMain, makeTester, parseArgs, skillDir } from "./lib.mjs";
 import { proofCheck, verifierFor } from "./prove.mjs";
 import { repoHasCi, repoMatchesPr } from "./preflight.mjs";
@@ -772,6 +772,27 @@ function decideNonUI({ contract, hosted, opt, triggers, humanVerified }) {
 	};
 }
 
+// A repo without feature flags (stages.merge.flags: false, rules/flag-policy.md § No flags): no marker, no flag
+// contract, and no flag wording. A change a plain revert undoes merges on its own; any one-way change waits for a
+// person's approving review of this exact revision. A hosted repo that opted into deploy verification still needs
+// its before/after contract, which names no flag.
+export const NO_FLAGS_APPROVAL = "a one-way change needs a person's approval";
+export function decideWithoutFlags({ triggers, approved = false, hosted = false, contract = {}, optOut: opt = null }) {
+	if (triggers === null) return { decision: "refuse", reason: "file change types are unknown, so the gate cannot tell whether a plain revert undoes this change", how: "Run the gate with --pr, or offline with --files-json <gh pr view --json files>.", doorTier: "n/a" };
+	// The trigger texts name the flag tier ("— flag-contained, not irreversible"); a repo without flags never sees it.
+	const oneWay = (triggers ?? []).filter((_, i) => triggers.tiers[i] !== "two-way")
+		.map((x) => x.replace(/ — (?:flag-contained, not irreversible|irreversible whatever the flag says|irreversible with no declared flag)/, ""));
+	const tier = hardTier((triggers?.tiers ?? []).filter((t) => t !== "two-way"));
+	if (oneWay.length && !approved) {
+		return { decision: "refuse", reason: `${NO_FLAGS_APPROVAL}: ${oneWay.join("; ")}`, doorTier: tier,
+			how: "A repository collaborator tests this revision and submits an approving GitHub review with atelier:verified-and-approved on its own line; then run /atelier <pr> again." };
+	}
+	const passed = oneWay.length ? { decision: "pass", reason: `a person approved this one-way change: ${oneWay.join("; ")}`, doorTier: tier } : { decision: "pass", reason: "a plain revert undoes this change", doorTier: "two-way" };
+	if (!hosted) return passed;
+	const watched = decideHosted(contract, opt);
+	return watched.decision === "pass" ? { ...passed, reason: `${passed.reason}; ${watched.reason}` } : { ...watched, doorTier: passed.doorTier };
+}
+
 export function decide({ isUI, contract, hosted = false, optOut: opt = null, noFlag = null, triggers = null, policy = DEFAULT_FLAG_POLICY, humanVerified = null }) {
 	if (!isUI) return decideNonUI({ contract, hosted, opt, triggers, humanVerified });
 	if (humanVerified?.valid) return decideHumanVerified({ humanVerified, contract, hosted, triggers });
@@ -892,6 +913,7 @@ export async function gate({ files, body, surfaceJson, surfaceFile, repoDir = pr
 	const contract = await flagContract(body, repoDir);
 	const hosted = await hostedRepo(repoDir);
 	const deploymentVerification = await deploymentVerificationEnabled(repoDir);
+	const flags = await flagsEnabled(repoDir);
 	const policy = await loadFlagPolicy(repoDir);
 	// Computed for every diff, not only a user-visible one: a migration or an always-flag path is a one-way
 	// door whether or not it also touches a pixel (flagTriggers' own comment; rules/flag-policy.md § Two-way and one-way doors).
@@ -903,11 +925,13 @@ export async function gate({ files, body, surfaceJson, surfaceFile, repoDir = pr
 	// one-way-door trigger on one can also be cleared by a human's recorded approval.
 	const humanVerifiedRaw = (ui.isUI || triggers?.length) && !early ? findHumanVerified(comments) : null;
 	const riskTier = hardTier(triggers?.tiers);
-	const approvalRequired = ["one-way-outward", "one-way-irreversible"].includes(riskTier);
+	const approvalRequired = flags ? ["one-way-outward", "one-way-irreversible"].includes(riskTier) : riskTier.startsWith("one-way");
 	const approved = approvalRequired && !!head && approval?.sha === head;
 	const humanVerified = approvalRequired ? (approved ? { ...approval, valid: true } : null)
 		: riskTier === "one-way-flag-contained" ? null : humanVerifiedStatus(humanVerifiedRaw, { head, repoDir, surfaceJson, surfaceFile });
-	let d = decide({ isUI: ui.isUI, contract, hosted: hosted && deploymentVerification, optOut: optOut(body), noFlag, triggers, policy, humanVerified });
+	let d = flags
+		? decide({ isUI: ui.isUI, contract, hosted: hosted && deploymentVerification, optOut: optOut(body), noFlag, triggers, policy, humanVerified })
+		: decideWithoutFlags({ triggers, approved, hosted: hosted && deploymentVerification, contract, optOut: optOut(body) });
 	let refusedBy = d.decision === "refuse" ? "contract" : null;
 	// Explain the door decision (rules/flag-policy.md § Explain the door decision): `decide()` and every path
 	// it delegates to (decideNoFlag, decideNonUI, decideHumanVerified, decideHosted) already worked out the
@@ -917,17 +941,17 @@ export async function gate({ files, body, surfaceJson, surfaceFile, repoDir = pr
 	// backend diff with no trigger at all, a migration cleared by human-verified with an unrelated marker
 	// also present). Captured before CI, threads, or proof can overwrite `d` below — the
 	// door is a question about reversibility, not about whether CI happened to be green this time.
-	const tier = contract.has ? maxTier(d.doorTier === "n/a" ? "two-way" : d.doorTier, "one-way-flag-contained") : d.doorTier ?? "n/a";
-	const needsContainment = contract.has && !approved && ["one-way-flag-contained", "one-way-outward"].includes(tier);
+	const tier = !flags ? d.doorTier ?? "n/a" : contract.has ? maxTier(d.doorTier === "n/a" ? "two-way" : d.doorTier, "one-way-flag-contained") : d.doorTier ?? "n/a";
+	const needsContainment = flags && contract.has && !approved && ["one-way-flag-contained", "one-way-outward"].includes(tier);
 	const check = `atelier/flag-off/${contract.flag}`;
 	const containmentProven = !!ci?.head && ci.provenOff?.includes(contract.flag);
 	const merge = approved ? "human-approved"
-		: tier === "one-way-irreversible" || (tier === "one-way-outward" && !contract.has) ? "human-required"
+		: tier === "one-way-irreversible" || (tier === "one-way-outward" && !contract.has) || (!flags && tier.startsWith("one-way")) ? "human-required"
 		: needsContainment && !containmentProven ? "containment-required" : d.decision === "pass" ? "autonomous" : "blocked";
-	const canStep = deploymentVerification && tier === "one-way-flag-contained" && hosted && !contract.warning && (contract.reversibility ?? "flag") === "flag";
-	const activation = canStep ? "automatic" : tier === "one-way-outward" || contract.has ? "human" : "on-deploy";
+	const canStep = flags && deploymentVerification && tier === "one-way-flag-contained" && hosted && !contract.warning && (contract.reversibility ?? "flag") === "flag";
+	const activation = canStep ? "automatic" : flags && (tier === "one-way-outward" || contract.has) ? "human" : "on-deploy";
 	const door = { tier, merge, activation, why: d.reason };
-	if (merge === "human-required") d.how = "A repository collaborator must verify this revision and submit an approving GitHub review with atelier:verified-and-approved on its own line." + (tier === "one-way-outward" ? " Alternatively, supply a flag contract and prove the external effect is disabled at merge." : "");
+	if (merge === "human-required") d.how = "A repository collaborator must verify this revision and submit an approving GitHub review with atelier:verified-and-approved on its own line." + (flags && tier === "one-way-outward" ? " Alternatively, supply a flag contract and prove the external effect is disabled at merge." : "");
 
 	// noCiRepoKnown: repoDir is the PR's repo (the CLI checks origin under --pr). Unknown → no-CI never passes.
 	const noCi = !!ci && noCiRepoKnown && isNoCiEvidence(ci) && !repoHasCi(repoDir);
@@ -1021,7 +1045,18 @@ const NOFLAG_BODY = FLAG_BODY.replace(/"flag": \{[^}]*\}, "cohort": \{[^}]*\}, /
 
 async function selfTest() {
 	const { t, done } = makeTester("merge-gate");
-	const empty = mkdtempSync(join(tmpdir(), "atelier-gate-"));
+
+	{
+		const tw = (pairs) => Object.assign(pairs.map(([x]) => x), { tiers: pairs.map(([, t]) => t), kinds: pairs.map(() => "k") });
+		const mig = tw([["db/1.sql is an additive migration (a new table, column, or index) — flag-contained, not irreversible", "one-way-flag-contained"]]);
+		const off = decideWithoutFlags({ triggers: mig });
+		t("no flags: an additive migration waits for a person's approval, never a flag", off.decision === "refuse" && off.reason.startsWith(NO_FLAGS_APPROVAL) && !/flag/i.test(off.how) && !/flag/i.test(off.reason) && off.doorTier === "one-way-flag-contained", JSON.stringify(off));
+		t("no flags: the same migration passes once this revision is approved", decideWithoutFlags({ triggers: mig, approved: true }).decision === "pass");
+		const plain = decideWithoutFlags({ triggers: tw([]) });
+		t("no flags: a change a revert undoes passes with no marker and no flag wording", plain.decision === "pass" && plain.doorTier === "two-way" && !/flag/i.test(plain.reason));
+		t("no flags: an always_flag or new-route hit (two-way) needs nothing", decideWithoutFlags({ triggers: tw([["src/checkout/x.ts is an always-flag path", "two-way"]]) }).decision === "pass");
+		t("✗ no flags: unknown change types never pass", decideWithoutFlags({ triggers: null }).decision === "refuse");
+	}	const empty = mkdtempSync(join(tmpdir(), "atelier-gate-"));
 	// Every proof-focused test below assumes this repo has aw-verify configured (proofRequired() default),
 	// so it carries an environments.yml: aw-verify's own rule is "a missing environments.yml means the
 	// suite is not set up" (rules/config.md). The "not required" default is exercised separately, below,
