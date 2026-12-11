@@ -23,6 +23,9 @@ A **one-way door** is one of three tiers. The gate decides it from the file list
 | **irreversible** | Destructive migrations, deletion, or breaking public contracts. | A person verifies and approves this revision before Atelier can merge. |
 
 Mechanical signals only ever raise the tier; when more than one fires, the strictest wins.
+
+A flag system is optional: flags are on only when the repo sets `stages.deliver.verify: true` (then `deployment-verify` steps them).
+Without it, a two-way change ships with its no-flag marker, and a one-way change holds for the person the table names; atelier never asks a repo to add flags.
 A changed auth/billing/permissions *code path* behind a declared flag reads as flag-contained instead; a migration/data file on the same path, or any match with no declared flag, still reads as irreversible (`scripts/merge-gate.mjs`'s own comments, [`../references/design.md`](../references/design.md)).
 
 ## Containment and approval

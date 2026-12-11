@@ -6,6 +6,28 @@ tags: [atelier, verification, scope]
 
 # Verification follows the implemented change
 
+## Who verifies
+
+`adapters.verify` in `.agents/aw/atelier.yml` names the verifier; unset, it is `aw-verify` when that skill is installed, else `none`.
+`prove.mjs --check` judges every verifier, and the merge gate runs the same code, so the verifier is configuration, never a code path atelier depends on.
+
+| `adapters.verify` | Who proves a criterion | Where the proof lives |
+| --- | --- | --- |
+| `aw-verify` | `Skill("aw-verify", "run …")`, routed as below | its verify report (`verify-comment.mjs`) |
+| `command:<cmd>` | `prove.mjs --run` runs `<cmd>` once per criterion: `INTENT_AC`, `INTENT_PROOF`, `INTENT_KIND`, `INTENT_TARGET`, `INTENT_HEAD` in its environment; exit 0 pass, 1 fail, anything else the verifier failing | rows `prove.mjs` writes in the PR body's `<!-- intent-report:v1 -->` region |
+| `none` | a person, for every criterion | `prove.mjs --human` rows |
+
+A `proof: human` criterion takes only a person's word (`prove.mjs --human <AC-n> --by <who>`), whatever the verifier; run it only when the user gives that word.
+The gate refuses a row whose evidence is not the configured command's or a person's, so a hand-written row is never proof.
+
+```text
+✗ verify: command:pnpm ac → write "- AC-1 pass @<sha> — run: pnpm ac exit 0" by hand   # PROOF: incomplete
+✓ verify: command:pnpm ac → prove.mjs --run → rows written by the run → prove.mjs --check → PROOF: ok
+```
+
+## Routing aw-verify
+
+The rest of this file applies when `adapters.verify` is `aw-verify`.
 Run Atelier's `scripts/verify-env.mjs` from the PR's checkout in Build, Ready, and review mode.
 It preserves aw-verify's arguments and `VERIFY_ENV` / `VERIFY_RUN` output; aw-verify still executes the selected verification and writes the report.
 For Build, set `AW_VERIFY_ROUTER` to this script's absolute path, persist it in the brief, and restore it when resuming that brief.

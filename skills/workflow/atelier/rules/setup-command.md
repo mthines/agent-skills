@@ -31,6 +31,10 @@ The setup skills it calls ask the user questions, so it runs interactively only:
 
 1. Resolve script paths and probe GitHub as [Step 0](./step0.md) items 1–2, with `A="${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts"`.
    Then run `node "$A/config.mjs" --setup` and print its output: it writes `.agents/aw/atelier.yml` when the repo has none (carrying over `.agents/aw/merge.yml` and `preflight.yml`), or appends only the top-level blocks the file lacks; it never removes or rewrites a key, and prints a `SETUP_SUGGEST:` line instead of writing into a block the user owns.
+   On a repo with no `atelier.yml` it writes nothing and prints `SETUP_ASK: preset aw|none — propose <p>`: ask the user once, recommending the proposal.
+   `aw` pins `build: aw` and `verify: aw-verify` for the whole team (the opinionated start in `atelier.aw.example.yml`); `none` pins no adapter, so each person's builder applies ([`profiles.md`](./profiles.md)) and the verifier defaults.
+   Re-run `config.mjs --setup --preset <answer>`; under `--unattended`, use the proposal.
+   A team that proves with its own command sets `adapters.verify: command:<cmd>` itself afterwards (`atelier.session.example.yml`).
    Exit 2 → print its `CONFIG:` line under `Needs you:` and continue; never edit the file to make it pass.
    `ACCESS_PATH` is `mcp` or `none` → keep `MANUAL: github — run gh auth login for <owner/repo>; the scripts' --pr, --fetch, and --upsert modes need gh` for the end, and continue: setup itself needs no GitHub.
 2. Before: run `node "$A/preflight.mjs" --setup --json > setup-before.json`, then `node "$A/preflight.mjs" --setup`, and print its table and lines.

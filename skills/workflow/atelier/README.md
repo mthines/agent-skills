@@ -138,6 +138,18 @@ By default atelier ships a change with no person involved.
 `.agents/aw/atelier.yml` is the one place a repo says where that is not enough, and its checks and human rules only add: it never removes a built-in one (an irreversible change still needs a person's `--human-verified`, a required review still needs a reviewer). The settings moved over from `merge.yml` and `preflight.yml` (`proof`, `flag_policy`, `approval`, `autonomy`, `preflight.accept`) behave as they did there and can loosen a run.
 `/atelier setup` writes it; [`atelier.schema.json`](./atelier.schema.json) describes every key, so an editor with a YAML language server completes and checks it; `node scripts/config.mjs --explain` prints the result merged over [`atelier.defaults.yml`](./atelier.defaults.yml).
 
+### Who builds and who verifies
+
+Atelier depends on neither aw nor aw-verify: both are adapters in `atelier.yml`, and the same gates judge whatever ran.
+
+- **`adapters.build`**: `aw`, `session` (the agent running `/atelier` builds), `skill:<name>`, or `command:<cmd>`. Left unset, each person's choice from `/atelier init` applies, else aw when installed, else `session`.
+- **`adapters.verify`**: `aw-verify`, `command:<cmd>` (run once per acceptance criterion; exit 0 pass, 1 fail; atelier writes each verdict row), or `none` (a person confirms each criterion). A `proof: human` criterion always waits for a person.
+- **`loops:`** sets how many rounds each of four failures gets before the run stops for you: `verify.fail` (back to Build), `ready.ci-red`, `ready.review`, and `merge.gate` (back to Ready).
+
+On a repo with no config, `/atelier setup` asks for a preset: `aw` pins aw and aw-verify for the whole team ([`atelier.aw.example.yml`](./atelier.aw.example.yml)), `none` pins nothing so each person's builder applies.
+[`atelier.session.example.yml`](./atelier.session.example.yml) shows a team that proves with its own test command.
+`/atelier flow` draws the result as one shareable page.
+
 - **`checks:`** run a command of yours at one of six hook points: `build.after`, `ready.after-review`, `ready.after-proof`, `merge.before`, `deliver.after-pipeline`, `deliver.after-verify`. The command ends with `CHECK: pass|fail|hold|skip — <reason>`. `on_fail: report` (the default) only shows a failure, `block` stops the run there (after the merge: the revert lane), `human` waits for `/atelier <pr> --accept-skip <name>`.
 - **`human:`** rules say when a person must act before the merge, from facts a script reads (changed paths, labels, diff size, user-visible, the gate's door, flagged): `approve` waits for `/atelier <pr> --merge`, `review` for a person's approving review of the head commit, `verify` for a person's recorded `--human-verified`.
 - **`stages:`** holds the existing settings: `ready.proof`, `merge.approval`, `merge.flag_policy`, and `deliver.rollback` (default `auto`: a failed deploy is reverted through a gated revert PR).

@@ -7,7 +7,7 @@ tags: [atelier, init, onboarding, telemetry]
 # `init`
 
 Run the first-run gate before routing every invocation; run the remaining procedure for sole `init` or when the gate requests it.
-Initialize the person's access and opt-in run telemetry; leave repository configuration to [`setup`](./setup-command.md).
+Initialize the person's access, opt-in run telemetry, and personal builder; leave repository configuration to [`setup`](./setup-command.md).
 Initialization itself runs no Build, preflight, outcome sweep, state record, commit, PR, merge, or LoreKit bus write.
 
 ## Contents
@@ -15,6 +15,7 @@ Initialization itself runs no Build, preflight, outcome sweep, state record, com
 - [First-run gate](#first-run-gate).
 - [Check prerequisites](#1-check-prerequisites).
 - [Configure run telemetry](#2-configure-run-telemetry-with-consent).
+- [Choose the builder](#choose-the-builder).
 - [Verify and report](#3-verify-and-report).
 - [Remember decisions](#4-remember-decisions).
 
@@ -121,6 +122,18 @@ Keep endpoint and headers in the same configuration layer, preserve existing set
 ✗ TELEMETRY_ENV: present <path> → declare telemetry verified without an export.
 ```
 
+## Choose the builder
+
+Ask once which builder Atelier uses for this person where a repo pins none ([`profiles.md`](./profiles.md)): recommend `aw` when `node "$A/paths.mjs" --check` resolves it, else `session`, and accept any `aw`, `session`, `skill:<name>`, or `command:<cmd>`.
+Name the trade-off in one line: `aw` writes a brief and sealed checks and runs its own review; `session` builds in this conversation; a skill or command is the person's own flow.
+Skipped, unattended, or no answer → record no builder, so the default applies.
+A repo whose `.agents/aw/atelier.yml` pins `adapters.build` still builds with that; say so when the current repo pins one.
+
+```text
+✓ aw installed → "Builder: aw (recommended), session, skill:<name>, or command:<cmd>?" → user picks session → --builder session
+✗ write builder: session into .agents/aw/atelier.yml   # the repo file is the team's; the builder is personal
+```
+
 ## 3. Verify and report
 
 On explicit `init` with an endpoint selected, ask permission to send one synthetic run and one outcome marked `atelier.smoke=true` to that destination.
@@ -142,9 +155,9 @@ After the checks and telemetry question finish, record `configured` when diagnos
 Smoke refusal or failure does not erase a configured choice or require another automatic smoke prompt.
 An interrupted or unattended interaction records nothing; missing access still gets reported and checked on later runs.
 
-Run `node "$A/init.mjs" --complete --telemetry <choice>`.
-On local Claude, it writes only `v1:<choice>` to the owner-only `~/.config/atelier/init-state`, shared across checkouts on that machine, with no credentials.
-In Amp, it prints `INIT: persist-personal ATELIER_INIT_STATE=v1:<choice>` and writes no home file.
+Run `node "$A/init.mjs" --complete --telemetry <choice> [--builder <builder>]`.
+On local Claude, it writes only `v1:<choice>` to the owner-only `~/.config/atelier/init-state`, and the builder to `~/.config/atelier/profile.yml`, shared across checkouts on that machine, with no credentials.
+In Amp, it prints `INIT: persist-personal ATELIER_INIT_STATE=v1:<choice>` (and `ATELIER_BUILDER=<builder>`) and writes no home file; persist each printed setting the same way.
 Read `manage_amp` environment-variable help, ask once to remember the choice for future Amp runs, then set that non-secret value at **personal** scope, reload configuration, and confirm it with a personal-scope get.
 This managed setting covers local Amp and fresh orbs; never claim an orb-local file persists.
 A refused or failed save → report not remembered and the next action; never report completion from the script's `persist-personal` line alone.
@@ -164,6 +177,7 @@ ATELIER INIT
 - GitHub: [repo access verified | account verified, no target repo | needs: <fix>]
 - Memory: [reachable | unavailable (optional) | not connected (optional)]
 - Telemetry: [export verified (<source>); storage <verified|not checked> | configured, smoke not run | disabled by choice | declined | needs: <fix>]
+- Builder: [<builder> (personal) | default: <aw|session> | pinned by this repo: <builder>]
 - Scope: [existing source | personal executor | personal Amp settings | this worktree | unchanged]
 - Changed: [non-secret setting names and paths only, or none]
 - Remembered: [personal file | personal Amp settings | no: <why>]

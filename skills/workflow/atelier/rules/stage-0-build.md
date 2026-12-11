@@ -6,6 +6,31 @@ tags: [atelier, build, aw, companions, sentinel, early-gate]
 
 # After Build returns
 
+## Build adapters
+
+`node "$A/config.mjs" --adapters` names the builder: `adapters.build` in `.agents/aw/atelier.yml`, else the person's builder ([`profiles.md`](./profiles.md)), else `aw` when the aw skill is installed, else `session`.
+The checklist below judges the builder's hand-back, never the builder: aw's own `AW RUN COMPLETE` block, or `.agent/<branch>/handback.json` from any other builder:
+
+| Builder | Build runs | Hand-back |
+| --- | --- | --- |
+| `aw` | `Skill("aw", "<request> <build suffix>")`, as [`stages.md`](./stages.md) says | aw's block saved as `aw.txt`, passed as `--aw-file aw.txt` below |
+| `session` | this session builds the change and opens the PR, following the build suffix | `node "$A/handback.mjs" --write --adapter session --pr <url> --head <sha> --tier <tier> --evidence <kind>=<ref> … --out .agent/<branch>/handback.json` |
+| `skill:<name>` | `Skill("<name>", "<request> <build suffix>")` | as `session`, with `--adapter skill:<name>` |
+| `command:<cmd>` | the command, in the branch's worktree | as `session`, with `--adapter command:<cmd>` |
+
+`--evidence` takes one `<kind>=<ref>` per companion that ran: `review` (review-loop), `pr` (create-pr), `quality` (quality pass, Lite and Full), `proof` (the verifier, Lite and Full).
+A ref is a file path, a check name, or a link a reader can open; a kind with no real ref is left out, so the companions check holds on it.
+For any builder but `aw`, first run `node "$A/handback.mjs" --check --file .agent/<branch>/handback.json --pr <url> --head <live head>`: `HANDBACK: invalid` (another PR, or a head the builder pushed past) → write it again on the live head before anything else.
+Then pass `--handback-file .agent/<branch>/handback.json` wherever the steps below say `--aw-file aw.txt`: `--companions`, `--checkpoint --step companions`, and the Build `--record`.
+`state.mjs` refuses a hand-back from any builder other than the configured one.
+
+```text
+✗ adapters.build is aw → build in the session → handback.mjs --write --adapter session → record proceed   # refused: this repo builds with aw
+✓ adapters.build is session → build here → handback.mjs --write --adapter session --evidence review=.agent/b/findings.jsonl … → --companions --handback-file … → record proceed
+```
+
+## Checklist
+
 `aw` can run for hours in this context; do these in order before anything else, and re-read this section when unsure where the run is:
 
 Before resuming AW or requesting a Build repair, read its current `.agent/{branch}/plan.md` checkpoint using `autonomous-workflow`'s `rules/attempt-budget.md`.
@@ -90,6 +115,7 @@ node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/state.mjs" --che
    Exit 1 → route by the current JSON's `refused_by`. Read the attempt checkpoint **before either repair**. An exhausted or unknown budget is Build `hold` with AW's budget line and the request for an explicit allowance. A continuation waiver for a red suite leaves the result red and grants no additional attempts.
    - `contract`: send AW the current `MERGE_GATE:` reason and how-to lines. Have it draft the contract or marker from measured facts. UI line counts and review summaries cannot supply a gate reason.
    - `proof`: send AW the first shape problem in `proof`. AW owns repair admission and invokes `aw-verify run preview|checks <pr-url> --no-fix` for evidence. A report-only audit finding belongs to Ready's review and proven-verdict checks once Build's checks pass. Respect any user-imposed report-only restriction.
+   With a builder other than `aw`, there is no AW budget or admission: the builder repairs the contract or the intent region itself, once, then the same rerun and terminal rule apply.
    After an admitted repair, rerun `--early` for the resulting head, saving stdout to `gate.json`. A pass continues the checklist. If fixing the contract exposes a missing proof section (or vice versa), route that problem through its own repair once within the same AW budget. A repeated refusal in a previously attempted category is terminal: record Build `failed` for proof or `refuse` for contract with `--gate-file gate.json`. The recorder takes the reason from that file. Keep waived results and other findings in the hand-back.
    Exit 2 → Build `failed`, reason = its stderr.
 

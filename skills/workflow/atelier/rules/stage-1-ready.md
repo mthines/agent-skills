@@ -14,7 +14,7 @@ When `stages.ready.review_sources` is configured, after `prepare` invoke `Skill(
 With the default reviewer, after `prepare` returns, and before the [CI evidence](#ci-evidence) and the proof, run `Skill("review-loop", "<pr-url> [--cap <n>]")` at the top level of this session, never with `--force` or `--merge`.
 Cap the iteration budget to the tier Build ran (`state.mjs --build-tier`, [§ Proof](#proof) below reads the same line): `TIER: Micro` or `TIER: Lite` → `--cap 2`; `TIER: Full` or `TIER: unknown` → the default 5, unchanged. A real tiny diff converges in one or two rounds or not at all; a third through fifth round on a Micro fix is rarely new findings, it is the loop re-reading the same small diff — so a Micro/Lite PR that still has open threads after two rounds surfaces to a person two rounds sooner, instead of spending three more dispatches to reach the same hold.
 It reviews only the commits since its last review, resolves every open thread through `implement-suggestion --resolve-all`, and stops at once as `already-reviewed` when the head is unchanged and no thread is open.
-For `EXTERNAL_REVIEW: pending`, record that line verbatim as a Ready hold and resume when the reviewer posts. Otherwise read its `Stop reason:` line: `all-threads-resolved` or `already-reviewed` → continue; `ci-red` → Ready `failed`, reason `review: <the line>`, so the next Ready's `prepare` fixes CI, as on every other red-CI path; `cap-reached` or `no-progress` → Ready `hold`, reason `review: <the line>`, `Needs you: resolve the open threads on <pr-url>, then re-run /atelier <pr-url>`; `skipped (nested dispatch …)` → Ready `hold`, reason `review: <the line>`, `Needs you: run /atelier <pr-url> at the top level of a session`; anything else (`ci-error`, `reviewer-refused`, another `skipped …`) → Ready `hold`, reason `review: <the line>`, `Needs you: <the line>`.
+For `EXTERNAL_REVIEW: pending`, record that line verbatim as a Ready hold and resume when the reviewer posts. Otherwise read its `Stop reason:` line: `all-threads-resolved` or `already-reviewed` → continue; `ci-red` → Ready `failed`, reason `review: <the line>`, so the next Ready's `prepare` fixes CI, as on every other red-CI path; `cap-reached` or `no-progress` → pass `review: <the line>` to [`atelier.mjs next --failure-line`](./loops.md#ask-the-driver): a loop runs Ready again, a stop records Ready `hold` with `Needs you: resolve the open threads on <pr-url>, then /atelier <pr-url> --retry`; `skipped (nested dispatch …)` → Ready `hold`, reason `review: <the line>`, `Needs you: run /atelier <pr-url> at the top level of a session`; anything else (`ci-error`, `reviewer-refused`, another `skipped …`) → Ready `hold`, reason `review: <the line>`, `Needs you: <the line>`.
 Run it before the proof, never after: a fix it pushes after the verify report leaves the report on an older head.
 `threads.mjs` still decides `THREADS: clear` afterwards; the review adds the agent pass over the new commits, not a second thread gate.
 **Why:** atelier merges without a person reading the diff, so the last commits before the merge pass the same agent review as the first.
@@ -24,20 +24,30 @@ Run it before the proof, never after: a fix it pushes after the verify report le
 ✓ prepare → review-loop: all-threads-resolved → CI evidence → proof → merge
 ✓ prepare (Already green, nothing pushed, no thread) → review-loop: already-reviewed (no reviewer dispatched) → CI evidence
 ✗ review-loop: cap-reached → Ready proceed                               # flags remain open
-✓ review-loop: cap-reached → Ready hold "review: Stop reason: cap-reached"
+✓ review-loop: cap-reached → atelier.mjs next --failure-line "review: Stop reason: cap-reached" → loop (1/2) or hold
 ```
 
 ## Proof
 
-First, `node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/merge-gate.mjs" --pr <pr-url> --contract-only` (or read its JSON's `proof_required` from any gate run) tells you whether this repo has proof configured at all: `.agents/aw/environments.yml` exists (aw-verify is set up), or `.agents/aw/atelier.yml` sets `stages.ready.proof: always` (legacy: `.agents/aw/merge.yml` `stage_requirements.proof`).
+First, `node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/merge-gate.mjs" --pr <pr-url> --contract-only` (or read its JSON's `proof_required` from any gate run) tells you whether this repo has proof configured at all: `.agents/aw/environments.yml` exists (aw-verify is set up), `.agents/aw/atelier.yml` names a verifier other than `aw-verify` in `adapters.verify`, or it sets `stages.ready.proof: always` (legacy: `.agents/aw/merge.yml` `stage_requirements.proof`).
 **Not configured** (`proof_required: false`) → skip this whole step: run no `aw-verify`, write no criteria, and record it in the report as not run, with that reason (never as `hold` or `failed` — nothing was required that the repo never asked for). Continue straight to [CI evidence](#ci-evidence).
 **Configured** → the rest of this section applies, unconditionally, with no shortcuts: we no longer read every line of an autonomous PR; we read what it claims and the proof that the claim holds.
-So a PR merges only when its verify report lists every acceptance criterion with a final status and proof, none failed, under a `✅` or `⚠️` verdict (`aw-verify`'s `--check --proven` gate, also the merge gate's proof half; `--proven` refuses the `❌ Not verified` or `⛔ Blocked` report plain `--check` accepts as complete):
+So a PR merges only when every acceptance criterion is proven on its head, none failed, by the repo's verifier (`node "$A/config.mjs" --adapters` names it; [`verification.md` § Who verifies](./verification.md#who-verifies)).
+One check judges every verifier, and the merge gate's proof half runs the same code:
 
 ```bash
-VC="${AW_VERIFY_DIR:-$HOME/.claude/skills/aw-verify}/scripts/verify-comment.mjs"
-node "$VC" --pr <pr-url> --check --proven [--ui]   # --ui when the gate's user_visible is true; last line: report complete
+P="${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/prove.mjs"
+node "$P" --check --pr <pr-url> --head "$SHA" [--ui] [--browser]   # --ui when the gate's user_visible is true; last line: PROOF: …
 ```
+
+| Verifier | Run it, when the check is not `PROOF: ok` |
+| --- | --- |
+| `aw-verify` | size and route the run as below, then `Skill("aw-verify", "run <checks|local|preview> <pr-url>")`; it writes the verify report (`--proven` refuses its `❌ Not verified` or `⛔ Blocked`) |
+| `command:<cmd>` | `node "$P" --run --pr <pr-url> --head "$SHA" [--only <ids>]`: it runs `<cmd>` once per criterion and writes each row; `--only` takes what `intent.mjs --affected` listed after a loop |
+| `none` | nothing to run: every criterion waits for a person's word |
+
+`PROOF: human — <ids>` means a person must verify those criteria: record Ready `hold`, reason = that line, and print under `Needs you:` what each one asks, then `node "$P" --human <AC-n> --by <who> --head <sha> --pr <pr-url>` once they confirm, then `/atelier <pr-url>`.
+Run `--human` only on the user's own word in this conversation, naming them in `--by`; never for a criterion you checked yourself.
 
 **Size the proof to the tier Build actually ran**, first: `node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/state.mjs" --build-tier --body-file state.md` prints `TIER: Micro|Lite|Full|unknown` — the tier aw's own hand-back named when Build recorded `proceed` ([`rules/state.md`](./state.md)).
 `TIER: Micro` → the exit-1 run below is always `run checks <pr-url>`, never `run local` or `run preview`, whatever a repo's `verify:` path rule would otherwise route this diff to: a Micro change proves by recorded test runs, the same contract `verify-env.mjs --tier micro` already enforces when `aw` calls it during Build (aw-verify's `rules/config.md` § verify), so Ready never re-escalates a Micro PR into a local stack or a browser run it never needed.
@@ -49,23 +59,25 @@ This is proof sized to risk, not proof skipped: Micro still needs its criteria p
 ✓ TIER: Micro → run checks <pr-url>, whatever the path rule says — the criteria still get proven, by the right-sized run
 ```
 
-Then, when the tier is not Micro, compute `UI_DIFF` with the repository's surface and run Atelier's router from the PR's checkout ([verification scope](./verification.md)); Build uses the same classifier and router:
+With `aw-verify`, when the tier is not Micro, compute `UI_DIFF` with the repository's surface and run Atelier's router from the PR's checkout ([verification scope](./verification.md)); Build uses the same classifier and router:
 
 ```bash
 node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/verify-env.mjs" --base origin/<base> --ui-diff <yes|no>   # last line: VERIFY_ENV: …
 ```
 
 `VERIFY_ENV: preview …` → add `--browser` to the check: a checks-only or local report, or a preview run on an older commit, is not a browser report for this head.
-Exit 0 → Ready continues.
-Exit 1 → run the proof the rule names, then check again: `preview` (or `--browser` refused) → `Skill("aw-verify", "run preview <pr-url>")`; `local` → `run local <pr-url>`; `checks`, or `none` on a non-UI diff → `run checks <pr-url>` (recorded test runs prove each criterion; no browser); `none` on a UI diff → `run preview <pr-url>`.
+`PROOF: ok` → Ready continues.
+Otherwise → run the proof the rule names, then check again: `preview` (or `--browser` refused) → `Skill("aw-verify", "run preview <pr-url>")`; `local` → `run local <pr-url>`; `checks`, or `none` on a non-UI diff → `run checks <pr-url>` (recorded test runs prove each criterion; no browser); `none` on a UI diff → `run preview <pr-url>`.
 A stale preview session signs in through aw-verify's login hook, never by asking the user; `LOGIN: no-hook` or `LOGIN: failed` → Ready `hold`, reason `proof: sign-in — <its line>`, `Needs you:` the `!` command it prints.
-Still exit 1 → Ready `failed`, reason `proof: <first problem it printed>`.
-Never write the report or tick a criterion by hand to pass it: only `verify-comment.mjs` writes the regions, from a run.
+Still not `PROOF: ok` after one run → pass the `PROOF:` line to [`atelier.mjs next --failure-line`](./loops.md#ask-the-driver): `PROOF: fail` loops to Build, `PROOF: incomplete` stops for a decision, `PROOF: human` stops for review.
+Never write the report, a row, or a tick by hand to pass it: only `verify-comment.mjs` (aw-verify) or `prove.mjs` writes them, from a run or a person's word.
 "Ship it" never waives this step, calls it disproportionate, or lets a manual check stand in for it — see [Hard rules](../SKILL.md#hard-rules); `gh pr merge` and the merge queue are never used ahead of a passing gate, queue slot or not.
 
 ```text
 ✗ Windows-only fix, tests green, no verify report → Ready proceed → merge
-✓ verify-comment --check → "no intent region" → aw-verify run checks <pr> → report complete → Ready proceed
+✓ prove.mjs --check → PROOF: incomplete — no intent region → aw-verify run checks <pr> → PROOF: ok → Ready proceed
+✗ verify: command:pnpm ac → hand-write "- AC-2 pass @abc1234 — run: pnpm ac exit 0" → PROOF: ok   # a row no run wrote
+✓ verify: command:pnpm ac → prove.mjs --run → AC-2 fail → PROOF: fail — AC-2 failed → atelier.mjs next → loop to Build
 ✗ merge gate refuses twice (no contract, then no proof) → "ship it" covers overriding this too → gh pr merge
 ✓ merge gate refuses → run the stages its how-to names (often aw-verify) → gate passes → only then prepare --merge
 ```
@@ -75,7 +87,7 @@ Never write the report or tick a criterion by hand to pass it: only `verify-comm
 
 ## Repo checks
 
-Ready runs the repo's own checks twice ([`rules/repo-checks.md`](./repo-checks.md)): `config.mjs --run --at ready.after-review --pr <pr-url>` once the review converged and `THREADS: clear`, before the proof; and `--at ready.after-proof` once `--check --proven` printed `report complete`, before the record.
+Ready runs the repo's own checks twice ([`rules/repo-checks.md`](./repo-checks.md)): `config.mjs --run --at ready.after-review --pr <pr-url>` once the review converged and `THREADS: clear`, before the proof; and `--at ready.after-proof` once `prove.mjs --check` printed `PROOF: ok`, before the record.
 Act on each `CHECKS:` line as that file's table says: only `pass` lets Ready go on.
 
 ## CI evidence
@@ -152,7 +164,7 @@ node "$T" wait ci -- node "$W" --pr <pr-url> --head "$SHA" --max-wait <minutes> 
 | Exit | Last line | Do |
 | --- | --- | --- |
 | 0 | `CI_WAIT: green` | carry on: Ready `proceed` with `--ci-file ci.json --threads-file threads.json`, or the gate again before a merge |
-| 1 | `CI_WAIT: red` | Ready `failed`, reason = that line; `prepare` fixes it on the next Ready |
+| 1 | `CI_WAIT: red` | Ready `failed`, reason = `ci.json`'s `CI: red — …` line, passed to [`atelier.mjs next --failure-line`](./loops.md#ask-the-driver): a loop runs Ready again now, whose `prepare` fixes it; a stop ends the run |
 | 1 | `CI_WAIT: not-run` | no check started within 5 minutes: Ready `hold`, reason = its `CI not run …` text |
 | 3 | `CI_WAIT: pending` | still running after `--max-wait`: Ready `hold`, reason = that line, `Needs you: re-run /atelier <pr-url> when CI finishes` ([Wake on CI instead of polling](#wake-on-ci-instead-of-polling)) |
 | 4 | `CI_WAIT: moved` | the head changed while waiting: read it again, then re-run the stage on the new head |
