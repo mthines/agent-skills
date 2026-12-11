@@ -61,6 +61,7 @@ export const COMPANION_SKILLS = {
 	"aw-verify": ["testing", "aw-verify", "AW_VERIFY_DIR"],
 	"ui-verify": ["testing", "ui-verify", "UI_VERIFY_DIR"],
 	"deployment-verify": ["testing", "deployment-verify", "DEPLOYMENT_VERIFY_DIR"],
+	intent: ["workflow", "intent", "INTENT_DIR"],
 };
 
 // Resolves every companion in `names` (default: every key of COMPANION_SKILLS) and returns the
@@ -220,4 +221,10 @@ export function agentScript(name, file, envVar, env = process.env) {
 	const hit = candidates.find((p) => existsSync(p));
 	if (!hit) throw new Error(`cannot find ${name}/scripts/${file} (set ${envVar}, tried ${candidates.join(", ")})`);
 	return hit;
+}
+
+// What a person must do for a hold, as one typed request (rules/terminal-contract.md § Needs you); a waiting-* hold needs nobody.
+export const NEEDS_YOU_TYPES = ["decide", "approve", "fix-env", "review"];
+export function needsYou(kind) {
+	return { "needs-decision": "decide", policy: "approve", "user-requested": "approve", "needs-review": "review", "blocked-env": "fix-env" }[kind] ?? null;
 }

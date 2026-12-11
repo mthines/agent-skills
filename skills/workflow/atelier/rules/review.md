@@ -1,26 +1,30 @@
 ---
 title: Review — review and verify a PR, never merge it
 impact: HIGH
-tags: [atelier, review, read-only, aw-verify, pr-reviewer]
+tags: [atelier, review, read-only, pr-reviewer]
 ---
 
 # Review
 
-`/atelier review <pr-url|#n>` reviews and verifies a PR and never merges it.
-It is for a PR someone else opened, so it changes nothing the author owns: no `gh pr ready`, no `git push`, no `gh pr merge`, no PR-body edit, no `prepare`, no `review-loop` (its `implement-suggestion` pushes commits), and no state comment (a stage record needs a card per outcome, and this run has no stages).
-**Why:** Ready `proceed` needs green CI and clear threads, and a review that finds something leaves threads open, so review cannot be a variant of Ready.
+Load this file for `/atelier review <pr-url|#n>`: it reviews and verifies a PR someone else opened, and never merges it.
+It changes nothing the author owns: no `gh pr ready`, `git push`, `gh pr merge`, PR-body edit, `prepare`, `review-loop`, or state comment.
+**Why:** a review that finds something leaves threads open, and Ready `proceed` needs them clear, so review is not a variant of Ready.
 Run Step 0 items 1–2 (paths, GitHub), preflight, and LoreKit; skip the ticket decision, the author guard, and the stage machine.
 
-1. **Criteria.** `Skill("aw-verify", "intent <pr-url>")`, and keep its `INTENT:` line.
-   On someone else's PR aw-verify normally asks once before it posts; this invocation is that yes.
-   `INTENT: diff only` → the rows it publishes carry the note `derived from the diff — author please confirm`, and the run continues, since the author confirms, not you.
-2. **Contract.** `node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/merge-gate.mjs" --pr <pr-url> --contract-only` (read-only).
-   Exit 1 → keep its `MERGE_GATE:` line for the `Contract:` line and `Needs you:` below; exit 2 → `Contract: unknown — <stderr>`.
-   It edits nothing: the author adds the contract.
-3. **Review.** One `pr-reviewer` dispatch, `Task(subagent_type="pr-reviewer", prompt="<pr-url>")`, what `/pr-review` does, with no other flag.
-   It takes no caller context beyond `--context <ctx.json>`, so it does not see the criteria; aw-verify's `spec-drift` and `criterion-quality` findings (step 4) cover the diff against them.
-4. **Proof.** Compute `UI_DIFF` with the repository's surface using the same classifier as Build ([verification scope](./verification.md)), then `node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/verify-env.mjs" --base origin/<base> --ui-diff <yes|no>` picks the environment, then `Skill("aw-verify", "run <env> <pr-url> --no-fix")`.
-   On someone else's PR aw-verify already reports only, and sends its blocking findings to review threads.
+1. **Criteria.** Read `node "${INTENT_DIR:-$HOME/.claude/skills/intent}/scripts/intent.mjs" --check --pr <pr-url>` and keep its `INTENT:` line.
+   When the configured verifier drafts criteria in review mode ([verification.md](./verification.md#routing-by-environment)), let it; otherwise `INTENT: invalid` → `Criteria: none`, and the author publishes them.
+2. **Contract.** `node "$A/atelier.mjs" gate --pr <pr-url> --contract-only` (read-only).
+   Exit 1 → keep its `MERGE_GATE:` line for `Contract:` and `Needs you:`; exit 2 → `Contract: unknown — <stderr>`.
+3. **Review.** One dispatch, `Task(subagent_type="pr-reviewer", prompt="<pr-url>")`, with no other flag.
+4. **Proof.** Run the configured verifier per [`verification.md`](./verification.md#prove), report-only.
+   A verifier that routes by environment routes from the PR's checkout with:
+
+   ```bash
+   node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/verify-env.mjs" --base origin/<base> --ui-diff <yes|no>   # last line: VERIFY_ENV: …
+   ```
+
+   A verifier that writes rows into the PR body (`command:<cmd>`) runs on a copy instead: `gh pr view <pr-url> --json body -q .body > body.md`, then `prove --run --body-file body.md --head <sha>` and `prove --check --body-file body.md --head <sha>`.
+   Never run `prove --human` here.
 5. **Stop.** Print this block, never the `ATELIER RUN` one:
 
 ```text
@@ -28,13 +32,13 @@ ATELIER REVIEW
 - PR: [URL]
 - Criteria: [<n> — INTENT source; each AC-n with its status]
 - Review: [verdict — <n> findings; link to the pr-reviewer comment]
-- Proof: [verified | not verified | blocked — link to the verify report]
+- Proof: [<PROOF: line> — link to the report, or "not required"]
 - Contract: [present | missing: <MERGE_GATE line> | not required | unknown: <why>]
 - Needs you: [what the author does next, or "nothing"]
 ```
 
 ```text
-✗ /atelier review <pr> → prepare → implement-suggestion --resolve-all           # pushes fixes to a branch you do not own
-✓ /atelier review <pr> → intent → pr-reviewer → aw-verify run --no-fix → stop
-✗ /atelier review <pr> → verdict approve → gh pr merge                          # review never merges
+✗ /atelier review <pr> → prepare → implement-suggestion --resolve-all      # pushes to a branch you do not own
+✗ /atelier review <pr> → prove --run --pr <pr>                              # edits the author's PR body
+✓ /atelier review <pr> → intent → contract → pr-reviewer → proof, report-only → stop
 ```

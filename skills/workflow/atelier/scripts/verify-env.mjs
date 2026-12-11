@@ -77,7 +77,7 @@ async function selfTest() {
 		// Execute the router flag shapes published by Build, Ready, and review.
 		const callers = [
 			["Build", "../../autonomous-workflow/aw/rules/full-tier.md"],
-			["Ready", "../rules/stage-1-ready.md"],
+			["Ready", "../rules/ready.md"],
 			["review", "../rules/review.md"],
 		];
 		const classifier = join(skillDir("ui-verify", "testing", "UI_VERIFY_DIR"), "scripts/is-ui-diff.mjs");

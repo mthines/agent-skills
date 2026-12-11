@@ -24,7 +24,7 @@ import { pathToFileURL } from "node:url";
 import { isMain, makeTester, parseArgs, skillDir } from "./lib.mjs";
 
 // Short on purpose (SKILL.md § --max-wait): this is a quick settle-check for CI that is about to finish, not a
-// substitute for a subscription. A wait past this budget is cheaper ended than polled — rules/stage-1-ready.md
+// substitute for a subscription. A wait past this budget is cheaper ended than polled — rules/ready.md
 // § Waiting for CI has the caller create a CI subscription for this exact head and hold, instead of looping here
 // for the 30 minutes earlier versions defaulted to (an orb stayed up, polling every 30s, for CI that was really
 // just queued behind other jobs).

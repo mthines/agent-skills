@@ -1354,7 +1354,7 @@ const renderReport = (payload) => {
     atelierSkill.length < MAX_ATELIER_SKILL, `${atelierSkill.length} chars`);
 }
 
-// ── G136: stage-0-build.md's step 1 (Hand-back) must post the sticky comment placeholder (`state.mjs --init`)
+// ── G136: build.md's step 1 (Hand-back) must post the sticky comment placeholder (`state.mjs --init`)
 // before step 2 (Companions) ever runs — otherwise a fresh Build's PR sits through the whole after-Build
 // checklist with no atelier comment at all, the comment going up for the first time only at step 5's
 // `--record`. A real run found this exact gap: `--init` existed and was documented in state.mjs's own
@@ -1363,9 +1363,9 @@ const renderReport = (payload) => {
 // than matching the word "--init" in prose: a reworded step that still calls init passes, and a step
 // whose code block silently drops the call (or calls it after Companions) fails. ──
 {
-  const buildMd = read("skills/workflow/atelier/rules/stage-0-build.md");
+  const buildMd = read("skills/workflow/atelier/rules/build.md");
   const step1Match = buildMd.match(/\n1\. \*\*Hand-back\.\*\*([\s\S]*?)\n2\. \*\*Companions\.\*\*/);
-  s.check("G136 stage-0-build.md's numbered step 1 (Hand-back) is found, directly followed by step 2 (Companions)", !!step1Match);
+  s.check("G136 build.md's numbered step 1 (Hand-back) is found, directly followed by step 2 (Companions)", !!step1Match);
   if (step1Match) {
     const block = [...step1Match[1].matchAll(/```bash\n([\s\S]*?)```/g)].map((m) => m[1]).join("\n");
     s.check("G136 step 1 carries a fenced bash block (a runnable step, not only prose)", block.trim().length > 0);
@@ -1380,6 +1380,13 @@ const renderReport = (payload) => {
           "import { appendFileSync } from 'node:fs';",
           `appendFileSync(${JSON.stringify(log)}, process.argv.slice(2).join(' ') + '\\n');`,
           "if (process.argv.includes('--init')) process.stdout.write('<!-- atelier:v1 --> stub placeholder\\n');",
+        ].join("\n"), "utf8");
+        // The block may call it through the entry point (`atelier.mjs state …`); only that command reaches the stub.
+        writeFileSync(join(dir, "atelier.mjs"), [
+          "#!/usr/bin/env node",
+          "import { spawnSync } from 'node:child_process';",
+          "if (process.argv[2] !== 'state') process.exit(2);",
+          `process.exit(spawnSync(process.execPath, [${JSON.stringify(join(dir, "state.mjs"))}, ...process.argv.slice(3)], { stdio: 'inherit' }).status);`,
         ].join("\n"), "utf8");
         const script = block.replaceAll("<pr-url>", "https://github.com/acme/widgets/pull/41").replaceAll("${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts", dir);
         const r = execSync(script, { shell: "/bin/bash", cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });

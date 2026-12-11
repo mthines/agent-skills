@@ -34,7 +34,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { observe } from "./friction.mjs";
-import { agentScript, isMain, makeTester, parseArgs } from "./lib.mjs";
+import { agentScript, isMain, makeTester, needsYou as needsYouOf, parseArgs } from "./lib.mjs";
 
 // The repo-local `.agents/aw/.env` layer is pr-reviewer's `export-env.mjs`, loaded once by path (never copied). An
 // ATELIER_EXPORT_ENV_MJS naming a missing file, or a checkout without the module, leaves the settings to process env alone.
@@ -64,6 +64,7 @@ export const STATE_GAUGE = "atelier.run.state";
 export const RUN_COUNTER = "atelier.runs";
 export const MERGED_COUNTER = "atelier.prs.merged";
 export const OUTCOME_COUNTER = "atelier.outcomes";
+export const LOOP_COUNTER = "atelier.loops";
 const RUN_ENDING = new Set(["refuse", "hold", "failed", "ask"]);
 const NEXT_STAGE = { build: "ready", ready: "merge" };
 const COUNTER_STEP_NS = 30n * 1_000_000_000n;
@@ -268,7 +269,7 @@ export function reasonBucket(reason) {
 	if (/^accepted skip/i.test(r)) return "accepted_skip";
 	if (/^skipped:/i.test(r)) return "companions_skipped";
 	if (/MERGE_GATE/.test(r)) return /no proof the criteria hold/.test(r) ? "gate_proof" : /contract|flag|deployment-verify/i.test(r) ? "gate_contract" : "gate_ci";
-	// Ready's own "proof: <first problem>" (rules/stage-1-ready.md § Proof): an entirely missing intent region or
+	// Ready's own "proof: <first problem>" (rules/ready.md § Proof): an entirely missing intent region or
 	// report stays proof_missing — nothing ran yet; every other problem (open or failed criteria, a bad
 	// verdict, a stale screenshot, a missing spec block) means a report exists but is not yet complete.
 	// Covers both producers of this text: verify-comment.mjs's PR-comment mode ("no intent region"/"no
@@ -281,7 +282,7 @@ export function reasonBucket(reason) {
 	// file or area to a human, not an ordinary unapproved review.
 	if (/(?:automerge|auto-merge|auto-approval|darkplane|merge-gate bot)[^.]*\bneutral\b|\bneutral\b[^.]*(?:automerge|auto-merge|auto-approval|darkplane|merge-gate bot)/i.test(r)) return "automerge_neutral";
 	if (/protected path/i.test(r) && /automerge|auto-merge|auto-approval|darkplane|merge-gate bot/i.test(r)) return "automerge_protected";
-	// A person explicitly asked atelier to hold a PR whose gate already passed (rules/stage-2-merge.md), never a
+	// A person explicitly asked atelier to hold a PR whose gate already passed (rules/merge.md), never a
 	// mechanical block: "withheld"/"standing instruction" is the tell, read before `approval_wait` below so
 	// a passing-gate hold is not read as a pending review.
 	if (/withheld|standing instruction|asked (?:not )?to (?:hold|merge)|holding for (?:a )?human/i.test(r)) return "human_hold";
@@ -327,7 +328,7 @@ export function buildRun(records, now = nowNs()) {
 	if (!runRec) return null;
 	const run = {
 		runId: String(runRec.r.run_id), facts: { ...(runRec.r.facts || {}) }, startNs: runRec.ns, endNs: now,
-		stages: [], waits: [], attrs: {}, memory: {}, decisions: [], finish: null,
+		stages: [], waits: [], loops: [], attrs: {}, memory: {}, decisions: [], finish: null,
 	};
 	let open = null;
 	let boundary = runRec.ns;
@@ -365,6 +366,8 @@ export function buildRun(records, now = nowNs()) {
 			for (const [k, v] of Object.entries(r.memory || {})) {
 				run.memory[k] = typeof v === "number" ? (run.memory[k] ?? 0) + v : v;
 			}
+		} else if (r.t === "loop") {
+			run.loops.push({ edge: r.edge, to: r.to, iteration: r.iteration, max: r.max, result: r.result, stop: r.stop || null, fingerprint: r.fingerprint || null, ns, stage: open?.name ?? null });
 		} else if (r.t === "wait") {
 			if (r.phase === "start") run.waits.push({ kind: r.kind, startNs: ns, endNs: null, attrs: {}, stage: open?.name ?? null });
 			else {
@@ -405,6 +408,8 @@ export function buildRun(records, now = nowNs()) {
 	const waitS = run.waits.reduce((a, w) => a + Number(w.endNs - w.startNs) / 1e9, 0);
 	run.totalS = total;
 	run.waitS = Math.min(waitS, total);
+	run.loopEnd = run.loops.findLast((l) => l.result === "stop")?.stop ?? null;
+	run.needsYou = run.loopEnd ? "decide" : (run.holdKind ? needsYouOf(run.holdKind) : (run.outcome === "awaiting_go" ? "approve" : null));
 	// A run that decided nothing and was active for seconds is a double invocation or a dropped start, not lost work.
 	run.duplicate = run.outcome === "abandoned" && run.decisions.length === 0 && run.totalS - run.waitS <= DUPLICATE_MAX_ACTIVE_S;
 	return run;
@@ -613,6 +618,9 @@ export function toExporter(run, env, otlp) {
 			"atelier.run.wait_s": Math.round(run.waitS),
 			"atelier.run.active_s": Math.round(run.totalS - run.waitS),
 			"atelier.run.decisions": run.decisions.length,
+			"atelier.run.loops": run.loops.length || null,
+			"atelier.run.loop_end": run.loopEnd,
+			"atelier.run.needs_you": run.needsYou,
 			...prefixed(run.attrs),
 			...prefixed(Object.fromEntries(Object.entries(run.memory).map(([k, v]) => [`memory.${k}`, v]))),
 			"atelier.memory.decision_events": run.memory.lorekit === "ok" ? run.decisions.filter((d) => d.decision !== "skipped").length : null,
@@ -653,6 +661,17 @@ export function toExporter(run, env, otlp) {
 			});
 		});
 	});
+	// A loop is an instant: the decision atelier.mjs next took, a child of the stage that failed.
+	run.loops.forEach((l, k) => {
+		const i = run.stages.findIndex((s) => l.ns >= s.startNs && l.ns <= s.endNs);
+		const parent = i >= 0 ? spanId(run.runId, `stage:${i}:${run.stages[i].name}`) : rootId;
+		ex.spans.push({
+			traceId, spanId: spanId(run.runId, `loop:${k}:${l.edge}`), parentSpanId: parent, name: `atelier.loop ${l.edge}`, kind: 1,
+			startTimeUnixNano: String(l.ns), endTimeUnixNano: String(l.ns + 1_000_000n),
+			attributes: otlp.attrs({ ...id, "atelier.loop.edge": l.edge, "atelier.loop.to": l.to, "atelier.loop.iteration": l.iteration, "atelier.loop.max": l.max, "atelier.loop.result": l.result, "atelier.loop.stop": l.stop, "atelier.loop.fingerprint": l.fingerprint }),
+			status: { code: 0 },
+		});
+	});
 	for (const w of run.waits) ex.histogram("atelier.wait.duration", Number(w.endNs - w.startNs) / 1e9, { "atelier.wait.kind": w.kind, ...smoke }, "s");
 	if (typeof run.attrs["resume.idle_s"] === "number") ex.histogram("atelier.wait.duration", run.attrs["resume.idle_s"], { "atelier.wait.kind": "human", ...smoke }, "s");
 	if (run.finish) addStateGauge(ex, run, run.endNs);
@@ -660,6 +679,11 @@ export function toExporter(run, env, otlp) {
 	ex.cumulativeSum(RUN_COUNTER, {
 		unit: "{run}", startNs: run.startNs,
 		points: counterPoints(run.startNs, run.endNs, outcomes.map((o) => ({ "atelier.run.outcome": o, ...runLabels })), (l) => (l["atelier.run.outcome"] === run.outcome ? 1 : 0)),
+	});
+	const loopSets = [...new Set(run.loops.map((l) => `${l.edge}|${l.result}|${l.stop ?? ""}`))].map((k) => { const [edge, result, stop] = k.split("|"); return { "atelier.loop.edge": edge, "atelier.loop.result": result, ...(stop ? { "atelier.loop.stop": stop } : {}), ...smoke }; });
+	if (loopSets.length) ex.cumulativeSum(LOOP_COUNTER, {
+		unit: "{loop}", startNs: run.startNs,
+		points: counterPoints(run.startNs, run.endNs, loopSets, (lab) => run.loops.filter((l) => l.edge === lab["atelier.loop.edge"] && l.result === lab["atelier.loop.result"] && (l.stop ?? undefined) === lab["atelier.loop.stop"]).length),
 	});
 	ex.cumulativeSum(MERGED_COUNTER, {
 		unit: "{pr}", startNs: run.startNs,
@@ -678,6 +702,8 @@ export function summarize(run) {
 			name: s.name, duration_s: r1(Number(s.endNs - s.startNs) / 1e9), ...(s.decision ? { decision: s.decision, reason_bucket: reasonBucket(s.reason), ...(s.holdKind ? { hold_kind: s.holdKind } : {}) } : {}),
 		})),
 		waits: run.waits.map((w) => ({ kind: w.kind, duration_s: r1(Number(w.endNs - w.startNs) / 1e9) })),
+		...(run.loops.length ? { loops: run.loops.map((l) => ({ edge: l.edge, iteration: l.iteration, max: l.max, result: l.result, ...(l.stop ? { stop: l.stop } : {}) })) } : {}),
+		...(run.needsYou ? { needs_you: run.needsYou } : {}),
 		memory: run.memory,
 	};
 }
@@ -850,6 +876,17 @@ export const markNext = guarded(async ({ stage, state, pr = null, author = null,
 	if (author) appendRecord(dir, { t: "facts", facts: { author } });
 	appendRecord(dir, { t: "attr", target: "run", attrs });
 	if (stage && stage !== "stop" && STAGES.includes(stage)) appendRecord(dir, { t: "stage", name: stage });
+	await emitState(dir);
+	return dir;
+});
+
+/** atelier.mjs next: the adapters the run resolved, and, on a failure line, the loop decision. */
+export const markLoop = guarded(async ({ adapters = {}, loop = null, runDir } = {}) => {
+	const dir = activeRunDir({ runDir });
+	if (!dir) return null;
+	const attrs = { "adapter.build": adapters.build ?? null, "adapter.verify": adapters.verify ?? null };
+	appendRecord(dir, { t: "attr", target: "run", attrs: Object.fromEntries(Object.entries(attrs).filter(([, v]) => v !== null)) });
+	if (loop?.edge) appendRecord(dir, { t: "loop", edge: loop.edge, to: loop.to, iteration: loop.iteration, max: loop.max, result: loop.go ? "loop" : "stop", stop: loop.stop ?? null, fingerprint: loop.fingerprint ?? null });
 	await emitState(dir);
 	return dir;
 });
@@ -1314,6 +1351,41 @@ async function selfTest() {
 			&& hasAuthor(authoredMetrics.find((m) => m.name === STATE_GAUGE).gauge.dataPoints[0].attributes));
 		t("root carries memory: lorekit, lessons used, expected decision events", get(root, "atelier.memory.lorekit") === "ok" && get(root, "atelier.memory.lessons_used") === 2 && get(root, "atelier.memory.decision_events") === 2);
 		t("a hold is not an error", root.status.code === 0 && spans.every((s) => s.status.code === 0));
+		{
+			const looped = buildRun([
+				rec({ t: "run", run_id: "r-loop", facts: { repo: "acme/web" } }, 0),
+				rec({ t: "attr", target: "run", attrs: { "adapter.build": "session", "adapter.verify": "aw-verify" } }, 1),
+				rec({ t: "stage", name: "build" }, 1),
+				rec({ t: "decision", stage: "build", decision: "proceed", reason: "", sha: "abc1234", pr }, 100),
+				rec({ t: "loop", edge: "ready.ci-red", to: "ready", iteration: 1, max: 3, result: "loop", stop: null, fingerprint: "f1" }, 200),
+				rec({ t: "loop", edge: "ready.ci-red", to: "ready", iteration: 1, max: 3, result: "stop", stop: "no-progress", fingerprint: "f1" }, 300),
+				rec({ t: "decision", stage: "ready", decision: "hold", kind: "needs-decision", reason: "loop ready.ci-red stopped: no progress", sha: "def5678", pr }, 301),
+				rec({ t: "finish" }, 301),
+			]);
+			const lx = toExporter(looped, env, otlp);
+			const ls = lx.tracePayload().resourceSpans[0].scopeSpans[0].spans;
+			const lroot = ls.find((x) => x.name === "atelier.run");
+			const ready = ls.find((x) => x.name === "atelier.stage ready");
+			const loopSpans = ls.filter((x) => x.name === "atelier.loop ready.ci-red");
+			t("each loop decision is a span under the stage that failed", loopSpans.length === 2 && loopSpans.every((x) => x.parentSpanId === ready.spanId), ls.map((x) => x.name).join());
+			t("a loop span carries edge, iteration, max, result, and the stop reason", get(loopSpans[1], "atelier.loop.result") === "stop" && get(loopSpans[1], "atelier.loop.stop") === "no-progress" && get(loopSpans[0], "atelier.loop.max") === 3 && get(loopSpans[0], "atelier.loop.fingerprint") === "f1");
+			t("root names the adapters, the loop end, and what the person must do", get(lroot, "atelier.adapter.build") === "session"
+				&& get(lroot, "atelier.run.loops") === 2 && get(lroot, "atelier.run.loop_end") === "no-progress" && get(lroot, "atelier.run.needs_you") === "decide");
+			const lm = lx.metricPayload().resourceMetrics[0].scopeMetrics[0].metrics;
+			const final = (name, pick) => lm.find((m) => m.name === name)?.sum.dataPoints.filter(pick).map((p) => Number(p.asInt ?? p.asDouble)).at(-1);
+			const has = (p, k, v) => p.attributes.some((x) => x.key === k && x.value.stringValue === v);
+			t("the loop counter counts each edge's loops and stops apart", final(LOOP_COUNTER, (p) => has(p, "atelier.loop.result", "loop")) === 1 && final(LOOP_COUNTER, (p) => has(p, "atelier.loop.stop", "no-progress")) === 1);
+			const clean = buildRun([
+				rec({ t: "run", run_id: "r-clean", facts: { repo: "acme/web" } }, 0),
+				rec({ t: "stage", name: "build" }, 1),
+				rec({ t: "decision", stage: "build", decision: "proceed", reason: "", sha: "abc1234", pr }, 100),
+				rec({ t: "decision", stage: "ready", decision: "proceed", reason: "", sha: "abc1234", pr }, 200),
+				rec({ t: "decision", stage: "merge", decision: "proceed", reason: "merged abc1234", sha: "abc1234", pr }, 300),
+				rec({ t: "finish" }, 300),
+			]);
+			const cm = toExporter(clean, env, otlp).metricPayload().resourceMetrics[0].scopeMetrics[0].metrics;
+			t("a merged run with no loop has no loop counter and asks nobody", !cm.some((m) => m.name === LOOP_COUNTER) && clean.needsYou === null);
+		}
 		const names = spans.map((s) => s.name);
 		t("the tree: four stage spans and one wait span under ready", names.join() === "atelier.run,atelier.stage preflight,atelier.stage build,atelier.stage companions,atelier.stage ready,atelier.wait ci", names.join());
 		const ready = spans.find((s) => s.name === "atelier.stage ready");

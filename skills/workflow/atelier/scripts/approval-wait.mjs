@@ -45,7 +45,7 @@ import { globToRegExp, isMain, makeTester, parseArgs, skillDir } from "./lib.mjs
 
 // Short on purpose (SKILL.md § --max-wait, same reasoning as ci-wait.mjs): a repo that wants a longer wait sets
 // its own `approval.max_wait_minutes` in merge.yml; absent that, this is a quick settle-check, and
-// rules/stage-2-merge.md § Waiting for approval holds and ends the turn past it rather than polling on.
+// rules/merge.md § Waiting for approval holds and ends the turn past it rather than polling on.
 export const DEFAULT_MAX_WAIT_MINUTES = 5;
 export const DEFAULT_INTERVAL_SECONDS = 30;
 // A named check registers a little after the last required check passes; one that is absent after this is manual.

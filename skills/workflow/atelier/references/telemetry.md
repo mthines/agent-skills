@@ -5,11 +5,34 @@ tags: [atelier, telemetry, rationale]
 
 # Atelier telemetry
 
-The rule is [`../rules/telemetry.md`](../rules/telemetry.md); this file holds only the reasons.
+The rule is [`../rules/telemetry.md`](../rules/telemetry.md); the schema and queries are in [`telemetry-queries.md`](./telemetry-queries.md); this file holds only the reasons.
+
+## Contents
+
+- [Why a ledger written by the scripts](#why-a-ledger-written-by-the-scripts)
+- [Why the ledger lives in the git common dir](#why-the-ledger-lives-in-the-git-common-dir)
+- [Why a new trace per invocation, and `abandoned`](#why-a-new-trace-per-invocation-and-abandoned)
+- [Why abandoned runs carry a last event, and why duplicates leave the merge rate](#why-abandoned-runs-carry-a-last-event-and-why-duplicates-leave-the-merge-rate)
+- [Why not `invoke_agent`, and why its own scope](#why-not-invokeagent-and-why-its-own-scope)
+- [Why the author rides on the counters and the gauge, not only the trace](#why-the-author-rides-on-the-counters-and-the-gauge-not-only-the-trace)
+- [Why the merge commit's author is the fallback, not a second attribute](#why-the-merge-commits-author-is-the-fallback-not-a-second-attribute)
+- [Why the counters look like pr-reviewer's](#why-the-counters-look-like-pr-reviewers)
+- [Why outcomes are transitions](#why-outcomes-are-transitions)
+- [Why `atelier.work.ref` and the ticket](#why-atelierworkref-and-the-ticket)
+- [Why smoke runs are marked by the environment and the remote](#why-smoke-runs-are-marked-by-the-environment-and-the-remote)
+- [Why a state gauge, with the transition time as its value](#why-a-state-gauge-with-the-transition-time-as-its-value)
+- [Why the rollout is its own gauge](#why-the-rollout-is-its-own-gauge)
+- [Why stage percentiles use atelier's histogram](#why-stage-percentiles-use-ateliers-histogram)
+- [Why one exporter](#why-one-exporter)
+- [Why a repo-local `.agents/aw/.env`](#why-a-repo-local-agentsawenv)
+- [Why the PR_REVIEWER export settings are reused](#why-the-prreviewer-export-settings-are-reused)
+- [Why memory is reported, not observed](#why-memory-is-reported-not-observed)
+- [Why the onboarding demo is a GIF but CI diffs a transcript](#why-the-onboarding-demo-is-a-gif-but-ci-diffs-a-transcript)
+- [Declined](#declined)
 
 ## Why a ledger written by the scripts
 
-A run is a dozen short commands with hours of `aw`, CI, and human time between them, so no process lives long enough to hold a span open.
+A run is a dozen short commands with hours of builder, CI, and human time between them, so no process lives long enough to hold a span open.
 Each command appends one record, and the record that ends the run builds and exports the trace, the same design pr-reviewer's `review-telemetry.mjs` uses.
 The boundaries ride on commands atelier already runs (`preflight.mjs`, `state.mjs`, `merge-gate.mjs`, `outcomes.mjs`), because a marker the agent had to remember gets dropped on the long runs that matter most, and a marker issued on its own costs a model turn.
 Waits are the one exception: only the agent knows a command waits, so `wait` wraps the command it would run anyway and keeps its exit code.
@@ -27,8 +50,8 @@ A session that ends without a run-ending record leaves its run open; the next `p
 
 ## Why abandoned runs carry a last event, and why duplicates leave the merge rate
 
-Every abandoned run used to read `a later run began`, bucketed `other`, so the dashboard showed abandonment as its largest outcome without saying why.
-Half of those runs were active 20 s or less and recorded no decision: a second `/atelier` typed while the first was starting, or a session closed at once.
+An abandoned run without a cause leaves the dashboard's largest outcome unexplained.
+Many abandoned runs are active 20 s or less and record no decision: a second `/atelier` typed while the first was starting, or a session closed at once.
 Counting them as runs halved the merge rate for work that never began, so they are marked `duplicate` and dropped from the denominator, while a long abandoned run stays in it as real lost work.
 `abandon.last_event` names the checklist step a long one died in, which is the next fix to make, and `abandon.same_work` separates a resume from a run given up for other work.
 The line is one constant, `DUPLICATE_MAX_ACTIVE_S` in `telemetry.mjs`, and a run with any decision is never a duplicate, whatever its length.
@@ -41,7 +64,7 @@ Atelier always runs inside a harness session the Dash0 agent plugin already reco
 ## Why the author rides on the counters and the gauge, not only the trace
 
 A dashboard that breaks merged PRs and runs down by author needs the attribute on the metrics, not only on the span nobody aggregates by: a trace is read one run at a time, a metric is summed across all of them.
-A login is bounded by the repo's contributors, a handful to a few hundred, unlike the free-text reason, PR URL, or run id the counters already keep off (`rules/telemetry.md` says why): it never grows a series per run, so it is as safe a label as the repo name already on the state gauge.
+A login is bounded by the repo's contributors, a handful to a few hundred, unlike the free-text reason, PR URL, or run id the counters already keep off ([Why the counters look like pr-reviewer's](#why-the-counters-look-like-pr-reviewers)): it never grows a series per run, so it is as safe a label as the repo name already on the state gauge.
 `state.mjs` resolves it once a PR is named, the same place `atelier.pr.url` already comes from, so no new command or model turn is spent on it.
 
 ## Why the merge commit's author is the fallback, not a second attribute
@@ -69,14 +92,14 @@ Preflight is the first command of every run and already knows the request, the b
 
 A PR URL names its repo, so a `--record` that names a PR from a directory with no `origin` is a real run, not a scratch one.
 The trace a test exports is indistinguishable from a real one, so the test says so with `ATELIER_SMOKE`; a repo without `origin` cannot hold a PR atelier could merge, so its runs are scratch runs.
-A repo with a remote is never guessed to be a test: the runs that once looked like tests came from a real session in another repo.
+A repo with a remote is never guessed to be a test: a run that looks like a test can be a real session in another repo.
 
 ## Why a state gauge, with the transition time as its value
 
 A trace exports once, when the run ends, and a span cannot be revised after export, so a PR sitting in `build` or `ready` is invisible to a trace-only dashboard.
 `atelier.run.state` is a gauge exported at every boundary the hooks already record: its value is the transition's epoch seconds, so `topk by (atelier_run_id) (1, …)` keeps each run's newest state and a run's earlier states fall away.
 A run that has ended counts as ended on the board, `held` included: a resume is a new run, and treating a hold as live would list the PR twice once it resumed.
-Arithmetic on the value (`time() - …`) collapsed every series to one number in Dash0, so the board shows state and stage per run and leaves ages to the metric explorer.
+Arithmetic on the value (`time() - …`) collapses every series to one number in Dash0, so the board shows state and stage per run and leaves ages to the metric explorer.
 A run whose session died without a record that ends it stays on the board until the 3-day window closes, which is the signal that it stalled.
 
 ## Why the rollout is its own gauge
@@ -88,7 +111,7 @@ A hold belongs to the rollout, not the run: the rollout is still live and resume
 
 ## Why stage percentiles use atelier's histogram
 
-Panels over Dash0's derived `dash0.spans.duration`, grouped by `atelier_stage_name`, returned no value for real atelier stage spans; `atelier.stage.duration` is emitted by atelier itself with both `atelier.stage.name` and `atelier.smoke`, so its labels do not depend on how a backend derives span metrics.
+Panels over Dash0's derived `dash0.spans.duration`, grouped by `atelier_stage_name`, return no value for real atelier stage spans; `atelier.stage.duration` is emitted by atelier itself with both `atelier.stage.name` and `atelier.smoke`, so its labels do not depend on how a backend derives span metrics.
 
 ## Why one exporter
 
@@ -110,8 +133,16 @@ A host's own `OTEL_*` is still never read without `ATELIER_TELEMETRY=on`: an Age
 
 ## Why memory is reported, not observed
 
-LoreKit calls are MCP tool calls the scripts cannot see, so Build's record carries the counts the agent already holds (the probe result, the lessons `aw` applied), and the sweep's reads come from `outcomes.mjs` itself.
+LoreKit calls are MCP tool calls the scripts cannot see, so Build's record carries the counts the agent already holds (the probe result, the lessons the builder applied), and the sweep's reads come from `outcomes.mjs` itself.
 The counts are as reported, like pr-reviewer's tool-call counts.
+
+## Why the onboarding demo is a GIF but CI diffs a transcript
+
+![The worktree-only helper: check, create a commented template, set credentials, then check again.](../assets/telemetry-onboarding.gif)
+
+The GIF is a visual demo only, rendered by [`scripts/render-telemetry-tape.sh`](../scripts/render-telemetry-tape.sh) from [`assets/telemetry-onboarding.tape`](../assets/telemetry-onboarding.tape).
+VHS samples a real terminal at a framerate, so its text export is not byte-reproducible.
+[`scripts/telemetry-env-snapshot.mjs`](../scripts/telemetry-env-snapshot.mjs) drives `telemetry-env.mjs` directly against a committed golden transcript, and a separate CI step asserts the resulting `.env` contents.
 
 ## Declined
 

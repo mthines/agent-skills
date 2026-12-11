@@ -39,8 +39,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { atelierConfig, deploymentVerificationEnabled, legacyMergeValue } from "./config.mjs";
+import { atelierConfig, deploymentVerificationEnabled, flagsEnabled, legacyMergeValue } from "./config.mjs";
 import { globToRegExp, isMain, makeTester, parseArgs, skillDir } from "./lib.mjs";
+import { proofCheck, verifierFor } from "./prove.mjs";
 import { repoHasCi, repoMatchesPr } from "./preflight.mjs";
 import { markGate } from "./telemetry.mjs";
 
@@ -101,25 +102,16 @@ export function decideThreads(th) {
 	return { decision: "refuse", reason: `review threads ${th.state}: ${th.reason}`, how: THREADS_HOW[th.state] ?? THREADS_HOW.open };
 }
 
-// The proof half: aw-verify's own end-of-run gate over the PR body and its comments (newest first).
-// Returns the problems `verify-comment.mjs --check --proven --media-fresh` would print; [] means `report complete`.
-// --proven: a complete report can still say ❌ Not verified or ⛔ Blocked, which a merge must refuse.
-// `proven: false` (the early gate) asks only that the report exists in the template shape: right after Build, before
-// Ready's fixes move the head, a verdict tied to a head (or its media's freshness) is not yet the question, so
-// media freshness is checked only alongside --proven, never under --early.
-// `repoDir`/`surfaceJson`/`surfaceFile` feed mediaFreshnessProblems the same `git diff` and is-ui-diff.mjs
-// classifier the contract half already resolved for `isUI`, so a stale screenshot is judged by the one UI-file
-// definition this gate uses everywhere, never a second guess.
-export async function proofCheck({ body, comments = [], ui = false, head = null, proven = true, repoDir = null, surfaceJson = null, surfaceFile = null }) {
-	const { checkReport, provenProblems, mediaFreshnessProblems } = await import(pathToFileURL(join(skillDir("aw-verify", "testing", "AW_VERIFY_DIR"), "scripts", "verify-comment.mjs")).href);
-	const media = proven && repoDir ? mediaFreshnessProblems(body, comments, { head, diffFiles: gitDiffFiles(repoDir), classify: (files) => userVisible(files, { surfaceJson, surfaceFile }) }) : [];
-	return [...checkReport(body, comments, { ui }), ...(proven ? provenProblems(body, comments, { head }) : []), ...media];
-}
+// The proof half: prove.mjs judges it for the repo's verifier (adapters.verify, rules/verification.md). aw-verify:
+// its own end-of-run gate over the PR body and comments, media freshness only alongside --proven. command:<cmd> or
+// none: the intent-report rows atelier's runner or a person wrote. `proven: false` (the early gate) asks only that
+// the proof exists in its shape; a verdict tied to a head is not yet the question before Ready's fixes move it.
+export { proofCheck };
 
 // The real `diffFiles` mediaFreshnessProblems takes: changed paths between a stale media item's own capture
 // sha and the PR's live head, from the PR's checkout at `repoDir`. Returns null (never proof, by design — see
 // aw-verify's mediaFreshnessProblems doc comment) when `repoDir` is not a checkout `git` can read.
-function gitDiffFiles(repoDir) {
+export function gitDiffFiles(repoDir) {
 	if (!existsSync(join(repoDir, ".git"))) return null;
 	return (sha, head) => {
 		const r = spawnSync("git", ["diff", "--name-only", `${sha}...${head}`], { cwd: repoDir, encoding: "utf8" });
@@ -129,21 +121,18 @@ function gitDiffFiles(repoDir) {
 }
 
 // A merge needs proof that every acceptance criterion holds: the PR's verify report, ticked, in the template shape.
-export function decideProof(problems, { ui = false, early = false } = {}) {
+export function decideProof(problems, { ui = false, early = false, verifier = "aw-verify" } = {}) {
 	if (!problems?.length) return null;
 	const more = problems.length > 1 ? ` (+${problems.length - 1} more)` : "";
 	const run = ui ? "/aw-verify run preview <pr>: a UI diff" : "/aw-verify run checks <pr>: no UI file, so recorded test runs prove each criterion";
-	return {
-		decision: "refuse",
-		reason: `no proof the criteria hold: ${problems[0]}${more}`,
-		how: [
+	const how = verifier === "aw-verify"
+		? [
 			early ? `Still in Build: run ${run.split(":")[0]} now (${run}),` : `Record this on Ready (failed), then run /aw-verify on <pr> (${run}),`,
 			early ? `until verify-comment.mjs --pr <pr> --check${ui ? " --ui" : ""} prints \`report complete\`, then run this early gate again. What the report lacks:`
 				: `until verify-comment.mjs --pr <pr> --check${ui ? " --ui" : ""} --proven prints \`report complete\`, then re-run /atelier <pr>. What the report lacks:`,
-			...problems.map((p) => `  - ${p}`),
-		].join("\n"),
-		proof: problems,
-	};
+		]
+		: [`Run prove.mjs --run (only the criteria intent.mjs --affected lists after a loop), and record a person's word with prove.mjs --human <AC-n> --by <who> only when they give it, until prove.mjs --check prints PROOF: ok. What is missing:`];
+	return { decision: "refuse", reason: `no proof the criteria hold: ${problems[0]}${more}`, how: [...how, ...problems.map((p) => `  - ${p}`)].join("\n"), proof: problems };
 }
 
 function deploymentVerifyModule(file) {
@@ -413,8 +402,11 @@ export async function proofRequired(repoDir) {
 		if (legacy !== "always" && legacy !== "never") throw new Error(`.agents/aw/merge.yml stage_requirements.proof must be "always" or "never", got ${legacy}`);
 		return legacy === "always";
 	}
-	const proof = (await atelierConfig(repoDir))?.stages?.ready?.proof;
+	const config = await atelierConfig(repoDir);
+	const proof = config?.stages?.ready?.proof;
 	if (proof === "always" || proof === "never") return proof === "always";
+	// A repo that names a verifier other than aw-verify has configured proof as surely as one with aw-verify's environments.yml.
+	if (config?.adapters?.verify && config.adapters.verify !== "aw-verify") return true;
 	return existsSync(join(repoDir, ".agents", "aw", "environments.yml"));
 }
 
@@ -780,6 +772,27 @@ function decideNonUI({ contract, hosted, opt, triggers, humanVerified }) {
 	};
 }
 
+// A repo without feature flags (stages.merge.flags: false, rules/flag-policy.md § No flags): no marker, no flag
+// contract, and no flag wording. A change a plain revert undoes merges on its own; any one-way change waits for a
+// person's approving review of this exact revision. A hosted repo that opted into deploy verification still needs
+// its before/after contract, which names no flag.
+export const NO_FLAGS_APPROVAL = "a one-way change needs a person's approval";
+export function decideWithoutFlags({ triggers, approved = false, hosted = false, contract = {}, optOut: opt = null }) {
+	if (triggers === null) return { decision: "refuse", reason: "file change types are unknown, so the gate cannot tell whether a plain revert undoes this change", how: "Run the gate with --pr, or offline with --files-json <gh pr view --json files>.", doorTier: "n/a" };
+	// The trigger texts name the flag tier ("— flag-contained, not irreversible"); a repo without flags never sees it.
+	const oneWay = (triggers ?? []).filter((_, i) => triggers.tiers[i] !== "two-way")
+		.map((x) => x.replace(/ — (?:flag-contained, not irreversible|irreversible whatever the flag says|irreversible with no declared flag)/, ""));
+	const tier = hardTier((triggers?.tiers ?? []).filter((t) => t !== "two-way"));
+	if (oneWay.length && !approved) {
+		return { decision: "refuse", reason: `${NO_FLAGS_APPROVAL}: ${oneWay.join("; ")}`, doorTier: tier,
+			how: "A repository collaborator tests this revision and submits an approving GitHub review with atelier:verified-and-approved on its own line; then run /atelier <pr> again." };
+	}
+	const passed = oneWay.length ? { decision: "pass", reason: `a person approved this one-way change: ${oneWay.join("; ")}`, doorTier: tier } : { decision: "pass", reason: "a plain revert undoes this change", doorTier: "two-way" };
+	if (!hosted) return passed;
+	const watched = decideHosted(contract, opt);
+	return watched.decision === "pass" ? { ...passed, reason: `${passed.reason}; ${watched.reason}` } : { ...watched, doorTier: passed.doorTier };
+}
+
 export function decide({ isUI, contract, hosted = false, optOut: opt = null, noFlag = null, triggers = null, policy = DEFAULT_FLAG_POLICY, humanVerified = null }) {
 	if (!isUI) return decideNonUI({ contract, hosted, opt, triggers, humanVerified });
 	if (humanVerified?.valid) return decideHumanVerified({ humanVerified, contract, hosted, triggers });
@@ -900,6 +913,7 @@ export async function gate({ files, body, surfaceJson, surfaceFile, repoDir = pr
 	const contract = await flagContract(body, repoDir);
 	const hosted = await hostedRepo(repoDir);
 	const deploymentVerification = await deploymentVerificationEnabled(repoDir);
+	const flags = await flagsEnabled(repoDir);
 	const policy = await loadFlagPolicy(repoDir);
 	// Computed for every diff, not only a user-visible one: a migration or an always-flag path is a one-way
 	// door whether or not it also touches a pixel (flagTriggers' own comment; rules/flag-policy.md § Two-way and one-way doors).
@@ -911,11 +925,13 @@ export async function gate({ files, body, surfaceJson, surfaceFile, repoDir = pr
 	// one-way-door trigger on one can also be cleared by a human's recorded approval.
 	const humanVerifiedRaw = (ui.isUI || triggers?.length) && !early ? findHumanVerified(comments) : null;
 	const riskTier = hardTier(triggers?.tiers);
-	const approvalRequired = ["one-way-outward", "one-way-irreversible"].includes(riskTier);
+	const approvalRequired = flags ? ["one-way-outward", "one-way-irreversible"].includes(riskTier) : riskTier.startsWith("one-way");
 	const approved = approvalRequired && !!head && approval?.sha === head;
 	const humanVerified = approvalRequired ? (approved ? { ...approval, valid: true } : null)
 		: riskTier === "one-way-flag-contained" ? null : humanVerifiedStatus(humanVerifiedRaw, { head, repoDir, surfaceJson, surfaceFile });
-	let d = decide({ isUI: ui.isUI, contract, hosted: hosted && deploymentVerification, optOut: optOut(body), noFlag, triggers, policy, humanVerified });
+	let d = flags
+		? decide({ isUI: ui.isUI, contract, hosted: hosted && deploymentVerification, optOut: optOut(body), noFlag, triggers, policy, humanVerified })
+		: decideWithoutFlags({ triggers, approved, hosted: hosted && deploymentVerification, contract, optOut: optOut(body) });
 	let refusedBy = d.decision === "refuse" ? "contract" : null;
 	// Explain the door decision (rules/flag-policy.md § Explain the door decision): `decide()` and every path
 	// it delegates to (decideNoFlag, decideNonUI, decideHumanVerified, decideHosted) already worked out the
@@ -925,17 +941,17 @@ export async function gate({ files, body, surfaceJson, surfaceFile, repoDir = pr
 	// backend diff with no trigger at all, a migration cleared by human-verified with an unrelated marker
 	// also present). Captured before CI, threads, or proof can overwrite `d` below — the
 	// door is a question about reversibility, not about whether CI happened to be green this time.
-	const tier = contract.has ? maxTier(d.doorTier === "n/a" ? "two-way" : d.doorTier, "one-way-flag-contained") : d.doorTier ?? "n/a";
-	const needsContainment = contract.has && !approved && ["one-way-flag-contained", "one-way-outward"].includes(tier);
+	const tier = !flags ? d.doorTier ?? "n/a" : contract.has ? maxTier(d.doorTier === "n/a" ? "two-way" : d.doorTier, "one-way-flag-contained") : d.doorTier ?? "n/a";
+	const needsContainment = flags && contract.has && !approved && ["one-way-flag-contained", "one-way-outward"].includes(tier);
 	const check = `atelier/flag-off/${contract.flag}`;
 	const containmentProven = !!ci?.head && ci.provenOff?.includes(contract.flag);
 	const merge = approved ? "human-approved"
-		: tier === "one-way-irreversible" || (tier === "one-way-outward" && !contract.has) ? "human-required"
+		: tier === "one-way-irreversible" || (tier === "one-way-outward" && !contract.has) || (!flags && tier.startsWith("one-way")) ? "human-required"
 		: needsContainment && !containmentProven ? "containment-required" : d.decision === "pass" ? "autonomous" : "blocked";
-	const canStep = deploymentVerification && tier === "one-way-flag-contained" && hosted && !contract.warning && (contract.reversibility ?? "flag") === "flag";
-	const activation = canStep ? "automatic" : tier === "one-way-outward" || contract.has ? "human" : "on-deploy";
+	const canStep = flags && deploymentVerification && tier === "one-way-flag-contained" && hosted && !contract.warning && (contract.reversibility ?? "flag") === "flag";
+	const activation = canStep ? "automatic" : flags && (tier === "one-way-outward" || contract.has) ? "human" : "on-deploy";
 	const door = { tier, merge, activation, why: d.reason };
-	if (merge === "human-required") d.how = "A repository collaborator must verify this revision and submit an approving GitHub review with atelier:verified-and-approved on its own line." + (tier === "one-way-outward" ? " Alternatively, supply a flag contract and prove the external effect is disabled at merge." : "");
+	if (merge === "human-required") d.how = "A repository collaborator must verify this revision and submit an approving GitHub review with atelier:verified-and-approved on its own line." + (flags && tier === "one-way-outward" ? " Alternatively, supply a flag contract and prove the external effect is disabled at merge." : "");
 
 	// noCiRepoKnown: repoDir is the PR's repo (the CLI checks origin under --pr). Unknown → no-CI never passes.
 	const noCi = !!ci && noCiRepoKnown && isNoCiEvidence(ci) && !repoHasCi(repoDir);
@@ -954,10 +970,11 @@ export async function gate({ files, body, surfaceJson, surfaceFile, repoDir = pr
 	// criteria format and no stack to prove against, so it is never asked for proof it has no way to give.
 	// Tied to the head CI was read at: a report recorded before a later push is not proof of this head.
 	const proofReq = await proofRequired(repoDir);
-	const proof = proofReq && comments ? await proofCheck({ body, comments, ui: ui.isUI, head: ci?.head ?? null, proven: !early, repoDir, surfaceJson, surfaceFile }) : null;
-	const proofRefusal = proofReq && d.decision === "pass" && proof ? decideProof(proof, { ui: ui.isUI, early }) : null;
+	const verifier = proofReq ? await verifierFor(repoDir) : null;
+	const proof = proofReq && comments ? await proofCheck({ body, comments, ui: ui.isUI, head: ci?.head ?? null, proven: !early, repoDir, surfaceJson, surfaceFile, verifier }) : null;
+	const proofRefusal = proofReq && d.decision === "pass" && proof ? decideProof(proof, { ui: ui.isUI, early, verifier }) : null;
 	if (proofRefusal) [d, refusedBy] = [proofRefusal, "proof"];
-	else if (proof && d.decision === "pass") d = { ...d, reason: `${d.reason}; ${early ? "verify report present (proven at Ready)" : "every criterion proven (verify report complete)"}` };
+	else if (proof && d.decision === "pass") d = { ...d, reason: `${d.reason}; ${early ? "verify report present (proven at Ready)" : `every criterion proven (${verifier === "aw-verify" ? "verify report complete" : "prove.mjs"})`}` };
 	else if (!proofReq && d.decision === "pass") d = { ...d, reason: `${d.reason}; proof not required (not configured for this repo)` };
 	// The run's record: Ready `proceed` on this head, written live. A run that merges without one leaves the PR no history.
 	const stateProblem = requireState && !early && comments && ci && d.decision === "pass" ? readyRecordProblem(comments, ci.head) : null;
@@ -1028,7 +1045,18 @@ const NOFLAG_BODY = FLAG_BODY.replace(/"flag": \{[^}]*\}, "cohort": \{[^}]*\}, /
 
 async function selfTest() {
 	const { t, done } = makeTester("merge-gate");
-	const empty = mkdtempSync(join(tmpdir(), "atelier-gate-"));
+
+	{
+		const tw = (pairs) => Object.assign(pairs.map(([x]) => x), { tiers: pairs.map(([, t]) => t), kinds: pairs.map(() => "k") });
+		const mig = tw([["db/1.sql is an additive migration (a new table, column, or index) — flag-contained, not irreversible", "one-way-flag-contained"]]);
+		const off = decideWithoutFlags({ triggers: mig });
+		t("no flags: an additive migration waits for a person's approval, never a flag", off.decision === "refuse" && off.reason.startsWith(NO_FLAGS_APPROVAL) && !/flag/i.test(off.how) && !/flag/i.test(off.reason) && off.doorTier === "one-way-flag-contained", JSON.stringify(off));
+		t("no flags: the same migration passes once this revision is approved", decideWithoutFlags({ triggers: mig, approved: true }).decision === "pass");
+		const plain = decideWithoutFlags({ triggers: tw([]) });
+		t("no flags: a change a revert undoes passes with no marker and no flag wording", plain.decision === "pass" && plain.doorTier === "two-way" && !/flag/i.test(plain.reason));
+		t("no flags: an always_flag or new-route hit (two-way) needs nothing", decideWithoutFlags({ triggers: tw([["src/checkout/x.ts is an always-flag path", "two-way"]]) }).decision === "pass");
+		t("✗ no flags: unknown change types never pass", decideWithoutFlags({ triggers: null }).decision === "refuse");
+	}	const empty = mkdtempSync(join(tmpdir(), "atelier-gate-"));
 	// Every proof-focused test below assumes this repo has aw-verify configured (proofRequired() default),
 	// so it carries an environments.yml: aw-verify's own rule is "a missing environments.yml means the
 	// suite is not set up" (rules/config.md). The "not required" default is exercised separately, below,
@@ -1700,6 +1728,13 @@ async function selfTest() {
 	r = await gate({ files: ["src/billing/charge.ts"], body: mark("internal: tidy the charge path"), repoDir: oneWayPolicyDir, stats: billingStats });
 	t("a repo can widen one_way_globs in merge.yml to name its own one-way-door paths", r.decision === "refuse" && /billing\/charge\.ts is a one-way-door path/.test(r.reason), r.reason);
 	rmSync(oneWayPolicyDir, { recursive: true, force: true });
+
+	// Under aw-verify an intent-report region never stands in for the verify report (prove.mjs judges the other verifiers).
+	{
+		const body = "<!-- intent:v1 -->\nDone when: x.\n- AC-1 [human:design]{a/**} Copy approved — proof: human\n<!-- /intent -->\n<!-- intent-report:v1 -->\n- AC-1 pass @abc1234 — evidence: agent says ok — files: none\n<!-- /intent-report -->\n";
+		const p = await proofCheck({ body, head: "abc1234", ui: true, verifier: "aw-verify" });
+		t("✗ a hand-written intent-report region is not proof: the verify report is still required", p.length > 0, JSON.stringify(p));
+	}
 	for (const d of [noProv, withProv, hostedDir]) rmSync(d, { recursive: true, force: true });
 	rmSync(empty, { recursive: true, force: true });
 	rmSync(withSurface, { recursive: true, force: true });

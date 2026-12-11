@@ -28,6 +28,9 @@
 //                                                          `Skill("aw", …)`; refused without it (exit 2) — a change implemented
 //                                                          directly and then hand-recorded `proceed` is not a completed Build
 //                                                          (SKILL.md § After Build returns, § Hard rules)
+//                  [--handback-file <f>]                    or handback.mjs's handback.json, from the builder adapters.build
+//                                                          names (config.mjs --adapters); a hand-back from another
+//                                                          builder is refused. Also taken by --companions and --checkpoint.
 //                                                          Ready `proceed` live-checks the PR's own verify report — never a flag,
 //                                                          never a file the caller passes: with --pr (required, not --backfill),
 //                                                          this script itself fetches the PR body and comments (gh) and runs the
@@ -44,9 +47,9 @@
 // A --pr on --next or --companions (a URL, or a number resolved against the run's repo) sets the run's PR facts.
 //   node state.mjs --companions --aw-file <f> [--accept-skip a,b]
 //                                                          prints `COMPANIONS: proceed|hold — <reason>` for aw's hand-back
-//   node state.mjs --checkpoint --pr <url> --step <companions|sentinel|early-gate> --head <sha> [--aw-file <f>] [--result "<line>"]
-//                                                          marks one after-Build checklist step done (companions stores aw's hand-back)
-//   node state.mjs --resume-step --pr <url> --head <sha> [--aw-out <f>]
+//   node state.mjs --checkpoint --pr <url> --step <companions|sentinel|early-gate> --head <sha> [--aw-file <f> | --handback-file <f>] [--result "<line>"]
+//                                                          marks one after-Build checklist step done (companions stores the hand-back it got)
+//   node state.mjs --resume-step --pr <url> --head <sha> [--aw-out <f>] [--handback-out <f>]   (each restores only its own kind)
 //                                                          prints `RESUME: none|companions|sentinel|early-gate|record`, the first
 //                                                          step not done (sentinel and early-gate count only on --head); --aw-out
 //                                                          writes the stored hand-back. Checkpoints live beside the telemetry ledger.
@@ -63,10 +66,11 @@
 //                  --human-verified --clear                 removes a recorded signal (the diff moved on, or it was a mistake)
 //                                                          (rules/flag-policy.md § Human-verified)
 //   node state.mjs --parse  [--body-file <f>]               prints the state JSON, or null
+//   node state.mjs --needs-you --kind <hold kind>   prints `NEEDS_YOU: decide|approve|fix-env|review|none`
 //   node state.mjs --build-tier [--body-file <f>]           prints `TIER: Micro|Lite|Full|unknown`, the tier aw's hand-back
 //                                                          named when Build was recorded proceed (stored on the entry so a
 //                                                          later Ready, in the same run or a resumed one, can size its own
-//                                                          proof to it: verify-env.mjs --tier, rules/stage-1-ready.md § Proof)
+//                                                          proof to it: verify-env.mjs --tier, rules/ready.md § Proof)
 //   node state.mjs --fetch  --pr <url|n>                    prints the existing comment body via gh (empty when none)
 //   node state.mjs --upsert --pr <url|n> --body-file <f>    edits the sticky comment in place, or creates it (gh)
 // --fetch/--upsert take owner/repo from a PR URL; with a bare number they use cwd's `origin`,
@@ -80,9 +84,10 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { gateJsonFrom, readRepoConfig } from "./config.mjs";
+import { gateJsonFrom, loadLayered, readRepoConfig, resolveAdapters } from "./config.mjs";
 import { ENDINGS, STAGE_TITLE, altText, cardKey, outcomeOf, outcomes, verdict } from "./card.mjs";
-import { companionDecision, isMain, makeTester, parseArgs, parseDegraded, requiredCompanions } from "./lib.mjs";
+import { decide as handbackDecision, shapeProblems } from "./handback.mjs";
+import { companionDecision, isMain, makeTester, NEEDS_YOU_TYPES, needsYou, parseArgs, parseDegraded, requiredCompanions } from "./lib.mjs";
 import { isNoCiEvidence, proofCheck, proofRequired, repoSurface, userVisible } from "./merge-gate.mjs";
 import { repoHasCi, repoMatchesPr } from "./preflight.mjs";
 import { journalPath, markBuilt, provenance as journalProvenance, readJournal } from "./journal.mjs";
@@ -113,6 +118,7 @@ const KIND_INFO = {
 	"blocked-env": { what: "the environment blocks the run", then: "Fix the environment, then re-run:" },
 	"user-requested": { what: "you asked for it", then: "When you are ready, re-run:" },
 };
+export { NEEDS_YOU_TYPES, needsYou };
 // A hold that waits on a machine, or on the user's own word, is expected to repeat; every other kind escalates.
 const NEVER_ESCALATES = new Set(["waiting-ci", "waiting-approval", "waiting-pipeline", "waiting-check", "user-requested"]);
 /** How many times the same hold is recorded on one head before `--next` stops returning its stage. */
@@ -128,6 +134,7 @@ const KIND_BY_REASON = [
 	[/^APPROVAL_WAIT: moved\b/, "needs-decision"],
 	[/^MERGE_GATE: refuse — CI pending\b/, "waiting-ci"],
 	[/^MERGE_GATE: refuse — CI not run\b/, "blocked-env"],
+	[/^MERGE_GATE: refuse — a one-way change needs a person's approval\b/, "policy"],
 	[/^MERGE_GATE: refuse\b/, "needs-decision"],
 	[/^(?:PIPELINE: none|no pipeline run for)\b/, "needs-decision"],
 	[/^revert needs a human\b/, "needs-decision"],
@@ -146,6 +153,8 @@ const KIND_BY_REASON = [
 	[/^CHECKS: hold\b/, "waiting-check"],
 	[/^CHECKS: human\b/, "needs-decision"],
 	[/^proof: sign-in\b/, "blocked-env"],
+	[/^PROOF: human\b/, "needs-review"],
+	[/^PROOF: (?:incomplete|fail)\b/, "needs-decision"],
 ];
 const AW_BUDGET_BLOCK = /^BLOCKED: AW budget (?:unknown|exhausted \(\d+\/\d+\))/;
 
@@ -246,6 +255,11 @@ export function next(state, head, { retry = false } = {}) {
 // it instead of restating a second regex; the PR check reuses this file's own `repoSlug`/`prNumber`, the
 // same comparison `--pr`/`--fetch` already use for a bare number vs. a full URL.
 export const AW_HANDBACK_MARKER = "AW RUN COMPLETE";
+// The builder this run is configured with: the repo's adapters.build, else the person's builder (config.mjs).
+async function configuredBuilder(repoDir) {
+	const { config, provenance } = await loadLayered(repoDir);
+	return resolveAdapters(config, { provenance }).build.value;
+}
 // The hand-back's own named PR: the multi-line form's `- Delivered: <url>` line, or the collapsed
 // one-line Micro/Lite form's `PR <url>,`. Null when neither names an actual PR reference (a bare
 // marker, already caught by the shape check below; or `aw`'s own documented `Delivered:` contract —
@@ -290,7 +304,7 @@ export function findAwPlan(porcelain, branch, exists = existsSync, cwd = null) {
 	return null;
 }
 
-export function record(state, { stage, decision, head, reason = "", pr = null, ci = null, threads = null, proof = null, preflight = null, earlyGate = null, noCi = false, backfill = false, aw = null, provenance = null, awPlan = null, kind = null, at = new Date().toISOString() }) {
+export function record(state, { stage, decision, head, reason = "", pr = null, ci = null, threads = null, proof = null, preflight = null, earlyGate = null, noCi = false, backfill = false, aw = null, provenance = null, awPlan = null, kind = null, handback = null, buildAdapter = "aw", at = new Date().toISOString() }) {
 	if (!RECORDABLE.includes(stage)) throw new Error(`unknown stage ${stage} (want ${RECORDABLE.join("|")})`);
 	if (!DECISIONS.includes(decision)) throw new Error(`unknown decision ${decision} (want ${DECISIONS.join("|")})`);
 	// Every recorded pair has a pre-rendered card (card.mjs ENDINGS); any other would link a missing image.
@@ -320,7 +334,7 @@ export function record(state, { stage, decision, head, reason = "", pr = null, c
 	// on a PR created after the run started it means a session died inside Build, so either refuses.
 	const existingPrSkip = stage === "build" && decision === "skipped" && !backfill && /existing pr/i.test(reason);
 	if (existingPrSkip && awPlan && (provenance === "HANDED_IN_AFTER_START" || provenance === "CREATED_DURING_RUN")) {
-		throw new Error(`Build cannot be skipped as "existing PR": aw left a brief for this branch at ${awPlan}, so this PR came out of aw's Build, finished or not. Run Skill("aw", "continue") once in that worktree: with the PR open it resumes at the first unfinished step (none, when aw already finished) and prints its AW RUN COMPLETE block; record Build proceed from that hand-back (rules/stage-0-build.md § After Build returns step 1), never a skip.`);
+		throw new Error(`Build cannot be skipped as "existing PR": aw left a brief for this branch at ${awPlan}, so this PR came out of aw's Build, finished or not. Run Skill("aw", "continue") once in that worktree: with the PR open it resumes at the first unfinished step (none, when aw already finished) and prints its AW RUN COMPLETE block; record Build proceed from that hand-back (rules/build.md § After Build returns step 1), never a skip.`);
 	}
 	if (existingPrSkip && provenance === "BUILT_BY_THIS_RUN") {
 		throw new Error(`Build cannot be skipped as "existing PR": this run's own journal shows it built this exact PR — that is a completed Build, not a pre-existing one. Record Build proceed from aw's own hand-back (--aw-file), never skipped.`);
@@ -345,7 +359,15 @@ export function record(state, { stage, decision, head, reason = "", pr = null, c
 	// recorded proceed is not a completed Build: the stage is "delegate to aw", so proceed needs aw's own
 	// hand-back text, matching its real shape and naming this exact PR — never a summary of what was done
 	// directly (the dash0hq/dash0#31309 failure), and never a well-formed block copied from another run.
-	if (stage === "build" && decision === "proceed" && !backfill) {
+	// A hand-back file (handback.mjs) is the same proof for any adapter, but only from the builder this repo
+	// configured: a session hand-back in a repo whose builder is aw is still a Build aw never ran.
+	if (stage === "build" && decision === "proceed" && !backfill && handback) {
+		const problems = shapeProblems(handback, { pr });
+		if (problems.length) throw new Error(`Build proceed needs a valid hand-back for this exact PR: ${problems[0]} (handback.mjs --check --file <f> --pr <url>)`);
+		if (handback.adapter !== buildAdapter) throw new Error(`Build proceed: the hand-back came from ${handback.adapter}, but this repo builds with ${buildAdapter} (config.mjs --adapters). Run Build through ${buildAdapter}, or change adapters.build in .agents/aw/atelier.yml.`);
+		if (handback.adapter === "aw") aw = handback.aw;
+	}
+	if (stage === "build" && decision === "proceed" && !backfill && !(handback && handback.adapter !== "aw")) {
 		const handback = isAwHandback(aw, pr);
 		if (!handback.ok) {
 			throw new Error(`Build proceed needs aw's own hand-back (--aw-file <path to its "${AW_HANDBACK_MARKER}" block>) for this exact PR: ${handback.reason}. Build delegates to Skill("aw", …) and records what aw returned, never a summary of work done directly. No block because aw stopped early? Resume it once with Skill("aw", "continue") in the branch's worktree and pass the block it prints; still no block → record Build failed. Implemented by hand? Run it through aw. Never record proceed without the block.`);
@@ -370,10 +392,14 @@ export function record(state, { stage, decision, head, reason = "", pr = null, c
 	const entry = { decision, at, sha: head || null, reason, ...(holdKind ? { kind: holdKind } : {}), ...(repeat > 1 ? { repeat } : {}), ...(backfill ? { backfilled: true } : {}), ...(userSupplied ? { flag: "user-supplied" } : {}) };
 	// Build's own hand-back already named its tier (aw's `- Tier: …` line); keep it on the entry so a later
 	// Ready — in this run or a resumed one, possibly a different session — can size its own proof to it
-	// instead of treating every PR as Full (rules/stage-1-ready.md § Proof, verify-env.mjs --tier).
+	// instead of treating every PR as Full (rules/ready.md § Proof, verify-env.mjs --tier).
 	if (stage === "build" && decision === "proceed" && aw) {
 		const tier = parseDegraded(aw).tier;
 		if (tier) entry.tier = tier;
+	}
+	if (stage === "build" && decision === "proceed" && handback) {
+		entry.tier ??= handback.tier;
+		entry.adapter = handback.adapter;
 	}
 	if (ci) entry.ci = { state: ci.state, ran: ci.ran, head: ci.head, basis: ci.basis, ran_checks: (ci.ran_checks || []).slice(0, 5), reason: ci.reason, ...(noCi && isNoCiEvidence(ci) ? { no_ci: true } : {}) };
 	if (threads) entry.threads = { state: threads.state, head: threads.head, count: threads.count ?? 0, reason: threads.reason };
@@ -627,12 +653,16 @@ export function readChecklist(path) {
 	}
 }
 
-export function checkpoint(list, { step, head, aw = null, result = null, at = new Date().toISOString() }) {
+// The companions step keeps the hand-back it judged under its own kind (`aw` text or a `handback` JSON string), so a
+// resume restores aw's block to aw.txt and a builder's handback.json to its own file, never one into the other.
+export function checkpoint(list, { step, head, aw = null, handback = null, result = null, at = new Date().toISOString() }) {
 	if (!CHECKLIST.includes(step)) throw new Error(`unknown step ${step} (want ${CHECKLIST.join("|")})`);
 	if (!head) throw new Error("--checkpoint needs --head");
-	if (step === "companions" && !aw && !list?.steps?.companions?.aw) throw new Error("--step companions needs --aw-file (aw's hand-back)");
+	const prior = list?.steps?.companions ?? {};
+	if (step === "companions" && !aw && !handback && !prior.aw && !prior.handback) throw new Error("--step companions needs --aw-file (aw's block) or --handback-file (handback.json)");
+	const kept = aw || handback ? { ...(aw ? { aw } : {}), ...(handback ? { handback } : {}) } : { ...(prior.aw ? { aw: prior.aw } : {}), ...(prior.handback ? { handback: prior.handback } : {}) };
 	const c = list ? structuredClone(list) : { v: 1, steps: {} };
-	c.steps[step] = { head, at, ...(result ? { result } : {}), ...(step === "companions" ? { aw: aw ?? list.steps.companions.aw } : {}) };
+	c.steps[step] = { head, at, ...(result ? { result } : {}), ...(step === "companions" ? kept : {}) };
 	return c;
 }
 
@@ -735,6 +765,9 @@ function selfTest() {
 	const { t, done } = makeTester("state");
 	const AW_OK = "AW RUN COMPLETE\n- Tier: Full\n- Delivered: https://x/pull/7\n- Degraded: none\n- Needs you: nothing";
 	t("no state starts at build", next(null, "a1") === "build");
+	t("every hold kind maps to one NEEDS_YOU type, or none for a wait", HOLD_KINDS.every((k) => (k.startsWith("waiting-") ? needsYou(k) === null : NEEDS_YOU_TYPES.includes(needsYou(k)))));
+	t("blocked-env always asks to fix the environment, whatever the reason says", needsYou("blocked-env", "missing secret DASH0_TOKEN") === "fix-env" && needsYou("blocked-env", "GITHUB_TOKEN not set") === "fix-env");
+	t("a policy hold asks for approval, a review hold for a review", needsYou("policy") === "approve" && needsYou("needs-review") === "review" && needsYou("needs-decision") === "decide");
 	t("a body without the marker has no state", parse("hello") === null);
 	t("a marker with a bad version has no state", parse(`${MARKER}\n<!-- atelier:v1:state {"v":2,"stages":{}} -->`) === null);
 	t("render(empty stages) is the --init placeholder: Build pending, no action box, 'Starting' headline", (() => {
@@ -778,6 +811,17 @@ function selfTest() {
 	t("✗ Build proceed with unrelated text is still refused — the marker, not just any file, proves aw ran", (() => { try { record(null, { stage: "build", decision: "proceed", head: "a1", aw: "did the work myself, tests pass" }); return false; } catch { return true; } })());
 	t("✓ Build proceed with aw's real hand-back records", record(null, { stage: "build", decision: "proceed", head: "a1", aw: AW_OK }).stages.build.decision === "proceed");
 	t("Build proceed stores the tier aw's hand-back named, for Ready's proof step to size itself to", record(null, { stage: "build", decision: "proceed", head: "a1", aw: AW_OK }).stages.build.tier === "Full");
+	{
+		const P = "https://github.com/o/r/pull/7";
+		const sess = { v: 1, adapter: "session", tier: "Lite", pr: P, head: "abc1234", evidence: [{ kind: "review", ref: "x" }, { kind: "pr", ref: "y" }, { kind: "quality", ref: "z" }, { kind: "proof", ref: "w" }], degraded: [] };
+		const rec = (o) => record(null, { stage: "build", decision: "proceed", head: "abc1234", pr: P, ...o });
+		t("✓ a session hand-back records Build proceed in a session repo, storing adapter and tier", (() => { const b = rec({ handback: sess, buildAdapter: "session" }).stages.build; return b.adapter === "session" && b.tier === "Lite"; })());
+		t("✗ a session hand-back in an aw repo is refused (a hand-built PR is not an aw Build)", (() => { try { rec({ handback: sess, buildAdapter: "aw" }); return false; } catch (e) { return /builds with aw/.test(e.message); } })());
+		t("✗ a hand-back for another PR is refused", (() => { try { rec({ handback: { ...sess, pr: "https://github.com/o/r/pull/8" }, buildAdapter: "session" }); return false; } catch (e) { return /not https/.test(e.message); } })());
+		const awHb = { v: 1, adapter: "aw", tier: "Full", pr: P, head: "abc1234", evidence: [], degraded: [], aw: AW_OK.replace("https://x/pull/7", P) };
+		t("✓ an aw hand-back file records like --aw-file, keeping aw's tier", rec({ handback: awHb }).stages.build.tier === "Full");
+		t("✗ an aw hand-back whose block names another PR is still refused", (() => { try { rec({ handback: { ...awHb, aw: AW_OK } }); return false; } catch (e) { return /hand-back is for/.test(e.message); } })());
+	}
 	t("a Micro build stores Micro, not a default Full", record(null, { stage: "build", decision: "proceed", head: "a1", aw: "AW RUN COMPLETE — Micro, PR https://x/pull/7, Degraded: none, Needs you: nothing" }).stages.build.tier === "Micro");
 	t("a backfilled Build proceed stores no tier (no aw file to read it from)", record(null, { stage: "build", decision: "proceed", head: "a1", reason: "ran", backfill: true }).stages.build.tier === undefined);
 	t("✓ a backfilled Build proceed needs no aw file (a merge that already happened)", record(null, { stage: "build", decision: "proceed", head: "a1", reason: "ran", backfill: true }).stages.build.decision === "proceed");
@@ -918,6 +962,11 @@ function selfTest() {
 	cl = checkpoint(checkpoint(cl, { step: "sentinel", head: "a1" }), { step: "early-gate", head: "a1", result: "MERGE_GATE: pass — x" });
 	t("every step done on this head → record", resumeStep(cl, "a1") === "record");
 	t("✓ a moved head re-runs the head-bound steps, never the companions check", resumeStep(cl, "b2") === "sentinel" && resumeStep(checkpoint(cl, { step: "sentinel", head: "b2" }), "b2") === "early-gate");
+	{
+		const hb = checkpoint(null, { step: "companions", head: "a1", handback: '{"v":1}' });
+		const later = checkpoint(hb, { step: "sentinel", head: "a1" });
+		t("✓ a builder's hand-back is kept as handback, never as aw's block, and survives later steps", later.steps.companions.handback === '{"v":1}' && !("aw" in later.steps.companions) && resumeStep(later, "a1") === "early-gate");
+	}
 	t("✗ companions without the hand-back, or an unknown step, is refused", throws(() => checkpoint(null, { step: "companions", head: "a1" })) && throws(() => checkpoint(null, { step: "lunch", head: "a1" })));
 	t("the checklist file is keyed by the PR URL", /checklist\/acme-web-41\.json$/.test(checklistPath("https://github.com/acme/web/pull/41", "/r")) && throws(() => checklistPath("41", "/r")));
 	// No CI in the repo: ci-ran's "no checks reported", stored with no_ci, counts as Ready evidence; skipped checks never do.
@@ -1047,6 +1096,19 @@ async function fetchReadyProof({ pr, head, repoDir }) {
 	return { required: true, head, problems };
 }
 
+// `--next` for both CLIs (this one and atelier.mjs next): the stage to run, marking the resumed run's telemetry.
+export async function runNext(state, { head, retry = false, pr = null } = {}) {
+	const stage = next(state, head, { retry });
+	if (state) await markNext({ stage, state, pr, author: prAuthor(pr ?? state.pr ?? null) });
+	// No stage runs after `escalated`, so the run ends here, naming the hold it would have repeated.
+	if (stage === "escalated") {
+		const heldStage = STAGES.find((s) => escalated(state, s, head));
+		const held = state.stages[heldStage];
+		await markEscalated({ stage: heldStage, kind: held.kind, repeat: held.repeat });
+	}
+	return stage;
+}
+
 async function main() {
 	const a = parseArgs(process.argv.slice(2));
 	// The shortcut regression suite (adherence fix plan § 8; #404/#410) now lives in shortcut-suite.mjs,
@@ -1063,11 +1125,16 @@ async function main() {
 			process.stdout.write(c ? c.body : "");
 		} else if (a.upsert) upsert(a.pr, a["body-file"]);
 		else if (a.parse) console.log(JSON.stringify(parse(readBody(a)), null, 2));
+		else if (a["needs-you"]) {
+			if (!HOLD_KINDS.includes(a.kind)) throw new Error(`--needs-you needs --kind <${HOLD_KINDS.join("|")}>`);
+			console.log(`NEEDS_YOU: ${needsYou(a.kind) ?? "none"}`);
+		}
 		else if (a["build-tier"]) console.log(`TIER: ${parse(readBody(a))?.stages?.build?.tier ?? "unknown"}`);
 		else if (a.checkpoint) {
 			const path = checklistPath(a.pr);
 			const aw = typeof a["aw-file"] === "string" ? readFileSync(a["aw-file"], "utf8") : null;
-			const c = checkpoint(readChecklist(path), { step: a.step, head: a.head, aw, result: typeof a.result === "string" ? a.result : null });
+			const handback = typeof a["handback-file"] === "string" ? readFileSync(a["handback-file"], "utf8") : null;
+			const c = checkpoint(readChecklist(path), { step: a.step, head: a.head, aw, handback, result: typeof a.result === "string" ? a.result : null });
 			mkdirSync(join(path, ".."), { recursive: true });
 			writeFileSync(path, `${JSON.stringify(c, null, 2)}\n`, "utf8");
 			console.log(`CHECKPOINT: ${a.step} done at ${String(a.head).slice(0, 7)}`);
@@ -1077,29 +1144,28 @@ async function main() {
 			const list = readChecklist(checklistPath(a.pr));
 			const step = resumeStep(list, a.head);
 			if (typeof a["aw-out"] === "string" && list?.steps?.companions?.aw) writeFileSync(a["aw-out"], list.steps.companions.aw, "utf8");
+			if (typeof a["handback-out"] === "string" && list?.steps?.companions?.handback) writeFileSync(a["handback-out"], list.steps.companions.handback, "utf8");
 			console.log(`RESUME: ${step}`);
 		}
-		else if (a.next) {
-			const state = parse(readBody(a));
-			const stage = next(state, a.head, { retry: !!a.retry });
-			console.log(stage);
-			const pr = typeof a.pr === "string" ? a.pr : (state?.pr ?? null);
-			if (state) await markNext({ stage, state, pr: typeof a.pr === "string" ? a.pr : null, author: prAuthor(pr) });
-			// No stage runs after `escalated`, so the run ends here, naming the hold it would have repeated.
-			if (stage === "escalated") {
-				const heldStage = STAGES.find((s) => escalated(state, s, a.head));
-				const held = state.stages[heldStage];
-				await markEscalated({ stage: heldStage, kind: held.kind, repeat: held.repeat });
-			}
-		}
+		else if (a.next) console.log(await runNext(parse(readBody(a)), { head: a.head, retry: !!a.retry, pr: typeof a.pr === "string" ? a.pr : null }));
 		else if (a.companions) {
 			const accept = typeof a["accept-skip"] === "string" ? a["accept-skip"].split(",").map((x) => x.trim()) : [];
 			const ready = (await readRepoConfig(a["repo-dir"] ?? process.cwd()))?.stages?.ready;
-			const d = companionDecision(readFileSync(a["aw-file"], "utf8"), { accept, deferredReview: ready?.build_review === "defer" });
-			console.log(`COMPANIONS: ${d.decision}${d.reason ? ` — ${d.reason}` : ""}`);
-			const aw = parseDegraded(readFileSync(a["aw-file"], "utf8"));
+			const deferredReview = ready?.build_review === "defer";
 			const pr = typeof a.pr === "string" ? a.pr : null;
-			await markCompanions({ decision: d.decision, tier: aw.tier, skipped: d.missing, accepted: d.accepted, pr, author: prAuthor(pr) });
+			let d;
+			let tier;
+			if (typeof a["handback-file"] === "string") {
+				const h = JSON.parse(readFileSync(a["handback-file"], "utf8"));
+				d = handbackDecision(h, { accept, deferredReview, pr });
+				if (d.decision === "invalid") throw new Error(`--handback-file: ${d.reason}`);
+				tier = h.tier;
+			} else {
+				d = companionDecision(readFileSync(a["aw-file"], "utf8"), { accept, deferredReview });
+				tier = parseDegraded(readFileSync(a["aw-file"], "utf8")).tier;
+			}
+			console.log(`COMPANIONS: ${d.decision}${d.reason ? ` — ${d.reason}` : ""}`);
+			await markCompanions({ decision: d.decision, tier, skipped: d.missing, accepted: d.accepted, pr, author: prAuthor(pr) });
 		}
 		else if (a.record) {
 			const ci = typeof a["ci-file"] === "string" ? JSON.parse(readFileSync(a["ci-file"], "utf8").replace(/\n?CI: .*\s*$/, "")) : null;
@@ -1109,6 +1175,7 @@ async function main() {
 			if (a["no-ci"] && a.pr && !repoMatchesPr(ciDir, String(a.pr))) throw new Error(`--no-ci: ${ciDir} is not a clone of the PR's repository (origin differs), so it cannot say the repo has no CI; run from the clone or pass --repo-dir`);
 			if (a["no-ci"] && repoHasCi(ciDir)) throw new Error("--no-ci: this repo has a workflow that runs on pull_request or push, so no checks reported is not \"no CI\"");
 			const aw = typeof a["aw-file"] === "string" ? readFileSync(a["aw-file"], "utf8") : null;
+			const handback = typeof a["handback-file"] === "string" ? JSON.parse(readFileSync(a["handback-file"], "utf8")) : null;
 			// Ready proceed always re-checks the PR's own verify report live, the same discipline --no-ci
 			// already applies to the CI claim: never a flag, never a file the caller could forget to pass.
 			let proof = null;
@@ -1138,13 +1205,13 @@ async function main() {
 				} catch {} // not a git checkout — cwd alone is searched
 				awPlan = findAwPlan(porcelain, headRefName, existsSync, process.cwd());
 			}
-			const s = record(parse(readBody(a)), { stage: a.stage, decision: a.decision, head: a.head, reason: a.reason === true ? "" : a.reason || "", pr: a.pr, ci, threads, proof, earlyGate: typeof a["gate-file"] === "string" ? gateJsonFrom(readFileSync(a["gate-file"], "utf8")) : null, preflight: typeof a.preflight === "string" ? a.preflight : null, noCi: !!a["no-ci"], backfill: !!a.backfill, aw, provenance, awPlan, kind: typeof a.kind === "string" ? a.kind : null });
+			const s = record(parse(readBody(a)), { stage: a.stage, decision: a.decision, head: a.head, reason: a.reason === true ? "" : a.reason || "", pr: a.pr, ci, threads, proof, earlyGate: typeof a["gate-file"] === "string" ? gateJsonFrom(readFileSync(a["gate-file"], "utf8")) : null, preflight: typeof a.preflight === "string" ? a.preflight : null, noCi: !!a["no-ci"], backfill: !!a.backfill, aw, provenance, awPlan, kind: typeof a.kind === "string" ? a.kind : null, handback, buildAdapter: handback ? await configuredBuilder(ciDir) : "aw" });
 			// Build proceed through aw is the one honest way a PR enters this run's journal: from here on,
 			// a later skip/existing-PR record for this same PR (a different session, a confused resume) is
 			// refused above instead of silently accepted.
 			if (a.stage === "build" && a.decision === "proceed" && !a.backfill && a.pr) markBuilt(journalPath(), a.pr);
 			process.stdout.write(`${render(s)}\n`);
-			// Deliver is display-only in the state; its telemetry is the bus event rules/stage-3-deliver.md names.
+			// Deliver is display-only in the state; its telemetry is the bus event rules/deliver.md names.
 			if (STAGES.includes(a.stage) && !a.backfill) {
 				const pr = typeof a.pr === "string" ? a.pr : s.pr;
 				// The PR author, else — only once it is merged and still unknown — the merge commit's author.

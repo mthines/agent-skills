@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// verify-deploy.mjs — Deliver's verify step, after the pipeline is green (rules/stage-3-deliver.md § Verify).
+// verify-deploy.mjs — Deliver's verify step, after the pipeline is green (rules/deliver.md § Verify).
 //
 // Runs deployment-verify's controller for a merged PR whose contract has no flag, in a repo with a hosted
 // production service, and turns its status line into a Deliver decision. Owns no verdict: tick.mjs measures

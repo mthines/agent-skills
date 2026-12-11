@@ -21,12 +21,12 @@ Three checks in `scripts/eval/l1.mjs` (at the repo root), run on every PR with e
   45,000 is 50,000 minus roughly 5,000 characters of headroom, the same margin `G135` reasons from.
   Today's largest file, `skills/quality/review-loop/SKILL.md`, is about 38,500 characters, so this still has about 6,500 characters of room to grow before it fires.
 - **`G138`** — the total Atelier reads before it knows which stage to run (`SKILL.md`, [`rules/step0.md`](../rules/step0.md), and [`rules/stages.md`](../rules/stages.md), per `SKILL.md`'s own "Running a request" steps 1–3) stays under 48,000 characters combined, not three separately-bounded files.
-  This is a budget check, not a truncation check: none of the three files is anywhere near 50,000 characters alone, but a reader whose per-turn budget is spent on always-on reading has nothing left once a stage's own rule file (`stage-0-build.md`, `stage-1-ready.md`, or `stage-2-merge.md`) loads on top of it.
+  This is a budget check, not a truncation check: none of the three files is anywhere near 50,000 characters alone, but a reader whose per-turn budget is spent on always-on reading has nothing left once a stage's own rule file (`build.md`, `ready.md`, or `merge.md`) loads on top of it.
   The nearest precedent is `G86a`'s 40,000-character ceiling on the root `CLAUDE.md`, which is read into every session for the same reason.
   48,000 leaves about 8,000 characters of headroom over today's combined total (about 39,800 characters), roughly the size of one more Step 0 subsection.
 - **`G139`** — every bullet in `SKILL.md`'s ["No shortcuts"](../SKILL.md#no-shortcuts) section names a shortcut that [`shortcut-suite.mjs`](../scripts/shortcut-suite.mjs) (Layer 2, below) actually proves is refused, checked both ways: a bullet with no matching case, and a case whose `shortcut` slug names no bullet, both fail.
   This is the "hard rules enforced by scripts, not only stated in text" check: without it, someone could add a new shortcut bullet to prose claiming a refusal exists, or reword an existing one away from its case, with nothing failing to say so.
-  One bullet, "Letting the sticky comment go stale," is deliberately exempt: it is a documented-procedure claim (`stage-0-build.md`'s step 1 calls `state.mjs --init` before step 2) proven by `G136` executing that procedure against a stub `state.mjs`, not a case of one of the three scripts refusing a bad input, so it has no `shortcut-suite.mjs` case to match.
+  One bullet, "Letting the sticky comment go stale," is deliberately exempt: it is a documented-procedure claim (`build.md`'s step 1 calls `state.mjs --init` before step 2) proven by `G136` executing that procedure against a stub `state.mjs`, not a case of one of the three scripts refusing a bad input, so it has no `shortcut-suite.mjs` case to match.
 
 All three are proven to bite the way the L1 admission rule requires: each was broken by hand (an oversized `SKILL.md`, an oversized startup file, a new bullet with no case, and an orphaned case), watched to turn L1 red, then restored.
 
@@ -39,7 +39,7 @@ It consolidates, rather than duplicates, the regression tests three earlier PRs 
 
 - **#404** added the honesty check behind Build `skipped — existing PR` (`journal.mjs`'s provenance) and the strict stage-record ordering (`state.mjs`'s `record()`).
 - **#410** hardened `isAwHandback(text, pr)` against a bare marker, a hand-back naming a different PR, and a branch name whose digits spoof a PR number.
-- **#407** is *not* a case in this suite: it proved `stage-0-build.md`'s own procedure calls `state.mjs --init` before the Companions step, which is a documented-procedure check (`G136`, above), not a case of one of these three scripts refusing a bad input.
+- **#407** is *not* a case in this suite: it proved `build.md`'s own procedure calls `state.mjs --init` before the Companions step, which is a documented-procedure check (`G136`, above), not a case of one of these three scripts refusing a bad input.
 
 These regression tests used to live inline inside `state.mjs`'s own `--self-test` (`regressionShortcutsSelfTest`), which exercised the real wiring rather than a precomputed value, but was invisible as a suite in its own right and covered only `state.mjs` and `journal.mjs`, not `merge-gate.mjs`.
 Moving it into `shortcut-suite.mjs` kept every assertion unchanged (same inputs, same messages) and added two gaps the task that requested this suite named explicitly: Ready `proceed` recorded through `merge-gate.mjs`'s own `gate()` with no verify report when proof is required, and `gate()` asked to pass a PR with an unresolved review thread or red CI.

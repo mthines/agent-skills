@@ -6,7 +6,11 @@
 //
 //   node config.mjs --explain  [--repo-dir <path>]            the merged config as JSON, and where it came from
 //   node config.mjs --validate [--repo-dir <path>]            CONFIG: valid|none|invalid; exit 2 when invalid
-//   node config.mjs --setup    [--repo-dir <path>]            write or extend .agents/aw/atelier.yml; never rewrites a key
+//   node config.mjs --adapters [--repo-dir <path>]            ADAPTERS: build <a> (<src>) · verify <a> (<src>)
+//   node config.mjs --explain  [--repo-dir <path>]            also prints FROM: <key> = <value> (<file>) for every non-default key
+//   node config.mjs --setup    [--repo-dir <path>] [--preset aw|none] [--flags yes|no]   write or extend .agents/aw/atelier.yml; never rewrites a key;
+//        a fresh file needs a preset and a flags answer: without both it prints SETUP_ASK and writes nothing. aw pins aw and aw-verify
+//        (atelier.aw.example.yml); none pins no adapter, so each person's builder applies (rules/build.md § Who builds)
 //   node config.mjs --eval --at <hook> (--pr <url> | --facts-file <json>) [--gate-file <json>]
 //        prints `CHECK_RUN: <name>` per check that runs at <hook>, `HUMAN: <need> — <name>: <why>` per matching rule
 //   node config.mjs --run  --at <hook> (--pr <url> | --facts-file <json>) [--gate-file <json>] [--merge-sha <sha>]
@@ -19,7 +23,7 @@
 // Exit 2 on any config this script cannot read: a run never proceeds on a misread config.
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -145,11 +149,78 @@ export async function deploymentVerificationEnabled(repoDir) {
 	return (await loadConfig(repoDir)).config.stages.deliver.verify === true;
 }
 
+// Whether this repo ships behind feature flags (stages.merge.flags, default true). false: nothing mentions flags.
+export async function flagsEnabled(repoDir) {
+	return (await loadConfig(repoDir)).config.stages.merge.flags !== false;
+}
+
 // The merged config when the repo has an atelier.yml, else null (the caller then reads its legacy file).
 export async function atelierConfig(repoDir) {
 	const repo = await readRepoConfig(repoDir);
 	return repo ? mergeConfig(await loadDefaults(), repo) : null;
 }
+
+// ─────────────── The person's builder ───────────────
+// The repo's atelier.yml is the team's policy. A person chooses only the builder, and only where the repo leaves
+// adapters.build unset: ATELIER_BUILDER (Amp's personal setting) or ~/.config/atelier/profile.yml `builder:`.
+export const PERSONAL_FILE = join(".config", "atelier", "profile.yml");
+export const BUILDER = /^(aw|session|skill:[A-Za-z0-9._-]+|command:\S.*)$/;
+
+export async function personalBuilder({ home = homedir(), env = process.env } = {}) {
+	if (env.ATELIER_BUILDER) {
+		if (!BUILDER.test(env.ATELIER_BUILDER)) throw new InvalidConfigError(`ATELIER_BUILDER ${JSON.stringify(env.ATELIER_BUILDER)} is not aw, session, skill:<name>, or command:<cmd>`);
+		return { value: env.ATELIER_BUILDER, source: "ATELIER_BUILDER (personal setting)" };
+	}
+	const path = join(home, PERSONAL_FILE);
+	if (!existsSync(path)) return null;
+	const doc = (await parseYaml(readFileSync(path, "utf8"))) ?? {};
+	const extra = Object.keys(doc).filter((k) => k !== "builder");
+	if (extra.length) throw new InvalidConfigError(`~/${PERSONAL_FILE} sets ${extra.join(", ")}: a profile holds only builder; every other key is the repo's .agents/aw/atelier.yml`);
+	if (doc.builder === undefined) return null;
+	if (!BUILDER.test(String(doc.builder))) throw new InvalidConfigError(`~/${PERSONAL_FILE} builder ${JSON.stringify(doc.builder)} is not aw, session, skill:<name>, or command:<cmd>`);
+	return { value: String(doc.builder), source: `~/${PERSONAL_FILE}` };
+}
+
+// The run's config: defaults → atelier.yml, then the person's builder where the repo pins none, with where each
+// leaf came from.
+export async function loadLayered(repoDir, { home = homedir(), env = process.env } = {}) {
+	const defaults = await loadDefaults();
+	const repo = await readRepoConfig(repoDir);
+	const provenance = {};
+	for (const [path] of leaves(defaults)) provenance[path] = "atelier.defaults.yml";
+	for (const [path] of leaves(repo)) provenance[path] = CONFIG_FILE;
+	let config = mergeConfig(defaults, repo ?? undefined);
+	const mine = config.adapters?.build ? null : await personalBuilder({ home, env });
+	if (mine) {
+		config = mergeConfig(config, { adapters: { build: mine.value } });
+		provenance["adapters.build"] = mine.source;
+	}
+	return { config, provenance };
+}
+
+const leaves = (o, prefix = "") => Object.entries(o ?? {}).flatMap(([k, v]) => (typeOf(v) === "object" ? leaves(v, `${prefix}${k}.`) : [[`${prefix}${k}`, v]]));
+
+// The adapter for each stage and where it came from. An unset build is aw when the aw skill is installed, otherwise
+// session; an unset verify is aw-verify when that skill is installed, otherwise none (a person's word per criterion).
+export function resolveAdapters(repoConfig, { awInstalled = awIsInstalled(), verifyInstalled = installed("aw-verify", "testing", "AW_VERIFY_DIR"), provenance = {} } = {}) {
+	const set = repoConfig?.adapters ?? {};
+	const from = (k) => provenance[`adapters.${k}`] ?? CONFIG_FILE;
+	return {
+		build: set.build ? { value: set.build, source: from("build") } : { value: awInstalled ? "aw" : "session", source: awInstalled ? "default: aw installed" : "default: aw not installed" },
+		verify: set.verify ? { value: set.verify, source: from("verify") } : { value: verifyInstalled ? "aw-verify" : "none", source: verifyInstalled ? "default: aw-verify installed" : "default: aw-verify not installed" },
+	};
+}
+
+function installed(name, category, envVar) {
+	try {
+		skillDir(name, category, envVar);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+const awIsInstalled = () => installed("aw", "workflow/autonomous-workflow", "AW_DISPATCHER_DIR");
 
 // merge.yml's value at legacyPath when the repo's atelier.yml does not set atelierPath (or does not exist), so an
 // atelier.yml written by hand never silently drops a legacy safety setting; undefined otherwise.
@@ -417,35 +488,86 @@ function missingLeaves(detected, doc, path = "") {
 }
 
 // { action: wrote|updated|unchanged, text, added: [lines], suggestions: [{path, value}], kept: [merge.yml keys] }. Pure: no I/O.
-export async function planSetup({ existing = null, merge = {}, preflight = {} }) {
+export const PRESETS = { aw: { build: "aw", verify: "aw-verify" }, none: null };
+// A file without stages.merge.flags predates the preset and flags questions, so setup asks them again.
+export const predatesQuestions = (doc) => doc?.stages?.merge?.flags === undefined;
+
+// Adds `flags:` under the user's stages.merge with a line edit that keeps their comments; null when the result
+// does not read back as their document plus that one key (an indent the edit cannot match, a flow map).
+async function insertMergeFlag(text, doc, flags) {
+	const lines = text.split("\n");
+	const s = lines.findIndex((l) => /^stages:\s*(#.*)?$/.test(l));
+	if (s < 0) return null;
+	const end = lines.findIndex((l, i) => i > s && /^\S/.test(l));
+	const m = lines.findIndex((l, i) => i > s && (end < 0 || i < end) && /^ {2}merge:\s*(#.*)?$/.test(l));
+	if (m >= 0) lines.splice(m + 1, 0, `    flags: ${flags}`);
+	else lines.splice(s + 1, 0, "  merge:", `    flags: ${flags}`);
+	const out = lines.join("\n");
+	const want = structuredClone(doc);
+	want.stages.merge = { flags, ...want.stages.merge };
+	const got = await parseYaml(out).catch(() => null);
+	const norm = (d) => JSON.stringify(d, (_, v) => (v && typeOf(v) === "object" ? Object.fromEntries(Object.entries(v).sort()) : v));
+	return got && norm(got) === norm(want) ? out : null;
+}
+
+export async function planSetup({ existing = null, merge = {}, preflight = {}, preset = "none", flags = null }) {
 	const detected = fromLegacy(merge, preflight);
+	const doc = existing === null ? null : ((await parseYaml(existing)) ?? {});
+	const asked = doc === null || predatesQuestions(doc);
+	if (PRESETS[preset] && asked && !(doc && "adapters" in doc)) detected.adapters = { ...PRESETS[preset] };
+	if (flags !== null && (doc === null || !("stages" in doc))) detected.stages = { ...detected.stages, merge: { flags, ...detected.stages?.merge } };
 	const kept = list(merge.manual_merge_paths)?.length ? ["manual_merge_paths"] : [];
-	if (existing === null) {
+	if (doc === null) {
 		const text = `${HEADER}${toYaml(detected)}\n`;
 		return { action: "wrote", text, added: text.trimEnd().split("\n"), suggestions: [], kept };
 	}
-	const doc = (await parseYaml(existing)) ?? {};
 	const blocks = Object.keys(detected).filter((k) => !(k in doc));
 	const suggestions = missingLeaves(Object.fromEntries(Object.entries(detected).filter(([k]) => k in doc && k !== "version")), doc);
-	if (!blocks.length) return { action: "unchanged", text: existing, added: [], suggestions, kept };
-	const add = blocks.map((k) => toYaml({ [k]: detected[k] })).join("\n");
-	return { action: "updated", text: `${existing.trimEnd()}\n${add}\n`, added: add.split("\n"), suggestions, kept };
+	let text = existing;
+	const added = [];
+	if (flags !== null && "stages" in doc && predatesQuestions(doc)) {
+		const withFlag = typeOf(doc.stages) === "object" ? await insertMergeFlag(text, doc, flags) : null;
+		if (withFlag) { text = withFlag; added.push(`stages.merge.flags: ${flags}`); }
+		else suggestions.push({ path: "stages.merge.flags", value: flags });
+	}
+	if (blocks.length) {
+		const add = blocks.map((k) => toYaml({ [k]: detected[k] })).join("\n");
+		text = `${text.trimEnd()}\n${add}\n`;
+		added.push(...add.split("\n"));
+	}
+	return { action: added.length ? "updated" : "unchanged", text, added, suggestions, kept };
 }
 
 async function readYamlFile(path) {
 	return existsSync(path) ? ((await parseYaml(readFileSync(path, "utf8"))) ?? {}) : {};
 }
 
-async function setup(repoDir) {
+async function setup(repoDir, { preset = null, flags = null } = {}) {
 	const path = join(repoDir, CONFIG_FILE);
+	const fresh = !existsSync(path);
+	if (preset !== null && !(preset in PRESETS)) throw new Error(`--preset must be ${Object.keys(PRESETS).join(" or ")}, got ${preset}`);
+	if (flags !== null && !["yes", "no"].includes(flags)) throw new Error(`--flags must be yes or no, got ${flags}`);
+	const doc = fresh ? null : ((await parseYaml(readFileSync(path, "utf8"))) ?? {});
+	const askFlags = fresh || predatesQuestions(doc);
+	const askPreset = askFlags && !(doc && "adapters" in doc);
+	if ((askPreset && preset === null) || (askFlags && flags === null)) {
+		const propose = awIsInstalled() ? "aw" : "none";
+		if (!fresh) console.log(`SETUP_ASK: ${CONFIG_FILE} predates the ${askPreset ? "preset and flags questions" : "flags question"}; the answers add keys and change none of yours`);
+		if (askPreset && preset === null) console.log(`SETUP_ASK: preset aw|none — propose ${propose}. aw: the team builds with aw and proves with aw-verify (atelier.aw.example.yml). none: the repo pins no adapter; each person's builder applies`);
+		if (flags === null) console.log("SETUP_ASK: flags yes|no — does this repo ship risky changes behind feature flags? no: atelier never mentions flags, and any one-way change (a migration, a deletion, a contract change) waits for a person's approval");
+		console.log(`SETUP_ASK: re-run with ${[askPreset && preset === null && "--preset <answer>", flags === null && "--flags <answer>"].filter(Boolean).join(" ")}; nothing was written`);
+		return;
+	}
 	const plan = await planSetup({
-		existing: existsSync(path) ? readFileSync(path, "utf8") : null,
+		preset: preset ?? "none",
+		flags: flags === null ? null : flags === "yes",
+		existing: fresh ? null : readFileSync(path, "utf8"),
 		merge: await readYamlFile(join(repoDir, ".agents", "aw", "merge.yml")),
 		preflight: await readYamlFile(join(repoDir, ".agents", "aw", "preflight.yml")),
 	});
 	const errors = validate(loadSchema(), (await parseYaml(plan.text)) ?? {});
 	if (errors.length) throw new Error(`setup would write an invalid ${CONFIG_FILE}, so it wrote nothing: ${errors.join("; ")}`);
-	if (plan.action !== "unchanged") writeFileSync(path, plan.text);
+	if (plan.action !== "unchanged") { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, plan.text); }
 	for (const l of plan.added) console.log(`+ ${l}`);
 	for (const s of plan.suggestions) console.log(`SETUP_SUGGEST: ${s.path} = ${JSON.stringify(s.value)} (not written: that part of the file is yours)`);
 	for (const k of plan.kept) console.log(`SETUP_KEEP: ${k} stays in .agents/aw/merge.yml, which approval-wait.mjs still reads: a PR that changes one of those paths is merged only by a person`);
@@ -462,7 +584,7 @@ async function selfTest() {
 	const defaults = await loadDefaults();
 	const v = (doc) => validate(schema, doc);
 
-	for (const f of ["atelier.defaults.yml", "atelier.dash0.example.yml"]) {
+	for (const f of ["atelier.defaults.yml", "atelier.dash0.example.yml", "atelier.aw.example.yml", "atelier.session.example.yml", "atelier.example.yml"]) {
 		const errors = v(await parseYaml(readFileSync(join(SKILL_ROOT, f), "utf8")));
 		t(`schema accepts the shipped ${f}`, errors.length === 0, errors.join("; "));
 	}
@@ -648,6 +770,58 @@ async function selfTest() {
 	t("the schema's no-flag classes are merge-gate.mjs's NO_FLAG_CLASSES",
 		JSON.stringify([...schema.$defs.flagPolicy.properties.classes.items.enum].sort()) === JSON.stringify([...NO_FLAG_CLASSES].sort()));
 
+	t("adapters: no config with aw installed builds with aw, verifies with aw-verify", (({ build, verify }) => [build.value, verify.value].join())(resolveAdapters(null, { awInstalled: true, verifyInstalled: true })) === "aw,aw-verify");
+	t("adapters: no config without aw builds in the session", resolveAdapters(null, { awInstalled: false }).build.value === "session");
+	t("adapters: atelier.yml wins over an installed aw, and names its file", resolveAdapters({ adapters: { build: "session" } }, { awInstalled: true }).build.source === CONFIG_FILE);
+	t("adapters: aw, session, skill:<name>, command:<cmd> and verify none are valid", ["aw", "session", "skill:my-flow", "command:make pr"].every((b) => v({ version: 1, adapters: { build: b, verify: "none" } }).length === 0));
+	t("✗ adapters: an unknown builder, a bare skill:, or an unknown key is invalid", v({ version: 1, adapters: { build: "cursor" } }).length === 1 && v({ version: 1, adapters: { build: "skill:" } }).length === 1 && v({ version: 1, adapters: { rollout: "none" } }).length === 1);
+
+	{
+		const home = mkdtempSync(join(tmpdir(), "atelier-profile-"));
+		const r2 = mkdtempSync(join(tmpdir(), "atelier-layered-"));
+		mkdirSync(join(r2, ".agents", "aw"), { recursive: true });
+		writeFileSync(join(r2, CONFIG_FILE), "version: 1\n");
+		mkdirSync(join(home, ".config", "atelier"), { recursive: true });
+		const throws = async (f) => { try { await f(); return ""; } catch (e) { return e.message; } };
+		writeFileSync(join(home, PERSONAL_FILE), "builder: session\n");
+		let L = await loadLayered(r2, { home, env: {} });
+		t("layered: an unpinned builder comes from the profile, naming it", L.config.adapters.build === "session" && L.provenance["adapters.build"] === `~/${PERSONAL_FILE}`);
+		L = await loadLayered(r2, { home, env: { ATELIER_BUILDER: "aw" } });
+		t("layered: ATELIER_BUILDER, Amp's personal setting, wins over the file", L.config.adapters.build === "aw");
+		writeFileSync(join(r2, CONFIG_FILE), "version: 1\nadapters:\n  build: command:make pr\n");
+		t("layered: a builder the repo pins wins", (await loadLayered(r2, { home, env: { ATELIER_BUILDER: "aw" } })).config.adapters.build === "command:make pr");
+		writeFileSync(join(home, PERSONAL_FILE), "builder: cursor\n");
+		writeFileSync(join(r2, CONFIG_FILE), "version: 1\n");
+		t("✗ layered: an unknown personal builder is an error", /builder "cursor"/.test(await throws(() => loadLayered(r2, { home, env: {} }))));
+		{
+			const bare = mkdtempSync(join(tmpdir(), "atelier-setup-"));
+			const log = console.log;
+			console.log = () => {};
+			try { await setup(bare, { preset: "aw", flags: "no" }); } finally { console.log = log; }
+			const written = existsSync(join(bare, CONFIG_FILE)) ? await parseYaml(readFileSync(join(bare, CONFIG_FILE), "utf8")) : null;
+			t("setup on a repo with no .agents/aw creates the directory and writes the preset", written?.adapters?.build === "aw" && written?.adapters?.verify === "aw-verify");
+			rmSync(bare, { recursive: true, force: true });
+		}
+		rmSync(home, { recursive: true, force: true });
+		rmSync(r2, { recursive: true, force: true });
+	}
+	t("verify: aw-verify when installed, else none, a person's word per criterion", resolveAdapters(null, { verifyInstalled: true }).verify.value === "aw-verify" && resolveAdapters(null, { verifyInstalled: false }).verify.value === "none");
+	t("setup: --flags no writes stages.merge.flags false on a fresh file", (await parseYaml((await planSetup({ preset: "none", flags: false })).text)).stages.merge.flags === false);
+	t("the shipped defaults keep flags on", defaults.stages.merge.flags === true);
+	t("setup: preset none writes no adapters", !/adapters/.test((await planSetup({ preset: "none" })).text));
+	t("setup: a file that already answered flags never gets a preset written", !/adapters/.test((await planSetup({ existing: "version: 1\nstages:\n  merge:\n    flags: true\n", preset: "aw" })).text));
+	{
+		const old = "# mine\nversion: 1\nstages:\n  ready:\n    proof: never\n  merge:   # keep\n    approval:\n      wait_for: [bot]\nchecks: []\nhuman: []\n";
+		plan = await planSetup({ existing: old, preset: "aw", flags: false });
+		const doc = await parseYaml(plan.text);
+		t("setup: a file from before the questions gets the preset and flags under the user's own stages.merge, comments kept",
+			plan.action === "updated" && doc.stages.merge.flags === false && doc.adapters.build === "aw" && doc.stages.ready.proof === "never"
+				&& JSON.stringify(doc.stages.merge.approval.wait_for) === '["bot"]' && plan.text.includes("  merge:   # keep\n    flags: false\n") && v(doc).length === 0, plan.text);
+		t("setup: rerun after the answers is unchanged", (await planSetup({ existing: plan.text, preset: "aw", flags: true })).action === "unchanged");
+		plan = await planSetup({ existing: "version: 1\nstages: {}\n", flags: true });
+		t("setup: a flags line it cannot place is suggested, never written", plan.suggestions.some((s) => s.path === "stages.merge.flags") && !/flags/.test(plan.text), JSON.stringify(plan));
+	}
+
 	rmSync(repo, { recursive: true, force: true });
 	return done();
 }
@@ -679,12 +853,21 @@ async function main() {
 			return;
 		}
 		if (a.explain) {
-			const { source, config } = await loadConfig(repoDir);
+			const { config, provenance } = await loadLayered(repoDir);
 			console.log(JSON.stringify(config, null, 2));
-			console.log(`CONFIG: ${source === "defaults" ? "none" : "valid"} — merged from ${source === "defaults" ? "atelier.defaults.yml only" : `atelier.defaults.yml + ${CONFIG_FILE}`}`);
+			for (const [path, v] of leaves(config)) if (!path.startsWith("adapters.") && provenance[path] && provenance[path] !== "atelier.defaults.yml") console.log(`FROM: ${path} = ${JSON.stringify(v)} (${provenance[path]})`);
+			for (const [k, r] of Object.entries(resolveAdapters(config, { provenance }))) console.log(`FROM: adapters.${k} = ${JSON.stringify(r.value)} (${r.source})`);
+			const layers = [...new Set(Object.values(provenance))];
+			console.log(`CONFIG: ${layers.length > 1 ? "valid" : "none"} — merged from ${layers.join(" + ")}`);
 			return;
 		}
-		if (a.setup) return await setup(repoDir);
+		if (a.adapters) {
+			const { config, provenance } = await loadLayered(repoDir);
+			const r = resolveAdapters(config, { provenance });
+			console.log(`ADAPTERS: build ${r.build.value} (${r.build.source}) · verify ${r.verify.value} (${r.verify.source})`);
+			return;
+		}
+		if (a.setup) return await setup(repoDir, { preset: typeof a.preset === "string" ? a.preset : null, flags: typeof a.flags === "string" ? a.flags : null });
 		if (a.rollback) {
 			const r = await resolveRollback({ repoConfig: await readRepoConfig(repoDir), slug: typeof a.repo === "string" ? a.repo : null });
 			console.log(`ROLLBACK: ${r.policy} — ${r.source}`);

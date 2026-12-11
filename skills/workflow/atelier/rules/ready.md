@@ -1,0 +1,135 @@
+---
+title: Ready — undraft, review, CI evidence, repo checks, proof
+impact: HIGH
+tags: [atelier, ready, review-loop, ci, proof]
+---
+
+# Ready
+
+Load this file when the Ready stage runs.
+Order: [orb preview](./orb-preview.md#when-it-runs) → [undraft](#after-undrafting) → `Skill("prepare", "<pr-url> --single")` → [review](#review) → [CI evidence](#ci-evidence) → [`ready.after-review` checks](#repo-checks) → [proof](#proof) → `ready.after-proof` checks → [decide](#decide).
+`$A` is the scripts dir ([`step0.md`](./step0.md)).
+
+## Decide
+
+Pass every failing line to [`atelier.mjs next --failure-line`](./loops.md#ask-the-driver) before recording: `NEXT: loop …` runs the stage it names, `NEEDS_YOU:` or `HOLD:` records the hold.
+
+| Outcome line | Decision | Reason |
+| --- | --- | --- |
+| `prepare` green, review `all-threads-resolved` or `already-reviewed`, `CI: green`, `THREADS: clear`, `PROOF: ok` (or proof not required), `CHECKS: pass` | `proceed` with `--head "$SHA" --ci-file ci.json --threads-file threads.json` | — |
+| `CI: not-run — … no checks reported` in a repo with no CI | `proceed --no-ci` ([No CI](#no-ci)) | `no CI in this repo` |
+| any other `CI: not-run` | `hold` | its `CI not run …` text; under `--keep-draft` prefixed `CI not run: draft — ` |
+| `CI: pending` | [wait](#waiting-for-ci); `hold` only if still pending | the `CI_WAIT:` line |
+| `CI: red`, or `prepare` blocked | `failed` | that line |
+| review `Stop reason: ci-red` | `failed` | `review: <the line>` |
+| review stopped any other way | `hold` | `review: <the line>` |
+| `EXTERNAL_REVIEW: pending` | `hold` | that line; resume when the reviewer posts |
+| `THREADS: open` | `hold` | that line, `Needs you: <thread links>` |
+| `PROOF: fail` | `failed` | that line |
+| `PROOF: incomplete` or `PROOF: human` | `hold` | that line |
+| `CHECKS:` not `pass` | as [repo-checks.md](./repo-checks.md#what-the-result-does) says | its line |
+
+## After undrafting
+
+Run the [CI evidence](#ci-evidence) command before `gh pr ready`.
+`CI: green`, `red`, or `pending` → CI already ran on the draft: go to `prepare`.
+`CI: not-run` → after `gh pr ready`, re-read `gh pr checks <pr-url> --json name,state,startedAt` until a check started after the undraft, then [wait for CI](#waiting-for-ci), then `prepare`.
+No new check within 5 minutes → `hold`, reason `CI not run: no checks started after undraft`.
+
+```text
+✗ gh pr ready; prepare        # reads the draft's skipped checks as Already green
+✓ gh pr ready; a check started after the undraft; wait for CI; prepare
+```
+
+## Review
+
+The review runs after `prepare` and before the proof, so every commit Ready pushes is reviewed and the proof sees the final head.
+**Why:** atelier merges without a person reading the diff.
+
+1. `stages.ready.review_sources` configured → `Skill("review-loop", "<pr-url> --external-ready [--cap <n>] --max-wait <minutes>")`, even on an unchanged head; pass its receipt to the Ready record with `--review-receipt`.
+2. Otherwise → `Skill("review-loop", "<pr-url> [--cap <n>]")` at the top level of the session, never with `--force` or `--merge`.
+3. Cap: `node "$A/atelier.mjs" state --build-tier --body-file state.md` → `TIER: Micro` or `TIER: Lite` → `--cap 2`; `Full` or `unknown` → no flag (default 5).
+4. Read its `Stop reason:` line:
+
+| Line | Do |
+| --- | --- |
+| `all-threads-resolved`, `already-reviewed` | continue |
+| `ci-red` | `failed`, reason `review: <the line>` |
+| `cap-reached`, `no-progress` | `next --failure-line "review: <the line>"`; a stop → `hold`, `Needs you: resolve the open threads on <pr-url>, then /atelier <pr-url> --retry` |
+| `skipped (nested dispatch …)` | `hold`, `Needs you: run /atelier <pr-url> at the top level of a session` |
+| anything else | `hold`, reason `review: <the line>`, `Needs you: <the line>` |
+
+## CI evidence
+
+`prepare` always runs, even on green CI: it resolves review threads.
+After it returns, re-read the head and keep both outputs as evidence:
+
+```bash
+SHA=$(gh pr view <pr-url> --json headRefOid -q .headRefOid)
+node "${PREPARE_DIR:-$HOME/.claude/skills/prepare}/scripts/ci-ran.mjs" --pr <pr-url> --head "$SHA" > ci.json; tail -1 ci.json
+node "${PREPARE_DIR:-$HOME/.claude/skills/prepare}/scripts/threads.mjs" --pr <pr-url> --head "$SHA" > threads.json; tail -1 threads.json
+```
+
+Only `CI: green` and `THREADS: clear` allow `proceed`.
+"CI ran" means a required check, or with none required a GitHub Actions run, completed without being skipped; an external status counts only when required.
+
+```text
+✗ 16 checks SKIPPED, 2 Vercel statuses SUCCESS → proceed
+✓ CI: not-run — CI not run at b56dfb5: every required check skipped (4) → hold
+```
+
+## No CI
+
+When preflight's `ci` row is a gap and `ci-ran.mjs` prints `CI: not-run — CI not run at <sha>: no checks reported`, skip the undraft wait and record:
+
+```bash
+node "$A/atelier.mjs" state --record --stage ready --decision proceed --head "$SHA" --ci-file ci.json --threads-file threads.json --no-ci --reason "no CI in this repo" --pr <pr-url> --body-file state.md > next.md
+```
+
+`--no-ci` exits 2 when the repo has a workflow on pull_request or push, or is not a clone of the PR's repo.
+
+## Waiting for CI
+
+```bash
+node "$A/telemetry.mjs" wait ci -- node "$A/ci-wait.mjs" --pr <pr-url> --head "$SHA" --max-wait <minutes> --out ci.json; tail -1 ci.json
+```
+
+`--max-wait` defaults to 5; never raise it instead of [subscribing](#wake-on-ci-instead-of-polling).
+
+| Exit | Last line | Do |
+| --- | --- | --- |
+| 0 | `CI_WAIT: green` | carry on with `--ci-file ci.json`, or run the gate again before a merge |
+| 1 | `CI_WAIT: red` | `failed`, reason = the `CI: red — …` line, through `next --failure-line` |
+| 1 | `CI_WAIT: not-run` | `hold`, reason = its `CI not run …` text |
+| 3 | `CI_WAIT: pending` | [subscribe](#wake-on-ci-instead-of-polling), then `hold`, reason = that line |
+| 4 | `CI_WAIT: moved` | read the head again and re-run the stage on it |
+| 2 | stderr | `failed`, reason = stderr |
+
+### Wake on CI instead of polling
+
+On `CI_WAIT: pending`, when a `create_github_subscription` tool exists, subscribe this thread to the head, then record the hold and end the turn:
+
+```text
+BRANCH=$(gh pr view <pr-url> --json headRefName -q .headRefName)
+amp.create_github_subscription({ title: "CI for <sha>", repository: "<owner>/<name>", filter_kind: "ci", commit_sha: "<sha>", branch: "<BRANCH>", automatic: true })
+```
+
+| Subscription | `Needs you:` |
+| --- | --- |
+| call returned | `nothing — this thread resumes itself once CI finishes at <sha>` |
+| call threw, or no such tool | `re-run /atelier <pr-url> when CI finishes` |
+
+## Repo checks
+
+Run `node "$A/atelier.mjs" config --run --at ready.after-review --pr <pr-url>` after `THREADS: clear`, and `--at ready.after-proof` after `PROOF: ok` ([`repo-checks.md`](./repo-checks.md)).
+Only `CHECKS: pass` lets Ready go on.
+
+## Proof
+
+Run the configured verifier as [`verification.md`](./verification.md#who-verifies) says: skip when proof is not required, else check, run once, check again, and decide by the `PROOF:` line ([Decide](#decide)).
+When the verifier routes by environment ([verification.md](./verification.md#routing-by-environment)), size it with `state --build-tier` and route from the PR's checkout:
+
+```bash
+node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/verify-env.mjs" --base origin/<base> --ui-diff <yes|no>   # last line: VERIFY_ENV: …
+```
+
