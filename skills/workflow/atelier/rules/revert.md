@@ -67,7 +67,13 @@ Under `revert-first`, a row that does not revert runs the fix lane while a fix r
 
    `revert-body.md` holds `Reverts #<n>: <failing line>` plus the merged PR's `deployment-verify:v1` contract block, its `atelier:no-flag` marker line, and its `ui-verify` spec block, when it has them.
    A conflict: `git revert --abort`, `hold --kind needs-decision`, the revert command under `Needs you:`.
-2. Give the revert PR one criterion in its `intent:v1` region, `AC-1 — The revert commit shall undo exactly the change <squash sha> made.`, proven by `diff <(git diff <squash sha> <squash sha>^) <(git diff <revert sha>^ <revert sha>)` exiting 0, through the Ready [proof](./ready.md#proof) step.
+2. Give the revert PR one criterion in its `intent:v1` region (`AC-1 — The revert undoes <squash sha> exactly`), then prove it with git, whatever the configured verifier:
+
+   ```bash
+   node "$A/atelier.mjs" prove --revert <squash sha> --pr <revert pr-url> --head <revert sha>
+   ```
+
+   `PROVE: AC-1 pass` → Ready's proof check passes; `AC-1 fail` → the revert is not exact: `hold --kind needs-decision`, the diff under `Needs you:`.
 3. Take it through Ready and Merge with the same gates; a gate refusal is a `hold` with the `MERGE_GATE:` line, never a body edit.
 4. Run `pipeline.mjs` on it: green records `proceed`, reason `reverted <revert PR url>`; red records `failed`.
 

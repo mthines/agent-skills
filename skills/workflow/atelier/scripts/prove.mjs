@@ -12,6 +12,9 @@
 //
 //   node prove.mjs --run   (--pr <url> | --body-file <f>) --head <sha> [--only AC-1,AC-2] [--repo-dir <path>]
 //        PROVE: AC-1 pass · AC-2 fail                           the body's report region, rewritten
+//   node prove.mjs --revert <merged sha> (--pr <url> | --body-file <f>) --head <revert sha> [--only AC-1] [--repo-dir <path>]
+//        PROVE: AC-1 pass — revert: <merged sha>                a revert PR's criterion, under any verifier: git compares
+//                                                               the revert commit's diff with the merged change, reversed
 //   node prove.mjs --human <AC-n> --by <who> --head <sha> (--pr <url> | --body-file <f>)   the user's own word only
 //        PROVE: AC-3 pass — human: <who>
 //   node prove.mjs --check (--pr <url> | --body-file <f>) --head <sha> [--repo-dir <path>] [--ui] [--browser]
@@ -99,6 +102,26 @@ export async function runProof({ body, head, verifier, only = null, repoDir = pr
 	return { body: set.size ? writeRows(body, set) : body, set };
 }
 
+// Does `sha` undo exactly what `merged` changed? Both diffs with blob ids dropped, so a revert onto a moved base matches.
+export const gitRevertExact = (repoDir) => (merged, sha) => {
+	const diff = (a, b) => execFileSync("git", ["diff", "--no-color", "--no-ext-diff", a, b], { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })
+		.split("\n").filter((l) => !l.startsWith("index ")).join("\n");
+	return diff(merged, `${merged}^`) === diff(`${sha}^`, sha);
+};
+const REVERT = /^revert: ([0-9a-f]{7,40})$/;
+
+// Writes a row per non-human criterion from git's own comparison; never from the agent's word.
+export async function recordRevert(body, { merged, head, only = null, exact }) {
+	if (!SHA.test(merged ?? "") || !SHA.test(head ?? "")) throw new Error("--revert <merged sha> and --head <revert sha> must be 7–40 hex shas");
+	const { parseIntent } = await intentLib();
+	const intent = parseIntent(body);
+	if (intent.problems.length) throw new Error(`the intent region is invalid: ${intent.problems[0]}`);
+	const ok = exact(merged, head);
+	const set = new Map(intent.criteria.filter((c) => c.proof !== "human" && (!only || only.includes(c.id))).map((c) => [c.id, { verdict: ok ? "pass" : "fail", sha: head, evidence: `revert: ${merged}` }]));
+	if (!set.size) throw new Error("no criterion to prove with --revert");
+	return { body: writeRows(body, set), set };
+}
+
 export function recordHuman(body, { id, by, head }) {
 	if (!by || typeof by !== "string" || !by.trim()) throw new Error("--human needs --by <who>: the person whose word this is");
 	if (!SHA.test(head ?? "")) throw new Error("--head must be a 7–40 hex sha");
@@ -107,7 +130,7 @@ export function recordHuman(body, { id, by, head }) {
 
 // Judges the report region under a command or none verifier: { fail, incomplete, human, proven } id-keyed problems.
 // changedSince(sha) lists the files changed between sha and head, for a row carried from an earlier head.
-export async function judge({ body, head, verifier, changedSince }) {
+export async function judge({ body, head, verifier, changedSince, revertExact = () => { throw new Error("no checkout to compare the revert in"); } }) {
 	const { parseIntent, affected } = await intentLib();
 	const intent = parseIntent(body);
 	const out = { fail: [], incomplete: [], human: [], proven: 0 };
@@ -123,11 +146,26 @@ export async function judge({ body, head, verifier, changedSince }) {
 		const needsPerson = c.proof === "human" || !cmd;
 		const word = r && /^human: \S/.test(r.evidence) && r.verdict === "pass";
 		const ran = r && !needsPerson && r.evidence === `run: ${cmd} exit ${r.verdict === "pass" ? 0 : 1}`;
+		// A revert row is checked again here, under any verifier: git, never the row, says whether it undoes the change.
+		const merged = r && c.proof !== "human" ? r.evidence.match(REVERT)?.[1] : null;
+		let reverted = false;
+		if (merged) {
+			try {
+				reverted = revertExact(merged, r.sha) === (r.verdict === "pass");
+			} catch (e) {
+				out.incomplete.push(`${c.id}'s revert cannot be compared: ${e.message.split("\n")[0]}`);
+				continue;
+			}
+		}
 		if (!r) {
 			(needsPerson ? out.human : out.incomplete).push(needsPerson ? `${c.id} needs a person's word (proof: ${c.proof === "human" ? "human" : "no verifier"})` : `${c.id} has no proof row: run prove.mjs --run`);
 			continue;
 		}
-		if (!word && !ran) {
+		if (merged && !reverted) {
+			out.incomplete.push(`${c.id}'s revert row disagrees with git: ${r.sha.slice(0, 7)} ${r.verdict === "pass" ? "does not undo" : "does undo"} ${merged.slice(0, 7)} exactly; run prove.mjs --revert`);
+			continue;
+		}
+		if (!word && !ran && !reverted) {
 			out.incomplete.push(`${c.id}'s row was not written by ${needsPerson ? "a person (prove.mjs --human)" : `the configured verifier (run: ${cmd})`}: ${r.evidence.slice(0, 60)}`);
 			continue;
 		}
@@ -163,11 +201,19 @@ export async function verifierFor(repoDir) {
 	return resolveAdapters(repoDir ? (await loadConfig(repoDir)).config : {}).verify.value;
 }
 
+// A revert PR's criteria are all proven by git (--revert), so no verifier's report applies to it.
+async function isRevertProof(body) {
+	const { parseIntent } = await intentLib();
+	const intent = parseIntent(body);
+	const rows = parseReport(body).rows;
+	return intent.criteria.length > 0 && intent.criteria.every((c) => REVERT.test(rows.get(c.id)?.evidence ?? ""));
+}
+
 // Every proof problem, fails first, then what is missing, then what a person owes. The merge gate refuses on the
 // first; `--check` prints them all. `proven: false` (the early gate) asks only that the regions parse.
 export async function proofCheck({ body, comments = [], ui = false, browser = false, head = null, proven = true, repoDir = null, surfaceJson = null, surfaceFile = null, verifier = null }) {
 	const v = verifier ?? (await verifierFor(repoDir));
-	if (v === "aw-verify") {
+	if (v === "aw-verify" && !(await isRevertProof(body))) {
 		const { checkReport, provenProblems, browserProblems, mediaFreshnessProblems } = await import(pathToFileURL(join(skillDir("aw-verify", "testing", "AW_VERIFY_DIR"), "scripts", "verify-comment.mjs")).href);
 		const { gitDiffFiles, userVisible } = await import("./merge-gate.mjs");
 		const media = proven && repoDir ? mediaFreshnessProblems(body, comments, { head, diffFiles: gitDiffFiles(repoDir), classify: (files) => userVisible(files, { surfaceJson, surfaceFile }) }) : [];
@@ -178,7 +224,7 @@ export async function proofCheck({ body, comments = [], ui = false, browser = fa
 		return [...parseIntent(body).problems, ...parseReport(body).problems];
 	}
 	if (!head) return ["no head to judge the proof on"];
-	const j = await judge({ body, head, verifier: v, changedSince: gitChangedSince(repoDir, head) });
+	const j = await judge({ body, head, verifier: v, changedSince: gitChangedSince(repoDir, head), revertExact: gitRevertExact(repoDir) });
 	return [...j.fail, ...j.incomplete, ...j.human];
 }
 
@@ -219,6 +265,13 @@ function selfTest() {
 		t("the PROOF line puts a fail first, then a gap, then a person", proofLine(["AC-3 needs a person's word (proof: human)", "AC-1 failed"]).line === "PROOF: fail — AC-1 failed" && proofLine(["AC-3 needs a person's word (proof: human)", "AC-2 has no proof row: run prove.mjs --run"]).code === 1 && proofLine(["AC-3 needs a person's word (proof: human)", "AC-4 needs a person's word (proof: no verifier)"]).line === "PROOF: human — AC-3, AC-4");
 		t("an aw-verify ❌ criterion is a fail line", proofLine(["AC-2: ❌ Not verified"]).line === "PROOF: fail — AC-2: ❌ Not verified");
 		t("✗ two rows for one id are a problem", parseReport(`${OPEN}\n- AC-1 pass @abc1234 — run: x exit 0\n- AC-1 fail @abc1234 — run: x exit 1\n${CLOSE}`).problems.length === 1);
+		const rv = "x\n<!-- intent:v1 -->\nDone when: the revert lands.\n- AC-1 [lib:revert]{**} The revert undoes abc1234 exactly — proof: test\n<!-- /intent -->\n";
+		const rvBody = (await recordRevert(rv, { merged: "abc1234", head: "def5678", exact: () => true })).body;
+		t("a revert row is proven under any verifier, none and aw-verify's absence included", (await judge({ body: rvBody, head: "def5678", verifier: "none", changedSince: () => [], revertExact: () => true })).proven === 1);
+		t("✗ a revert row git disagrees with is not proof", (await judge({ body: rvBody, head: "def5678", verifier: "none", changedSince: () => [], revertExact: () => false })).incomplete.length === 1);
+		t("a revert that is not exact is a failed row, so PROOF: fail", /AC-1 fail @def5678 — revert: abc1234/.test((await recordRevert(rv, { merged: "abc1234", head: "def5678", exact: () => false })).body));
+		t("✗ with no checkout the revert row is never trusted", (await judge({ body: rvBody, head: "def5678", verifier: "command:x", changedSince: () => [] })).incomplete.length === 1);
+		t("a revert PR skips aw-verify's report", await isRevertProof(rvBody) && !(await isRevertProof(ran.body)));
 		return done();
 	})();
 }
@@ -243,6 +296,13 @@ async function main() {
 			console.log(`PROVE: ${a.human} pass — human: ${a.by.trim()}`);
 			return;
 		}
+		if (typeof a.revert === "string") {
+			const only = typeof a.only === "string" ? a.only.split(",").map((x) => x.trim()).filter(Boolean) : null;
+			const r = await recordRevert(body, { merged: a.revert, head: a.head, only, exact: gitRevertExact(repoDir) });
+			save(r.body);
+			console.log(`PROVE: ${[...r.set].map(([id, x]) => `${id} ${x.verdict}`).join(" · ")} — revert: ${a.revert}`);
+			return;
+		}
 		const verifier = await verifierFor(repoDir);
 		if (a.run) {
 			const only = typeof a.only === "string" ? a.only.split(",").map((s) => s.trim()).filter(Boolean) : null;
@@ -257,12 +317,12 @@ async function main() {
 			const comments = (view?.comments ?? []).map((c) => c.body ?? "").reverse();
 			const problems = await proofCheck({ body: full, comments, ui: !!a.ui, browser: !!a.browser, head: a.head, repoDir, verifier });
 			for (const p of problems) console.log(`- ${p}`);
-			const proven = verifier === "aw-verify" ? 0 : (await judge({ body: full, head: a.head, verifier, changedSince: gitChangedSince(repoDir, a.head) })).proven;
+			const proven = verifier === "aw-verify" && !(await isRevertProof(full)) ? 0 : (await judge({ body: full, head: a.head, verifier, changedSince: gitChangedSince(repoDir, a.head), revertExact: gitRevertExact(repoDir) })).proven;
 			const r = proofLine(problems, { proven });
 			console.log(r.line);
 			process.exit(r.code);
 		}
-		throw new Error("pass --run, --human <AC-n>, --check, or --self-test");
+		throw new Error("pass --run, --revert <sha>, --human <AC-n>, --check, or --self-test");
 	} catch (e) {
 		console.error(`prove.mjs: ${e.message}`);
 		process.exit(2);

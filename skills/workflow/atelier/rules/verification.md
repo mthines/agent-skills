@@ -20,6 +20,7 @@ The verifier is configuration; `prove.mjs` is the one judge, and the merge gate 
 | `none` | nothing to run: every criterion needs a person | `prove --human` rows |
 
 A `proof: human` criterion takes only a person's word, whatever the verifier.
+A revert PR's criterion is proven by git with `prove --revert <merged sha>` under any verifier ([`revert.md`](./revert.md#revert-lane)); `prove --check` compares the diffs again, so a hand-edited row never passes.
 `prove --run` exits 2 under `aw-verify`, which writes its own report.
 
 ## Is proof required
