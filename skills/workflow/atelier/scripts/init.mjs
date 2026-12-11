@@ -4,7 +4,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain, makeTester, parseArgs } from "./lib.mjs";
 import { BUILDER } from "./config.mjs";
@@ -12,6 +12,16 @@ import { detectHarness } from "./telemetry.mjs";
 
 const choices = ["configured", "disabled", "declined", "deferred"];
 const valid = (value) => choices.some((choice) => value === `v1:${choice}`);
+
+// A plugin cache keeps one checkout per revision, so an alias to it breaks on the next update.
+const MOVING = /[\\/](plugin-cache|global-plugins)[\\/]|[\\/]checkouts[\\/][0-9a-f]{40}[\\/]/;
+export function aliasLine(skillDir, home = homedir()) {
+	if (MOVING.test(`${skillDir}/`)) return "INIT: alias none — this copy of atelier lives in a plugin cache that moves on every update; run /atelier flow instead";
+	const dir = skillDir.startsWith(`${home}/`) ? `$HOME${skillDir.slice(home.length)}` : skillDir;
+	return `INIT: alias atelier='node "${dir}/scripts/atelier.mjs"' — optional; add it to your shell profile to run atelier flow, config --validate, or state by hand`;
+}
+const skillDir = () => process.env.CLAUDE_SKILL_DIR
+	|| (existsSync(join(homedir(), ".claude/skills/atelier/SKILL.md")) ? join(homedir(), ".claude/skills/atelier") : dirname(dirname(fileURLToPath(import.meta.url))));
 
 function main() {
 	const a = parseArgs(process.argv.slice(2));
@@ -46,6 +56,7 @@ function main() {
 	if (amp) {
 		console.log(`INIT: persist-personal ATELIER_INIT_STATE=${value}`);
 		if (a.builder) console.log(`INIT: persist-personal ATELIER_BUILDER=${a.builder}`);
+		console.log(aliasLine(skillDir()));
 		return 0;
 	}
 	const temp = `${path}.${process.pid}.tmp`;
@@ -74,6 +85,7 @@ function main() {
 		console.log(`INIT: builder ${a.builder} personal-file`);
 	}
 	console.log(`INIT: done ${a.telemetry} ${source}`);
+	console.log(aliasLine(skillDir()));
 	return 0;
 }
 
@@ -97,7 +109,11 @@ function selfTest() {
 		t("a local marker cannot initialize an Amp orb", run(["--check"], { ATELIER_HARNESS: "amp" }).stdout.trim() === "INIT: missing personal-amp-settings");
 		const before = existsSync(state) ? readFileSync(state, "utf8") : "";
 		const amp = run(["--complete", "--telemetry", "configured"], { ATELIER_HARNESS: "amp" });
-		t("Amp requests managed persistence instead of claiming success", amp.status === 0 && amp.stdout.trim() === "INIT: persist-personal ATELIER_INIT_STATE=v1:configured");
+		t("Amp requests managed persistence instead of claiming success", amp.status === 0 && amp.stdout.split("\n")[0] === "INIT: persist-personal ATELIER_INIT_STATE=v1:configured" && !/INIT: done/.test(amp.stdout));
+		t("alias: a stable install gets a $HOME alias line", aliasLine("/h/u/.claude/skills/atelier", "/h/u") === `INIT: alias atelier='node "$HOME/.claude/skills/atelier/scripts/atelier.mjs"' — optional; add it to your shell profile to run atelier flow, config --validate, or state by hand`);
+		t("✗ alias: a plugin-cache checkout gets none, since it moves on every update",
+			["/h/u/.cache/amp/plugin-cache/mthines-skills/checkouts/" + "a".repeat(40) + "/skills/workflow/atelier", "/h/u/.cache/amp/global-plugins/x/atelier"].every((d) => aliasLine(d, "/h/u").startsWith("INIT: alias none")));
+		t("completion prints exactly one alias line", (marked.stdout.match(/^INIT: alias /gm) ?? []).length === 1, marked.stdout);
 		t("Amp leaves local state untouched", existsSync(state) && readFileSync(state, "utf8") === before);
 		t("orb auto-detection ignores the local file", run(["--check"], { ATELIER_HARNESS: undefined, AMP_THREAD_ID: "T-fixture" }).stdout.trim() === "INIT: missing personal-amp-settings");
 		t("local Amp shares managed state with orbs", run(["--check"], { ATELIER_HARNESS: undefined, AGENT: "amp", ATELIER_INIT_STATE: "v1:disabled" }).stdout.trim() === "INIT: done disabled personal-amp-settings");

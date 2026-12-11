@@ -13,7 +13,7 @@ The setup skills ask the user questions: under `--unattended`, print `Needs you:
 
 ## Steps
 
-1. Resolve `A` and probe GitHub as [Step 0](./step0.md) items 1–2 say.
+1. Resolve `A`, run the first-run gate, and probe GitHub, as [Step 0](./step0.md) items 1–2 say.
    `ACCESS_PATH` is `mcp` or `none` → keep `MANUAL: github — run gh auth login for <owner/repo>; the scripts' --pr, --fetch, and --upsert modes need gh` for the end, and continue.
 2. Run `node "$A/atelier.mjs" config --setup` and print its output.
 

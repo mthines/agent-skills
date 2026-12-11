@@ -18,6 +18,13 @@ A="${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts"   # read from anot
 node "$A/atelier.mjs" state …
 ```
 
+Then run `node "$A/atelier.mjs" init --check` and route it through the [first-run gate](./init.md#first-run-gate) before any other item: `INIT: missing` or `invalid` with a person present runs personal init first, then resumes this invocation.
+
+```text
+✗ /atelier setup on a machine with no ~/.config/atelier → configure the repo; telemetry and the builder never come up
+✓ /atelier setup, INIT: missing personal-file → run init (telemetry, builder, alias), then setup
+```
+
 ## Steps
 
 2. **GitHub path.** Probe the target repo, never `gh auth status`:

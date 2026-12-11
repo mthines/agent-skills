@@ -59,7 +59,6 @@ node "$A/telemetry.mjs" diagnose
 1. Missing Node or a `MISSING` companion → name it and the searched locations under `Needs you:`; ask before installing anything, and continue the other checks.
 2. Probe GitHub as [Step 0](./step0.md) item 2 says against the current repo; outside a GitHub checkout, use `gh api user --jq .login`.
    Missing `gh` → offer to install it; an authentication failure → ask the person to run `gh auth login`, then retry the same probe once.
-   Never substitute `gh auth status` or a user lookup for the repo probe.
 3. With LoreKit tools available, make one read-only list or search call and report reachable, unavailable, or not connected; it never blocks initialization.
 
 ```text
@@ -73,15 +72,16 @@ Configure and verify Atelier's run telemetry as [`init-telemetry.md`](./init-tel
 
 ## Choose the builder
 
-Ask once which builder Atelier uses for this person where a repo pins none ([`build.md`](./build.md#who-builds)).
+Skip it, recording no builder and saying why under `Builder:`, when init runs from `/atelier setup`'s first-run gate (setup's preset question decides) or the repo pins `adapters.build`.
+Otherwise ask once which builder Atelier uses for this person where a repo pins none ([`build.md`](./build.md#who-builds)).
 Recommend `aw` when `node "$A/paths.mjs" --check` resolves it, else `session`; accept `aw`, `session`, `skill:<name>`, or `command:<cmd>` ([`build.md`](./build.md) describes each).
 Name the trade-off in one line: a skill builder brings its own plan, checks, and review; `session` builds in this conversation; a command is the person's own flow.
 Skipped, unattended, or no answer → record no builder, so the default applies.
-A repo whose `.agents/aw/atelier.yml` pins `adapters.build` builds with that; say so when the current repo pins one.
 
 ```text
 ✗ write the builder into .agents/aw/atelier.yml   # the repo file is the team's; the builder is personal
 ✓ the person picks session → init --complete … --builder session
+✗ /atelier setup, no record → init asks the builder, then setup asks the preset: aw comes up twice
 ```
 
 ## 3. Remember decisions
@@ -96,6 +96,7 @@ Run `node "$A/atelier.mjs" init --complete --telemetry <choice> [--builder <buil
    Read `manage_amp` environment-variable help, ask once to remember the choice, set each printed value at **personal** scope, reload configuration, and confirm with a personal-scope get.
    This covers local Amp and fresh orbs; never claim an orb-local file persists.
 3. A refused or failed save → report not remembered and the next action; the `persist-personal` line alone is not completion.
+4. `INIT: alias atelier='…'` → show it under the report in a `sh copy Copy Alias` block; never write a shell profile. `INIT: alias none — …` → its reason is the `Alias:` row.
 
 Emit this block on every initialization exit, with one concrete next action per unresolved prerequisite:
 
@@ -109,5 +110,6 @@ ATELIER INIT
 - Scope: [existing source | personal executor | personal Amp settings | this worktree | unchanged]
 - Changed: [non-secret setting names and paths only, or none]
 - Remembered: [personal file | personal Amp settings | no: <why>]
+- Alias: [optional, below | none: <reason from INIT: alias none>]
 - Needs you: [remaining fixes, or nothing for personal setup; run /atelier setup in each target repo]
 ```
