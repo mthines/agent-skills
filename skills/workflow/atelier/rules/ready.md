@@ -136,6 +136,7 @@ node "$A/atelier.mjs" baseline --compare --base origin/<base> --output-file <the
 | --- | --- |
 | `BASELINE: pre-existing — …` | cite the line: the failure is on the base too; never fix it in this PR, never call it this PR's regression |
 | `BASELINE: introduced — …` | the new ids are this PR's: fix them through the normal loop |
+| `BASELINE: unknown — …` | the suite crashed or `failure_pattern` matched nothing, so nothing is classified: fix the run or the `failure_pattern`, then compare again; never treat it as this PR's failures, never as clean |
 | `BASELINE: missing — …` | run `baseline --record --base origin/<base>` once, then compare again |
 | `BASELINE: none`, `clean` | nothing to classify |
 
