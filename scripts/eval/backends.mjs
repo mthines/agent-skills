@@ -86,6 +86,46 @@ const BACKENDS = {
       }
     },
   },
+  claude: {
+    // Claude Code with the person's subscription login: --safe-mode drops CLAUDE.md, skills, plugins,
+    // hooks, and MCP servers but keeps auth; ANTHROPIC_API_KEY is removed so the login is what pays.
+    provider: "anthropic", defaultModel: "sonnet", missing: () => null,
+    async ask({ model, env, system, input, timeoutMs }) {
+      const dir = mkdtempSync(join(tmpdir(), "l2-claude-"));
+      try {
+        const prompt = join(dir, "system.md");
+        writeFileSync(prompt, system);
+        const args = ["-p", "--model", model, "--safe-mode", "--tools", "", "--no-session-persistence",
+          "--output-format", "json", "--system-prompt-file", prompt];
+        const { ANTHROPIC_API_KEY: _key, ...childEnv } = env;
+        const stdout = await new Promise((resolve, reject) => {
+          const child = spawn("claude", args, { cwd: dir, env: childEnv, stdio: ["pipe", "pipe", "pipe"] });
+          let out = "", err = "", timedOut = false;
+          const timer = setTimeout(() => { timedOut = true; child.kill("SIGKILL"); }, timeoutMs);
+          child.stdout.on("data", (data) => { out += data; });
+          child.stderr.on("data", (data) => { err = (err + data).slice(-4000); });
+          child.on("error", (error) => { clearTimeout(timer); reject(error); });
+          child.on("close", (code) => {
+            clearTimeout(timer);
+            if (timedOut) reject(new Error(`claude timed out after ${timeoutMs}ms`));
+            else if (code !== 0) reject(new Error(`claude exited ${code}: ${(err || out).slice(-1000)}`));
+            else resolve(out);
+          });
+          child.stdin.on("error", () => {});
+          child.stdin.end(input);
+        });
+        const r = JSON.parse(stdout);
+        if (r.is_error || r.subtype !== "success") throw new Error(`claude: ${r.result || r.subtype || "error"}`);
+        if (r.num_turns > 1) throw new Error("claude used a tool instead of answering from the supplied rubric");
+        if (!r.result?.trim()) throw new Error("claude returned no completed answer");
+        const u = r.usage;
+        const usage = u ? { input_tokens: u.input_tokens, output_tokens: u.output_tokens, cache_read_input_tokens: u.cache_read_input_tokens || 0 } : null;
+        return { text: r.result.trim(), usage };
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  },
 };
 
 export function resolveBackend(argv = process.argv.slice(2), env = process.env) {
@@ -194,6 +234,29 @@ else if (!['empty', 'stream-only'].includes(process.env.TEST_MODE)) console.log(
     assert.equal(run.status, 1, run.stderr);
     assert.match(run.stdout, /reviewer-agreement-bump: 3\/6 \(50\.0%\)/);
     assert.match(run.stderr, /below the EVAL_GATE floor/);
+
+    writeFileSync(join(dir, "claude"), `#!${process.execPath}
+import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+const a = process.argv.slice(2);
+assert.equal(a[a.indexOf('--model') + 1], 'sonnet');
+assert(a.includes('--safe-mode') && a.includes('--no-session-persistence'));
+assert.equal(a[a.indexOf('--tools') + 1], '');
+assert.equal(process.env.ANTHROPIC_API_KEY, undefined);
+assert.equal(readFileSync(a[a.indexOf('--system-prompt-file') + 1], 'utf8'), 'live rubric');
+assert.equal(readFileSync(0, 'utf8'), 'case input');
+const m = process.env.TEST_MODE;
+if (m === 'exit') { console.error('not logged in'); process.exit(1); }
+console.log(JSON.stringify({ type: 'result', subtype: m === 'failure' ? 'error_during_execution' : 'success', is_error: m === 'failure',
+  num_turns: m === 'tool' ? 3 : 1, result: m === 'empty' ? '' : ' Full ', usage: { input_tokens: 9, output_tokens: 1, cache_read_input_tokens: 40 } }));
+`, { mode: 0o700 });
+    const claude = (extra = {}) => resolveBackend(["--backend", "claude"], { ...env, ANTHROPIC_API_KEY: "must-not-leak", EVAL_MODEL: "", ...extra });
+    assert.equal(claude().model, "sonnet");
+    assert.equal(claude().missing, null);
+    assert.deepEqual(await claude().ask("live rubric", "case input"), { text: "Full", usage: { input_tokens: 9, output_tokens: 1, cache_read_input_tokens: 40 } });
+    for (const [mode, pattern] of [["exit", /not logged in/], ["failure", /claude:/], ["empty", /no completed answer/], ["tool", /used a tool/]]) {
+      await assert.rejects(claude({ TEST_MODE: mode }).ask("live rubric", "case input"), pattern);
+    }
   } finally { rmSync(dir, { recursive: true, force: true }); }
   console.log("backend self-test: PASS (selection, Anthropic contract, Codex exact model, usage, failures, isolation)");
 }

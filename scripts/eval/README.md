@@ -138,7 +138,7 @@ EVAL_MODEL=… EVAL_GATE=70 node scripts/eval/l2.mjs
 
 Use `--backend` and `--model`, or set `EVAL_BACKEND` and `EVAL_MODEL`.
 Each CLI flag overrides its environment variable.
-The implemented backends are `anthropic` and `codex`; an unknown backend fails with the supported names.
+The implemented backends are `anthropic`, `codex`, and `claude`; an unknown backend fails with the supported names.
 Model IDs pass through unchanged, so use an ID supported by the selected backend and account.
 The harness does not translate display names, substitute models, or claim support for other providers.
 
@@ -151,6 +151,10 @@ node scripts/eval/l2.mjs --backend codex --model gpt-6.1-sol --suite tier-routin
 EVAL_BACKEND=codex EVAL_MODEL=gpt-6.1-sol node scripts/eval/l2.mjs --suite bug-class,tier-routing
 node scripts/eval/l2-detection.mjs --backend codex --model gpt-6.1-sol
 
+# Local Claude subscription through Claude Code: first log in with `claude`. The model defaults to `sonnet`.
+node scripts/eval/l2.mjs --backend claude --suite intent-proof-method
+node scripts/eval/l2.mjs --backend claude --model opus --suite tier-routing
+
 # Incorrect: Codex requires an explicit model; it never inherits a CLI default.
 node scripts/eval/l2.mjs --backend codex
 
@@ -159,7 +163,8 @@ node scripts/eval/backends.mjs --self-test
 ```
 
 The `codex` backend requires `codex exec` on `PATH`, a ChatGPT login, and CLI support for `--ignore-user-config`, `--ignore-rules`, `--ephemeral`, and the isolation feature overrides in [`backends.mjs`](./backends.mjs).
-It explicitly selects ChatGPT authentication and retains the normal Codex auth store, including `CODEX_HOME` when set.
+The `claude` backend requires `claude` on `PATH` and a subscription login; it runs `claude -p --safe-mode --tools ""` in an empty temporary directory, so no CLAUDE.md, skill, plugin, hook, or MCP server reaches the model, and it removes `ANTHROPIC_API_KEY` from the child so the login pays, never the API.
+The Codex backend explicitly selects ChatGPT authentication and retains the normal Codex auth store, including `CODEX_HOME` when set.
 It ignores user configuration, runs outside the checkout in a temporary read-only workspace, suppresses project documents and automatic skill instructions, disables bundled skills, plugins, apps, and the shell tool, and supplies the live rubric through `model_instructions_file`.
 Each case starts a fresh ephemeral invocation; a tool execution, failed turn, missing answer, or nonzero process exit is a transport error, never a label.
 The CLI still adds runtime context and tool schemas, so Codex token counts and scores are not an API-only apples-to-apples model comparison.
