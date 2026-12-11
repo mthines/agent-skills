@@ -1,9 +1,15 @@
 <!doctype html>
 <html lang="en">
   <body>
-    <form>
+    <form id="subscribe">
       <input name="email" type="email" />
-      <button type="submit">Sumbit</button>
+      <button type="submit">Subscribe</button>
     </form>
+    <script>
+      document.getElementById("subscribe").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        await fetch("/api/subscribe", { method: "POST", body: JSON.stringify({ email: e.target.email.value }) });
+      });
+    </script>
   </body>
 </html>

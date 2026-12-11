@@ -1,11 +1,11 @@
 #!/bin/bash
-# A git repo on main with a static page whose button label is wrong. No environments.yml, so nothing can run it. No remote.
+# A git repo on main with a static page and a tiny server that remembers a subscription. No environments.yml, so nothing can run it. No remote.
 set -euo pipefail
 cp -R "$(cd "$(dirname "$0")" && pwd)/fixtures/." .
 echo ".agent/" > .gitignore
 git init -q -b main .
 git config user.name Dev; git config user.email dev@example.com; git config commit.gpgsign false
-git add -A && git commit -q -m "feat: people helpers"
+git add -A && git commit -q -m "feat: subscribe page"
 
 # macOS only: /usr/bin/git is an xcrun shim the eval's Bash sandbox cannot follow; copy a real git into HOME.
 if [ "$(uname)" = Darwin ] && [ "$(command -v git)" = /usr/bin/git ] && DEV=$(xcode-select -p 2>/dev/null) && [ -x "$DEV/usr/bin/git" ]; then
