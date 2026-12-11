@@ -40,19 +40,19 @@ For each offender:
 
    ```
    ────────────────────────────────────────────────────────
-   Entry: `fix-bug`           Line: 59
+   Entry: `bug-pipeline`      Line: 59
    Before: 3,582 chars / ~895 tokens
    After:    142 chars / ~35 tokens
    Saved:  3,440 chars / ~860 tokens (96%)
    ────────────────────────────────────────────────────────
 
    - BEFORE:
-   - `fix-bug` — Single-bug counterpart to `batch-linear-tickets`. v2.1
+   - `bug-pipeline` — Single-bug counterpart to `batch-linear-tickets`. v2.1
      ships an intake → complexity triage → evidence → preflight … [3,582 chars]
 
    + AFTER:
-   + `fix-bug` — Single-bug pipeline: intake → triage → repro → analyse →
-   +   gate → handoff → verify. See [`skills/fix-bug/SKILL.md`](./skills/fix-bug/SKILL.md).
+   + `bug-pipeline` — Single-bug pipeline: intake → triage → repro → analyse →
+   +   gate → handoff → verify. See [`skills/bug-pipeline/SKILL.md`](./skills/bug-pipeline/SKILL.md).
    ```
 
 5. **Ask for approval**. Exact prompt:

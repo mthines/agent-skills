@@ -6,7 +6,7 @@ description: >
   event to backend trace to database, and finds errors behind a green UI, slow paths, and missing
   signals. Never edits code; run on its own, it posts its receipt to the PR's verify report (the description on your own PR, else a comment). Triggers on "check the telemetry", "prove it with traces", "/telemetry-verify".
 disable-model-invocation: false
-argument-hint: '--env <local|preview> --from <ISO> --to <ISO> [--host <host>] [--driver playwright|chrome] [--brief <plan.md>] [--out <findings.jsonl>] [--pr <url|n>] [--no-comment]'
+argument-hint: '--env <local|preview> --from <ISO> --to <ISO> [--host <host>] [--driver playwright|chrome] [--brief <intent.md>] [--out <findings.jsonl>] [--pr <url|n>] [--no-comment]'
 license: MIT
 metadata:
   author: mthines
@@ -24,7 +24,7 @@ It never produces traffic, never edits code, and never widens the window to find
 ## Invocation
 
 ```text
-Skill("telemetry-verify", "--env <local|preview> (--windows <probes.jsonl> | --from <ISO-8601 UTC> --to <ISO-8601 UTC>) [--host <preview host>] [--driver playwright|chrome] [--brief <plan.md path>] [--out <findings.jsonl path>] [--pr <url|number>] [--no-comment]")
+Skill("telemetry-verify", "--env <local|preview> (--windows <probes.jsonl> | --from <ISO-8601 UTC> --to <ISO-8601 UTC>) [--host <preview host>] [--driver playwright|chrome] [--brief <intent.md path>] [--out <findings.jsonl path>] [--pr <url|number>] [--no-comment]")
 ```
 
 Callers run it in a sub-agent, so query results stay out of their context, and pass `--no-comment`, because they post the receipt in their own region:
@@ -42,7 +42,7 @@ Use `general` as the sub-agent type on OpenCode and Dash0 Agent0.
 | `--windows` | A `probes.jsonl` whose lines carry `id`, `window_start`, `window_end`, and optional `log_offsets`: read them all in one pass, from the first start to the last end, and attribute each record to the window that contains it |
 | `--host` | The preview host; filters web events to this run's pages |
 | `--driver` | The browser driver; `chrome` is the user's own browser, so sessions cannot be isolated |
-| `--brief` | `plan.md`; its `telemetry:` acceptance criteria become expectations. Default `.agent/{branch}/plan.md` when it exists, else the `telemetry:` and `api:` lines of the PR's `intent` region (`--pr`; written by `aw-verify`) |
+| `--brief` | a file holding the `intent:v1` region; its `telemetry` criteria become expectations. Default `.agent/{branch}/intent.md` when it exists, else the `telemetry` and `api` rows of the PR's `intent` region (`--pr`) |
 | `--out` | Append findings to this file in the `aw-verify` skill's findings record shape |
 | `--pr` | The PR whose verify comment gets the `telemetry` region; default the current branch's PR (`gh pr view --json url`) |
 | `--no-comment` | Post nothing; every calling skill passes it |

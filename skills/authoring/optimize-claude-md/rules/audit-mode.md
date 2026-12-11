@@ -47,7 +47,7 @@ Use this exact structure:
 
 | Chars | Entry                  | Class      | Suggestion                                                                            | Est. saved |
 | ----: | ---------------------- | ---------- | ------------------------------------------------------------------------------------- | ---------: |
-| 3,582 | `fix-bug`              | cold-path  | Description duplication. Trim to one-line hook + link to `skills/fix-bug/SKILL.md`.   |   ~870 tok |
+| 3,582 | `bug-pipeline`         | cold-path  | Description duplication. Trim to one-line hook + link to `skills/bug-pipeline/SKILL.md`.   |   ~870 tok |
 | 2,988 | `animations`           | cold-path  | Description duplication. Trim to one-line hook + link.                                |   ~720 tok |
 | 2,542 | `persistent-memory`    | cold-path  | Description duplication. Trim + link.                                                 |   ~610 tok |
 | 2,191 | `optimize-mock-data`   | cold-path  | Description duplication. Trim + link.                                                 |   ~520 tok |

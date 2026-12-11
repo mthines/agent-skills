@@ -39,12 +39,10 @@ All three stay model-invocable via `Skill()` when `disable-model-invocation: fal
 
 ### `workflow/` — end-to-end orchestrators
 
-- `autonomous-workflow` (`/`) — phase machinery behind `aw`; `plan.md` is a six-heading brief gated on `run-checks.mjs` printing `CHECKS M/M PASS`, ending in a paste-ready `/goal`. `aw` (`auto`) is the sole entry and owns tiers. Design: [`CLAUDE.md`](./skills/workflow/autonomous-workflow/CLAUDE.md)
-- `aw-create-plan` (`Skill()`) — writes the `plan.md` brief and preserves its durable attempt budget, plus sealed `checks.yaml`. `aw-create-walkthrough` (`Skill()`) — writes `walkthrough.md`, led by a one-page review summary
+- `aw` (`auto`) — builds one change to a draft PR: worktree, sealed intent criteria, work until every sealed test command passes, one fresh-eyes local review, then aw-verify for runtime criteria; one path for every size
 - `atelier` (`/`) — runs a configured builder and verifier (aw and aw-verify by default) → `prepare` → gated merge, then checks `main` CI; four counted loops; a person picks only the builder; `init` readies access, `setup` proposes a preset, `flow` renders it, `review <pr>` reviews
-- `intent` (`Skill()`) — shared acceptance-criteria contract: `intent:v1` PR-body region with proof methods; `intent.mjs` lints it, names human-proof criteria, and lists the criteria a loop re-proves, widening to all on doubt
+- `intent` (`Skill()`) — the core contract: `intent:v1` PR-body region, sealed; `intent.mjs` checks, seals, publishes, runs sealed test commands into `intent-report:v1` rows, and lists what a loop re-proves
 - `improve` (`/`) — telemetry-driven improvement loop: `discover` writes hypotheses with a baseline to a LoreKit bus, a human approves, `atelier` ships, `verify` judges the deployed result. Five scores rank; a separate rule gates AUTO. Opt-in via `improve.yml`
-- `fix-bug` (`/`) — single-bug pipeline, phases 0–8
 - `implement-suggestion` (`/`) — apply reviewer suggestions across PRs; `--watch` loops one PR, `--resolve-all` closes non-fix threads. Never fixes CI
 
 ### `quality/` — code, tests, plans, AI apps
@@ -78,6 +76,7 @@ All three stay model-invocable via `Skill()` when `disable-model-invocation: fal
 - `e2e-testing-mobile` (`/`) — Maestro YAML flows for Expo / React Native
 - `aw-verify` (`/`) — proves a feature works on `local` or `preview`: probes specs, concurrency, and guardrail faults, reads telemetry once via `telemetry-verify`, fixes locally, posts proof and media to the PR's verify report (your own PR's description, else a comment). `setup` writes `.agents/aw/`
 - `ui-verify` (`Skill()` + `/`) — browser witness: Markdown intent spec in the PR body (`<!-- ui-verify:v2 -->`); checks every outcome with evidence, then tries to break it and records it; profiles a motion diff's frames and reduced motion; posts its `ui` region of the PR's verify comment
+- `aw-tester-chrome` (`Skill()`) — in-session Chrome runner for `ui-verify` specs: same spec-run contract and verdict as `aw-tester`; returns `inconclusive` with `fallback: playwright` when the extension is absent
 - `telemetry-verify` (`Skill()`) — telemetry witness: reads one traffic window's web events, traces, and logs; follows each criterion from web event to API to database; grades the brief's `telemetry:` criteria; run alone, posts its `telemetry` region
 - `deployment-verify` (`/`) — after the merge: steps the flag 1 → 100 % (no flag: before/after probes, or a recorded smoke replay when traffic is thin), `decide.mjs` returns PASS / HOLD / ROLLBACK, rolls back, notifies; resumable ticks; `hold_after` waits for a human. `setup` writes `release.yml`
 
@@ -112,17 +111,11 @@ All three stay model-invocable via `Skill()` when `disable-model-invocation: fal
 
 ### Agents
 
-**`aw` is a skill, not an agent** — [`aw/SKILL.md`](./skills/workflow/autonomous-workflow/aw/SKILL.md), invoked `/aw`.
-The agents it hands off to are **generated from templates** in `skills/workflow/autonomous-workflow/templates/`, not stored in `agents/`:
-
-- `aw-executor` — Full tier, executes the brief `aw` writes, phases 3–7. Source: [`aw-executor.agent.md`](./skills/workflow/autonomous-workflow/templates/aw-executor.agent.md)
-- `aw-tester` — Phase 4 spec-driven UI verification. Source: [`aw-tester.agent.md`](./skills/workflow/autonomous-workflow/templates/aw-tester.agent.md)
-
-The agents below live as `agents/*.md` files and are dispatched by skills:
+The agents below are dispatched by skills; each lives as `agents/*.md` unless a source is named:
 
 - `pr-reviewer` — PR reviewer for self and cross relations; read-only; one sticky report comment plus append-only inline findings
 - `branch-reviewer` — PR-less reviewer for `review-loop` local mode; writes `.agent/{branch}/findings.jsonl`, zero GitHub calls
-- `feature-pr-verifier` — independent verifier for `/autonomous-workflow` Full Mode PRs
+- `aw-tester` — Playwright spec runner for `ui-verify` and `aw-verify`. Source: [`aw-tester.agent.md`](./skills/testing/ui-verify/agents/aw-tester.agent.md)
 
 ## Commands and gotchas
 
@@ -142,7 +135,7 @@ pnpm install                             # from repo root, for packages/
 - Name a file an installer symlinks verbatim `<agent-name>.agent.md` or `<name>.rule.md`; reserve `*.template.md` for boilerplate a skill fills in at runtime.
 - Plugins live in `plugins/<name>/` (no build step), listed in `.claude-plugin/marketplace.json`; validate with `claude plugin validate plugins/<name>`.
 - `atelier-guard` (plugin) — hooks scoped to `/atelier` sessions: denies `gh pr merge`, a hand-built `gh pr create` (Claude only), and Ready `proceed` while threads are open; blocks Stop once; fails open; `bin/guard.mjs --self-test`
-- Packages live in `packages/` (Nx); never add one without updating `tsconfig.json` references and the `nx.json` release config. VS Code extension commands and internals: [`packages/vscode-agent-tasks/CLAUDE.md`](./packages/vscode-agent-tasks/CLAUDE.md).
+- Packages live in `packages/` (Nx); never add one without updating `tsconfig.json` references and the `nx.json` release config.
 
 ## Evals
 

@@ -9,7 +9,7 @@
 //
 // A link "escapes" when its normalized target is not under the folder of the skill that owns
 // the linking file. The owner is the DEEPEST directory holding a SKILL.md above the file, so a
-// nested skill (autonomous-workflow/aw/) is its own owner, not its parent's.
+// nested skill (a SKILL.md inside another skill's folder) is its own owner, not its parent's.
 //
 // Counting mirrors the measurement the restructure plan used: every `](./…)` / `](../…)` in
 // every `skills/**/*.md`, fences included, anchors stripped.

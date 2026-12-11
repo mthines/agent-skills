@@ -2,7 +2,7 @@
      The markers, the collapsed <details>, `Target: preview`, and
      `Format: intent` are fixed. The body is a Markdown intent spec — field
      rules in rules/spec-format.md § Writing an intent spec (v2); the format's
-     single source of truth is autonomous-workflow's
+     single source of truth is
      templates/intent-spec.md.template. Replace the Spec blocks with the
      behaviors the diff actually changes (1–3 specs). Delete this comment when
      injecting. A lifted grammar spec uses the v1 markers instead — see

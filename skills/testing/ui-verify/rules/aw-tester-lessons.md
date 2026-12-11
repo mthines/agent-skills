@@ -53,7 +53,7 @@ startup) has the store's own `seen_count >= 3` or carries the `status::structura
 tag. If so, surface:
 ```
 Lesson "<title>" has recurred N times. Promote it to a permanent guard?
-Run: /create-skill diagnose autonomous-workflow --symptom "<lesson title>"
+Run: /create-skill diagnose ui-verify --symptom "<lesson title>"
 ```
 
 ## Entrenchment Guards

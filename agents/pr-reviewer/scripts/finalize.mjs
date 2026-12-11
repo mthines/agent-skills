@@ -22,9 +22,7 @@
  * and gets 8/9 fixtures byte-identical + validate-report-shape.mjs-conformant
  * — the 9th (deep.expected.md) is a documented, evidenced fixture-internal
  * inconsistency this pipeline cannot honestly reproduce; see
- * `runReplayFixtures()`'s own `KNOWN_FIXTURE_DEFECTS` comment and
- * `.agent/{branch}/checks.yaml`'s AC-11 entry (status: unsatisfiable, with
- * evidence). AC-13 (the dash0hq/dash0#20230 shadow-report comparison) is a
+ * `runReplayFixtures()`'s own `KNOWN_FIXTURE_DEFECTS` comment. AC-13 (the dash0hq/dash0#20230 shadow-report comparison) is a
  * separate deliverable — see the plan's Progress Log.
  */
 
@@ -1743,8 +1741,8 @@ async function runReplayFixtures() {
   if (knownDefects > 0) {
     // AC-11's own ears text demands byte-identical replay against EVERY fixture with no carve-out —
     // a known, evidenced, non-finalize.mjs defect still means the check is unsatisfiable exactly as
-    // specified. Exiting non-zero here is that honesty, not a bug: checks.yaml marks this AC
-    // `unsatisfiable` with this same evidence rather than `pass`, per the abort-affordance rule.
+    // specified. Exiting non-zero here is that honesty, not a bug: this AC is
+    // `unsatisfiable` on this same evidence rather than `pass`.
     process.exit(1);
   }
   console.log("✓ finalize.mjs --replay-fixtures: all fixtures byte-identical");

@@ -2,9 +2,5 @@
   "extends": "./tsconfig.base.json",
   "compileOnSave": false,
   "files": [],
-  "references": [
-    {
-      "path": "./packages/vscode-agent-tasks"
-    }
-  ]
+  "references": []
 }

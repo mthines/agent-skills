@@ -117,7 +117,7 @@ variable. When `TYPESAFE_API_KEY` is unset or the API is unreachable, the check
 ## Consumer: the semantic `THEN` assertion
 
 The primary consumer is the shared UI spec grammar
-([`spec-run-contract.md`](../../workflow/autonomous-workflow/rules/spec-run-contract.md)).
+([`spec-run-contract.md`](../../testing/ui-verify/rules/spec-run-contract.md)).
 A spec author writes a semantic assertion with the `semantic:` prefix, mirroring
 the existing `network:` form:
 
@@ -126,8 +126,8 @@ the existing `network:` form:
   THEN semantic: the user sees an order-confirmation number
 ```
 
-Both runners ([`aw-tester`](../../workflow/autonomous-workflow/templates/aw-tester.agent.md)
-and [`aw-tester-chrome`](../../workflow/autonomous-workflow/aw-tester-chrome/SKILL.md))
+Both runners ([`aw-tester`](../../testing/ui-verify/agents/aw-tester.agent.md)
+and [`aw-tester-chrome`](../../testing/aw-tester-chrome/SKILL.md))
 capture the page text state, call this skill, and fold its receipt into the
 spec verdict: `confirms` → the assertion passes; `contradicts` / `null` → it
 fails; `ambiguous` / `unobtainable` → the spec is `inconclusive`, never a

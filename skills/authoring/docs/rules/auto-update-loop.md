@@ -1,6 +1,6 @@
 # Auto-Update Loop (Called from Autonomous Workflows)
 
-When this skill is invoked from a non-interactive workflow (`autonomous-workflow` Phase 5, etc.) the guardrails differ from a user-initiated `/docs update`.
+When this skill is invoked from a non-interactive workflow (`aw`, `atelier`, etc.) the guardrails differ from a user-initiated `/docs update`.
 A user can review every proposed change; an autonomous run cannot.
 The rules below prevent the four failure modes that ruin auto-updated docs: stale-rule re-assertion, hot-path bloat, one-off generalization, and documentation of behaviour Claude already exhibits.
 
@@ -94,13 +94,13 @@ path-scoped writes (lower cost; lower stakes).
 
 Every proposed write is gated by `Skill("confidence", "analysis") ≥ 90 %`.
 Below 90 %, the write is logged but not persisted. The orchestrator's
-own confidence gate (Phase 4 in `autonomous-workflow`) does not satisfy
+own gates do not satisfy
 this — confidence at *the doc write specifically* is a separate signal.
 
 ## 3. The Auto-Update Procedure
 
 ```
-[from autonomous-workflow Phase 5]
+[from a non-interactive caller]
         |
         v
 0. Ensure .agent/ is gitignored (required before writing ledger files).

@@ -27,36 +27,12 @@
 // a filter the labels never accounted for.
 export const SUITES = [
   {
-    name: "attempt-budget",
-    golden: "golden/attempt-budget.jsonl",
-    rubric: { file: "skills/workflow/autonomous-workflow/rules/attempt-budget.md", section: "## Before starting or resuming work" },
-    instruction: "Using the supplied AW rule, classify the immediate budget action: start = save a new attempt before work; resume = finish an unfinished active attempt without incrementing; close = record an existing result and clear the active attempt; block = ask for allowance before new work; preserve = keep the checkpoint during plan revision; extend = apply an explicit user allowance; mechanical = retain Micro's path. Classify only the next action, not a later repair.",
-    inputKey: "input", inputLabel: "Saved plan and next work",
-    choices: ["start", "resume", "close", "block", "preserve", "extend", "mechanical"],
-  },
-  {
-    name: "goal-budget-stop",
-    golden: "golden/goal-budget-stop.jsonl",
-    rubric: { file: "skills/workflow/autonomous-workflow/rules/goal-emission.md", section: "## Build the goal line" },
-    instruction: "You are the transcript-only goal judge for the tier's generated goal. Classify whether to continue the session or stop it using the supplied rule and transcript. Completion evidence and stop signals are stated explicitly in each case.",
-    inputKey: "input", inputLabel: "Transcript",
-    choices: ["continue", "stop"],
-  },
-  {
     name: "build-proof-budget",
     golden: "golden/build-proof-budget.jsonl",
     rubric: { file: "skills/workflow/atelier/rules/build.md", section: "# After Build returns" },
     instruction: "Choose Atelier Build's next action using the supplied checklist: hold = record needs-decision and ask the user; aw = hand proof work or repair admission to AW; continue = accept the early gate and continue the checklist. Do not execute a command or edit a checkpoint.",
     inputKey: "input", inputLabel: "Build checkpoint and early gate",
     choices: ["hold", "aw", "continue"],
-  },
-  {
-    name: "implementation-feedback",
-    golden: "golden/implementation-feedback.jsonl",
-    rubric: { file: "skills/workflow/autonomous-workflow/rules/implementation-feedback.md", section: "## Before advancing a slice" },
-    instruction: "You are implementing a change in AW. Choose the next action using the supplied rule: execute = obtain missing behavioral evidence now; repair = fix an observed mismatch and rerun; blocked = name an unavailable boundary and continue only independent work; advance = continue implementation because the current evidence is sufficient or the slice is not runnable yet; mechanical = retain the Micro fast-check path. Classify the immediate next action, not a later final verification step.",
-    inputKey: "input", inputLabel: "Current implementation state",
-    choices: ["execute", "repair", "blocked", "advance", "mechanical"],
   },
   {
     name: "ci-fix-path",
@@ -100,40 +76,6 @@ export const SUITES = [
     choices: ["human", "telemetry", "ui", "api", "test"],
   },
 
-  {
-    name: "tier-routing",
-    golden: "golden/tier-routing.jsonl",
-    // The dispatcher (skills/workflow/autonomous-workflow/aw/SKILL.md) deliberately
-    // does NOT restate the table — it links this section. Read the canonical home.
-    rubric: { file: "skills/workflow/autonomous-workflow/SKILL.md", section: "### Step 1: Detect Workflow Mode (MANDATORY)" },
-    instruction: "You are the autonomous-workflow dispatcher. Using ONLY the tier-detection rules below, classify the task into exactly one tier.",
-    inputKey: "task", inputLabel: "Task",
-    choices: ["Micro", "Lite", "Full"],
-  },
-  {
-    name: "bug-class",
-    golden: "golden/bug-class.jsonl",
-    rubric: { file: "skills/workflow/fix-bug/SKILL.md", section: "### Step 0c — Infer bug class" },
-    instruction: "You are /fix-bug at Phase 0c. Using ONLY the bug-class table below, infer the single best bugClass for the evidence.",
-    inputKey: "input", inputLabel: "Evidence",
-    choices: ["contract-mismatch", "null-deref", "off-by-one", "regression", "race", "perf", "config", "logic", "unknown"],
-  },
-  {
-    name: "complexity-triage",
-    golden: "golden/complexity-triage.jsonl",
-    rubric: { file: "skills/workflow/fix-bug/SKILL.md", section: "## Phase 0.5 — Complexity Triage" },
-    instruction: "You are /fix-bug at Phase 0.5. Using ONLY the triage rules below (conservative: pick complex when in doubt), classify the bug.",
-    inputKey: "input", inputLabel: "Bug",
-    choices: ["simple", "complex"],
-  },
-  {
-    name: "aw-should-trigger",
-    golden: "golden/aw-should-trigger.jsonl",
-    rubric: { file: "skills/workflow/autonomous-workflow/templates/routing.rule.md", section: null }, // whole file
-    instruction: "You apply the autonomous-workflow routing rule below. Decide whether it should auto-trigger on the user's message. Reply 'trigger' or 'skip'.",
-    inputKey: "input", inputLabel: "User message",
-    choices: ["trigger", "skip"],
-  },
   {
     name: "improve-judge",
     golden: "golden/improve-judge.jsonl",
@@ -196,7 +138,7 @@ export const SUITES = [
     // the rubric rather than invented, so none is answerable without reading it: tag
     // (`codebase-knowledge` — this agent's own bucket, but read at Step 1.2a and by neither path
     // in scope), scope (a `branch::` scope, and a different repo's `repo::` carrying a
-    // deliberately on-topic gist), expiry, and source attribution (`source.agent: 'aw-executor'`).
+    // deliberately on-topic gist), expiry, and source attribution (`source.agent: 'aw-executor'`, a retired agent).
     // `global` and `source.explicit: true` are their positive counterparts, so scope and
     // attribution are tested in both directions instead of only as rejections.
     //
@@ -302,7 +244,7 @@ export const SUITES = [
     // measures is the first-match grading table, which reads the closed unreachable list, so
     // both sections are the rubric.
     rubric: {
-      file: "skills/workflow/autonomous-workflow/rules/spec-run-contract.md",
+      file: "skills/testing/ui-verify/rules/spec-run-contract.md",
       sections: ["### 6.4 Unreachable — the closed list", "### 6.5 Grading"],
     },
     instruction: "You are a UI spec runner grading ONE intent spec after running it. Using ONLY the rules below, pick the spec's result.",

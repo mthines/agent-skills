@@ -34,13 +34,13 @@ A reviewer who comments after `create-pr` returns is picked up by the next `revi
 Prose asking an agent to *remember* a number across a step transition and a sub-agent fan-out is fragile; prose asking it to *record* one in the transcript is not — hence the printed `ci-watch attempt N/4` and `ci-auto-fix invocation N/2` lines.
 There is no shared counter across skills or sub-agents.
 Miscounting a local cap costs one extra 9-minute watch or one early escalation; miscounting a shared one produced a false green.
-That trade — a correctness risk converted into a latency risk — is why the shared budget was removed; see [`phase-7-ci-gate.md`](../../../workflow/autonomous-workflow/rules/phase-7-ci-gate.md).
+That trade — a correctness risk converted into a latency risk — is why the shared budget was removed.
 
 ## Why the Step 10 slots are mandatory
 
 Step 6.4 has four skip conditions (`--no-ui-verify`, `--no-quality`, a non-UI diff, `ui-verify` not installed) and one failure mode.
 When the report had no slot for the spec, every one of them reported as a clean, successful PR, and an absent block was indistinguishable from a diff that needed none.
-That is the self-concealing shape of failure modes `F6`/`F7` in [`diagnostic-surface.md`](../../../workflow/autonomous-workflow/rules/diagnostic-surface.md): a degraded path that reports as a legitimate outcome is never fixed, because nobody learns it happened.
+That is the self-concealing failure shape: a degraded path that reports as a legitimate outcome is never fixed, because nobody learns it happened.
 The same holds for the `Pre-push review` line: a named skip says the pass exists and why it did not run; an omitted line reads identically to a run that took it.
 
 ## Why Step 6.4 records its outcome on the way out
@@ -48,4 +48,4 @@ The same holds for the `Pre-push review` line: a named skip says the pass exists
 A slot whose value is reconstructed from memory at the end of a long run is the blind spot the slot exists to close.
 `ui-verify author` treats the PR-body write as its only deliverable, so its `failed` return means no later reader — the Step 6.5 review-loop's Step 1.6 included — will find a block to run; reporting that as `not authored` claims a decline where there was an error.
 Step 6.4 only authors; the run is the review-loop's job at exit.
-`create-pr` does not pass `--no-preview-run` because that opt-out is for `autonomous-workflow`, whose Phase 7 rehearses the same specs itself.
+`create-pr` does not pass `--no-preview-run` because that opt-out is for a caller that runs the same specs itself.

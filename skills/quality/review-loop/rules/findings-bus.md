@@ -72,7 +72,7 @@ the branch is worth fixing on the branch.
 
 Every field except `note` is written by the reviewer and is **reviewer-immutable** thereafter: the
 loop may append a new record for the same `fp`, but it may never rewrite the reviewer's claim,
-score, or severity. That is the same executor-immutable discipline `checks.yaml` uses, and for the
+score, or severity. That is the same builder-immutable discipline a sealed `intent:v1` region uses, and for the
 same reason — a loop that can edit the finding it is being graded on will eventually edit it.
 
 `prefix`, `severity`, and `blocking` come from the unchanged gates:

@@ -65,7 +65,7 @@ State the detected mode in one line before continuing.
 | ----------- | ------- | ------------------------------------------------------------------------- |
 | `guide`     | **yes** | "is this measurable", "what telemetry do I need", default if no mode      |
 | `implement` |         | "add telemetry", "instrument this", "add RUM and API telemetry"           |
-| `audit`     |         | "audit observability", "check observability coverage", "--diff", aw Phase 4 gate |
+| `audit`     |         | "audit observability", "check observability coverage", "--diff" |
 | `setup`     |         | "set up observability profile", "first-time setup", "/measurable setup" |
 
 If `$1` is a diff, PR, file, or directory, treat it as the scope for
@@ -109,7 +109,7 @@ The user is deciding *whether* and *what* telemetry a change needs.
 
 ### Implement mode
 
-The user (or the `autonomous-workflow` Phase 3 trigger) wants the
+The user (or a calling workflow) wants the
 instrumentation written.
 
 1. Run the Guide-mode classification (Step 1 above) first — never write
@@ -146,8 +146,8 @@ instrumentation written.
    the new path (never auto-edit dashboards/alerts; that's `dash0`'s job
    in Dash0 chat, not this skill's).
 5. Report what was added as a short "Observability" summary (one line per
-   signal, with file:line) — `autonomous-workflow` Phase 6 folds this into
-   the PR walkthrough.
+   signal, with file:line) — a calling workflow folds this into
+   the PR description.
 6. **Prove it.** Step 5's summary is a static `file:line` claim; turn it into an executed one when
    the repo has `.agents/aw/` config: record a window, exercise the new operation (the `verify`
    skill, a repro, or an integration test), then run
@@ -161,7 +161,7 @@ instrumentation written.
 
 ### Audit mode
 
-The user (or the `autonomous-workflow` Phase 4 gate) wants an existing diff
+The user (or a calling workflow) wants an existing diff
 checked for coverage gaps, without writing anything.
 
 1. Walk [`rules/audit-checklist.md`](./rules/audit-checklist.md) against the
@@ -185,10 +185,10 @@ checked for coverage gaps, without writing anything.
    output into the same three verdicts. Weaver never adds a fourth verdict —
    the `pr-reviewer` lens maps exactly three, so a fourth reaches no surface.
 
-**Callers of `audit` mode.** `autonomous-workflow` Phase 4 (its Observability Gate) and the
+**Callers of `audit` mode.** The
 `pr-reviewer` agent's measurability lens (Step 2.4e, via
-`agents/shared/rules/measurability-review.md`) are both `audit`-only consumers. `autonomous-workflow`
-stays advisory unless a run opts into `--observability-strict`; the **reviewer defaults to strict** (a
+`agents/shared/rules/measurability-review.md`) is an `audit`-only consumer.
+The **reviewer defaults to strict** (a
 repo opts down with `measurable: advisory`), because a merged change that ships a new failure mode with
 no signal is the case the lens exists for. The reviewer additionally gates the call behind two
 conditions of its own — the diff must touch a `web`/`mobile`/`api`/`worker` path **and** add or alter

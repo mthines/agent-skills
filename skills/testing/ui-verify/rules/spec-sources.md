@@ -3,8 +3,7 @@ title: Spec sources — reuse what the flow already produced, else generate
 impact: HIGH
 tags:
   - ui-verify
-  - autonomous-workflow
-  - fix-bug
+  - ui-verify
   - reuse
   - single-source-of-truth
 ---
@@ -41,7 +40,7 @@ Both write the **intent format** (`Format: intent`), so reuse is a lift into a `
 A legacy file in the WHEN/THEN grammar (no `Format: intent` line) lifts into a `<!-- ui-verify:v1 -->` block instead.
 Never translate between the two.
 
-The file is gitignored, but this works because `author` runs in the same worktree as the run that wrote it. You are reading a local file and writing its content into the committed PR body — see [Two artifacts, two lifetimes](#two-artifacts-two-lifetimes). A standalone `author` on a fresh checkout finds no `specs.md` and falls through to [Source 3](#source-3-generate-from-the-diff).
+The file is gitignored, but this works because `author` runs in the same worktree as the run that wrote it. You are reading a local file and writing its content into the committed PR body — see [Two artifacts, two lifetimes](#two-artifacts-two-lifetimes). A standalone `author` on a fresh checkout finds no `specs.md` and falls through to [Source 2](#source-2-generate-from-the-diff).
 
 How to reuse:
 
@@ -51,20 +50,9 @@ How to reuse:
 4. Do not re-derive or trim the specs. They were written against the brief and already run; the PR block is the same contract pointed at a different environment.
 5. Run the out-of-bounds brainstorm as usual and append its specs after the lifted ones — an intent `specs.md` and the brainstorm's intent specs share one format, so one v2 block holds both. Skip the brainstorm for a v1 lift: the formats cannot mix.
 
-## Source 2: a `/fix-bug` reproduction artifact
+## Source 2: generate from the diff
 
-`/fix-bug` writes a failing reproduction for the bug at Phase 2.5. For a UI or visual bug (reproduction-layer rows 5–7: web E2E, mobile E2E, visual), that artifact describes the exact user-visible behavior to check:
-
-- An `e2e-testing` / `e2e-testing-mobile` flow — its Flow steps become the intent spec's `**Steps:**` and its Assertions its `**Expected:**` items.
-- A best-effort `repro/<id>.md` checklist — its manual reproduction steps become the spec's `**Steps:**`.
-
-Write it as a `<!-- ui-verify:v2 -->` intent spec ([`spec-format.md § Writing an intent spec (v2)`](./spec-format.md#writing-an-intent-spec-v2)).
-The step that triggers the bug is `[must-follow]`, and the component the bug lived in is `**Changed:**`.
-The bug's fix makes the repro pass, so the preview spec expects the **fixed** behavior: phrase each `**Expected:**` item as the correct outcome, not the buggy one. The repro path is recorded in `.agent/{branch}/bug-notes.md` under `## Reproduction (Phase 2.5)`.
-
-## Source 3: generate from the diff
-
-When neither artifact exists — a standalone `create-pr` run, or a flow that produced no spec — write a `<!-- ui-verify:v2 -->` intent spec from the diff as the `author` operation's step 3 describes.
+When no `specs.md` exists — a standalone `create-pr` run, or a flow that produced no spec — write a `<!-- ui-verify:v2 -->` intent spec from the diff as the `author` operation's step 3 describes.
 This is the fallback, not the default, whenever a flow-produced source is available.
 
 ## Why priority, not merge

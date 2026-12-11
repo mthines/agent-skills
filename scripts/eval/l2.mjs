@@ -4,9 +4,9 @@
 // against the human label. Classification tasks → exact-match, no LLM-as-judge.
 //
 //   ANTHROPIC_API_KEY=… node scripts/eval/l2.mjs                    # all suites
-//   ANTHROPIC_API_KEY=… node scripts/eval/l2.mjs --suite bug-class
+//   ANTHROPIC_API_KEY=… node scripts/eval/l2.mjs --suite ci-fix-path
 //   ANTHROPIC_API_KEY=… node scripts/eval/l2.mjs --suite a,b,c      # a selected subset
-//   node scripts/eval/l2.mjs --backend codex --model gpt-6.1-sol --suite bug-class
+//   node scripts/eval/l2.mjs --backend codex --model gpt-6.1-sol --suite ci-fix-path
 //   EVAL_MODEL=…  EVAL_GATE=70  …                                   # override actor / soft-gate
 //
 // Report-only unless EVAL_GATE is set (golden sets are < 50 — evals.md calls that

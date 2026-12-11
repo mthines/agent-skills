@@ -103,16 +103,6 @@ function selfTest() {
       `${goldenPath(s)} → [${byGolden.suites}]`);
   }
 
-  // The co-selection assertion above only proves something if a rubric file IS shared by
-  // two suites. Two read `skills/workflow/fix-bug/SKILL.md` today, and a first-match-wins
-  // bug would silently drop one of them — but if the table ever stops sharing a rubric,
-  // that loop passes vacuously and nothing says so. Assert the premise, not just the claim.
-  const sharedRubrics = [...new Set(SUITES.map((s) => s.rubric.file))]
-    .filter((f) => SUITES.filter((s) => s.rubric.file === f).length > 1);
-  t("at least one rubric file is shared by two suites", sharedRubrics.length > 0,
-    "no shared rubric, so the co-selection check above proves nothing about multi-select"
-    + " — either the table regressed, or delete this check if one-rubric-per-suite is now intended");
-
   for (const h of HARNESS_FILES) {
     const all = selectSuites([h]);
     t(`harness file ${h} selects every suite`, all.suites.length === ALL.length,
@@ -136,7 +126,7 @@ function selfTest() {
 
   // An unrelated path selects nothing (the narrowing half — without it a selector
   // that returned ALL for everything would pass every assertion above).
-  const none = selectSuites(["README.md", "packages/vscode-agent-tasks/src/extension.ts"]);
+  const none = selectSuites(["README.md", "docs/setup.md"]);
   t("an unrelated path selects no suite", none.suites.length === 0, `→ [${none.suites}]`);
   t("an unrelated path selects no detection run", none.detection === false);
 

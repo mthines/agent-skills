@@ -56,8 +56,8 @@ workflows the user invokes by slash.
 my-skill/
 ├── SKILL.md
 └── templates/
-    ├── plan.md
-    └── walkthrough.md
+    ├── report.md
+    └── summary.md
 ```
 
 When the skill emits structured artefacts. `handoff` follows this
@@ -92,7 +92,7 @@ my-skill/
     └── ...
 ```
 
-Used by: `autonomous-workflow`, `create-skill` (this skill), `docs`.
+Used by: `create-skill` (this skill), `docs`, `ui-verify`.
 Reserved for orchestrators and meta-skills with worked examples and
 emitted artefacts.
 
@@ -107,7 +107,7 @@ my-skill/
 └── references/
 ```
 
-Used by `autonomous-workflow`. Add this layer **only** when contributors
+Add this layer **only** when contributors
 need design intent that should not pollute the runtime context.
 
 ## Splitting an oversized SKILL.md
@@ -165,5 +165,5 @@ for each:
 - The orchestrator (always single-file unless it gets large).
 - Each companion (apply this rubric independently).
 
-See `autonomous-workflow` for a real-world orchestrator with multiple
+See `atelier` for a real-world orchestrator with multiple
 small companions.

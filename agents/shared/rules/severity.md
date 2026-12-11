@@ -24,7 +24,7 @@ Numeric bars live in the consumer ([`review-config.md`](./review-config.md) § S
 | Mode | Rates | Typical caller |
 | --- | --- | --- |
 | `finding` (default) | one code-review finding | `pr-reviewer`, `branch-reviewer` |
-| `bug` | a bug, defect, or incident | `fix-bug`, `ci-auto-fix`, `ui-verify` out-of-bounds judge |
+| `bug` | a bug, defect, or incident | `ci-auto-fix`, `ui-verify` out-of-bounds judge |
 
 The rubric is shared; the mode only changes what "impact" refers to (a finding's failure vs. a bug's user harm).
 
@@ -113,7 +113,7 @@ Step 1's reachability cap has already run, so a floor can only apply to code tha
 ## Output
 
 The tier token is always lowercase — it is the machine-readable value, and a caller parses the token after `Severity: `.
-When the caller asks for the full record (standalone triage, `fix-bug`), emit:
+When the caller asks for the full record (standalone triage), emit:
 
 ```text
 ## Severity: <critical|high|medium|low>
@@ -156,7 +156,6 @@ The floor lowers the confidence bar so the finding surfaces on a sensitive path;
 - **A reviewer** gates each finding on a severity-aware confidence bar: `medium` anchors the profile's bar, `critical` / `high` get a lower bar, `low` a higher one.
   The numbers live in [`review-config.md`](./review-config.md).
   `scripts/record-comment-relevance.mjs` reads the tier from the label into the relevance record's `severity` field, so per-tier precision is measurable.
-- **`fix-bug`** orders triage by tier.
 - **`ci-auto-fix`** escalates a `critical` / `high` regression and defers a `low` one.
 
 The rubric is regression-tested by the `severity-tiering` L2 suite (`scripts/eval/golden/severity-tiering.jsonl`).

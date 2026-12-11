@@ -224,7 +224,7 @@ run that buries them has converted the safety valve back into a green-wash.
 - **Never rewrite the bus.** Append; the last record for an `fp` is its state
   ([`findings-bus.md`](./findings-bus.md#append-only-and-why)).
 - **Never edit a reviewer-written field.** Claim, score, severity, and verdict are immutable to this
-  loop — the same discipline `checks.yaml` applies to the executor.
+  loop — the same discipline a sealed `intent:v1` region applies to the builder.
 - **Only `Skill("polish", "simplify")`.** Any other `polish` mode dispatches a reviewer pass and
   creates a cycle.
 - **Cap is a hard limit.** Surface what is open and stop; never extend it silently.

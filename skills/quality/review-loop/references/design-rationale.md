@@ -81,7 +81,7 @@ The block is one self-contained Bash call because shell state does not survive b
 
 ## Sub-step D — CI
 
-The check-state read is a query, not a watch: it adds no `gh … --watch` site and spends nothing from the watch budgets `create-pr` Step 8 and `autonomous-workflow`'s `phase-7-ci-gate.md` each count inside their own invocation.
+The check-state read is a query, not a watch: it adds no `gh … --watch` site and spends nothing from the watch budget `create-pr` Step 8 counts inside its own invocation.
 `ci-auto-fix` keeps its own local counter, so no budget is shared or carried across contexts.
 
 - **The `pending` re-read.** Sub-step D reads seconds after its own push, so `pending` is its usual answer; converging on the first one means converging on a build no check has finished. Exactly one re-read, because re-reading until terminal would turn a loop that never waits for CI into a busy-wait. `implement-suggestion`'s `watch-mode.md` applies the same rule before its own stop.
@@ -111,7 +111,7 @@ Every other `polish` mode runs an internal reviewer pass, which would create a d
 
 - **`--unattended`.** The step runs at the end of a loop the caller expects to finish on its own; a question would block forever in an automation and fail outright on a host with no ask-user tool.
 - **No `--url`.** The deployments API has no `mcp__github__*` equivalent, so on the `mcp` access path `ui-verify run` returns `inconclusive: no access path for deployment lookup (pass --url)`. A second URL resolver here would be a drift surface against `ui-verify`'s `preview-url-resolution.md`.
-- **Report-only.** It matches `autonomous-workflow`'s Phase 7 rehearsal, which also never auto-undrafts on the spec verdict; the verdict is surfaced for the human undrafting the PR. `autonomous-workflow` passes `--no-preview-run` because Phase 7 rehearses the same specs; `create-pr` does not, so a hand-driven UI PR gets its authored spec verified here.
+- **Report-only.** It never auto-undrafts on the spec verdict; the verdict is surfaced for the human undrafting the PR. A caller that runs the same specs itself passes `--no-preview-run`; `create-pr` does not, so a hand-driven UI PR gets its authored spec verified here.
 - **At most once.** Each run spends a full `aw-tester` Playwright dispatch plus the adversarial pass's own dispatch.
 - **The catch-all row.** A delegate that gains an outcome the table has no row for would otherwise be recorded as whatever the run guesses, a pass or a skip.
 
@@ -139,7 +139,7 @@ Report-only means a review ran and its findings were not applied — the opposit
 | `create-pr` description contract | Step 2 reuses it for the PR-description refresh |
 | `polish` (bare) | Downstream, not a caller: its Pass A invokes `pr-reviewer` directly and never calls `review-loop` |
 | `create-pr` | Upstream caller: delegates post-draft review to `review-loop` |
-| `autonomous-workflow` Phase 6/7 | Invokes `review-loop` with `--no-ci` and `--no-preview-run` |
+| `aw` Review step | Invokes `review-loop --cap 2` in local mode, before the PR exists |
 | `ci-auto-fix` | Sub-step D: dispatched on a red check, capped at 2 handoffs per run |
 | `ui-verify run` | Step 1.6 at exit, report-only; under `--ui`, replaced by the lane (`rules/ui-lane.md`) |
 | `implement-suggestion --watch` | Sibling, never nested: `--watch` waits on an out-of-process reviewer; this loop dispatches its own |

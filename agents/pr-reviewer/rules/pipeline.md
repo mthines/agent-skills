@@ -199,7 +199,7 @@ are both documented in `finalize.mjs`'s own `usage()` string; the latter is also
 repos/{repo} --jq .full_name`) fails, the script exits 3 — `"no gh access
 path — execute over MCP per rules/pipeline.md"` — and the agent itself
 executes the write-plan's ops over the `mcp__github__*` / `mcp__lorekit__*`
-tools granted to `aw-executor` / `pr-reviewer`, per this table:
+tools granted to `pr-reviewer`, per this table:
 
 | `write-plan.json` op | `gh` path | `mcp__*` tool |
 | --- | --- | --- |

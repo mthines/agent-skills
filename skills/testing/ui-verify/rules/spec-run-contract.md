@@ -230,7 +230,7 @@ notes: <optional one-paragraph context; omit if nothing notable>
 ```
 
 A runner may add engine-specific keys **after** the shared keys — `aw-tester`
-appends a `hot_loop:` block for the executor's Playwright re-run; a caller that
+appends a `hot_loop:` block for the caller's Playwright re-run; a caller that
 does not use them ignores them. The shared keys above never change shape.
 
 An **intent spec**'s entries carry the shared keys above plus the shared

@@ -13,19 +13,20 @@ tags:
 
 # Self-Improvement Loop
 
-The workflow gets better across runs through a **two-tier loop**. This file is
+A workflow gets better across runs through a **two-tier loop**. This file is
 the single source of truth for the loop: the lesson schema, the read / write
-triggers, the promotion gate, and the entrenchment guards. The phase rules
-contain thin invocation blocks that reference the anchors here.
+triggers, the promotion gate, and the entrenchment guards. Each host skill
+(`aw`, `aw-tester`, `ci-auto-fix`, …) carries a thin invocation block that references
+the anchors here; the examples below use `aw`'s bucket, `aw-lessons`.
 
 ## Contents
 
 - [Why two tiers](#why-two-tiers)
 - [LoreKit in one screen](#lorekit-in-one-screen)
 - [The lesson record](#the-lesson-record)
-- [Fast tier — read lessons (Phase 1, Phase 3/4)](#fast-tier--read-lessons)
+- [Fast tier — read lessons (run start, before implementation)](#fast-tier--read-lessons)
 - [Fast tier — read the repo's codebase-knowledge (cross-bucket, read-only)](#fast-tier--read-the-repos-codebase-knowledge-cross-bucket-read-only)
-- [Fast tier — write lessons (Phase 4 stuck-loop, Phase 7 end-of-run)](#fast-tier--write-lessons)
+- [Fast tier — write lessons (stuck-loop, end-of-run)](#fast-tier--write-lessons)
 - [Lesson promotion — slow tier](#lesson-promotion)
 - [Entrenchment guards (load-bearing)](#entrenchment-guards-load-bearing)
 - [Storage](#storage)
@@ -81,7 +82,7 @@ replaced by underscores** — the actual callable names are
 There is no tool literally named `mcp__lorekit__memory.*`.
 
 **Availability — sub-agents must be granted these tools explicitly.** A sub-agent
-(`aw`, `aw-executor`, `aw-tester`, and the `pr-reviewer` agent)
+(`aw-tester` and the `pr-reviewer` agent)
 gets **only** the tools listed in its own frontmatter
 `tools:` — it does **not** inherit the parent session's MCP tools. Each of those
 agents therefore lists the `mcp__lorekit__memory_*` tools it needs. If, despite
@@ -159,7 +160,7 @@ memory.write {
 ```
 
 `Applies when` must be **concrete** (globs, task types, tech names, error
-shapes) — never "when it feels relevant" — so the read step in Phase 1 can match
+shapes) — never "when it feels relevant" — so the read step at run start can match
 it mechanically against the current task. It is a visible line, not hidden
 metadata: the reader deciding whether a lesson is theirs needs it first, which
 is why it sits directly under the title.
@@ -187,7 +188,7 @@ a separate field.
 An HTML comment is the worst of both worlds: markdown renders it to *nothing*,
 so a human sees a lesson that starts mid-thought, while the fields inside it
 silently disagree with the store's own columns. The schema authority is
-[`persistent-memory/rules/write-pipeline.md#lesson-scope-entries`](../../../authoring/persistent-memory/rules/write-pipeline.md#lesson-scope-entries).
+[`persistent-memory/rules/write-pipeline.md#lesson-scope-entries`](../../../skills/authoring/persistent-memory/rules/write-pipeline.md#lesson-scope-entries).
 
 ---
 
@@ -195,9 +196,8 @@ silently disagree with the store's own columns. The schema authority is
 
 **Anchor:** `lessons-read`
 
-Invoked at the **start of planning** (Phase 1) and again before
-**implementation / testing** (Phase 3, Phase 4) so accumulated lessons bias the
-work before mistakes repeat.
+Invoked at the **start of a run** and again before **implementation /
+testing** so accumulated lessons bias the work before mistakes repeat.
 
 The read is **narrow-to-broad** — project-bound lessons from `repo::` first,
 then universal lessons from `global` — merging the results:
@@ -227,11 +227,11 @@ After the lessons load (union the matches):
 2. Treat each **matching** lesson's *"Do this instead"* as a
    **consideration** on the plan / implementation — apply it unless it
    conflicts with the user's stated intent or task-specific constraints.
-   Record applied lessons in `plan.md` under a `## Lessons applied` note (Full
-   Mode), noting the source scope in parentheses (e.g. `(repo)`) so reviewers
+   Record applied lessons in the run's report under a `Lessons applied` note,
+   noting the source scope in parentheses (e.g. `(repo)`) so reviewers
    can tell repo-specific guidance from universal.
 3. Lessons are **advisory** — they bias the plan; they never silently change a
-   gate, skip a phase, or override the user's intent. If a lesson conflicts
+   gate, skip a step, or override the user's intent. If a lesson conflicts
    with the user's stated intent, the user's intent wins and the conflict is
    surfaced. If a `repo::` lesson and a `global` lesson contradict, the
    `repo::` lesson wins (closer scope) — log the conflict.
@@ -244,9 +244,9 @@ a line-count sweep.
 Log:
 
 ```markdown
-- [TIMESTAMP] Phase 1: lorekit(memory.list repo::{owner}/{repo} loop::aw-lessons) — N lessons matched, applied as constraints
-- [TIMESTAMP] Phase 1: lorekit(memory.list global loop::aw-lessons) — M lessons matched
-- [TIMESTAMP] Phase 1: lorekit — memory.* not connected, continuing
+- [TIMESTAMP] run start: lorekit(memory.list repo::{owner}/{repo} loop::aw-lessons) — N lessons matched, applied as constraints
+- [TIMESTAMP] run start: lorekit(memory.list global loop::aw-lessons) — M lessons matched
+- [TIMESTAMP] run start: lorekit — memory.* not connected, continuing
 ```
 
 ---
@@ -261,15 +261,15 @@ signal — the cross-branch, cross-author record of what every prior PR taught t
 repo about its own symbols and files (`knowledge::<symbol>@<path>` facts and
 `hotspot::<path>` counters). Its primary writer is the `pr-reviewer` agent's
 Step 4d, but it is a shared, multi-writer bucket every code-changing host reads;
-the contract is [`../../../../agents/shared/rules/codebase-knowledge.md`](../../../../agents/shared/rules/codebase-knowledge.md).
+the contract is [`codebase-knowledge.md`](./codebase-knowledge.md).
 Reading it at plan time closes a real gap: without it, `aw` plans a change to a
 symbol prior reviews repeatedly flagged, or a file that is a known regression
 hotspot, blind to that history. This is the deliberate exception to bucket
 isolation — a **targeted, structural** cross-read, not a merge of another loop's
 lessons.
 
-Do this **once the plan's File Changes list is drafted** — not at the very start
-of Phase 1, since you need the candidate paths first — and match narrowly:
+Do this **once the candidate file list is known** — not at the very start
+of the run, since you need the candidate paths first — and match narrowly:
 
 ```text
 # Hotspots for the planned files: one exact-key batch read (max 32 refs per call).
@@ -299,13 +299,13 @@ contract sets:
    `source_agent` per the contract — never a clobber of another host's record.
 2. **It raises care, never lowers it.** A `hotspot::<path>` carrying
    `missed` / `regressed` counters means *plan more coverage and a tighter change
-   there* — it can never justify skipping a phase or a gate. An **absent** record
+   there* — it can never justify skipping a step or a gate. An **absent** record
    is not evidence a file is safe.
 3. **A `knowledge` fact is advisory and may be stale** — it carries a
    `verified_at_sha`. Treat "symbol X has N consumers / holds invariant Y" as a
    constraint to design around (plan the consumer sweep, preserve the invariant),
    re-verified against the code at implementation time, never trusted blind.
-4. Record applied knowledge in `plan.md` under the same `## Lessons applied`
+4. Record applied knowledge under the same `Lessons applied`
    note, marked `(codebase-knowledge)` so a reviewer can tell it from an
    `aw-lessons` entry.
 
@@ -315,8 +315,8 @@ when no record matches the plan — the common case on a greenfield path.
 Log:
 
 ```markdown
-- [TIMESTAMP] Phase 1: lorekit(memory.read hotspot refs + memory.search paths, repo::{owner}/{repo}) — K records matched planned paths, applied as planning inputs
-- [TIMESTAMP] Phase 1: lorekit — no codebase-knowledge match for planned paths, continuing
+- [TIMESTAMP] run start: lorekit(memory.read hotspot refs + memory.search paths, repo::{owner}/{repo}) — K records matched planned paths, applied as planning inputs
+- [TIMESTAMP] run start: lorekit — no codebase-knowledge match for planned paths, continuing
 ```
 
 ---
@@ -332,8 +332,8 @@ and recurrence + expiry filter noise downstream:
 
 | Write point | When | What to capture |
 | ----------- | ---- | --------------- |
-| **Phase 4 stuck-loop escalation** | The iteration cap was hit (and/or auto-replan ran) on the same failing area | What the failing area was, every hypothesis tried, what finally worked (or that it didn't), and the phase that should have caught it earlier |
-| **Phase 7 end-of-run** | CI green, or user-approved stop, or a post-merge bug surfaces in the same session | Any durable lesson from the run — a missed trigger, a plan gap, a recurring fix pattern |
+| **Stuck-loop escalation** | The attempt cap was hit on the same failing area | What the failing area was, every hypothesis tried, what finally worked (or that it didn't), and the step that should have caught it earlier |
+| **End-of-run** | The run handed back, or a user-approved stop, or a post-merge bug surfaces in the same session | Any durable lesson from the run — a missed trigger, a plan gap, a recurring fix pattern |
 
 **Scope classification (load-bearing).** Before writing, classify each candidate
 as **project-bound** or **universal** by looking at its **Applies when** line:
@@ -383,21 +383,21 @@ memory.write { scope: "repo::{owner}/{repo}", key: "aw-lessons::<slug>", value: 
   was applied and the failure it targets did not recur, write an UPDATE for
   that lesson — successful application counts as recurrence evidence. This is
   how a *working* lesson still reaches the `seen_count >= 3` promotion gate.
-- **Retrospective prompt (Phase 7 / dispatcher exit-write).** Before writing,
+- **Retrospective prompt (end-of-run write).** Before writing,
   ask: was there friction, a surprise, a guess that paid off, a near-miss, or a
   companion that should have fired? Phrase each capture as an **observation**
   ("last run hit X") not a **rule** ("always do Y") — the read step applies
   observations as considerations, not constraints. Write nothing only when the
   retrospective surfaces nothing **and** no lesson was applied — empty lessons
-  are noise. Phase 4 stuck-loop is failure-event-driven and does not need the
+  are noise. The stuck-loop write is failure-event-driven and does not need the
   retrospective.
 
 Log (include the resolved scope in every line):
 
 ```markdown
-- [TIMESTAMP] Phase 4: lorekit(memory.write global aw-lessons::<slug>) — UPDATE, seen_count→3
-- [TIMESTAMP] Phase 7: lorekit(memory.write repo::{owner}/{repo} aw-lessons::<slug>) — ADD — project-bound
-- [TIMESTAMP] Phase 7: lorekit — memory.* not connected, continuing
+- [TIMESTAMP] stuck-loop: lorekit(memory.write global aw-lessons::<slug>) — UPDATE, seen_count→3
+- [TIMESTAMP] end-of-run: lorekit(memory.write repo::{owner}/{repo} aw-lessons::<slug>) — ADD — project-bound
+- [TIMESTAMP] end-of-run: lorekit — memory.* not connected, continuing
 ```
 
 ---
@@ -411,7 +411,7 @@ proven itself. Promotion is **suggested**, never automatic.
 
 ### Promotion trigger
 
-After a `write` (Phase 4 or Phase 7), or after a `read` in Phase 1, check the
+After a `write`, or after a run-start `read`, check the
 matched / written lessons. A lesson is **promotion-eligible** when **either**:
 
 - `seen_count >= 3` — the same failure recurred across at least three runs (read
@@ -426,7 +426,7 @@ act silently. The suggested target **depends on the lesson's scope**:
 
 | Lesson scope | Promotion target | One-liner |
 | ------------ | ---------------- | --------- |
-| `global` (universal) | The skill's source — ships to every consumer | `Lesson "<title>" recurred N times. Promote to a permanent skill guard? Run:  /create-skill diagnose autonomous-workflow --symptom "<title>"` |
+| `global` (universal) | The skill's source — ships to every consumer | `Lesson "<title>" recurred N times. Promote to a permanent skill guard? Run:  /create-skill diagnose <host skill> --symptom "<title>"` |
 | `repo::{owner}/{repo}` (project-bound) | The repo's own docs — `CLAUDE.md` / `.claude/rules/` — ships to every teammate working in this repo | `Lesson "<title>" recurred N times in this repo. Promote to a repo rule? Run:  Skill("docs", "update --add-rule '<title>' --source lorekit:repo::{owner}/{repo}/aw-lessons::<slug>")` |
 
 The split is load-bearing: a repo-specific behavior change does not belong in
@@ -440,7 +440,7 @@ prior contexts make the diagnosis far more accurate than a single-session
 reflection), produces one confidence-gated unified-diff proposal against this
 skill's source, and applies it only at `confidence(analysis) ≥ 90 %` **with
 explicit user confirmation**. The gate and apply flow are unchanged — see
-[`../../../authoring/create-skill/rules/diagnose-mode.md`](../../../authoring/create-skill/rules/diagnose-mode.md).
+[`diagnose-mode.md`](../../../skills/authoring/create-skill/rules/diagnose-mode.md).
 
 The `repo::` promotion path uses the `docs` skill (or equivalent) to draft the
 repo-rule edit, gated by the same confidence + user-approval contract.
@@ -515,12 +515,8 @@ The fast tier is fully optional and degrades silently:
 - **Per-run:** disconnect LoreKit (`lorekit doctor` shows `off`, or the
   `memory.*` MCP tools are simply not connected). Every `read` / `write` then
   logs `memory.* not connected, continuing`.
-- **Permanently:** remove the `memory.*` invocation blocks from
-  [`phase-1-planning.md#lessons-read`](./phase-1-planning.md#lessons-read),
-  [`phase-4-testing.md#lessons-write`](./phase-4-testing.md#lessons-write), and
-  [`phase-7-ci-gate.md#lessons-write`](./phase-7-ci-gate.md#lessons-write), and
-  delete the `lorekit-memory` rows from
-  [`companion-skills.md`](./companion-skills.md#registry).
+- **Permanently:** remove the `memory.*` invocation blocks from the host
+  skill (for `aw`, the Lessons steps in its `SKILL.md`).
 
 The slow tier (`/create-skill diagnose`) is independent and unaffected by
 disabling the fast tier.
@@ -541,11 +537,7 @@ disabling the fast tier.
   (SSGM governance work; "LLM Agents Are Not Always Faithful Self-Evolvers") —
   the basis for the entrenchment guards above.
 
-See also [`../../../authoring/persistent-memory/rules/scaling-tiers.md`](../../../authoring/persistent-memory/rules/scaling-tiers.md)
+See also [`scaling-tiers.md`](../../../skills/authoring/persistent-memory/rules/scaling-tiers.md)
 for how LoreKit fits the markdown → managed-memory scaling ladder. The
 operational read/write skill is `lorekit-memory` (installed via
 `npx @lorekit/cli install`), which wraps the `memory.*` tools this loop calls.
-
-**Worked example.** A full lesson lifecycle (capture → recur 3× → promote →
-apply) is traced in
-[`../references/self-improvement-walkthrough.md`](../references/self-improvement-walkthrough.md).

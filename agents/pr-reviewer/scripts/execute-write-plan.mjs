@@ -687,7 +687,7 @@ async function selfTest() {
   }
 
   // AC-18 case: a HISTORICAL or dry_run write-plan is refused BEFORE any runner call — proven
-  // against the exact minimal (non-schema-shaped) plan the checks.yaml PATH-shim test uses, so the
+  // against the exact minimal (non-schema-shaped) plan the PATH-shim acceptance test uses, so the
   // shape here is deliberately sparse (thread_ops/lorekit.write, not thread_reply/lorekit_write) —
   // the refusal must fire on `historical`/`dry_run` alone, never by first parsing the rest of the
   // plan's shape.
@@ -876,8 +876,7 @@ async function selfTest() {
   // route to the exit-3 MCP-handoff path, never to a binary-location
   // shell-out or gh's auth+status subcommand as a fallback. AC-14's static
   // source scan (no literal instance of either forbidden invocation
-  // anywhere in this file) runs from L1 (scripts/eval/l1.mjs) and from
-  // checks.yaml's own AC-14 grep, both of which read this file from the
+  // anywhere in this file) runs from L1 (scripts/eval/l1.mjs), which reads this file from the
   // OUTSIDE — a same-file scan is self-referential, since the scan's own
   // check labels would have to name the forbidden phrases in prose to
   // describe what they assert, and then trip on themselves.

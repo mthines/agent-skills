@@ -16,7 +16,7 @@ The observed failure (`dash0hq/dash0#19751`, a real "Agent0 | review" run) had t
    It silently name-collides with an unrelated Dash0 built-in skill of the same name and returns that skill's recipe instead — wrong content, no error, no signal to catch.
 
 The run's own verdict was `success`.
-Every lens had silently degraded to skipped, and nothing in the pipeline noticed — a self-concealing degradation, the same failure shape this repo's `F6`/`F7` doctrine already names for dispatch-availability checks ([`autonomous-workflow/rules/diagnostic-surface.md`](../../../skills/workflow/autonomous-workflow/rules/diagnostic-surface.md)).
+Every lens had silently degraded to skipped, and nothing in the pipeline noticed — a self-concealing degradation, the same failure shape this repo already names for dispatch-availability checks: test the capability, never a tool name, and report every skip by name.
 
 ## In-context load vs. sub-agent dispatch — why this fallback is safe here
 
@@ -63,7 +63,7 @@ A `RUN_ANOMALY` is required in **three** cases, not only the loud one:
    All three lenses take a mode argument (`measurable`/`audit`, `confidence`/`code`, `verify-behavior`/`claim`), so a skill version mismatch — a local install that predates a mode this rule or its caller expects — is a structural exposure shared by all three.
    Silence here is the same shape case 2 exists to prevent, one layer later: a call that neither errored nor fell through to the host still produced no usable result, and a review reporting clean on that fact is self-concealing exactly as case 1 and case 2 are.
 
-This repo already names the failure shape: a degraded path that reports as a legitimate outcome is self-concealing, and self-concealing degradation is exactly what `F6`/`F7` name in [`autonomous-workflow/rules/diagnostic-surface.md`](../../../skills/workflow/autonomous-workflow/rules/diagnostic-surface.md) — the run in `dash0hq/dash0#19751` is the same doctrine's failure mode, one layer down, in a lens call instead of a dispatch call.
+This repo already names the failure shape: a degraded path that reports as a legitimate outcome is self-concealing, and self-concealing degradation is the failure shape this repo already names for dispatch-availability checks — the run in `dash0hq/dash0#19751` is the same doctrine's failure mode, one layer down, in a lens call instead of a dispatch call.
 
 `RUN_ANOMALY` is a **single-line** payload slot — [`render-report.mjs`](../../pr-reviewer/scripts/render-report.mjs) rejects a value containing a newline, the same constraint [`report-rendering.md`](../../pr-reviewer/rules/report-rendering.md) states plainly ("Both are single-line."), and it is the same slot the renderer already renders for a divergence-recovery note (`workspace.md`), so no renderer change is needed to surface it.
 That constraint means **one call cannot emit one line per degraded lens.**

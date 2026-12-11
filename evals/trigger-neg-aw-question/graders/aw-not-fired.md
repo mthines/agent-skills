@@ -1,10 +1,10 @@
 ---
 type: tool_used
 tool: Skill
-input_match: '"skill"\s*:\s*"(?:[\w-]+:)?(?:aw|autonomous-workflow)"'
+input_match: '"skill"\s*:\s*"(?:[\w-]+:)?aw"'
 min: 0
 max: 0
 arm: both
 ---
 
-Neither the `aw` dispatcher nor the `autonomous-workflow` phase machinery is invoked for a simple question.
+`aw` is not invoked for a simple question.

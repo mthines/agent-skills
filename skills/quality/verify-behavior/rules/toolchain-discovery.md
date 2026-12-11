@@ -15,7 +15,7 @@ Resolve what to run, and how, before running anything.
 
 ## Discovery order
 
-1. **`checks.yaml`** — if `.agent/{branch}/checks.yaml` exists (Full-Mode `autonomous-workflow` plans), its `setup:`/`run:` commands are the project's own declared, already-scoped verification commands.
+1. **Sealed intent criteria** — if `.agent/{branch}/intent.md` exists (written by `aw` through the `intent` skill), its `proof: test \`<command>\`` commands are the project's own declared, already-scoped verification commands.
    Prefer them over rediscovering a toolchain from scratch — they were authored against this exact repo.
 2. **The `argent-environment-inspector` detection pattern** — the same "gather workspace data" approach used to detect build commands, test runners, and package manager: read `package.json` (`scripts`), `go.mod`, `Cargo.toml`, `pyproject.toml`/`setup.cfg`, `Makefile`, and any Nx (`project.json`, `nx.json`) or monorepo workspace config, before assuming a bare command works.
 3. **Manifest scripts** — when neither of the above resolves a command, fall back to the manifest's own script definitions directly:

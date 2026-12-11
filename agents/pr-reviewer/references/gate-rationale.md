@@ -9,7 +9,7 @@ changing a gate's grading.
 finding about the diff, and this agent neither diagnosed it nor can it tell a real regression from a
 flaky job, an infrastructure quota, a check that does not run on this base branch, or a draft with no
 workflow wired up — all four observed in practice. GitHub already blocks the merge on a required
-check, and the orchestrators (`create-pr`, `review-loop`, `autonomous-workflow`) already own CI
+check, and the orchestrators (`create-pr`, `review-loop`, `aw`) already own CI
 convergence, so letting CI move this review's own verdict as well added no signal and mislabelled it:
 `mthines/lorekit#490` led with `CI failing, 1 error, 2 warnings` and `Blocking: CI checks failing`,
 which reads as *the reviewer found something* when it had not. The state is still reported in full —

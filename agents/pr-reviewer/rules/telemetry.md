@@ -163,7 +163,7 @@ Under `production+preview`, one comparison per touched route or service, preview
 This is where telemetry pays for itself across branches and authors, and it is the one input the memory layer otherwise has no source for.
 
 After merge and deploy, the changed services carry a `service.version` / `deployment.version` / `vcs.ref.head.revision` that attributes spans to the deploy.
-Compare error rate and new `exception.type` values in the 24 h after against the 7 d before, using the rate-decay and build-version shapes `fix-bug` Phase 8 already defines, **inverted** — a rise instead of a decay.
+Compare error rate and new `exception.type` values in the 24 h after against the 7 d before, split by build version, the same before/after comparison `deployment-verify` runs on a change with no flag, looking for a rise instead of a decay.
 
 The comparison runs **outside** the reviewer: the `reviewer-comment-relevance.yml` workflow in `deploy-regression` mode consumes a pre-computed report, because a GitHub Action cannot authenticate to Dash0 and a recorder holding a telemetry client could not be tested offline.
 

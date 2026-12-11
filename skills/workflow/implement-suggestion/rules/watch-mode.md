@@ -110,7 +110,7 @@ each iteration's push, read the check state once — stateless, current head, no
 gh pr checks <pr-number> --repo <owner>/<repo>
 ```
 
-Classify the result exactly as [`phase-7-ci-gate.md` Step 1](../../../workflow/autonomous-workflow/rules/phase-7-ci-gate.md#step-1-identify-the-pr--initial-watch) does — "no checks reported" is three different states, and a bare `gh pr checks` **exits non-zero while merely pending**, printing to stdout, so non-zero with empty stderr means "registered and running", not an error.
+Classify the result exactly as [`create-pr`'s registration poll](../../../delivery/create-pr/rules/registration-poll.md) does — "no checks reported" is three different states, and a bare `gh pr checks` **exits non-zero while merely pending**, printing to stdout, so non-zero with empty stderr means "registered and running", not an error.
 
 | Check state | Watch mode does |
 | ----------- | --------------- |

@@ -57,13 +57,13 @@ Match these patterns when scanning. Each is documented with a worked example in 
 ### Good — hot-path entry, one-liner
 
 ```markdown
-- `fix-bug` — Single-bug pipeline. Intake → triage → repro → analyse → gate → handoff → verify. See [`skills/fix-bug/SKILL.md`](./skills/fix-bug/SKILL.md).
+- `bug-pipeline` — Single-bug pipeline. Intake → triage → repro → analyse → gate → handoff → verify. See [`skills/bug-pipeline/SKILL.md`](./skills/bug-pipeline/SKILL.md).
 ```
 
 ### Bad — duplicates the skill's own description
 
 ```markdown
-- `fix-bug` — Single-bug counterpart to `batch-linear-tickets`. v2.1 ships
+- `bug-pipeline` — Single-bug counterpart to `batch-linear-tickets`. v2.1 ships
   an intake → complexity triage → evidence → preflight → reproduction-lock
   → analyse → gate → lane-split handoff → independent-verify →
   telemetry-verify pipeline (10 phases, one cross-cutting bug-notes ledger).

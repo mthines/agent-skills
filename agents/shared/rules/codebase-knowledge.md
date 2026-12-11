@@ -150,9 +150,8 @@ host invent its own.
 | Host | Seam | Role |
 | --- | --- | --- |
 | `pr-reviewer` | Step 1.2a (read) / Step 4d (write) | Primary writer; reads on every review |
-| `aw` | plan time, once File Changes is drafted | Reader (`autonomous-workflow/rules/self-improvement-loop.md § knowledge-read`) |
+| `aw` | once the candidate file list is known | Reader ([`self-improvement-loop.md § knowledge-read`](./self-improvement-loop.md#fast-tier--read-the-repos-codebase-knowledge-cross-bucket-read-only)) |
 | `implement-suggestion` | apply seam, once the target files are known | Reader |
-| `fix-bug` | fast-lane plan seam (`aw-create-plan`) | Reader |
 | `ci-auto-fix` | the fix subagent, once the failing files are known | Reader |
 
 A reader that verifies a structural fact while doing its work may write it back

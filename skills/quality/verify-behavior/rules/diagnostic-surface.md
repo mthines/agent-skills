@@ -27,7 +27,7 @@ This file declares the contract `/create-skill diagnose verify-behavior` reads t
 
 `skills/quality/verify-behavior/`
 
-`git apply` runs from the repo root against files under this directory. The skill body is `SKILL.md`; rules live under `rules/`. Adapters that call this skill (`agents/shared/rules/verification-receipt.md`, `skills/workflow/fix-bug/rules/independent-verification.md`, `agents/feature-pr-verifier.md`, `skills/workflow/autonomous-workflow/rules/phase-4-testing.md`) live outside this source root — changes there are a coordinated multi-file edit (D6 in `plan.md`), not part of a diagnose apply against this skill alone.
+`git apply` runs from the repo root against files under this directory. The skill body is `SKILL.md`; rules live under `rules/`. An adapter that calls this skill (`agents/shared/rules/verification-receipt.md`) lives outside this source root — changes there are a coordinated multi-file edit, not part of a diagnose apply against this skill alone.
 
 ---
 
@@ -35,7 +35,7 @@ This file declares the contract `/create-skill diagnose verify-behavior` reads t
 
 | Phase | Name | Rule / section | Gate |
 | --- | --- | --- | --- |
-| V1 | Toolchain discovery | [`toolchain-discovery.md`](./toolchain-discovery.md) | Discovery order resolved (`checks.yaml` → `argent-environment-inspector` pattern → manifest scripts); never a global assumption |
+| V1 | Toolchain discovery | [`toolchain-discovery.md`](./toolchain-discovery.md) | Discovery order resolved (sealed intent criteria → `argent-environment-inspector` pattern → manifest scripts); never a global assumption |
 | V2 | Tier selection | [`ladder.md`](./ladder.md) | Cheapest tier that can decide the claim, per the per-language adapter table |
 | V3 | Isolated execution | [`isolation-safety.md`](./isolation-safety.md) | Throwaway worktree (Tier 3 only); tracked files untouched; scratch deleted; relation-keyed trust split honored |
 | V4 | Receipt | [`receipt.md`](./receipt.md) | Verdict token assigned (`confirms`/`contradicts`/`ambiguous`/`null`); null-is-never-confirmation invariant held |

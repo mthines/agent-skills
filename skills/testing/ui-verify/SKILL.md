@@ -49,8 +49,8 @@ This skill's own rules are linked where they apply below. It reuses these and ne
 
 | Concern | Owner |
 | --- | --- |
-| Spec formats: intent (`Format: intent`) and grammar (`WHEN/THEN/AND`, locators, `url:`, `network:`, `semantic:` via [`jev-assert`](../../quality/jev-assert/SKILL.md)) | `aw-tester`'s `templates/intent-spec.md.template` and [`specs.md.template`](../../workflow/autonomous-workflow/templates/specs.md.template) |
-| Spec-run contract (locators, auth, verdict, intent grading — § 6, `--record-video`) | [`spec-run-contract.md`](../../workflow/autonomous-workflow/rules/spec-run-contract.md) |
+| Spec formats: intent (`Format: intent`) and grammar (`WHEN/THEN/AND`, locators, `url:`, `network:`, `semantic:` via [`jev-assert`](../../quality/jev-assert/SKILL.md)) | [`intent-spec.md.template`](./templates/intent-spec.md.template) and [`specs.md.template`](./templates/specs.md.template); why intent specs: [`references/intent-specs-rationale.md`](./references/intent-specs-rationale.md) |
+| Spec-run contract (locators, auth, verdict, intent grading — § 6, `--record-video`) | [`spec-run-contract.md`](./rules/spec-run-contract.md); `aw-tester`'s own rules: [`aw-tester-auth.md`](./rules/aw-tester-auth.md), [`aw-tester-captures.md`](./rules/aw-tester-captures.md), [`aw-tester-intent-probe.md`](./rules/aw-tester-intent-probe.md), [`aw-tester-lessons.md`](./rules/aw-tester-lessons.md) |
 | Config: environments, login, fixtures, UI surface, adversarial settings | `.agents/aw/environments.yml` and `.agents/aw/ui.yml` — the `aw-verify` skill's `rules/config.md`; written by `/aw-verify setup` |
 | The PR comment: one per PR, this skill owns its `ui` region | the `aw-verify` skill's `rules/pr-comment.md` and `scripts/verify-comment.mjs` |
 | Telemetry of the run | `telemetry-verify`, dispatched per window with `--no-comment` ([`rules/runner.md § Step 4c`](./rules/runner.md#step-4c-telemetry--telemetry-verify-on-each-window)) |
@@ -82,8 +82,8 @@ Setup is `/aw-verify setup`; this skill has none.
 | `--driver` | Runner |
 | --- | --- |
 | `auto` (default) | Chrome if the extension is connected; otherwise Playwright, announced with a one-line notice — never a question |
-| `chrome` | [`aw-tester-chrome`](../../workflow/autonomous-workflow/aw-tester-chrome/SKILL.md) in-session; never falls back to Playwright |
-| `playwright` | [`aw-tester`](../../workflow/autonomous-workflow/templates/aw-tester.agent.md) sub-agent — CI, remote envs, no browser extension |
+| `chrome` | [`aw-tester-chrome`](../aw-tester-chrome/SKILL.md) in-session; never falls back to Playwright |
+| `playwright` | [`aw-tester`](./agents/aw-tester.agent.md) sub-agent — CI, remote envs, no browser extension |
 
 `--unattended` (for loops, CI, and Agent0): read [`rules/unattended.md`](./rules/unattended.md) when the flag is passed or the host is Agent0.
 
@@ -241,7 +241,7 @@ Read the final `UI_DIFF:` line: `no` → stop with `not authored (no UI files in
 A misclassified diff is a signal to refine `ui.yml`'s `surface` ([`rules/memory.md § The UI surface`](./rules/memory.md#the-ui-surface)).
 
 1. **Read memory first** — spec-authoring and locator lessons per [`rules/memory.md § Read at author time`](./rules/memory.md).
-2. **Reuse an existing spec source** in priority order ([`rules/spec-sources.md`](./rules/spec-sources.md)): `.agent/{branch}/specs.md` (written by `/aw` or `/aw-verify`) — lift its `## Spec N:` blocks verbatim, never translated, into a `<!-- ui-verify:v2 -->` block when its header has `Format: intent`, else a `<!-- ui-verify:v1 -->` block; else a `/fix-bug` repro artifact for a UI bug — rewrite it as an intent spec whose `**Expected:**` items are the fixed behavior. When a source is found, seed the block from it and skip step 3.
+2. **Reuse an existing spec source** in priority order ([`rules/spec-sources.md`](./rules/spec-sources.md)): `.agent/{branch}/specs.md` (written by `/aw` or `/aw-verify`) — lift its `## Spec N:` blocks verbatim, never translated, into a `<!-- ui-verify:v2 -->` block when its header has `Format: intent`, else a `<!-- ui-verify:v1 -->` block. When a source is found, seed the block from it and skip step 3.
 3. **Otherwise write an intent spec from the diff** per [`rules/spec-format.md § Writing an intent spec (v2)`](./rules/spec-format.md#writing-an-intent-spec-v2): one `## Spec N:` per user-visible behavior, name the `**Changed:**` target, mark the step that exercises it `[must-follow]`, list each outcome under `**Expected:**`, and put known locators under `**Hints:**`. 1 to 3 specs.
 4. **Brainstorm out-of-bounds specs** for the pending states the changed component creates, per [`rules/out-of-bounds.md`](./rules/out-of-bounds.md); its [When it runs](./rules/out-of-bounds.md#when-it-runs) table picks `fan-out`, `in-context`, or `skipped`. Append the `Out of bounds:` specs it selects: `ignore`, `dismiss`, and `reload` for a pending user decision, then every candidate the `severity` rubric rates `critical` or `high`. Severity is the cap, not a count; each spec ends in a keep-going step and expects only recovery outcomes.
 5. **Wrap and inject** the block per [`rules/spec-format.md`](./rules/spec-format.md) with the body-write call for your [access path](#step-0-resolve-your-github-access-path), preserving everything already in the body. When that write cannot be made, report `failed (no GitHub access path)` — never the drafted specs.

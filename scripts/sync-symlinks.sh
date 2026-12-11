@@ -7,7 +7,10 @@
 #
 # Skills are discovered recursively under skills/ — any directory
 # containing a SKILL.md is treated as a skill, so flat layouts and
-# nested category layouts both work.
+# nested category layouts both work. An agent a skill ships at
+# skills/<category>/<skill>/agents/<name>.agent.md is linked as agent <name>:
+#
+#   ~/.claude/agents/<name>.md  →  ~/.agents/agents/<name>.md  →  <repo>/skills/.../agents/<name>.agent.md
 #
 # Safe to re-run. Skips entries that are already linked correctly,
 # repairs broken or wrong-target symlinks, refuses to touch real
@@ -21,7 +24,7 @@
 # Usage:
 #   scripts/sync-symlinks.sh                  # apply changes (verbose per-action log)
 #   scripts/sync-symlinks.sh tdd pr-reviewer  # only these skills/agents (agent `.md` optional)
-#   scripts/sync-symlinks.sh --aw             # only autonomous-workflow + its companions
+#   scripts/sync-symlinks.sh --aw             # only aw + its companions
 #   scripts/sync-symlinks.sh --aw docs        # names add to the --aw bundle
 #   scripts/sync-symlinks.sh --dry-run        # preview only, table view
 #   scripts/sync-symlinks.sh -n               # short form of --dry-run
@@ -59,24 +62,16 @@ AGENTS_AGENTS_DIR="$HOME/.agents/agents"
 CLAUDE_SKILLS_DIR="$HOME/.claude/skills"
 CLAUDE_AGENTS_DIR="$HOME/.claude/agents"
 
-# Curated bundle for --aw: the autonomous-workflow skill plus the companion
-# skills documented in skills/workflow/autonomous-workflow/README.md, and the
-# agents the workflow dispatches to (reviewer / pr-reviewer).
-#
-# The aw-executor / aw-tester agent symlinks are created by the
-# autonomous-workflow install.sh, which runs as part of the install.sh
-# discovery pass at the bottom of this script. The `aw` dispatcher is a SKILL
-# (skills/workflow/autonomous-workflow/aw/), not an agent, so it is linked here
-# by the normal recursive skill discovery.
+# Curated bundle for --aw: the aw skill, the intent contract it builds to, the
+# companion skills it and aw-verify invoke, and the agents they dispatch
+# (branch-reviewer, pr-reviewer, aw-tester).
 AW_SKILLS=(
-  autonomous-workflow
   aw
+  intent
+  aw-verify
   aw-tester-chrome
-  verify
   ui-verify
   telemetry-verify
-  aw-create-plan
-  aw-create-walkthrough
   confidence
   polish
   tdd
@@ -89,7 +84,9 @@ AW_SKILLS=(
   persistent-memory
 )
 AW_AGENTS=(
+  branch-reviewer.md
   pr-reviewer.md
+  aw-tester.md
 )
 
 in_aw_set() {
@@ -274,6 +271,17 @@ for agent_path in "$REPO_ROOT"/agents/*.md; do
   (( ${#name} > max_name )) && max_name=${#name}
 done
 
+# Agents shipped inside a skill: skills/<category>/<skill>/agents/<name>.agent.md → agent <name>.md.
+while IFS= read -r -d '' agent_path; do
+  name="$(basename "$agent_path" .agent.md).md"
+  all_names+=("${name%.md}")
+  if ! selected agent "$name"; then
+    continue
+  fi
+  entries+=("agent	$name	$agent_path")
+  (( ${#name} > max_name )) && max_name=${#name}
+done < <(find "$REPO_ROOT/skills" -mindepth 4 -maxdepth 6 -type f -path '*/agents/*.agent.md' -print0 2>/dev/null)
+
 # Reject unknown names up front so a typo cannot silently install nothing.
 unknown=()
 for want in ${NAMES[@]+"${NAMES[@]}"}; do
@@ -285,7 +293,7 @@ if (( ${#unknown[@]} > 0 )); then
 fi
 
 if (( AW_ONLY )); then
-  log "mode: --aw (autonomous-workflow bundle: ${#AW_SKILLS[@]} skills + ${#AW_AGENTS[@]} agents)"
+  log "mode: --aw (aw bundle: ${#AW_SKILLS[@]} skills + ${#AW_AGENTS[@]} agents)"
 fi
 if (( ${#NAMES[@]} > 0 )); then
   log "mode: selected (${NAMES[*]})"
@@ -368,6 +376,10 @@ if (( PRUNE )); then
   repo_canon="$(cd "$REPO_ROOT" && pwd -P)"
   prune_dir "$AGENTS_SKILLS_DIR" "$repo_canon/skills"
   prune_dir "$AGENTS_AGENTS_DIR" "$repo_canon/agents"
+  prune_dir "$AGENTS_AGENTS_DIR" "$repo_canon/skills"
+  # A skill installer once linked agents and rules straight into ~/.claude; prune those that dangle.
+  prune_dir "$CLAUDE_AGENTS_DIR" "$repo_canon/skills"
+  prune_dir "$HOME/.claude/rules" "$repo_canon/skills"
   prune_dir "$CLAUDE_SKILLS_DIR" "$(canonicalize_target "$AGENTS_SKILLS_DIR")"
   prune_dir "$CLAUDE_AGENTS_DIR" "$(canonicalize_target "$AGENTS_AGENTS_DIR")"
   if (( pruned > 0 )); then
@@ -376,8 +388,7 @@ if (( PRUNE )); then
 fi
 
 # Per-skill install scripts: some skills need extra wiring beyond the
-# basic skill/agent symlink (e.g. autonomous-workflow installs three
-# agent-template links and a routing rule). Convention: a skill that
+# basic skill/agent symlink. Convention: a skill that
 # ships an install.sh must accept --development for local-clone wiring,
 # must accept --quiet to suppress success output, and must be idempotent.
 # Errors still print to stderr; set -e aborts this script on installer

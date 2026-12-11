@@ -134,6 +134,6 @@ If `critical` were flagged as a slash-conversion candidate, the agent would lose
 ## Common mistakes
 
 - **Confusing `disable-model-invocation` with `user-invocable`**. They control different axes — see [`create-skill/rules/invocation-control.md`](../../create-skill/rules/invocation-control.md).
-- **Recommending conversion based on description length alone.** Length matters, but a verbose-description skill that the model legitimately auto-invokes (e.g. `autonomous-workflow`) must stay default. **Fix:** the "rarely used" axis trumps length.
+- **Recommending conversion based on description length alone.** Length matters, but a verbose-description skill that the model legitimately auto-invokes (e.g. `aw`) must stay default. **Fix:** the "rarely used" axis trumps length.
 - **Forgetting the CLAUDE.md inventory move.** After conversion, the entry should move sections. **Fix:** offer the inventory move as a follow-up trim.
 - **Editing the target skill's frontmatter directly.** Forbidden. **Fix:** hand the user the edit.

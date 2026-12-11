@@ -12,7 +12,7 @@ tags:
 # Self-Improvement Loop
 
 The `ideate` instance of the two-tier loop.
-Shared schema, guards, and pipeline live in the canonical design — [`autonomous-workflow/rules/self-improvement-loop.md`](../../../workflow/autonomous-workflow/rules/self-improvement-loop.md) — and the lesson schema is the schema authority in [`persistent-memory/rules/write-pipeline.md`](../../../authoring/persistent-memory/rules/write-pipeline.md#lesson-scope-entries).
+Shared schema, guards, and pipeline live in the canonical design — [`agents/shared/rules/self-improvement-loop.md`](../../../../agents/shared/rules/self-improvement-loop.md) — and the lesson schema is the schema authority in [`persistent-memory/rules/write-pipeline.md`](../../../authoring/persistent-memory/rules/write-pipeline.md#lesson-scope-entries).
 The fast tier runs on LoreKit's `memory.*` tools (via the `lorekit-memory` skill); this file declares only what differs: scope, read/write points, lesson content policy, and promotion targets.
 
 ## Scope

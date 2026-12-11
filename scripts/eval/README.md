@@ -14,7 +14,7 @@ Methodology follows the repo's own [`ai-engineering/rules/evals.md`](../../skill
 | **Cost / speed** | Free, milliseconds. Runs in CI on every PR. | Costs API tokens, seconds–minutes. Run locally / nightly. |
 | **Scoring** | Exact assertions (pass/fail). | Accuracy vs human-labelled golden set (here: exact-match on a label; no LLM-judge needed for classification). |
 | **Catches** | Broken links/anchors, invalid frontmatter, manifest ↔ disk drift, red script self-tests, budget breaches, broken shell idioms, renderer/parser contract breaks. | "The skill biases the model the wrong way" — wrong tier routing, mis-classification, mis-calibrated confidence. Things reading the markdown can't prove. |
-| **Example here** | `l1.mjs` — incl. the #31 confidence-gate regression (the rule #3 `awk` idiom run against fixtures) and the installer ↔ `templates/` agent set (`G2c`). | `l2.mjs` — does `aw` route tasks to the right tier? does `/fix-bug` classify the bug right? |
+| **Example here** | `l1.mjs` — incl. the #31 confidence-gate regression (the rule #3 `awk` idiom run against fixtures) and the installer ↔ `templates/` agent set (`G2c`). | `l2.mjs` — does `ci-auto-fix` pick the right fix path? does the reviewer tier severity right? |
 
 **Why both?** L1 proves the *contract* (cheap, every PR). L2 proves the
 *behavior* (expensive, periodic). L1 would never have caught "the dispatcher
@@ -77,8 +77,8 @@ s.check("G200 SKILL.md says it never force-pushes", /never force-push/i.test(ski
 s.check("G110e every SKILL.md is reachable from a plugin.json `skills` entry", unreached.length === 0,
   `unreached: ${unreached.join(", ")}`);
 
-// ✓ Admitted (category 7): the executor runs this grep verbatim; a wrong pattern bails every Full run.
-s.check("G130b the BRIEF grep accepts a valid brief (6)", count(BRIEF, validBrief) >= 6);
+// ✓ Admitted (category 7): review-loop runs this bash block verbatim; a wrong branch skips a pending review.
+s.check("G90b the apply-first block decides correctly on all nine cases and fails closed (executed)", wrong.length === 0);
 ```
 
 Check IDs are never renumbered; gaps are expected.
@@ -107,10 +107,6 @@ them re-parsing the other. See [Cost](#cost) below.
 
 | Suite | Question | Rubric read from | Choices |
 | --- | --- | --- | --- |
-| `tier-routing` | Which tier for this task? | autonomous-workflow `### Step 1: Detect Workflow Mode` — the table's one home; the `aw` dispatcher links it rather than restating it | Micro / Lite / Full |
-| `bug-class` | What `bugClass` for this evidence? | fix-bug `### Step 0c` | the 9 classes |
-| `complexity-triage` | simple or complex bug? | fix-bug `## Phase 0.5` | simple / complex |
-| `aw-should-trigger` | should the routing rule auto-trigger? | the whole routing rule | trigger / skip |
 | `reviewer-agreement-bump` | is the surviving finding agreement-promoted? | reviewer `## Cross-rubric agreement` | promoted / not-promoted |
 | `code-review-retrieval-relevance` | would the documented Step 1.0 + 1.2c read surface this candidate memory for the given PR diff? | `agents/pr-reviewer.md` `### 1.0` + `### 1.2c` (the two-section `rubric.sections` form — deliberately **not** the `## Step 1` parent, see the methodology note) | surface / skip |
 
@@ -127,8 +123,8 @@ LLM eval, not the current executable one.
 
 ```bash
 node scripts/eval/l2.mjs                          # all suites
-node scripts/eval/l2.mjs --suite bug-class
-node scripts/eval/l2.mjs --suite bug-class,tier-routing   # comma list
+node scripts/eval/l2.mjs --suite ci-fix-path
+node scripts/eval/l2.mjs --suite ci-fix-path,severity-tiering   # comma list
 node scripts/eval/l2.mjs --suite typo    # exits 1 and lists the suites — never a silent zero-case pass
 node scripts/eval/l2.mjs --suite ""      # exits 1 — an empty selection grades nothing, so it is never a pass
 EVAL_MODEL=… EVAL_GATE=70 node scripts/eval/l2.mjs
@@ -144,16 +140,16 @@ The harness does not translate display names, substitute models, or claim suppor
 
 ```bash
 # Existing default: Anthropic Messages API, claude-sonnet-4-6.
-ANTHROPIC_API_KEY=… node scripts/eval/l2.mjs --suite bug-class
+ANTHROPIC_API_KEY=… node scripts/eval/l2.mjs --suite ci-fix-path
 
 # Local Codex ChatGPT subscription: first authenticate with `codex login`.
-node scripts/eval/l2.mjs --backend codex --model gpt-6.1-sol --suite tier-routing
-EVAL_BACKEND=codex EVAL_MODEL=gpt-6.1-sol node scripts/eval/l2.mjs --suite bug-class,tier-routing
+node scripts/eval/l2.mjs --backend codex --model gpt-6.1-sol --suite severity-tiering
+EVAL_BACKEND=codex EVAL_MODEL=gpt-6.1-sol node scripts/eval/l2.mjs --suite ci-fix-path,severity-tiering
 node scripts/eval/l2-detection.mjs --backend codex --model gpt-6.1-sol
 
 # Local Claude subscription through Claude Code: first log in with `claude`. The model defaults to `sonnet`.
 node scripts/eval/l2.mjs --backend claude --suite intent-proof-method
-node scripts/eval/l2.mjs --backend claude --model opus --suite tier-routing
+node scripts/eval/l2.mjs --backend claude --model opus --suite severity-tiering
 
 # Incorrect: Codex requires an explicit model; it never inherits a CLI default.
 node scripts/eval/l2.mjs --backend codex
@@ -221,7 +217,7 @@ So an L2 run also emits OTLP traces and metrics, via the zero-dependency [`telem
 ```bash
 OTEL_EXPORTER_OTLP_ENDPOINT=https://ingress.eu-west-1.aws.dash0.com \
 OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer auth_…,Dash0-Dataset=default" \
-ANTHROPIC_API_KEY=… node scripts/eval/l2.mjs --suite bug-class
+ANTHROPIC_API_KEY=… node scripts/eval/l2.mjs --suite ci-fix-path
 ```
 
 Behind an egress proxy, add `NODE_USE_ENV_PROXY=1` — node's built-in `fetch` ignores `HTTPS_PROXY` without it, and the export then fails with a misleading allowlist error from the wrong gateway.
@@ -288,8 +284,8 @@ controls, in order of effect — measure, don't assume: every run prints its own
    for an eval — see [L2 in CI is opt-in](#l2-in-ci-is-opt-in).
 2. **The rubric is a cached system block.** It is byte-identical across every
    case in a suite, so a suite pays for it roughly once instead of once per case
-   (~−63% on a full run). Honest limit: `tier-routing`, `bug-class`, and
-   `reviewer-agreement-bump` have rubrics under the model's minimum cacheable
+   (~−63% on a full run). Honest limit: when measured, `tier-routing`, `bug-class`, and
+   `reviewer-agreement-bump` had rubrics under the model's minimum cacheable
    prefix, so caching is a **no-op** for them — the four large suites are 76% of
    the bill and all clear it.
 
@@ -312,7 +308,7 @@ controls, in order of effect — measure, don't assume: every run prints its own
 
    ```bash
    git diff --name-only main...HEAD | node scripts/eval/select-suites.mjs
-   node scripts/eval/select-suites.mjs skills/workflow/fix-bug/SKILL.md  # → bug-class,complexity-triage
+   node scripts/eval/select-suites.mjs skills/delivery/ci-auto-fix/SKILL.md  # → ci-fix-path
    node scripts/eval/select-suites.mjs --self-test                        # offline; L1 G114 runs this
    ```
 
@@ -367,7 +363,7 @@ job per suite — so labelling a one-rubric PR costs one suite, not nine.
 
 | An opted-in PR changes… | …and CI runs |
 | --- | --- |
-| a suite's `rubric.file` | that suite (a rubric two suites read selects both — e.g. `fix-bug/SKILL.md` → `bug-class` + `complexity-triage`) |
+| a suite's `rubric.file` | that suite (a rubric several suites read selects all of them) |
 | a suite's `golden/*.jsonl` | that suite |
 | `l2.mjs`, `lib.mjs`, `suites.mjs`, `select-suites.mjs` | **every** suite **and** `bug-detection` — a runner change can alter any of them |
 | `l2-detection.mjs`, `finders.md`, `finding-verifier.md`, `golden/bug-detection.jsonl` | **only** `bug-detection` — a separate job, never a matrix entry |
@@ -408,7 +404,7 @@ red detection run would report green.
 
 **Required check:** require **`evals · L2 (behavioral) / l2`** — the aggregator job,
 which runs on every PR whether or not it opted in and whether or not it affects a
-suite. Never require a per-suite job (`suite (tier-routing)`) or the `bug-detection`
+suite. Never require a per-suite job (`suite (ci-fix-path)`) or the `bug-detection`
 job: those exist only on an opted-in PR that selected them, and a required check that
 does not run leaves the PR pending forever. The aggregator rolls both up — a failure
 in either fails it, and `skipped` is a pass on either, since a PR can legitimately

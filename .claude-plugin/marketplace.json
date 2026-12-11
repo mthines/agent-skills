@@ -6,18 +6,6 @@
   },
   "plugins": [
     {
-      "name": "agent-tasks-hooks",
-      "description": "Emits lifecycle hook events for the Agent Tasks VS Code extension Sessions panel",
-      "version": "0.1.0",
-      "author": { "name": "mthines" },
-      "license": "MIT",
-      "source": {
-        "source": "git-subdir",
-        "url": "https://github.com/mthines/agent-skills",
-        "path": "plugins/agent-tasks-hooks"
-      }
-    },
-    {
       "name": "atelier-guard",
       "description": "Hooks scoped to /atelier sessions: show the PR's review-thread and CI state, deny merging or recording Ready proceed while review threads are open, block Stop once when threads open after Ready, and block Stop once when the session opened a PR but never recorded a stage. Also ships as an Amp plugin (plugins/atelier-guard/index.ts).",
       "version": "0.2.0",

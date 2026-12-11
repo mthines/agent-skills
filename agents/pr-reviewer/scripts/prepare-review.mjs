@@ -4477,7 +4477,7 @@ async function selfTest() {
   });
 
   // Every case's name is echoed on PASS too, not only on failure — this is the one self-test
-  // in the pipeline a standing L1 guard (or a checks.yaml AC) greps for a case NAME in the
+  // in the pipeline a standing L1 guard (or an acceptance check) greps for a case NAME in the
   // OUTPUT rather than only in the source, so a silent-on-success run would read as though
   // that coverage did not exist (AC-16).
   let failed = 0;

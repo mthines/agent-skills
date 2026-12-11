@@ -148,13 +148,13 @@ consistently:
 
 - `advisory` — read-only review skill (`critical`, `ux`).
 - `applied` — writes code (`tdd`, `implement-suggestion`).
-- `orchestrator` — calls other skills (`autonomous-workflow`,
-  `fix-bug`).
+- `orchestrator` — calls other skills (`atelier`,
+  `review-loop`).
 - `scaffolder` — generates new artefacts (`docs`, `create-skill`).
 - `slash-command` — slash-only single-purpose tool (`create-pr`,
   `ci-auto-fix`).
 - `companion` — workflow companion called by an orchestrator
-  (`aw-create-plan`, `aw-create-walkthrough`).
+  (`intent`, `review-loop`).
 
 ## `scripts/` and `evals/` conventions
 

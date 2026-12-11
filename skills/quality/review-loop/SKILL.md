@@ -122,8 +122,8 @@ No PR reference → **local mode**: read [`rules/local-mode.md`](./rules/local-m
 | `--critical` | Pass `--critical` to each `pr-reviewer` call. |
 | `--no-feedback` | Report-only: forces `CAP=1` and skips sub-steps B, C, D, and Step 2, so `pr-reviewer` runs once and its findings are reported unapplied. It never takes the apply-first skip. |
 | `--no-refresh` | Skip Step 2 (description refresh and Linear note). |
-| `--no-ci` | Skip sub-step D. `create-pr` and `autonomous-workflow` pass it (they own CI). |
-| `--no-preview-run` | Skip Step 1.6. `autonomous-workflow` passes it; `create-pr` does not. |
+| `--no-ci` | Skip sub-step D. `create-pr` passes it (it owns CI). |
+| `--no-preview-run` | Skip Step 1.6. A caller that runs the same specs itself passes it; `create-pr` does not. |
 | `--ui` | Run `ui-verify` against the live preview in a parallel lane and resolve its findings inside the loop; replaces Step 1.6. Read [`rules/ui-lane.md`](./rules/ui-lane.md) when `--ui` is set. |
 | `--force` | Review a head the last review already judged. Without it, iteration 1 stops as `already-reviewed` when the head is unchanged and no thread is open ([`rules/already-reviewed.md`](./rules/already-reviewed.md)); with it, iteration 1 skips the apply-first shortcut and sends `--full` to the reviewer. |
 | `--merge` | Squash-merge on a clean convergence, a `PASS` or `WARN` verdict (never `FAIL`), and green CI (Step 2.5). Read [`rules/merge.md`](./rules/merge.md) when `--merge` is set. |

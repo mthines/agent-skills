@@ -87,7 +87,7 @@ For each, capture `wc -c` and add to the report. Nested `CLAUDE.md` files that d
 
 For repos that own skills (`skills/<name>/SKILL.md`):
 
-1. For each H2 inventory section in `CLAUDE.md`, extract entry names (e.g. `\`fix-bug\``).
+1. For each H2 inventory section in `CLAUDE.md`, extract entry names (e.g. `\`bug-pipeline\``).
 2. For each matched skill, read `skills/<name>/SKILL.md` frontmatter `description`.
 3. If the inventory entry has > 70% lexical overlap with the description (rough heuristic — measure by shared 5-grams or shared sentences), flag it as **redundant with frontmatter**.
 
@@ -108,7 +108,7 @@ Persist measurement results inline as a markdown table:
 | Threshold breach   | yes (warning fires)    |
 | Section count (H2) | 7                      |
 | Top section        | "Repository Structure" (35,802 chars) |
-| Top entry          | `fix-bug` (3,582 chars) |
+| Top entry          | `bug-pipeline` (3,582 chars) |
 | Sibling files      | 0                      |
 ```
 

@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Agent Skills spec](https://img.shields.io/badge/spec-Agent%20Skills-7c3aed)](https://agentskills.io/)
-[![Skills](https://img.shields.io/badge/skills-48-0a7)](#skills)
+[![Skills](https://img.shields.io/badge/skills-47-0a7)](#skills)
 [![Agents](https://img.shields.io/badge/agents-5-0a7)](#skills)
 [![Claude Code](https://img.shields.io/badge/Claude%20Code-supported-d97706)](https://claude.com/claude-code)
 
@@ -25,26 +25,26 @@ cd agent-skills && bash scripts/sync-symlinks.sh
 
 ### 🚀 Ship a feature from one sentence
 
-`aw` scopes the job, writes a short brief with sealed checks, builds until they pass, gets a fresh-eyes review, and opens a draft PR.
+`aw` writes sealed acceptance criteria, builds until their test commands pass, gets a fresh-eyes review, and opens a draft PR that carries the proof.
 
 ```text
 Add dark mode, all the way to a PR
 ```
 
-[`aw`](#featured-autonomous-workflow) · [`autonomous-workflow`](./skills/workflow/autonomous-workflow/SKILL.md)
+[`aw`](#featured-autonomous-workflow) · [`intent`](./skills/workflow/intent/SKILL.md)
 
 </td>
 <td width="50%" valign="top">
 
 ### 🐛 Fix a bug from whatever you have
 
-A stack trace, a span URL, a screen recording, a ticket, or a hunch: it reproduces the bug, traces the root cause, fixes it behind a failing test, and opens a draft PR.
+A stack trace, a screen recording, or a ticket: `aw` seals a check the bug fails, builds until it passes, and opens a draft PR that carries the proof.
 
 ```text
-/fix-bug <stack trace>
+Fix the crash in this stack trace, all the way to a PR
 ```
 
-[`fix-bug`](./skills/workflow/fix-bug/SKILL.md) · [`video-analyser`](./skills/analysis/video-analyser/SKILL.md)
+[`aw`](#featured-autonomous-workflow) · [`video-analyser`](./skills/analysis/video-analyser/SKILL.md)
 
 </td>
 </tr>
@@ -67,7 +67,7 @@ Independent finders flag, a verifier filters, and only grounded findings reach y
 
 ### ✅ Proof the UI actually works
 
-The brief's spec runs on your local stack or the preview and tries to break the change. Then the telemetry is read back to check that every click reached the API and the database the way it should. Screenshots, recordings, and the reasoning behind each check land in one PR comment. Run `setup` once per repo; it commits `.agents/aw/`.
+The PR's spec runs on your local stack or the preview and tries to break the change. Then the telemetry is read back to check that every click reached the API and the database the way it should. Screenshots, recordings, and the reasoning behind each check land in one PR comment. Run `setup` once per repo; it commits `.agents/aw/`.
 
 ```text
 /aw-verify setup
@@ -124,23 +124,23 @@ The `aw` runs used Claude Opus 5.5. Method and every run: [PR #241](https://gith
 
 ## Featured: autonomous workflow
 
-![aw: one sentence in, a reviewed pull request out. It sizes the job (Micro, Lite, Full); a Full task runs Brief, Build until green, Fresh-eyes review, and Draft PR in an isolated worktree; Lite and Full test UI changes in a browser and put the screenshots on the PR.](./assets/aw-flow.png)
-
 ```text
 Implement a dark-mode toggle independently
 Add user authentication end-to-end
 Refactor the API client to use retry logic — handle it in isolation
 ```
 
-1. **Sizes the job.** Micro (one file) finishes in one pass; Lite (a small change) writes a short brief and verifies UI changes too; Full gets the loop below.
-2. **Writes a short brief.** At most 60 lines: what done means, what must not change, and one sealed, runnable check per goal.
-3. **Builds until green.** In your session, in its own Git worktree, looping until the checks print `CHECKS n/n PASS`.
-4. **Gets a fresh-eyes review.** A reviewer that did not write the code reads the diff; every finding is fixed or rejected with evidence.
-5. **Opens a draft PR** with a walkthrough and evidence, then gets CI green. Stuck after five attempts, it stops with `BLOCKED:` instead of guessing.
-6. **Proves it works.** With `.agents/aw/` set up, Lite and Full run [`/aw-verify`](./skills/testing/aw-verify/SKILL.md) on your local stack before the push: it runs the brief's specs, tries to break the change, and traces each criterion from the web event to the API to the database. Its screenshots and report land on the PR, and a `telemetry:` criterion must be confirmed before the run counts as done.
+One path for every size of change:
 
-Every run prints a paste-ready `/goal` line to let the session drive itself to done, and records what it learned for the next run.
-How it works inside: [`full-tier.md`](./skills/workflow/autonomous-workflow/aw/rules/full-tier.md) · [design notes](./skills/workflow/autonomous-workflow/CLAUDE.md).
+1. **Isolates the work** in its own Git worktree.
+2. **Writes sealed acceptance criteria** with the [`intent`](./skills/workflow/intent/SKILL.md) skill: what done means, what must not change, and how each criterion is proven. The region is sealed before the first edit, so the criteria cannot drift to fit the code.
+3. **Builds until green.** In your session, looping until every sealed test command passes on a committed head. Stuck after three rounds on one criterion, it stops with `BLOCKED:` instead of guessing.
+4. **Gets a fresh-eyes review.** A reviewer that did not write the code reads the diff against the criteria; every finding is fixed or rejected with evidence.
+5. **Opens a draft PR** with the criteria and a proof row for each.
+6. **Proves runtime behaviour.** When a criterion needs a running app, it runs [`/aw-verify`](./skills/testing/aw-verify/SKILL.md): browser specs, attempts to break the change, and a trace of each criterion from the web event to the API to the database, with screenshots on the PR.
+
+Every run records what it learned for the next run.
+How it works inside: [`aw/SKILL.md`](./skills/workflow/aw/SKILL.md).
 
 ## Featured: atelier <sup>experimental</sup>
 
@@ -174,11 +174,10 @@ It never flips a flag or deploys: after the merge it tells you how to roll the c
 | Skill | What it does |
 | ----- | ------------ |
 | **`workflow/`** | *End-to-end orchestrators* |
-| [`aw`](./skills/workflow/autonomous-workflow/aw/SKILL.md) | Ships a task end to end: brief, build until green, fresh-eyes review, draft PR. |
+| [`aw`](./skills/workflow/aw/SKILL.md) | Ships a task end to end: sealed criteria, build until green, fresh-eyes review, draft PR with proof. |
 | [`/atelier`](./skills/workflow/atelier/README.md) | Takes a request or a PR to a merged PR — build, get green, merge — and refuses to merge a user-visible change that needs a rollout and has no feature-flag contract; a reversible change with limited rollout risk may skip the flag with a classed marker. After the merge, checks `main`'s pipeline and tells you how to roll it out. Experimental. `/atelier init` checks personal prerequisites and sets up opt-in run telemetry; `/atelier setup` configures the repo; with a `tracker.yml`, each run links or creates its ticket. |
 | [`intent`](./skills/workflow/intent/SKILL.md) | The shared acceptance-criteria contract: what done means and how each criterion is proven, in the PR description. Its script lints the criteria, decides whether they hold on a commit, and after a fix lists only the ones to prove again. |
 | [`/improve`](./skills/workflow/improve/SKILL.md) | Finds improvement hypotheses in your telemetry, records a baseline for each on a LoreKit bus, and after a human approves one and `/atelier` ships it, judges the deployed result against that baseline: confirmed closes, neutral or regressed escalates or retries once. Opt-in for atelier through `.agents/aw/improve.yml`. |
-| [`/fix-bug`](./skills/workflow/fix-bug/SKILL.md) | Fixes one bug from a stack trace, span, recording, or ticket, behind a failing test. |
 | [`/implement-suggestion`](./skills/workflow/implement-suggestion/SKILL.md) | Applies PR review comments, one commit each, and resolves the threads. |
 | **`quality/`** | *Code, tests, plans, AI apps* |
 | [`/pr-review`](./skills/quality/pr-review/SKILL.md) | One read-only review of a PR: a single report plus inline findings. Drop a `REVIEW.md` in any directory to brief the reviewer, or a [team lens](./skills/quality/pr-review/README.md) in `.agents/review/lenses/` to have it check your own rules on your paths. |
@@ -202,6 +201,7 @@ It never flips a flag or deploys: after the merge it tells you how to roll the c
 | **`testing/`** | *UI verification and end-to-end tests* |
 | [`/aw-verify`](./skills/testing/aw-verify/SKILL.md) | Proves a feature works on your local stack or the preview — browser and telemetry — fixes what fails, and posts the proof with screenshots and recordings to one PR comment. `setup` writes the shared `.agents/aw/` config. |
 | [`/ui-verify`](./skills/testing/ui-verify/SKILL.md) | Puts a plain-language UI spec in the PR, runs it, tries to break it, and posts the evidence to the PR. |
+| [`aw-tester-chrome`](./skills/testing/aw-tester-chrome/SKILL.md) | Runs the same UI specs in your already-logged-in Chrome, through the claude-in-chrome extension. |
 | [`telemetry-verify`](./skills/testing/telemetry-verify/SKILL.md) | Reads back what the services recorded during a run and checks each journey from web event to database. |
 | [`/deployment-verify`](./skills/testing/deployment-verify/SKILL.md) | After the merge, rolls the change's feature flag out step by step on the real deployment, compares flag-on and flag-off traffic from telemetry, and turns the flag back off with proof of recovery when it hurts. |
 | [`/e2e-testing`](./skills/testing/e2e-testing/SKILL.md) | Plans, writes, and heals Playwright end-to-end tests. |
@@ -231,7 +231,7 @@ It never flips a flag or deploys: after the merge it tells you how to roll the c
 | [`/persistent-memory`](./skills/authoring/persistent-memory/SKILL.md) | Plain-markdown memory that carries across sessions. |
 
 A `/` name is a slash command; the rest also trigger from plain language.
-The skills dispatch five agents of their own: [`pr-reviewer`](./agents/pr-reviewer.md), [`branch-reviewer`](./agents/branch-reviewer.md), [`feature-pr-verifier`](./agents/feature-pr-verifier.md), [`aw-executor`](./skills/workflow/autonomous-workflow/templates/aw-executor.agent.md), and [`aw-tester`](./skills/workflow/autonomous-workflow/templates/aw-tester.agent.md).
+The skills dispatch three agents of their own: [`pr-reviewer`](./agents/pr-reviewer.md), [`branch-reviewer`](./agents/branch-reviewer.md), and [`aw-tester`](./skills/testing/ui-verify/agents/aw-tester.agent.md).
 
 ## Configuring pr-reviewer
 
@@ -276,7 +276,7 @@ cd agent-skills && bash scripts/sync-symlinks.sh
 Every skill is symlinked live into your tool, so `git pull` is the whole upgrade.
 No clone? `npx skills add https://github.com/mthines/agent-skills --all --agent claude-code` installs a frozen copy.
 
-Forks, other tools, the VS Code extension, and per-project plug-ins: [`docs/setup.md`](./docs/setup.md).
+Forks and other tools: [`docs/setup.md`](./docs/setup.md).
 
 **What earlier reviews learned about a file, while you edit it.**
 Installed as the Claude Code plugin (`/plugin install mthines-agent-skills@mthines`, see [`docs/setup.md`](./docs/setup.md)), the root plugin also ships two hooks.

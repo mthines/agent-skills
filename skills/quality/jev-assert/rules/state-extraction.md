@@ -38,7 +38,7 @@ reference it clearly:
 
 The rungs and their order do not change with the driver; only the tool that
 produces them does — the same principle the shared
-[locator ladder](../../../workflow/autonomous-workflow/rules/spec-run-contract.md)
+[locator ladder](../../../testing/ui-verify/rules/spec-run-contract.md)
 already follows.
 
 | Driver             | Accessibility tree                 | Page text                          |

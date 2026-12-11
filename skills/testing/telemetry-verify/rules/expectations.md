@@ -13,7 +13,7 @@ Two sources, judged together.
 
 ## 1. The brief's `telemetry:` acceptance criteria
 
-Read the Acceptance Criteria in `--brief`; a telemetry criterion is an `AC-<n>` line whose text starts with `telemetry:` after the ID.
+Read the Acceptance Criteria in `--brief`; a telemetry criterion is an `AC-<n>` row whose surface is `[telemetry:…]`, or whose text starts with `telemetry:` after the ID.
 
 ```markdown
 - [ ] AC-3 telemetry: submitting checkout creates one `checkout.submit` span with `order.id`, parented by the `POST /api/checkout` server span; a declined card sets its status to ERROR

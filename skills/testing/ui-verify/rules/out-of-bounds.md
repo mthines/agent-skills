@@ -220,13 +220,12 @@ An out-of-bounds spec is an ordinary intent spec — the same fields, no new syn
 | One action, one effect | The answer appears once in the thread, not twice. |
 | Views agree | After the reload, the card shows the same state it showed before the reload. |
 
-4. Its edge-case ID joins the one `EC-n` matrix that the brief and `aw-verify` share (`aw-verify`'s `rules/edge-cases.md`), so `aw-verify` reuses the spec instead of writing its own for the same move:
+4. Its edge-case ID joins the one `EC-n` matrix that `aw-verify` keeps (`aw-verify`'s `rules/edge-cases.md`), so `aw-verify` reuses the spec instead of writing its own for the same move:
 
 | Exists in the branch | Number from | Also write |
 | --- | --- | --- |
 | `.agent/{branch}/verify/intent.md` | its highest `EC-n`, plus 1 | one matrix row per spec: `\| EC-n \| Out of bounds: <move> \| [ui:<Start route>] <trigger> \| <the AC it stresses, or —> \| <first **Expected:** item> \|` |
-| `.agent/{branch}/plan.md` with `## Edge Cases`, and no `intent.md` | its highest `EC-n`, plus 1 | nothing: `aw-verify` copies the spec into its matrix by its title |
-| Neither | `EC-1` | nothing |
+| Not present | `EC-1` | nothing |
 
 Never renumber an existing `EC-n`, and never reuse one for a different move.
 

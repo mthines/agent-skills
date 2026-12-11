@@ -6,11 +6,11 @@ The root [`CLAUDE.md`](../CLAUDE.md) keeps only the one-line rules; this file ho
 ## Repository structure
 
 ```
-skills/                   48 skills, each with SKILL.md (some with rules/, references/, templates/, scripts/)
-agents/                   3 agents (pr-reviewer, branch-reviewer, feature-pr-verifier)
-plugins/                  4 Claude Code plugins (agent-tasks-hooks, atelier-guard, pr-relevance-memory, pr-reviewer-shape-guard);
+skills/                   51 skills, each with SKILL.md (some with rules/, references/, templates/, scripts/)
+agents/                   2 agents (pr-reviewer, branch-reviewer); aw-tester ships in skills/testing/ui-verify/agents/
+plugins/                  3 Claude Code plugins (atelier-guard, pr-relevance-memory, pr-reviewer-shape-guard);
                           atelier-guard also ships an Amp plugin (index.ts)
-packages/                 VS Code extension (vscode-agent-tasks)
+packages/                 Nx workspace for buildable packages (empty today)
 .claude-plugin/           marketplace.json — plugin distribution manifest
 scripts/                  Local symlink sync (scripts/sync-symlinks.sh)
 scripts/eval/             Regression evals in three layers — l1.mjs (deterministic contract
@@ -51,23 +51,24 @@ For an agent, write `agents/<name>.md` and rerun `bash scripts/sync-symlinks.sh`
 - It is idempotent: it skips entries already linked correctly, repairs broken or wrong-target symlinks, and refuses to overwrite real files or directories.
 - `--dry-run` (or `-n`) previews without applying.
 - Pass skill or agent names (`bash scripts/sync-symlinks.sh tdd pr-reviewer`) to link only those; an unknown name exits 1.
-- Every run prunes dangling links left by deleted skills or agents (only `~/.agents` links into this repo and `~/.claude` links into `~/.agents`); `--no-prune` keeps them.
+- An agent a skill ships at `skills/<category>/<skill>/agents/<name>.agent.md` links as agent `<name>` (`~/.claude/agents/<name>.md` → `~/.agents/agents/<name>.md` → the file).
+- Every run prunes dangling links left by deleted skills or agents (`~/.agents` links into this repo, `~/.claude` links into `~/.agents`, and `~/.claude/agents` or `~/.claude/rules` links straight into `skills/`); `--no-prune` keeps them.
 
 ### Skill-local installers
 
 If a skill ships `skills/<category>/<name>/install.sh`, `sync-symlinks.sh` discovers it and runs `bash <path> --development --quiet` after the main symlink pass.
 The installer must accept both flags, be idempotent, and write errors to stderr.
-The reference implementation is `skills/workflow/autonomous-workflow/install.sh`.
+No skill ships one today; prefer the `agents/<name>.agent.md` convention below, which needs no installer.
 
 ### Naming files a skill installs by symlink
 
-When a skill's `install.sh` symlinks a file verbatim into `~/.claude/agents/` or `~/.claude/rules/`, name the source after what it is:
+When a file is symlinked verbatim into `~/.claude/agents/` or `~/.claude/rules/`, name the source after what it is:
 
-- `<agent-name>.agent.md` for an agent (e.g. `aw-executor.agent.md` → installed as `aw-executor.md`).
+- `<agent-name>.agent.md` for an agent (e.g. `ui-verify/agents/aw-tester.agent.md` → installed as `aw-tester.md`).
 - `<name>.rule.md` for a rule (e.g. `routing.rule.md`).
 
 These are definitions, not fill-in templates — no substitution happens — and the `<name>.agent.md` form lets a repo search for the agent name land directly on the file.
-Reserve `*.template.md` and plain `templates/*.md` for boilerplate a skill emits or fills in at runtime (e.g. `aw-create-plan`'s `plan.md`).
+Reserve `*.template.md` and plain `templates/*.md` for boilerplate a skill emits or fills in at runtime (e.g. `ui-verify`'s `templates/specs.md.template`).
 
 ## Edit an existing skill
 
@@ -108,16 +109,6 @@ They exist only in the plugin install: `sync-symlinks.sh` wires skills and agent
 - Selection rules (earned hotspots, symbol in the edit, superseded facts) are in [`codebase-knowledge.md`](../agents/shared/rules/codebase-knowledge.md).
 - Test with `node --test hooks/knowledge.test.mjs`.
 
-### `agent-tasks-hooks`
-
-Claude Code lifecycle hook plugin for the Agent Tasks VS Code extension; details in [`plugins/agent-tasks-hooks/README.md`](../plugins/agent-tasks-hooks/README.md).
-
-- Registers `UserPromptSubmit`, `Stop`, `SessionStart`, `SessionEnd`, and `Notification` hooks.
-- Emits NDJSON events to `${CLAUDE_PLUGIN_DATA}/events/<sessionId>.ndjson` from `bin/emit-event.js` (Node.js, always exits 0, 40 ms hard cap).
-- Every emitted event carries `schemaVersion: 1`; the extension rejects a known `schemaVersion` that is not `1` and accepts a missing one for backwards compatibility.
-- The sentinel file `${CLAUDE_PLUGIN_DATA}/sentinel` controls activation.
-- Validate with `claude plugin validate plugins/agent-tasks-hooks`.
-
 ### `atelier-guard`
 
 Hooks that keep an `/atelier` session from moving past unresolved review threads, and flag a session that drifts (opens a PR by hand and never records a stage); details in [`plugins/atelier-guard/README.md`](../plugins/atelier-guard/README.md).
@@ -142,9 +133,8 @@ Details: [`plugins/pr-relevance-memory/README.md`](../plugins/pr-relevance-memor
 
 ## Packages (Nx workspace)
 
-Packages (buildable code) live in `packages/` and follow the Nx pattern; today that is only `packages/vscode-agent-tasks/`.
-It uses Nx 22.4 and pnpm 10.13, and Nx versions follow `gw-tools.git` for cross-repo familiarity.
-Commands, architecture, and internals are in [`packages/vscode-agent-tasks/CLAUDE.md`](../packages/vscode-agent-tasks/CLAUDE.md).
+Packages (buildable code) live in `packages/` and follow the Nx pattern; there are none today.
+The workspace uses Nx 22.4 and pnpm 10.13, and Nx versions follow `gw-tools.git` for cross-repo familiarity.
 Adding a package also requires updating the root `tsconfig.json` references and the `nx.json` release config.
 
 ## Evals

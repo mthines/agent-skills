@@ -81,7 +81,6 @@ A `tool_used: Skill` grader is a plugin-fired indicator in a two-arm run (`score
 | `tdd-discount-codes` | `tdd` | red run before the first `src/cart.mjs` write, ≥ 4 passing tests, suite ran ≥ 2× |
 | `critical-premortem` | `critical` | steelman heading, line-cited finding, no self-score, llm: grounded findings |
 | `confidence-plan-gaps` | `confidence` | `Final:` ≤ 89%, names missing Acceptance Criteria, names the dangling path |
-| `aw-create-plan-artifact` | `aw-create-plan` | `.agent/*/plan.md`, `.agent/*/checks.yaml`, `AC-n (covers: Rn)`, llm: testable criteria |
 | `improve-judge-noisy-baseline` | `improve` | NEUTRAL verdict when a 15 % p95 drop sits inside a 30 % noise band, names the baseline's variance; skill-fired indicator |
 | `ux-signup-form` | `ux` | error association, labelled toggle or target size, llm: ≥ 5 of 7 defects |
 | `behavioral-design-local-tests` | `behavioral-design` | names a barrier, no shaming, llm: diagnosis → intervention → metric |
@@ -93,4 +92,4 @@ A `tool_used: Skill` grader is a plugin-fired indicator in a two-arm run (`score
 | `review-lens-builtin-tdd-tautology` | `branch-reviewer` + built-in `tdd` lens | reviewer dispatched; flags tests that assert a mock's own return value or re-derive the expected value |
 | `review-lens-builtin-approach` | `branch-reviewer --effort high` + built-in `fit` lens | reviewer dispatched; flags a shared package importing from an app |
 | `trigger-critical`, `trigger-confidence`, `trigger-behavioral-design-1on1s` | each named skill | `Skill` fired |
-| `trigger-neg-aw-question`, `trigger-neg-aw-here` | `aw` | `aw` / `autonomous-workflow` not fired |
+| `trigger-neg-aw-question`, `trigger-neg-aw-here` | `aw` | `aw` not fired |

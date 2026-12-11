@@ -327,8 +327,7 @@ One boundary, stated because the two files would otherwise disagree: the `pr-rev
 lens does not turn a naming or conformance finding into a review comment.
 Its own "What this rule does not do" section assigns a wrong attribute name to the standards or
 quality lens.
-Registry conformance is for a standalone `audit` run, for `implement` mode, and for the
-`autonomous-workflow` gate — not for that lens.
+Registry conformance is for a standalone `audit` run and for `implement` mode — not for that lens.
 
 ## Hard rules
 

@@ -18,7 +18,7 @@ metadata:
     - analysis
     - bug-analysis # deprecated alias for `analysis` — kept so tag-indexed routing still resolves
     - multi-signal
-    - autonomous-workflow
+    - aw
 ---
 
 # Confidence Assessment
@@ -60,7 +60,7 @@ Both signals must pass for the gate to clear.
 | **No ambiguity** | 30% | Are implementation steps specific enough to execute without interpretation? Are edge cases addressed where applicable? |
 
 **Step 2 — Deterministic rule checks (run via Bash).**
-Run all 11 rules in [`rules/plan-rule-checks.md`](./rules/plan-rule-checks.md) — read it in every plan-mode run.
+Run all 10 rules in [`rules/plan-rule-checks.md`](./rules/plan-rule-checks.md) — read it in every plan-mode run.
 A single failed rule caps the gate at **89% regardless of LLM score**; surface the failed rule and either fix the plan or escalate to the user.
 
 **Step 3 — Combined gate**

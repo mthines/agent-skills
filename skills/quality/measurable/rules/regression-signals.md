@@ -78,8 +78,7 @@ and alerts: propose, never silently create.
 
 ## Audit-mode classification
 
-When running as part of `audit` mode or the `autonomous-workflow` Phase 4
-gate, grade each signal:
+When running as part of `audit` mode, grade each signal:
 
 - **`missing`** — a changed path in a `web`/`mobile`/`api`/`worker`
   classification with no signal at all, **or** a renamed/deprecated/removed

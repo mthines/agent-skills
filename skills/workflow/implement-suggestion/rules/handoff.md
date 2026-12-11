@@ -289,7 +289,7 @@ does not auto-retry — the user reads Phase 7, decides, re-runs
 `/implement-suggestion` against the specific comment URL if they want a
 second attempt.
 
-This is the opposite policy from `aw-executor`'s 5-iteration stuck-loop
+This is the opposite policy from `aw`'s 3-round stuck-loop
 because reviewer comments are usually trivially scoped — a stuck loop on
 a one-comment apply is almost always a sign the comment was
 misclassified, not that the agent needs more attempts.

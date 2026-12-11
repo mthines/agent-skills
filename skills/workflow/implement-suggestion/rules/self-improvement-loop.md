@@ -14,11 +14,11 @@ tags:
 # Self-Improvement Loop (implement-suggestion)
 
 `/implement-suggestion` improves across runs through the same **two-tier loop**
-as `autonomous-workflow` and `fix-bug`. This file is the
+as `aw` and `ci-auto-fix`. This file is the
 implement-suggestion-specific contract: which scope, which read / write points,
 and the promotion gate. The **shared** lesson-record schema and the
 entrenchment guards are canonical in
-[`../../autonomous-workflow/rules/self-improvement-loop.md`](../../autonomous-workflow/rules/self-improvement-loop.md)
+[`agents/shared/rules/self-improvement-loop.md`](../../../../agents/shared/rules/self-improvement-loop.md)
 — read that for the full design; this file states only what differs.
 
 The fast tier runs through **LoreKit's `memory.*` MCP tools** (surfaced by the

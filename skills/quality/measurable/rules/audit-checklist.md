@@ -1,9 +1,7 @@
 # Audit Checklist
 
-Used standalone (`/measurable audit`) and as the
-`autonomous-workflow` Phase 4 gate (see the workflow's
-[Observability Gate](../../../workflow/autonomous-workflow/rules/phase-4-testing.md#observability-gate)
-trigger). Read-only — never mutates files in this mode.
+Used standalone (`/measurable audit`) and by the `pr-reviewer`
+measurability lens. Read-only — never mutates files in this mode.
 
 Walk every changed path in the diff (or the given target) against:
 

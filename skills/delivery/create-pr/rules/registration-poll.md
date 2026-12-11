@@ -1,8 +1,8 @@
 # CI check-registration poll
 
-**This file is the owner of the procedure.** Two callers consume it: [`create-pr` Step 7a](../SKILL.md#step-7a-wait-for-checks-to-register) and [`phase-7-ci-gate.md` Step 1](../../../workflow/autonomous-workflow/rules/phase-7-ci-gate.md#step-1-identify-the-pr--initial-watch).
+**This file is the owner of the procedure.** Its callers ([`create-pr` Step 7a](../SKILL.md#step-7a-wait-for-checks-to-register) and `implement-suggestion`'s watch mode) consume it.
 
-Neither caller may edit the procedure or restate it. Change it here, then re-read both callers' outcome mappings. Ownership stated in prose is what prevents drift — the directory only implies it.
+No caller may edit the procedure or restate it. Change it here, then re-read every caller's outcome mapping. Ownership stated in prose is what prevents drift — the directory only implies it.
 
 > **Why a shared file and not a shared counter.** What failed in the reverted #107 was shared **mutable state** — a budget written by several contexts. Immutable prose with a single owner is the opposite: it is the fix for two files drifting apart, not an instance of the problem. Do not copy this procedure into a caller.
 

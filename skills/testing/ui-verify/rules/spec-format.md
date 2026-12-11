@@ -73,7 +73,6 @@ Rules:
 | --- | --- |
 | `.agent/{branch}/specs.md` with `Format: intent` — written by `/aw` (already run at its Phase 4) or `/aw-verify` | v2, its `## Spec N:` blocks lifted verbatim |
 | `.agent/{branch}/specs.md` without `Format: intent` — a legacy grammar spec | v1, its `## Spec N:` blocks lifted verbatim — no translation |
-| A `/fix-bug` reproduction artifact | v2 intent |
 | The diff | v2 intent |
 
 Never translate a lifted spec into the other format: it already ran against a local target, and the PR block must be that same contract.
@@ -81,7 +80,7 @@ Never mix formats in one block.
 
 ## Writing an intent spec (v2)
 
-The format's single source of truth is `autonomous-workflow`'s `templates/intent-spec.md.template`; how the runners execute and grade it is `rules/spec-run-contract.md` § 6 of the same skill.
+The format's single source of truth is [`templates/intent-spec.md.template`](../templates/intent-spec.md.template); how the runners execute and grade it is [`spec-run-contract.md` § 6](./spec-run-contract.md#6-intent-specs).
 The rules below are what an author needs, restated so this file stands alone — when the two disagree, the template wins.
 Do not add fields, tokens, or syntax the template does not define.
 

@@ -187,6 +187,5 @@ object per line:
 ```
 
 In this repo, an enumerable trigger decision that recurs across skills
-graduates to an L2 behavioral suite once it has enough cases — the
-`aw-should-trigger` suite (gating the `aw` dispatcher's own routing) is
-the precedent. See root `CLAUDE.md` § "Keeping the evals honest".
+graduates to an L2 behavioral suite once it has enough cases, like
+any other enumerable decision. See root `CLAUDE.md` § "Keeping the evals honest".

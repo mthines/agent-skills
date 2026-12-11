@@ -46,8 +46,8 @@ await page.screenshot({
 When the invocation passed `--auto-capture`, take a **full-page** screenshot
 automatically — *in addition to* any explicit `CAPTURE` steps — at two points,
 per the [spec-run contract § Auto-capture](./spec-run-contract.md#auto-capture-a-run-option).
-`ui-verify run`/`verify` pass this flag by default; the executor's Phase 4 hot
-loop does not, so fast iteration stays screenshot-free.
+`ui-verify run`/`verify` pass this flag by default; a caller's hot loop
+does not, so fast iteration stays screenshot-free.
 
 1. **Final state of every spec** — after the spec's last flow step, whether it
    passed or failed. Name it `<spec-id>-auto-final.png`.
@@ -80,8 +80,8 @@ await page.screenshot({
 When the invocation passed `--record-video`, record each spec per the
 [spec-run contract § Record video](./spec-run-contract.md#record-video-a-run-option)
 through the `screencast` skill (`SC="${SCREENCAST_DIR:-$HOME/.claude/skills/screencast}"`).
-`ui-verify run`/`verify` pass this flag on the Playwright driver; the executor's
-Phase 4 hot loop does not.
+`ui-verify run`/`verify` pass this flag on the Playwright driver; a caller's
+hot loop does not.
 
 - **Grammar spec.** Give each spec its own context (this overrides the
   one-context-per-batch rule above), load the overlay, mark each step, and

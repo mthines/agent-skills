@@ -11,7 +11,7 @@ tags:
 # Runner
 
 The `run` operation: get the spec, point the selected runner at the live preview, and report its verdict.
-The runner is an **on-demand orchestrator** — it resolves once, dispatches the spec run, then the [adversarial pass](./adversarial.md) and the telemetry read in parallel, and writes lessons. It does not watch, retry the browser, or fix code. It picks between two runners with `--driver`; both emit the same verdict per the [spec-run contract](../../../workflow/autonomous-workflow/rules/spec-run-contract.md).
+The runner is an **on-demand orchestrator** — it resolves once, dispatches the spec run, then the [adversarial pass](./adversarial.md) and the telemetry read in parallel, and writes lessons. It does not watch, retry the browser, or fix code. It picks between two runners with `--driver`; both emit the same verdict per the [spec-run contract](./spec-run-contract.md).
 
 ## Contents
 
@@ -99,7 +99,7 @@ A credential is only ever a **reference** (an env-var name) in either file, neve
 
 ## Step 4: Select the driver and run
 
-Resolve `--driver` (default `auto`), then run the spec through the chosen runner. Both read the target from the `Aw-Target file:` path and the spec from the `Specs file:` path — the files from Step 3. Both emit the identical verdict block ([spec-run contract § 4](../../../workflow/autonomous-workflow/rules/spec-run-contract.md#4-verdict-schema-mandatory--do-not-deviate)). `--all` runs every spec (not `--bail-on-first-red`) — an on-demand verification wants the full picture.
+Resolve `--driver` (default `auto`), then run the spec through the chosen runner. Both read the target from the `Aw-Target file:` path and the spec from the `Specs file:` path — the files from Step 3. Both emit the identical verdict block ([spec-run contract § 4](./spec-run-contract.md#4-verdict-schema-mandatory--do-not-deviate)). `--all` runs every spec (not `--bail-on-first-red`) — an on-demand verification wants the full picture.
 
 Both runners detect the format from the `Format: intent` header line themselves, so the dispatch blocks below are the same for both formats.
 For an intent spec each runner replays a cached route when one matches the spec's text, otherwise explores the route, and returns each spec with the intent keys (`route`, `changed`, `expected`, `deviations`).
@@ -113,7 +113,7 @@ Pass `--no-recording` to drop the flag from both blocks.
 `--auto-capture` to the runner, so every run yields full-page screenshots — each
 spec's final state plus each navigating step — under
 `.agent/{branch}/.aw-tester/captures/`, ready to drop into a PR description
-([spec-run contract § Auto-capture](../../../workflow/autonomous-workflow/rules/spec-run-contract.md#auto-capture-a-run-option)).
+([spec-run contract § Auto-capture](./spec-run-contract.md#auto-capture-a-run-option)).
 Pass `--no-screenshots` to omit the flag when the images are not wanted. Both
 dispatch blocks below carry `--auto-capture` unless `--no-screenshots` was given.
 
@@ -127,7 +127,7 @@ The Chrome runner is in-session and needs the browser extension; the Playwright 
 
 `auto` never calls `AskUserQuestion`, attended or under `--unattended`: invoking `run` is the request for a verdict, and Playwright is the engine that can produce one when Chrome cannot.
 
-**Driver `chrome` — invoke [`aw-tester-chrome`](../../../workflow/autonomous-workflow/aw-tester-chrome/SKILL.md) in-session:**
+**Driver `chrome` — invoke [`aw-tester-chrome`](../../aw-tester-chrome/SKILL.md) in-session:**
 
 ```text
 Skill("aw-tester-chrome", "
@@ -141,7 +141,7 @@ Skill("aw-tester-chrome", "
 Add `--unattended` to the `Mode:` line whenever this run is unattended ([`unattended.md`](./unattended.md)), so the runner never waits on Chrome's Allow prompt.
 If it returns `verdict: inconclusive` with `fallback: playwright` (extension gone, or a `storage-state` target sitting on a login screen), in `auto` mode print the [fallback notice](#the-auto-mode-fallback-notice) and run the Playwright driver; when no tool dispatches a sub-agent, report the chrome `inconclusive` as-is. This is the one chrome→playwright fallback per run — never fall back a second time. A forced `--driver chrome` never falls back — report its verdict as-is.
 
-**Driver `playwright` — dispatch [`aw-tester`](../../../workflow/autonomous-workflow/templates/aw-tester.agent.md) as a sub-agent** ([`§ Parse inputs`](../../../workflow/autonomous-workflow/templates/aw-tester.agent.md)):
+**Driver `playwright` — dispatch [`aw-tester`](../agents/aw-tester.agent.md) as a sub-agent** ([`§ Parse inputs`](../agents/aw-tester.agent.md)):
 
 ```text
 Task(
@@ -241,7 +241,7 @@ The browser proved what the user sees; `telemetry-verify` proves what the servic
 
    ```text
    Agent(subagent_type="general-purpose",
-         prompt="Run Skill(\"telemetry-verify\", \"--env <ENV> --from <RUN_STARTED_AT> --to <SPECS_ENDED_AT> --host <preview host> --driver <driver Step 4 ran> [--brief .agent/{branch}/plan.md] [--out .agent/{branch}/.ui-verify/telemetry.jsonl] --no-comment\") and return only its TELEMETRY block")
+         prompt="Run Skill(\"telemetry-verify\", \"--env <ENV> --from <RUN_STARTED_AT> --to <SPECS_ENDED_AT> --host <preview host> --driver <driver Step 4 ran> [--brief .agent/{branch}/intent.md] [--out .agent/{branch}/.ui-verify/telemetry.jsonl] --no-comment\") and return only its TELEMETRY block")
    ```
 
    Pass `--brief` only when that file exists. On Agent0 the sub-agent type is `general`.

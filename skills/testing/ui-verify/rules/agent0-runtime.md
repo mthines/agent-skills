@@ -70,7 +70,7 @@ Check it before dispatching:
 Anything but `ok` stops the run with that line.
 It is `NOT RUN`, never `red`: no driver executed, so there is no verdict to be red about — the same class as the existing driver-unavailable returns, and `review-loop` Step 1.6 already maps it.
 
-Then link the installed modules into `aw-tester`'s run directory, so its [Playwright resolution](../../../workflow/autonomous-workflow/templates/aw-tester.agent.md#pinned-playwright-resolution-replaces-npx---yes-playwrightlatest) takes rung 2 (branch-local) and never downloads at run time:
+Then link the installed modules into `aw-tester`'s run directory, so its [Playwright resolution](../agents/aw-tester.agent.md#pinned-playwright-resolution-replaces-npx---yes-playwrightlatest) takes rung 2 (branch-local) and never downloads at run time:
 
 ```bash
 . /tmp/workspace/agent-skills/env.sh
@@ -96,7 +96,7 @@ In place of the `Task(subagent_type: "aw-tester", …)` block in [`runner.md § 
   description: "Run ui-verify against PR preview",
   prompt: |
     Run the specs at .agent/{branch}/.ui-verify/specs.md against aw-target "preview".
-    Your procedure is /tmp/workspace/pr-reviewer/skills/autonomous-workflow/templates/aw-tester.agent.md — read it and follow it.
+    Your procedure is /tmp/workspace/pr-reviewer/skills/ui-verify/agents/aw-tester.agent.md — read it and follow it.
     Run `. /tmp/workspace/agent-skills/env.sh` at the start of every Bash call.
     Work in <the checkout directory>.
     Aw-Target file: <TARGET>

@@ -16,12 +16,12 @@ tags:
 # Self-Improvement Loop (ci-auto-fix)
 
 `/ci-auto-fix` improves across runs through the same **two-tier loop** as
-`autonomous-workflow` and `fix-bug`. This file is the ci-auto-fix-specific
+`aw` and `implement-suggestion`. This file is the ci-auto-fix-specific
 contract: which scope, which read / write points, the promotion gate, and — most
 importantly — the **extra guardrails** this skill needs that the others do not.
 The **shared** lesson-record schema and the base entrenchment guards are
 canonical in
-[`../../../workflow/autonomous-workflow/rules/self-improvement-loop.md`](../../../workflow/autonomous-workflow/rules/self-improvement-loop.md)
+[`agents/shared/rules/self-improvement-loop.md`](../../../../agents/shared/rules/self-improvement-loop.md)
 — read that for the full design; this file states only what differs.
 
 The fast tier runs through **LoreKit's `memory.*` MCP tools** (surfaced by the
@@ -45,7 +45,7 @@ tier is a silent no-op (log one line, continue).
 ci-auto-fix is a good memory host — it makes two recurring classification calls
 (the Phase 3 **verdict** and the Phase 8 **regression** decision) with a
 deterministic feedback signal (post-push CI goes green or does not). But it has
-two properties that make naïve lessons _riskier_ here than in fix-bug, so the
+two properties that make naïve lessons _riskier_ here than in `aw`, so the
 loop is deliberately more conservative:
 
 1. **Weak per-run observability of the verdict.** CI-only failures may lack a local
@@ -101,8 +101,8 @@ line. The matching key above travels as a visible **Applies when:** line directl
 under the title. Verdict lessons write `ttl_days: 90`; regression lessons write
 `ttl_days: 30` and carry the `status::volatile` tag.
 
-Note: ci-auto-fix is dispatched by `/create-pr` and `autonomous-workflow`
-Phase 7 as **its own** subagent (not `aw-executor`), so it does **not** inherit
+Note: ci-auto-fix is dispatched by `/create-pr` and `prepare`
+as **its own** subagent, so it does **not** inherit
 `aw-lessons` — this loop is the only learning surface for its CI-diagnosis
 decisions.
 
@@ -158,7 +158,7 @@ The read above is this loop's **own** bucket. There is one cross-bucket read wor
 making: the shared `codebase-knowledge` signal — the cross-branch, cross-author
 record of what prior reviews learned about this repo's symbols and files
 (`knowledge::<symbol>@<path>` facts, `hotspot::<path>` counters). `ci-auto-fix`
-runs Phase 7 as **its own** subagent, **not** `aw-executor`, so it does not inherit
+runs as **its own** subagent, so it does not inherit
 `aw`'s knowledge-read — it must issue this itself. Do it at **Phase 3**, once the
 evidence note names the failing files the fix will edit:
 

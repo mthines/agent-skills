@@ -34,6 +34,6 @@ Keeping it verbatim also makes `verify` idempotent: a second run reuses the firs
 
 ## Why gitignored spec sources are lifted, not linked
 
-`.agent/{branch}/specs.md` and `/fix-bug` repro artifacts are local-only.
-`author` runs in the worktree that wrote them and copies their content into the committed PR body, the durable artifact `run` reads from any checkout and any later session.
+`.agent/{branch}/specs.md` is local-only.
+`author` runs in the worktree that wrote it and copies its content into the committed PR body, the durable artifact `run` reads from any checkout and any later session.
 Full contract: [`rules/spec-sources.md § Two artifacts, two lifetimes`](../rules/spec-sources.md#two-artifacts-two-lifetimes).

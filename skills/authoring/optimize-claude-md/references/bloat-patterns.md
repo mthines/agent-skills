@@ -36,10 +36,10 @@ For each inventory entry that names a `\`skill-name\`` in the first backticks:
 2. Compare the inventory paragraph against the frontmatter `description:` field.
 3. If lexical overlap > 70% (or both describe the same modes / phases / steps), flag.
 
-### Before (3,582 chars — real example, `fix-bug` entry)
+### Before (3,582 chars — example, a `bug-pipeline` entry)
 
 ```markdown
-- `fix-bug` — Single-bug counterpart to `batch-linear-tickets`. v2.1 ships
+- `bug-pipeline` — Single-bug counterpart to `batch-linear-tickets`. v2.1 ships
   an intake → complexity triage → evidence → preflight → reproduction-lock
   → analyse → gate → lane-split handoff → independent-verify →
   telemetry-verify pipeline (10 phases, one cross-cutting bug-notes ledger).
@@ -55,7 +55,7 @@ For each inventory entry that names a `\`skill-name\`` in the first backticks:
 ### After (142 chars)
 
 ```markdown
-- `fix-bug` — Single-bug pipeline: intake → triage → repro → analyse → gate → handoff → verify. See [`skills/fix-bug/SKILL.md`](./skills/fix-bug/SKILL.md).
+- `bug-pipeline` — Single-bug pipeline: intake → triage → repro → analyse → gate → handoff → verify. See [`skills/bug-pipeline/SKILL.md`](./skills/bug-pipeline/SKILL.md).
 ```
 
 Saved: 3,440 chars / ~860 tokens — on every session, forever.
@@ -116,7 +116,7 @@ choice follows similar reasoning …
 In `CLAUDE.md`:
 
 ```markdown
-The `packages/vscode-agent-tasks/` package uses Nx 22.4 + pnpm 10.13.
+The `packages/` workspace uses Nx 22.4 + pnpm 10.13.
 ```
 
 The "why" lives in `docs/decisions/nx-version.md` (or just dies — `git log` and `git blame` will retrieve it if needed).
@@ -178,15 +178,15 @@ Two unrelated subjects in one root file.
 
 ### Symptom
 
-Root `CLAUDE.md` documents the monorepo, the VS Code extension, the plugin, AND the prose rules — each section feels like it belongs in a different home.
+Root `CLAUDE.md` documents the monorepo, a package, a plugin, AND the prose rules — each section feels like it belongs in a different home.
 
 ### Fix
 
 Move per-package content to per-package `CLAUDE.md`:
 
 ```
-packages/vscode-agent-tasks/CLAUDE.md   ← extension-specific
-plugins/agent-tasks-hooks/CLAUDE.md     ← plugin-specific
+packages/<package>/CLAUDE.md            ← package-specific
+plugins/<plugin>/CLAUDE.md              ← plugin-specific
 .claude/rules/prose-style.md            ← cross-cutting prose rules
 CLAUDE.md                                ← top-level orchestration only
 ```
