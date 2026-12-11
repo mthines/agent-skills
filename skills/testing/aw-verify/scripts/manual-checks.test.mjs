@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { splice, parseRegions, checksReport, provenProblems, withBlock } from "./verify-comment.mjs";
+import { splice, parseRegions, provenProblems, withBlock } from "./verify-comment.mjs";
 import { parse, record, render, refreshComment, next } from "../../../workflow/atelier/scripts/state.mjs";
 
 function repository(t) {
@@ -42,15 +42,9 @@ test("refresh preserves manual checks, resets changes, and ignores generated tic
   assert.equal(parseRegions(publish("", fenced)).get("aggregate"), fenced);
 });
 
-const plan = "## Acceptance Criteria\n\n- [ ] AC-1 — The feature works.\n";
+const failed = JSON.parse(readFileSync(new URL("./fixtures/reports/failed.json", import.meta.url), "utf8"));
 
-test("handoff uses a note for human verification but retains failed and missing evidence warnings", () => {
-  const skipped = checksReport(plan, { "AC-1": { after: "unsatisfiable", by: "run" } });
-  assert.match(skipped.report, /> \[!NOTE\]/);
-  assert.match(skipped.report, /> - \[ \] .*AC-1/);
-  assert.equal(skipped.verdict, "⚠️ Verified with open items");
-  assert.match(checksReport(plan, { "AC-1": { after: "fail", by: "run" } }).report, /> \[!CAUTION\]/);
-  assert.match(checksReport(plan, {}).report, /> \[!WARNING\]/);
+test("a held stage asks with a note, and a failed or refused one warns with a caution", () => {
   const state = record(null, { stage: "build", decision: "hold", kind: "needs-decision", head: "abcdef1", reason: "Approve verification in the test environment" });
   assert.match(render(state), /> \[!NOTE\]/);
   assert.match(render(state), /Build & review needs your input/);
@@ -70,7 +64,7 @@ test("proof remains unchanged when manual checks are checked and refreshed", (t)
   assert.equal(next(parse(refreshed), repo.head), next(state, repo.head));
   const changed = repo.commit("feature.js", "new version\n");
   assert.doesNotMatch(refreshComment(saved, render({ ...state, stages: { build: { ...state.stages.build, sha: changed } } }), { cwd: repo.cwd }), /\[x\]/);
-  const report = checksReport(plan, { "AC-1": { after: "fail", by: "run" } }, { head: repo.head });
+  const report = { intent: failed.intent, report: failed.report.replace("`0000000`", `\`${repo.head.slice(0, 7)}\``) };
   const block = splice(splice("", "intent", report.intent), "aggregate", report.report, { head: repo.head, cwd: repo.cwd });
   const checked = block.replaceAll("[ ]", "[x]");
   const again = splice(checked, "aggregate", report.report, { head: repo.head, cwd: repo.cwd });

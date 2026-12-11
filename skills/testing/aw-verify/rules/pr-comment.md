@@ -112,7 +112,7 @@ This holds when the run was driven by hand (a Chrome session, a single probe, a 
 Never `gh pr comment` or `gh pr edit` a hand-written body, and never use `attach-media --to comment` for proof; upload the screenshot, put its URL in the media strip, and let the script write the comment.
 When a hand-written comment already exists, post the real one first, then delete the hand-written one, but only when it does not start with `<!-- verify:report -->` and its URL differs from the one the script printed: the script edits a marked comment in place, so a marked one may now be the real comment.
 
-**A parent never lets a child post.** `aw-verify` passes `--no-comment` to every `ui-verify` and `telemetry-verify` call, `ui-verify` passes it to every `telemetry-verify` call, and so does every other skill or agent that calls `telemetry-verify` for its own receipt (`verify-behavior`, `measurable`, `fix-bug`, `pr-reviewer`); the parent posts the child's proof inside its own region.
+**A parent never lets a child post.** `aw-verify` passes `--no-comment` to every `ui-verify` and `telemetry-verify` call, `ui-verify` passes it to every `telemetry-verify` call, and so does every other skill or agent that calls `telemetry-verify` for its own receipt (`verify-behavior`, `measurable`, `pr-reviewer`); the parent posts the child's proof inside its own region.
 
 ```text
 ✗ the same call without --no-comment
@@ -126,7 +126,6 @@ A reviewer reads top-down and stops once they trust the result, so the report op
 A **promise** is one requirement of the brief and the criteria that cover it (`(covers: R-n)`); the criteria table and the proof use the same promise names, in the same order.
 The acceptance criteria sit once, under the verdict, in the collapsed `intent` region ([`intent.md § Step 6`](./intent.md#step-6--publish-the-criteria-on-the-pr)); the report never repeats them.
 The metadata line closes the report, in the footer the script writes.
-Every state, rendered as GitHub shows it: [`scripts/fixtures/report/README.md`](../scripts/fixtures/report/README.md); after changing what the script writes, rebuild it with `node scripts/gallery.mjs`.
 
 ```markdown
 ## ✅ Verified — a saved view can be renamed in place
@@ -208,7 +207,7 @@ A report with no screenshot or recording shows one row per promise, so a reviewe
 4. The last row is `🛡️ | Guardrails | <n> declared · <the G ids>`, omitted when the brief has none.
 5. Criteria that cover no listed requirement form one row named `All criteria` (alone) or `Other criteria`, listed first.
 
-`verify-comment.mjs --checks` writes this table itself ([`checks-mode.md`](./checks-mode.md)); never hand-write one for a run that has media.
+`verify-comment.mjs` renders this table; never hand-write one for a run that has media.
 
 ### Attention line
 

@@ -5,7 +5,7 @@ tags:
   - intent
   - acceptance-criteria
   - edge-cases
-  - autonomous-workflow
+  - intent
 ---
 
 # Intent
@@ -36,8 +36,7 @@ A vague criterion here becomes a vague verdict later.
 
 | # | Source | How to tell | Use |
 | --- | --- | --- | --- |
-| 0 | A shared intent region | The PR body (or `.agent/{branch}/intent.md`) has a `<!-- intent:v1 -->` line and `intent.mjs --check` prints `INTENT: ok` | Use its criteria verbatim, IDs and proof methods included; prove each one; the verify report holds the verdicts and atelier's `prove.mjs` judges them |
-| 1 | An `/aw` brief on this branch | `.agent/{branch}/plan.md` has `## Acceptance Criteria` with `AC-{n}` items | Copy every `AC-{n}` verbatim with its ID; take each surface from the AC's own `[kind:target]` tag, else from `## File Changes`. `/aw` may already have published the rows ([§ Step 6](#step-6--publish-the-criteria-on-the-pr)) |
+| 0 | A shared intent region | The PR body (or `.agent/{branch}/intent.md`) has a `<!-- intent:v1 -->` line and `intent.mjs --check` prints `INTENT: ok` | Use its criteria verbatim, IDs and proof methods included. Prove the `ui`, `api`, and `telemetry` ones; a `test` row with a sealed command is already proven by `intent.mjs --run --write`, so copy its `intent-report:v1` row as its evidence and never re-prove it |
 | 2 | The PR and its ticket | A PR exists for the branch | Derive criteria per Step 3 |
 | 3 | The diff alone | No PR | Derive criteria per Step 3 and write `intent source: diff only` in `intent.md` |
 
@@ -45,7 +44,7 @@ The `intent` operation ends by printing the source as a label, decided by this t
 
 | Label | When |
 | --- | --- |
-| `brief` | Source 1 |
+| `intent` | Source 0 |
 | `pr+ticket` | Source 2, and a ticket was found |
 | `pr` | Source 2, no ticket, and the PR body states a behavior or a "how to test" |
 | `diff only` | Source 3, or source 2 with no ticket and a PR body that states no behavior (an empty body, a title only, or a checklist template left blank) |
@@ -57,8 +56,8 @@ The `intent` operation ends by printing the source as a label, decided by this t
 ✓ INTENT: diff only — 4 criteria
 ```
 
-With source 1, still read the PR and ticket: a behavior they state that no `AC-{n}` covers is a `spec-drift` finding, never a silent new criterion.
-Never renumber an `/aw` criterion; the IDs tie the brief, `checks.yaml`, the specs, and this report together.
+With source 0, still read the PR and ticket: a behavior they state that no `AC-{n}` covers is a `spec-drift` finding, never a silent new criterion.
+Never renumber or reword a sealed criterion; `intent.mjs --check` fails on any change.
 Do not derive a premerge criterion requiring a real postmerge deployment merely because `release.yml` or a deployment contract exists.
 Keep changed detector/controller tests in premerge proof and actual deployed-health measurements in the opted-in Deliver step.
 An existing criterion still applies until the user authorizes its amendment; report missing deployment evidence as unchecked, never verified.
@@ -100,8 +99,8 @@ One line per user-visible or API-visible behavior, each testable by an observer,
 
 When the PR and ticket disagree, the ticket wins; record the mismatch as `spec-drift`.
 
-Tag every criterion, from every source, with its surface: `ui:<route>`, `api:<METHOD path>`, or `worker:<component>` (an `/aw` brief may already carry the tag, or read `check` for a criterion with no surface of its own).
-A brief's untagged `telemetry: <span> …` criterion is written to `intent.md` as `[telemetry:<span>]`; the no-PR gate rejects any criterion left untagged there.
+Tag every criterion, from every source, with its surface: `ui:<route>`, `api:<METHOD path>`, or `worker:<component>` (a sealed region's criterion may already carry the tag; read `check` for a criterion with no surface of its own).
+A sealed region's untagged `telemetry: <span> …` criterion is written to `intent.md` as `[telemetry:<span>]`; the no-PR gate rejects any criterion left untagged there.
 
 ```text
 ✗ - ⬜ AC-4 telemetry: checkout.submit span has attribute plan
@@ -110,7 +109,7 @@ A brief's untagged `telemetry: <span> …` criterion is written to `intent.md` a
 
 ## Step 3b — Lint every criterion and map the surfaces
 
-Run all five tests on every `AC-{n}` from every source, a brief's included.
+Run all five tests on every `AC-{n}` from every source, the sealed region's included.
 Most runs derive their own criteria, so Step 3 is where a weak one is cheapest to fix.
 
 | # | Test | The criterion fails it when |
@@ -128,7 +127,7 @@ A failed test never drops or silently rewrites a criterion:
 | Fails test 4, from any source | Name the missing precondition in `intent.md`; keep the AC on its own target and never rewrite it onto a reachable sibling; it reports `⏭️ not verified on target (<cause>)` ([`report.md § Substitution`](./report.md#substitution)), never `pass` |
 | Fails test 2, derived by this run (sources 2 and 3) | Rewrite it onto the changed target the diff names |
 | Fails test 1, 3, or 5, derived by this run | Rewrite it in place, on the same target, so it passes the test |
-| Fails test 1, 2, 3, or 5, from an `/aw` brief | Keep the ID and text verbatim; write a `criterion-quality` finding ([`findings.md`](./findings.md#kind)) and a stronger probe as an `EC-n` row naming the AC under **Applies to** |
+| Fails test 1, 2, 3, or 5, from a sealed region (source 0) | Keep the ID and text verbatim; write a `criterion-quality` finding ([`findings.md`](./findings.md#kind)) and a stronger probe as an `EC-n` row naming the AC under **Applies to** |
 
 Then fill the **Coverage** table in `intent.md`: one row per changed surface from Step 1 — route, endpoint, event added or removed, and every performance or security claim in the PR text.
 A claim that is not a UI outcome needs an `api:` or `worker:` criterion, or a `telemetry:` one when the claim is an event or span; a UI check does not cover it.
@@ -157,14 +156,14 @@ End each spec's `**Changed:**` line with `(base: …)` and give its `**Expected:
 
 The classes, the row format, and what graceful means per surface are in [`edge-cases.md`](./edge-cases.md); read it now.
 
-1. **Start from what exists.** Copy every `EC-n` row from the brief's `## Edge Cases` (source 1) verbatim, with its ID and tag, and every `Out of bounds:` spec `ui-verify author` already published with an `EC-n` title. Never renumber or reword them.
+1. **Start from what exists.** Copy every `EC-n` row already in `intent.md` verbatim, with its ID and tag, and every `Out of bounds:` spec `ui-verify author` already published with an `EC-n` title. Never renumber or reword them.
 2. **Add only the gaps.** For every input, state, and dependency the change touches, on every surface in the Coverage table (`ui:`, `api:`, `worker:`, `telemetry:`), take each class from `edge-cases.md` that is reachable and not yet a row; number new rows after the highest existing `EC-n`.
 3. **Mark the rest `n/a`** with a one-line reason under `## Not applicable`; never drop a class silently.
 4. **Write the specs**: each `[ui:]` row into `edge-specs.md` as an intent spec (same header, titles `## Spec N: EC-n — …`, each `**Expected:**` item the row's graceful outcome, the interruption step `[must-follow]`), except a row copied from a published `Out of bounds:` spec, which that spec already runs; each `[api:]` and `[worker:]` row into `edge-specs.api.md` in the request/expect/no-side-effect form of [`edge-cases.md` § API and worker specs](./edge-cases.md#api-and-worker-specs). A `[telemetry:]` row gets no spec of its own: it rides on the row it pairs with.
 
 ```text
-✗ brief has EC-1..EC-3 → Step 5 builds a fresh matrix EC-1..EC-9 with different probes   # the brief's IDs now name other rows
-✓ brief has EC-1..EC-3 → copied verbatim; gaps added as EC-4..EC-7; EC-2's api row specced in edge-specs.api.md
+✗ intent.md has EC-1..EC-3 → Step 5 builds a fresh matrix EC-1..EC-9 with different probes   # the old IDs now name other rows
+✓ intent.md has EC-1..EC-3 → copied verbatim; gaps added as EC-4..EC-7; EC-2's api row specced in edge-specs.api.md
 ```
 
 ## Step 6 — Publish the criteria on the PR
@@ -172,28 +171,16 @@ The classes, the row format, and what graceful means per surface are in [`edge-c
 Whenever a PR resolves, every run, every surface, a UI diff or not: publish the criteria so `deployment-verify`, `telemetry-verify`, and a later session read the same list after `.agent/{branch}/` is gone.
 This is not optional and does not depend on the push policy: it is the `intent` region of the PR's verify report, written by the same script and under the same trust rules as the report ([`pr-comment.md § Where the report lives`](./pr-comment.md#where-the-report-lives)); on anyone else's PR where posting needs a yes, ask once for both.
 
-1. Render [`templates/intent-block.md.template`](../templates/intent-block.md.template) from `intent.md`: a collapsed `<details>` holding a table headed `| | Criterion | Proven by |`, one row per criterion, `| ⬜&nbsp;AC‑n | <criterion verbatim> | <kind> |` (the ID with a non-breaking hyphen, the Proven by cell starting `<kind>:<target>` for every kind: `ui:/settings`, `api:PUT /api/x`, `worker:<component>`, `telemetry:<span>`), each brief requirement heading the criteria that cover it as a group row `| | **<requirement>** | |`, then `| | **Guardrails** | |` and each guardrail from the brief as `| 🛡️&nbsp;G‑n | <text> | guardrail |`, and the template's legend line under the table. Write it to `.agent/{branch}/verify/comment-intent.md`.
+1. Render [`templates/intent-block.md.template`](../templates/intent-block.md.template) from `intent.md`: a collapsed `<details>` holding a table headed `| | Criterion | Proven by |`, one row per criterion, `| ⬜&nbsp;AC‑n | <criterion verbatim> | <kind> |` (the ID with a non-breaking hyphen, the Proven by cell starting `<kind>:<target>` for every kind: `ui:/settings`, `api:PUT /api/x`, `worker:<component>`, `telemetry:<span>`), each requirement in `intent.md` heading the criteria that cover it as a group row `| | **<requirement>** | |`, then `| | **Guardrails** | |` and each guardrail from `intent.md` as `| 🛡️&nbsp;G‑n | <text> | guardrail |`, and the template's legend line under the table. Write it to `.agent/{branch}/verify/comment-intent.md`.
 2. `node "$VC" --pr <pr-url> --section intent --file .agent/{branch}/verify/comment-intent.md`
    The script renders the region under the verdict, whichever was written first.
 3. Exit `1` with `the PR is merged, so its criteria are frozen` → keep the PR's criteria, note `criteria: frozen (merged)`, and compare yours against them in `intent.md` as a `spec-drift` finding when they differ.
-4. A criterion added by this run (sources 2 and 3, or a `criterion-quality` rewrite of a derived one) is published as written; an `/aw` brief's criteria are published verbatim, their `criterion-quality` findings staying in `findings.jsonl`.
+4. A criterion added by this run (sources 2 and 3, or a `criterion-quality` rewrite of a derived one) is published as written; a sealed region's criteria are published verbatim, their `criterion-quality` findings staying in `findings.jsonl`.
 
 ```text
 ✗ the criteria listed again in the report's body, or only in a trace table, as `AC-2 | Saving … | ✅ pass | browser`
 ✓ node "$VC" --pr <pr-url> --section intent --file .agent/<branch>/verify/comment-intent.md
   # own PR → a region of the description, next to the ui-verify spec; the ui spec keeps its own marker pair
-```
-
-### An `/aw` brief is published by `/aw`, with the same script
-
-`/aw` opens the PR before `aw-verify` can post, so it publishes the brief's criteria itself, with `verify-comment.mjs --from-plan .agent/{branch}/plan.md --statuses "$(run-checks.mjs --statuses)"` (`/aw`'s side of this is its `rules/phase-6-pr-creation.md § Publish the criteria`).
-The rows are the brief's text verbatim: an AC tagged `[ui:/x]`, `[api:PUT /x]`, or `[worker:c]` keeps that tag in its Proven by cell, each requirement heads the criteria that name it in `(covers: R-n)`, a `telemetry:` AC reads `telemetry:<span>`, and an untagged one reads `check`.
-This run's Step 6 then adds the surfaces and proof it found: `--from-plan <plan.md> --print > comment-intent.md`, edit the Proven by cells in that file (a `check` row may become `ui:/x`), and publish it with `--file comment-intent.md`; its **Status** call then ticks every row from the final results.
-A run-checks `✅` can rest on a `grep` or `command` check, so `aw-verify`'s result replaces it.
-
-```text
-✗ rendering an /aw brief's rows by hand in Step 6 (a second renderer that drifts from /aw's)
-✓ node "$VC" --pr <pr-url> --section intent --from-plan .agent/<branch>/plan.md   # the one renderer, then add Proof
 ```
 
 ### The criteria are a living checklist
@@ -203,7 +190,7 @@ Each criterion row carries a leading status that says where it stands, so a revi
 | Mark | Meaning | Set by |
 | --- | --- | --- |
 | `⬜` | Published, not run yet | `/aw` at PR open, or Step 6 |
-| `✅` | Passed on its own target (`pass`, `after fix`) | `/aw` from `run-checks.mjs` at PR open, then `aw-verify`, end of every run |
+| `✅` | Passed on its own target (`pass`, `after fix`) | `intent.mjs --run --write` for a sealed test row, then `aw-verify`, end of every run |
 | `❌` | Failed, or a finding is still open on it | `aw-verify`, end of every run |
 | `⏭️` | `not verified on target` | `aw-verify`, end of every run |
 | `🚀` | Confirmed on production traffic | `deployment-verify` after a `PASS`, only for criteria a contract root span watches |
@@ -222,7 +209,7 @@ node "$VC" --pr <pr-url> --section intent --marks '{"AC-1":{"status":"✅"},"AC-
 The older line form (`- ⬜ AC-1 [ui:/x] text`) is still read and marked, so a PR written by an earlier version keeps working.
 A merged PR freezes the criteria text and still takes marks.
 With no PR yet, mark the run directory's `intent.md` the same way, `node "$VC" --local .agent/<branch>/verify --marks '<json>'`, before `--check --local` ([run card Step 7](../SKILL.md#run-card)); an AC line there with no mark counts as not run.
-That `intent.md` also reads the `/aw` brief's AC line copied verbatim (`- [ ] AC-1 (covers: R1) [ui:/x] — text`), and the mark goes after the checkbox.
+That `intent.md` also reads a sealed region's AC line copied verbatim (`- [ ] AC-1 (covers: R1) [ui:/x] — text`), and the mark goes after the checkbox.
 Every list item whose first word is an `AC-n` is counted, and one that does not parse (no `[kind:target]` tag, a numbered or bold item, or an upper-case kind) fails the gate by name.
 
 ```text
@@ -237,7 +224,7 @@ The UI spec stays in the `ui-verify:v2` block, joined to its criterion by the `A
 ```markdown
 # Intent — <PR title or branch> (#<n>, <TICKET-ID or "no ticket">)
 
-Intent source: /aw brief | PR + ticket | diff only
+Intent source: intent | PR + ticket | diff only
 
 ## Behavior
 <two sentences: what the feature does and for whom>
@@ -247,7 +234,7 @@ Intent source: /aw brief | PR + ticket | diff only
 - AC-2 [api:PUT /api/notification-settings] …
 
 ## Guardrails
-- G-1 [guardrail] Keep unchanged: the public settings API shape   (verbatim from the brief; none → omit the section)
+- G-1 [guardrail] Keep unchanged: the public settings API shape   (verbatim from the sealed region; none → omit the section)
 
 ## Surfaces
 - Routes: …   Endpoints: …   Components (stack component names): …

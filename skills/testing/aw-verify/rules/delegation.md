@@ -13,15 +13,15 @@ tags:
 
 | Artifact | Written by | Read by |
 | --- | --- | --- |
-| `.agent/{branch}/plan.md` (`AC-{n}`, Guardrails) | `/aw` | Intent, verbatim |
+| The sealed `intent:v1` region (`.agent/{branch}/intent.md`, then the PR body) | the builder, through `intent.mjs` | Intent, verbatim |
 | The PR's `intent` region (`AC-n` and `G-n` lines, visible and collapsed) | `aw-verify` Intent, on every run with a PR | `ui-verify`, `telemetry-verify`, `deployment-verify`, a later session |
-| `.agent/{branch}/specs.md` (`Format: intent`, one spec per `ui:` AC) | `/aw`, else Intent | `aw-tester`, `ui-verify author` (PR body), `ui-verify run` |
+| `.agent/{branch}/specs.md` (`Format: intent`, one spec per `ui:` AC) | the builder, else Intent | `aw-tester`, `ui-verify author` (PR body), `ui-verify run` |
 | `.agent/{branch}/verify/edge-specs.md` (`Format: intent`) | Intent | Probes only — never the PR body |
 | `.agent/{branch}/verify/edge-specs.api.md` (request specs, [`edge-cases.md`](./edge-cases.md#api-and-worker-specs)) | Intent | Step 4 probes only — never the PR body |
-| The `EC-n` matrix ([`edge-cases.md`](./edge-cases.md)) | The brief (`aw-create-plan`), then Intent, then `ui-verify author` | Every witness; the report's trace table |
+| The `EC-n` matrix ([`edge-cases.md`](./edge-cases.md)) | Intent, then `ui-verify author` | Every witness; the report's trace table |
 
 `ui-verify`'s `rules/spec-format.md` is the format authority.
-When `/aw` wrote `plan.md` and `specs.md`, reuse them; never describe the same behavior twice.
+When the builder sealed criteria or wrote `specs.md`, reuse them; never describe the same behavior twice.
 
 ## Owners
 

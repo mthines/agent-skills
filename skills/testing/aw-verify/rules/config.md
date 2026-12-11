@@ -204,17 +204,17 @@ A monorepo proves a web change on the PR preview and a service change on the loc
 | --- | --- |
 | `rules` | Ordered list of `{paths, env, when}`. The **first** rule whose `paths` globs cover **every** changed file wins; a diff that spans two rules matches neither. Globs take `**`, `*`, and `?` only: no braces (`*.{ts,tsx}` matches nothing), and a directory is `apps/web/**`, never bare `apps/web` |
 | `default` | `{env, when}` (or a bare env name), used when no rule matches or there are no `rules`; it takes no `paths` |
-| `env` | `preview` (browser run on the PR preview), `local` (the full local run: the stack, each criterion through the local UI and API, and the telemetry, even when no changed file is UI), `checks` (recorded test runs, [`checks-mode.md`](./checks-mode.md)) |
-| `when` | `before-pr` or `after-pr`; the default is `after-pr` for `preview` (a preview exists only once the PR does) and `before-pr` otherwise. `after-pr`: the run needs the PR's own deployment, so the PR opens first (the `autonomous-workflow` skill's *Lite verify*) |
+| `env` | `preview` (browser run on the PR preview), `local` (the full local run: the stack, each criterion through the local UI and API, and the telemetry, even when no changed file is UI), `checks` (the sealed test commands prove the change; a criterion that needs a running app still runs `local`) |
+| `when` | `before-pr` or `after-pr`; the default is `after-pr` for `preview` (a preview exists only once the PR does) and `before-pr` otherwise. `after-pr`: the run needs the PR's own deployment, so the PR opens first |
 
-No `verify:` block, or rules that match nothing with no `default` → `VERIFY_ENV: none`: the caller keeps today's routing (`is-ui-diff.mjs`, then `local` or `checks`).
+No `verify:` block, or rules that match nothing with no `default` → `VERIFY_ENV: none`.
 Callers never read the block themselves; they run [`verify-env.mjs`](../scripts/verify-env.mjs) and read its last line.
-With `--tier` it also decides the run that tier takes, on the line after `VERIFY_ENV:`: Micro always `checks`; Lite and Full `local` or `preview` when the rule says so and `environments.yml` exists, `checks` when it is missing; with `none`, `local` on a UI diff and `checks` otherwise:
+With `--runtime yes|no` (whether `intent.mjs --check` named a criterion that needs a runtime) it also decides the run, on the line after `VERIFY_ENV:`: `none` with no runtime criterion; otherwise `preview` or `local` as the rule says, `local` for a `checks` rule or no rule, and `blocked` when `environments.yml` is missing:
 
 ```bash
 V="${AW_VERIFY_DIR:-$HOME/.claude/skills/aw-verify}/scripts/verify-env.mjs"
 node "$V" --base origin/main                                    # VERIFY_ENV: preview after-pr | … | none
-node "$V" --base origin/main --tier lite --ui-diff no           # VERIFY_RUN: local before-pr | checks before-pr | preview after-pr
+node "$V" --base origin/main --runtime yes                      # VERIFY_RUN: none | local before-pr | preview after-pr | blocked
 ```
 
 ```yaml

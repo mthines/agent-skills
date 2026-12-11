@@ -319,7 +319,7 @@
       "minLength": 1
     },
     "env": {
-      "description": "The environment that proves the diff. preview: a browser run on the PR's preview deployment. local: the full local run (the stack, each criterion through the local UI and API, and the telemetry), even when no changed file is UI. checks: recorded test runs (aw-verify rules/checks-mode.md). Any other value makes verify-env.mjs exit with an error.",
+      "description": "The environment that proves the diff. preview: a browser run on the PR's preview deployment. local: the full local run (the stack, each criterion through the local UI and API, and the telemetry), even when no changed file is UI. checks: the sealed test commands alone, so a criterion that needs a running app still runs local. Any other value makes verify-env.mjs exit with an error.",
       "enum": ["preview", "local", "checks"]
     },
     "when": {

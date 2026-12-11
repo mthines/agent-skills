@@ -39,8 +39,8 @@ The receipt is the witness's own word, so the report copies it.
 
 ## Why the lint covers derived criteria
 
-Most runs write their own criteria from the PR and ticket, so the weak shapes enter at Step 3, not in a copied brief.
-A brief's criterion keeps its ID and text because the IDs tie the brief, `checks.yaml`, the specs, and the report together; a failed test on it becomes a finding and a stronger probe beside it.
+Most runs write their own criteria from the PR and ticket, so the weak shapes enter at Step 3, not in a sealed region.
+A sealed criterion keeps its ID and text because the seal and the IDs tie the region, the specs, and the report together; a failed test on it becomes a finding and a stronger probe beside it.
 
 ## Why the coverage table exists
 
@@ -49,6 +49,6 @@ The table maps each changed surface to a criterion or to a stated reason, so a p
 
 ## Alternatives rejected
 
-- **A required `**Before:**` field on every spec.** The intent-spec grammar is owned by `autonomous-workflow`'s `templates/intent-spec.md.template`, and a new field changes every runner that parses it. The `(base: …)` ending on `**Changed:**` carries the same information in an existing field.
+- **A required `**Before:**` field on every spec.** The intent-spec grammar is owned by `ui-verify`'s `templates/intent-spec.md.template`, and a new field changes every runner that parses it. The `(base: …)` ending on `**Changed:**` carries the same information in an existing field.
 - **Running the criterion on the base build.** It is the strongest check, and most targets have no base to run against. The author states base behavior from the diff instead, and a run with a base available may confirm it.
 - **Capping every run at `⚠️` when telemetry is `null`.** Sandboxes that cannot export telemetry would never reach `✅`. The cap applies to a `telemetry:` AC that no receipt confirmed, which is the claim that went unchecked.

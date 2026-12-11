@@ -16,7 +16,7 @@ Three skills write rows into it and one runs them:
 
 | Skill | When | Writes |
 | --- | --- | --- |
-| `aw-create-plan` | Plan time, in the brief's `## Edge Cases` | The rows the request, ticket, or File Changes give a concrete trigger for; checkable ones also as `EC-n` checks in `checks.yaml` |
+| The builder | Intent time, as `EC-n` rows in `.agent/{branch}/intent.md` | The rows the request or ticket gives a concrete trigger for; checkable ones also as sealed `test` criteria |
 | `aw-verify` Intent | Phase 1, in `verify/intent.md` | The brief's rows verbatim, then the gaps ([`intent.md` § Step 5](./intent.md#step-5--build-the-edge-case-matrix)) |
 | `ui-verify author` | The out-of-bounds brainstorm | `[ui:]` rows for the pending-state moves it selects |
 | `aw-verify` Witnesses | Phase 3 | Probes every row: `[ui:]` through `ui-verify`, `[api:]` and `[worker:]` from `edge-specs.api.md`, `[telemetry:]` through `telemetry-verify` ([`browser-verification.md`](./browser-verification.md)) |
@@ -49,7 +49,7 @@ Every row has the shape `EC-n [kind:target] <Class> — <probe> → <expected gr
 A `[telemetry:]` row also names the row whose window shows its signal: `EC-6 (pairs with: EC-2) [telemetry:export.create] Error path — … → span status ERROR, http.response.status_code 403`. A Privacy row reads every probe's window, success paths included, so it pairs with `all`.
 
 In `intent.md` the rows sit in the matrix table (`| ID | Class | Probe | Applies to | Expected graceful outcome |`), with the tag at the start of the Probe cell.
-IDs are never renumbered: the brief, `checks.yaml`, `edge-specs.md`, `probes.jsonl`, and the report join on them.
+IDs are never renumbered: `intent.md`, `edge-specs.md`, `probes.jsonl`, and the report join on them.
 
 ## Classes
 
@@ -101,7 +101,7 @@ A row's expected outcome is graceful when:
 
 | Writer | Takes a row when | Cap |
 | --- | --- | --- |
-| `aw-create-plan` | The request, the ticket, `brief.md`, or a guardrail names the case, or a File Changes path is an endpoint, handler, or job the class applies to (a write endpoint → Idempotency, Concurrency, Rejected write; a queue consumer → Duplicate delivery, Poison message; a migration, a schema or wire-shape change, or a feature flag → Compatibility; a new span, log, or event attribute → Privacy) | at most 6 rows; the rest are Phase 3's |
+| The builder | The request, the ticket, `brief.md`, or a guardrail names the case, or a File Changes path is an endpoint, handler, or job the class applies to (a write endpoint → Idempotency, Concurrency, Rejected write; a queue consumer → Duplicate delivery, Poison message; a migration, a schema or wire-shape change, or a feature flag → Compatibility; a new span, log, or event attribute → Privacy) | at most 6 rows; the rest are Phase 3's |
 | `aw-verify` Intent | Every class the touched inputs, states, and dependencies make reachable | none; every class is a row or `n/a` |
 | `ui-verify author` | The out-of-bounds judge selected it | its own severity cap |
 
@@ -157,7 +157,6 @@ Three kinds of check are deliberately not classes yet; route them as the table s
 Edge rows never go into the PR's `intent` region and never become `AC-n` lines: the region publishes what the change must do, the rows are how it was tried.
 They reach the PR only through the report's trace table (`aw-verify`'s [`report.md`](./report.md), `{{TRACE_ROWS}}`).
 One exception: `ui-verify author`'s `Out of bounds:` specs live in the PR body's ui-verify block, with their `EC-n` in the title, because `ui-verify run` checks them on the preview; they are still never `intent` rows.
-`verify-comment.mjs --from-plan` reads only the brief's Acceptance Criteria and Guardrails, so an `## Edge Cases` section in `plan.md` publishes nothing.
 
 ```text
 ✗ - [ ] AC-8 (covers: R2) [api:POST /api/exports] — a duplicate request makes one export    # an edge case promoted to stay visible

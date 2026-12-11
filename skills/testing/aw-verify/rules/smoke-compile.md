@@ -34,7 +34,7 @@ No spec is tagged → the default is `## Spec 1`'s first `[must-follow]` step; s
 
 ## Step 2 — The safety gate: mutations: none
 
-Read the picked spec's route-cache file, `.agent/{branch}/.aw-tester/routes/<spec-id>-<sha8>.md` (`autonomous-workflow`'s `rules/spec-run-contract.md` § 6.6) — present only when this run's `run preview` passed it by exploration or replay.
+Read the picked spec's route-cache file, `.agent/{branch}/.aw-tester/routes/<spec-id>-<sha8>.md` (`ui-verify`'s `rules/spec-run-contract.md` § 6.6) — present only when this run's `run preview` passed it by exploration or replay.
 Its `# mutations:` line is the mechanical safety check `rules/spec-format.md`'s "read-only, or safe to repeat" rule asks for: `none` means no `WHEN` step performed a mutation (§ 6.2).
 
 | `# mutations:` | Do |

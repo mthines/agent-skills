@@ -8,9 +8,9 @@
 //   add --run                                 tick until the outcome is terminal, sleeping between ticks
 //   add --env <name>                          release.yml environment (default production)
 //   node tick.mjs --draft-contract --pr <n>   print a contract to review, built from the PR's acceptance criteria
-//   node tick.mjs --draft-contract --from-plan <plan.md> [--pr <n>]
-//                                             the same from an /aw brief, before its criteria are on the PR;
-//                                             prefills flag.key when the brief names exactly one feature flag
+//   node tick.mjs --draft-contract --from-intent <intent.md> [--pr <n>]
+//                                             the same from the sealed intent file, before its criteria are on the PR;
+//                                             prefills flag.key when the file names exactly one feature flag
 //   node tick.mjs --draft-probes --pr <n>     print a .agents/aw/probes.yml draft to review (rules/probes.md)
 //   node tick.mjs --check-config              validate .agents/aw/release.yml and exit
 //   node tick.mjs --self-test                 simulated rollouts, no network
@@ -229,13 +229,18 @@ export function planFlags(planMd) {
 	return keys;
 }
 
-// The brief's acceptance criteria as draftContract reads them, through aw-verify's own plan parser.
-async function planCriteriaOf(planMd) {
-	const vc = new URL("../../aw-verify/scripts/verify-comment.mjs", import.meta.url);
-	if (!existsSync(fileURLToPath(vc))) throw new Error("--from-plan needs the aw-verify skill installed beside deployment-verify");
-	const { planCriteria } = await import(vc.href);
-	return planCriteria(planMd).acs;
+// The intent file's criteria as draftContract reads them, through the intent skill's own parser.
+async function intentCriteriaOf(md) {
+	const lib = new URL("../../../workflow/intent/scripts/intent.mjs", import.meta.url);
+	if (!existsSync(fileURLToPath(lib))) throw new Error("--from-intent needs the intent skill installed beside deployment-verify");
+	const { parseIntent } = await import(lib.href);
+	const r = parseIntent(md);
+	if (r.problems.length) throw new Error(`--from-intent: ${r.problems[0]}`);
+	return r.criteria.map((c) => ({ id: c.id, kind: c.kind, target: c.target, text: c.statement }));
 }
+
+// The flags an intent file names: its prose sections, plus its criteria read as acceptance criteria.
+const intentFlags = (md, criteria) => [...new Set([...planFlags(md), ...planFlags(`## Acceptance Criteria\n\n${criteria.map((c) => `- ${c.id} — ${c.text}`).join("\n")}\n`)])];
 
 // A draftContract() placeholder left unfilled: `<service.name>`, `<METHOD /route>`, `<span attribute>`,
 // `<release.yml flags.providers[].name>`. Written into the real contract, it refuses the same as a
@@ -997,7 +1002,7 @@ export function renderReport(s, contract, pr) {
 	if (s.signal_note) lines.push(`signal:   ${s.signal_note}`);
 	if (s.phase === "rollback" || s.recovery) lines.push(`action:   flag off at ${s.rollback_at}${s.recovery ? `; RECOVERED in ${s.recovery.seconds} s` : ""}`);
 	if (s.phase === "done") lines.push(`result:   ${s.reason}`);
-	if (s.outcome === "ROLLED_BACK") lines.push(`next:     /fix-bug ${pr?.url || "<PR URL>"} — failing window ${s.steps.at(-1)?.from}..${s.steps.at(-1)?.to}`);
+	if (s.outcome === "ROLLED_BACK") lines.push(`next:     /aw fix the regression from ${pr?.url || "<PR URL>"} — failing window ${s.steps.at(-1)?.from}..${s.steps.at(-1)?.to}`);
 	if (s.outcome === "PASS") lines.push(`not watched: no soak window — run ended at ${s.ended_at}`);
 	return `${REPORT_MARKER}\n\`\`\`text\n${lines.join("\n")}\n\`\`\`\n<!-- deployment-verify:v1:state ${JSON.stringify(s)} -->`;
 }
@@ -1561,28 +1566,28 @@ async function selfTest() {
 		if (!ok) failed++;
 		console.log(`${ok ? "ok  " : "FAIL"} an explainer after the JSON inside <details> parses; other prose or a second fence is "malformed", a missing block "no contract"`);
 	}
-	// --draft-contract --from-plan: criteria from the brief, flag.key only when the brief names exactly one flag.
+	// --draft-contract --from-intent: criteria from the sealed intent file, flag.key only when it names exactly one flag.
 	{
-		const plan = (req, guard = "- Keep the API shape.") => `# Plan\n\n## Task\n\nx\n\n## Requirements\n\n${req}\n\n## Guardrails\n\n${guard}\n\n## Acceptance Criteria\n\n- [ ] AC-1 (covers: R1) [api:PUT /api/x] — 400 for an empty name.\n- [ ] AC-2 [ui:/settings] — a toast.\n\n## Notes\n\nThe \`legacyMode\` flag is unrelated.\n`;
+		const plan = (req, guard = "- Keep the API shape.") => `# Intent\n\n## Requirements\n\n${req}\n\n## Guardrails\n\n${guard}\n\n<!-- intent:v1 -->\nDone when: an empty name is refused.\n- AC-1 [api:PUT /api/x] 400 for an empty name. — proof: api\n- AC-2 [ui:/settings] a toast. — proof: ui\n<!-- /intent -->\n\n## Notes\n\nThe \`legacyMode\` flag is unrelated.\n`;
 		const one = plan("- R1: Ship it behind the `checkoutV2` feature flag.", "- Never flip flag `checkoutV2` in production by hand.");
 		const none = plan("- R1: Validate the name. Do not edit `src/flags/registry.ts`.");
 		const two = plan("- R1: Behind the `checkoutV2` flag.\n- R2: Add the `legacyCart` feature flag.");
 		const guardOnly = plan("- R1: Validate the name.", "- Keep the `legacyCart` feature flag on.\n- Ship only behind the `newCart` flag.");
 		const ok1 = JSON.stringify(planFlags(one)) === '["checkoutV2"]' && planFlags(none).length === 0 && JSON.stringify(planFlags(two)) === '["checkoutV2","legacyCart"]' && JSON.stringify(planFlags(guardOnly)) === '["newCart"]'
 			&& JSON.stringify(planFlags("## Requirements\n\n- feature flag: `a-b_c`\n- `x.y` feature flag\n- the feature flag `src/a.ts`\n- Set the `archived` flag on the record.\n- Keep the admin page behind `requireAuth`.\n- flag key `k2`")) === '["a-b_c","k2"]';
-		const crit = await planCriteriaOf(one);
+		const crit = await intentCriteriaOf(one);
 		const flagged = draftContract(crit, { flagKey: "checkoutV2" });
 		const ok2 = JSON.stringify(flagged.root_spans) === '["PUT /api/x"]' && flagged.flag?.key === "checkoutV2" && flagged.reversibility === "flag" && flagged.cohort?.on === "root"
 			&& draftContract(crit).flag === undefined && draftContract(crit).reversibility === "redeploy";
 		const dir = mkdtempSync(join(tmpdir(), "dv-plan-"));
-		const cli = (md) => { writeFileSync(join(dir, "plan.md"), md); return spawnSync(process.execPath, [fileURLToPath(import.meta.url), "--draft-contract", "--from-plan", join(dir, "plan.md")], { cwd: dir, encoding: "utf8" }); };
+		const cli = (md) => { writeFileSync(join(dir, "intent.md"), md); return spawnSync(process.execPath, [fileURLToPath(import.meta.url), "--draft-contract", "--from-intent", join(dir, "intent.md")], { cwd: dir, encoding: "utf8" }); };
 		const r1 = cli(one), r0 = cli(none), r2 = cli(two);
-		const ok3 = r1.status === 0 && JSON.parse(r1.stdout).flag?.key === "checkoutV2" && /flag: checkoutV2 \(named in the brief\)/.test(r1.stderr)
+		const ok3 = r1.status === 0 && JSON.parse(r1.stdout).flag?.key === "checkoutV2" && /flag: checkoutV2 \(named in the intent file\)/.test(r1.stderr)
 			&& r0.status === 0 && JSON.parse(r0.stdout).flag === undefined && /flag: none named/.test(r0.stderr)
-			&& r2.status === 0 && JSON.parse(r2.stdout).flag === undefined && /flag: 2 named in the brief \(checkoutV2, legacyCart\)/.test(r2.stderr);
+			&& r2.status === 0 && JSON.parse(r2.stdout).flag === undefined && /flag: 2 named in the intent file \(checkoutV2, legacyCart\)/.test(r2.stderr);
 		const ok = ok1 && ok2 && ok3;
 		if (!ok) failed++;
-		console.log(`${ok ? "ok  " : "FAIL"} --draft-contract --from-plan drafts from the brief and prefills flag.key only for exactly one named flag${ok ? "" : ` (${ok1},${ok2},${ok3} ${r1.stderr}${r0.stderr})`}`);
+		console.log(`${ok ? "ok  " : "FAIL"} --draft-contract --from-intent drafts from the intent file and prefills flag.key only for exactly one named flag${ok ? "" : ` (${ok1},${ok2},${ok3} ${r1.stderr}${r0.stderr})`}`);
 	}
 	// A flag named only in the acceptance criteria (the real #29652 brief), and a guardrail that leaves a flag alone.
 	{
@@ -1598,13 +1603,9 @@ async function selfTest() {
 			["an AC that reads a key on a line with no 'flag' names none", planFlags(ac("- [ ] AC-1 — The page shall read `userId` from the session.")).length === 0],
 			["a non-AC section is still not scanned", planFlags("## Notes\n\n- `flag.key` is `zz`.\n").length === 0],
 		];
-		const dir = mkdtempSync(join(tmpdir(), "dv-plan-"));
-		writeFileSync(join(dir, "plan.md"), real);
-		const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url), "--draft-contract", "--from-plan", join(dir, "plan.md")], { cwd: dir, encoding: "utf8" });
-		checks.push(["the CLI prefills the real brief's flag", r.status === 0 && JSON.parse(r.stdout).flag?.key === "enableAutomationProposeFlow", r.stderr]);
 		for (const [name, ok, detail] of checks) {
 			if (!ok) failed++;
-			console.log(`${ok ? "ok  " : "FAIL"} --from-plan flags: ${name}${ok ? "" : ` (${JSON.stringify(detail ?? "")})`}`);
+			console.log(`${ok ? "ok  " : "FAIL"} flag names: ${name}${ok ? "" : ` (${JSON.stringify(detail ?? "")})`}`);
 		}
 	}
 	// No flag, before/after: old versions serve before the deploy, the new version after. Version filter splits them.
@@ -1999,11 +2000,11 @@ async function selfTest() {
 
 // ─────────────────────────────── cli ──────────────────────────────
 
-// --draft-contract: criteria from the PR's intent region, else from --from-plan's brief; flag.key from the brief.
+// --draft-contract: criteria from the PR's intent region, else from --from-intent's file; flag.key from that file.
 async function draftCommand(a) {
-	const planPath = typeof a["from-plan"] === "string" ? a["from-plan"] : null;
-	if (a["from-plan"] && !planPath) throw new Error("--from-plan needs a path to plan.md");
-	if (!a.pr && !planPath) throw new Error("--draft-contract needs --pr <n> or --from-plan <plan.md>");
+	const path = typeof a["from-intent"] === "string" ? a["from-intent"] : null;
+	if (a["from-intent"] && !path) throw new Error("--from-intent needs a path to intent.md");
+	if (!a.pr && !path) throw new Error("--draft-contract needs --pr <n> or --from-intent <intent.md>");
 	let criteria = [];
 	if (a.pr && a.pr !== true) {
 		const pr = JSON.parse(gh(["pr", "view", String(a.pr), "--json", "body,mergedAt"]));
@@ -2011,15 +2012,16 @@ async function draftCommand(a) {
 		const comments = JSON.parse(gh(["api", `repos/{owner}/{repo}/issues/${a.pr}/comments`, "--paginate", "--jq", "[.[] | {body, trusted: ((.author_association | IN(\"OWNER\", \"MEMBER\", \"COLLABORATOR\")) or .user.type == \"Bot\")}]"]).replace(/\]\s*\[/g, ","));
 		criteria = parseCriteria(pr.body, [...comments].reverse());
 	}
-	const planMd = planPath ? readFileSync(planPath, "utf8") : null;
-	if (!criteria.length && planMd) criteria = await planCriteriaOf(planMd);
-	if (!criteria.length) throw new Error(planMd ? "no criteria on the PR or in the brief" : "no criteria on the PR — run /aw-verify first, or pass --from-plan <plan.md>");
-	const flags = planMd ? planFlags(planMd) : [];
+	const md = path ? readFileSync(path, "utf8") : null;
+	const own = md ? await intentCriteriaOf(md) : [];
+	if (!criteria.length) criteria = own;
+	if (!criteria.length) throw new Error(md ? "no criteria on the PR or in the intent file" : "no criteria on the PR — publish them with intent.mjs --publish, or pass --from-intent <intent.md>");
+	const flags = md ? intentFlags(md, own) : [];
 	console.log(JSON.stringify(draftContract(criteria, { flagKey: flags.length === 1 ? flags[0] : null }), null, 2));
-	if (!planMd) console.error("flag: not read (no --from-plan) — add flag and cohort if the change ships behind one");
-	else if (flags.length === 1) console.error(`flag: ${flags[0]} (named in the brief) — fill flag.provider and cohort`);
-	else if (!flags.length) console.error("flag: none named in the brief's Requirements, Acceptance Criteria, or Guardrails — left out; add flag and cohort if the change ships behind one");
-	else console.error(`flag: ${flags.length} named in the brief (${flags.join(", ")}) — left out; add the one this change ships behind`);
+	if (!md) console.error("flag: not read (no --from-intent) — add flag and cohort if the change ships behind one");
+	else if (flags.length === 1) console.error(`flag: ${flags[0]} (named in the intent file) — fill flag.provider and cohort`);
+	else if (!flags.length) console.error("flag: none named in the intent file's Requirements, criteria, or Guardrails — left out; add flag and cohort if the change ships behind one");
+	else console.error(`flag: ${flags.length} named in the intent file (${flags.join(", ")}) — left out; add the one this change ships behind`);
 }
 
 // --draft-probes: a probes.yml draft from the PR's contract root_spans and its api: criteria, for review.
