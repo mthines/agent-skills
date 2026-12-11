@@ -13,25 +13,30 @@ tags: [intent, format, contract]
 ```text
 <!-- intent:v1 -->
 Done when: <one sentence>
-- AC-<n> [<kind>:<target>]{<glob>, <glob>} <statement> — proof: <method>
+Sealed: <hash>                    # written by --seal, never by hand
+- AC-<n> [<kind>:<target>]{<glob>, <glob>} <statement> — proof: <method> [`<command>`]
 <!-- /intent -->
 ```
 
 | Part | Rule |
 | --- | --- |
 | `Done when:` | exactly one, non-empty |
+| `Sealed:` | at most one; `--check` fails when it no longer matches the Done line and the rows |
 | `AC-<n>` | unique in the region; an optional `[ ]` or `[x]` checkbox may precede it |
 | `<kind>` | one of `ui`, `api`, `worker`, `cli`, `lib`, `data`, `telemetry`, `docs`, `human` |
-| `<target>` | non-empty: a route, `METHOD path`, component, signal name, or role |
+| `<target>` | non-empty: a route, `METHOD path`, component, file, signal name, or role |
 | `{<globs>}` | optional, directly after the surface; comma-separated; `**` spans directories, `*` stays in one segment |
 | ` — proof: ` | an em dash, then one of `test`, `ui`, `api`, `telemetry`, `human` |
+| `` `<command>` `` | only on `test`; required before `--seal` |
 
-Prose may sit inside the region, but a line that starts with an `AC-<n>` (bare, `*`, `+`, or numbered) and is not a `- ` row is an error.
-A body holds exactly one intent region.
-A marker counts only on a line of its own, so a marker quoted in prose or inline code never opens a second region.
+The seal covers the Done line and every row's id, surface, globs, statement, method, and command.
+Prose in or around the region and a ticked checkbox do not change it.
+A line that starts with an `AC-<n>` (bare, `*`, `+`, or numbered) and is not a `- ` row is an error.
+A body holds exactly one intent region; a marker counts only on a line of its own.
 
 ```text
-✗ - AC-1 Admin sees a toggle — proof: ui                       # no surface: unparsable
-✗ - AC-1 [ui:/settings/sso] Admin sees a toggle — proof: manual  # unknown method
-✓ - AC-1 [ui:/settings/sso]{apps/web/settings/sso/**} Admin sees a toggle — proof: ui
+✗ - AC-1 Admin sees a toggle — proof: ui                         # no surface: unparsable
+✗ - AC-1 [ui:/settings/sso] Admin sees a toggle — proof: ui `true` # a command on a ui proof
+✗ - AC-2 [lib:x]{x/**} X works — proof: test                     # cannot be sealed: no command
+✓ - AC-2 [lib:x]{x/**} X works — proof: test `pnpm vitest run x`
 ```
