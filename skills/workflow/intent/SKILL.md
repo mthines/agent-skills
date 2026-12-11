@@ -64,6 +64,7 @@ Door: one-way:outward — changes how every user of the org logs in
 3. Give each row a surface `[kind:target]`, and owned-file globs in `{ }` when you know which files implement it.
 4. Give every `test` row its command in backticks: the command is the proof, so a test row without one cannot be sealed.
 5. State the outcome, never the implementation: a criterion survives a refactor.
+6. Run the five tests in [`rules/criterion-quality.md`](./rules/criterion-quality.md) on every row: observable, on the changed target, fails on base, reachable, and not by construction ([why](./references/criterion-quality.md)).
 
 ```text
 ✗ - AC-1 [lib:auth] Add a checkAdmin() helper — proof: test `pnpm test`        # an implementation step
@@ -108,9 +109,10 @@ An in-build check is the builder's feedback, never proof: the verifier still pro
 
 ## Task profiles
 
-A profile is the criteria every task of one kind needs: `ui-component` (primary task, states, keyboard, a11y, design tokens, consistency with existing components, motion) and `api-endpoint` (contract, validation, auth, errors, existing patterns, performance, telemetry).
+A profile is the criteria every task of one kind needs: `ui-component` (primary task, disclosure, states, layout, keyboard, a11y, design tokens, consistency with existing components, repeat, interrupt, retry, invalid input, motion) and `api-endpoint` (lifecycle, contract, validation, idempotency, auth, errors, existing patterns, performance, telemetry).
 A repo adds or replaces one in `.agents/intent/profiles/<name>.md`.
-`--check` fails until the region covers each profile that applies, with one criterion per item or `n/a — <reason>`, listed on a `Covers <name>:` line.
+`--check` fails until the region covers each profile that applies, with a criterion per item (one criterion may cover several) or `n/a — <reason>`, listed on a `Covers <name>:` line.
+The edge cases (a double press, leaving mid-flow, a retry, wrong input) and the layout check are profile items, so they are sealed criteria whose failure fails the change.
 Format and rules: [`rules/profiles.md`](./rules/profiles.md).
 
 ```text

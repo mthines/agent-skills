@@ -68,11 +68,12 @@ export function sealOf({ done, criteria }) {
 }
 
 // `states=AC-3; motion=n/a — no animation` → { states: "AC-3", motion: "n/a — no animation" }.
+// A `;` splits items only before `<item>=`, so a reason may contain one.
 function parseCovers(s) {
 	// `Covers ui-component: n/a — copy-only label fix` waives the whole profile.
 	if (/^n\/a\b/i.test(s.trim())) return { "*": s.trim() };
 	const out = {};
-	for (const part of s.split(";").map((x) => x.trim()).filter(Boolean)) {
+	for (const part of s.split(/;(?=\s*[a-z][a-z0-9-]*\s*=)/i).map((x) => x.trim()).filter(Boolean)) {
 		const i = part.indexOf("=");
 		out[i > 0 ? part.slice(0, i).trim() : part] = i > 0 ? part.slice(i + 1).trim() : "";
 	}
@@ -593,6 +594,7 @@ function selfTest() {
 			t("✗ a ui criterion without Covers fails, naming every missing item", body(""), /^INTENT: invalid — profile ui-x applies \(AC-1 \[ui:\/x\]\); add criteria for states, motion/, 1, P);
 			t("a ui criterion whose region covers the profile passes and names it", body("Covers ui-x: states=AC-1; motion=n/a — no animation"), /^INTENT: ok — 1 criteria .*· profiles: ui-x$/, 0, P);
 			t("✗ n/a without a reason fails", body("Covers ui-x: states=AC-1; motion=n/a"), /motion=n\/a needs a reason/, 1, P);
+			t("a reason may contain a semicolon", body("Covers ui-x: states=AC-1; motion=n/a — no animation; the rail is static"), /^INTENT: ok — /, 0, P);
 			t("✗ a Covers entry naming a criterion not in the region fails", body("Covers ui-x: states=AC-9; motion=n/a — none"), /states=AC-9 names no criterion/, 1, P);
 			t("✗ an unknown item fails", body("Covers ui-x: states=AC-1; motion=n/a — none; vibes=AC-1"), /unknown item "vibes"/, 1, P);
 			t("✗ Covers for a profile that does not exist fails", body("Covers ui-x: states=AC-1; motion=n/a — none\nCovers nope: a=AC-1"), /Covers nope: no such profile/, 1, P);

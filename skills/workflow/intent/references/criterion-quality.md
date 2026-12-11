@@ -2,7 +2,7 @@
 
 A verify run is only as strong as its weakest criterion.
 A run that passes every criterion proves the change works only when each criterion could have failed.
-The five tests in [`rules/intent.md § Step 3b`](../rules/intent.md#step-3b--lint-every-criterion-and-map-the-surfaces) each close one way a criterion passes without proving anything.
+The five tests in [`rules/criterion-quality.md`](../rules/criterion-quality.md) each close one way a criterion passes without proving anything.
 
 ## The five tests
 
