@@ -83,6 +83,22 @@ After the edit for one criterion, check it before starting the next:
 | `telemetry`, `human` | nothing during Build; the verifier proves it |
 
 A check that fails is fixed before the next criterion starts.
+
+Every test the change adds or touches, UI or not, must test behavior and be deterministic, or it proves nothing:
+
+1. Assert what a caller or user observes through the public interface: a return value, a response, the rendered DOM, a stored row. Never a private helper, a mock's call order, or incidental formatting; a refactor that keeps the behavior must keep the test green.
+2. It must fail on a plausible wrong implementation: a test that passes whatever the code does is deleted, not kept for coverage. Delete such a test the change wrote or touched; name any other one you meet under `Not checked:` instead of deleting it.
+3. Wait on a condition (`findBy…`, `waitFor`, `expect.poll`), never a fixed sleep or timeout.
+4. Mock the network at the boundary; pin the clock, random seed, locale, and viewport; turn animations off except in the motion test itself.
+5. Run a new test three times before its criterion counts; any differing result is a bug to fix, never a reason to retry.
+
+```text
+✗ await sleep(500); expect(button).toBeEnabled()          # passes on a fast machine, fails in CI
+✓ await expect(button).toBeEnabled()                       # waits for the state, with the runner's timeout
+✗ rerun the Storybook test until it goes green, then seal
+✗ expect(saveSpy).toHaveBeenCalledWith(draft)               # the implementation's call, not the outcome
+✓ expect(await screen.findByText("Saved")).toBeVisible()    # what the user sees
+```
 An in-build check is the builder's feedback, never proof: the verifier still proves every criterion at the end, and only its result counts.
 
 ```text
@@ -111,13 +127,17 @@ Pick the first row that holds:
 | --- | --- | --- |
 | 1 | a person's judgment, approval, or an action only a person can take | `human` |
 | 2 | a span, metric, log, or web event being emitted with given attributes | `telemetry` |
-| 3 | what a user sees or does in a browser | `ui` |
+| 3 | what a user sees or does in the running app: a signed-in session, real data or a real backend behind the screen, or a flow across pages — anything no component test can render | `ui` |
 | 4 | an HTTP or RPC request and its response against a running service | `api` |
-| 5 | anything a command decides (unit, integration, lint, build, grep, a script's exit code) | `test` |
+| 5 | anything a command decides (unit, integration, lint, build, grep, a script's exit code), including a component test: jsdom for state, text, ARIA, and events; a real browser (Storybook interaction tests, Vitest browser mode, Playwright component tests) for layout, styles, focus, viewport, and motion. A hand-written fake `document` is not a DOM | `test` |
 
 ```text
 ✗ AC-3 Toggle copy approved by design — proof: ui       # a browser cannot approve copy
 ✓ AC-3 Toggle copy approved by design — proof: human    # a planned stop, known before Build
+✓ AC-2 [ui:/signup] Typing an email enables Submit — proof: test `vitest run signup.dom.test.ts`        # jsdom: a DOM state
+✓ AC-3 [ui:/signup] At 320 px the button stays on screen — proof: test `test-storybook --story signup`   # a real browser, one component
+✗ AC-3 [ui:/signup] At 320 px the button stays on screen — proof: test `vitest run`   # jsdom has no layout engine
+✓ AC-4 [ui:/settings/sso] After enabling SSO, signing in again redirects to the provider — proof: ui   # the running app, across pages
 ```
 
 ## Prove by method
