@@ -67,6 +67,7 @@ The user's `--accept-skip` or `--merge` on an escalated run counts as that word:
 ## Comment
 
 `state.mjs` renders a title line, the status card for the last recorded stage, an action alert only when a person must act, a footer, and a collapsed `Run details` table.
+A `needs-review`, `needs-decision`, or `user-requested` hold shows the calm blue `input` card (`needs your input`, paused and not broken) in place of the amber `hold` card; every other hold keeps the amber one.
 Publish with `state.mjs --upsert`, which edits the one marked comment and keeps a person's checkmarks on unchanged tasks and unchanged code.
 Checkboxes never set `human_verified`, clear a hold, or approve a merge.
 A change to `card.mjs` or `mascot.mjs` re-renders the cards (`render-cards.mjs`, needs Chrome) and the [gallery](../scripts/fixtures/comments/README.md) (`gallery.mjs`) in the same commit.

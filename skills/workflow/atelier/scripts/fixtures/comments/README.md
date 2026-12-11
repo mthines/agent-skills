@@ -3,7 +3,7 @@
 # atelier comment gallery
 
 The sticky comment `atelier` keeps on a PR, in every state, rendered by [`state.mjs`](../../state.mjs) from the `*.json` state beside it.
-Human handoffs open with an informational checklist; other states show a status card from [`assets/cards/`](../../../assets/cards), pre-rendered by [`render-cards.mjs`](../../render-cards.mjs) in light and dark versions matching your theme.
+Every state shows a status card from [`assets/cards/`](../../../assets/cards), pre-rendered by [`render-cards.mjs`](../../render-cards.mjs) in light and dark versions matching your theme; a hold that waits on a person gets the calm blue `input` card and an informational checklist.
 The layout contract is [`rules/state.md`](../../../rules/state.md).
 
 ## Changing a state or the art
@@ -187,6 +187,7 @@ State: [`build-held.json`](build-held.json)
 <!-- atelier:v1 -->
 <img src="../../../assets/mascot/ready.png" width="20" height="20" alt=""> **<a href="https://github.com/mthines/agent-skills/blob/main/skills/workflow/atelier/README.md">Atelier</a>** · Build & review needs your input
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../../assets/cards/input-pending-pending-pending-dark.png"><img src="../../../assets/cards/input-pending-pending-pending-light.png" width="700" alt="Atelier: Build & review needs your input. Paused, not broken. Build & review your input, Verify not reached, Merge not reached, Deliver not reached."></picture>
 
 > [!NOTE]
 > **Build & review needs your input.**
@@ -231,6 +232,7 @@ Re-run `/atelier https://github.com/mthines/reaper-mcp/pull/195` to resume at th
 <!-- atelier:v1 -->
 <img src="https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/assets/mascot/ready.png" width="20" height="20" alt=""> **<a href="https://github.com/mthines/agent-skills/blob/main/skills/workflow/atelier/README.md">Atelier</a>** · Build & review needs your input
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/assets/cards/input-pending-pending-pending-dark.png"><img src="https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/assets/cards/input-pending-pending-pending-light.png" width="700" alt="Atelier: Build & review needs your input. Paused, not broken. Build & review your input, Verify not reached, Merge not reached, Deliver not reached."></picture>
 
 > [!NOTE]
 > **Build & review needs your input.**
@@ -453,6 +455,7 @@ State: [`ready-held.json`](ready-held.json)
 <!-- atelier:v1 -->
 <img src="../../../assets/mascot/ready.png" width="20" height="20" alt=""> **<a href="https://github.com/mthines/agent-skills/blob/main/skills/workflow/atelier/README.md">Atelier</a>** · Verify needs your input
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../../assets/cards/done-input-pending-pending-dark.png"><img src="../../../assets/cards/done-input-pending-pending-light.png" width="700" alt="Atelier: Verify needs your input. Paused, not broken. Build & review done, Verify your input, Merge not reached, Deliver not reached."></picture>
 
 > [!NOTE]
 > **Verify needs your input.**
@@ -497,6 +500,7 @@ Re-run `/atelier https://github.com/mthines/reaper-mcp/pull/195` to resume at th
 <!-- atelier:v1 -->
 <img src="https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/assets/mascot/ready.png" width="20" height="20" alt=""> **<a href="https://github.com/mthines/agent-skills/blob/main/skills/workflow/atelier/README.md">Atelier</a>** · Verify needs your input
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/assets/cards/done-input-pending-pending-dark.png"><img src="https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/assets/cards/done-input-pending-pending-light.png" width="700" alt="Atelier: Verify needs your input. Paused, not broken. Build & review done, Verify your input, Merge not reached, Deliver not reached."></picture>
 
 > [!NOTE]
 > **Verify needs your input.**
@@ -549,6 +553,7 @@ State: [`ready-escalated.json`](ready-escalated.json)
 <!-- atelier:v1 -->
 <img src="../../../assets/mascot/ready.png" width="20" height="20" alt=""> **<a href="https://github.com/mthines/agent-skills/blob/main/skills/workflow/atelier/README.md">Atelier</a>** · Verify needs your input
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../../assets/cards/done-input-pending-pending-dark.png"><img src="../../../assets/cards/done-input-pending-pending-light.png" width="700" alt="Atelier: Verify needs your input. Paused, not broken. Build & review done, Verify your input, Merge not reached, Deliver not reached."></picture>
 
 > [!NOTE]
 > **Verify needs your input.**
@@ -593,6 +598,7 @@ Re-run `/atelier https://github.com/mthines/reaper-mcp/pull/195` to resume at th
 <!-- atelier:v1 -->
 <img src="https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/assets/mascot/ready.png" width="20" height="20" alt=""> **<a href="https://github.com/mthines/agent-skills/blob/main/skills/workflow/atelier/README.md">Atelier</a>** · Verify needs your input
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/assets/cards/done-input-pending-pending-dark.png"><img src="https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/assets/cards/done-input-pending-pending-light.png" width="700" alt="Atelier: Verify needs your input. Paused, not broken. Build & review done, Verify your input, Merge not reached, Deliver not reached."></picture>
 
 > [!NOTE]
 > **Verify needs your input.**
@@ -1237,7 +1243,7 @@ Re-run `/atelier https://github.com/mthines/reaper-mcp/pull/195` to resume at th
 
 ## Every card
 
-All 30 reachable states; the file name is `<build>-<ready>-<merge>-<deliver>-<theme>.png`.
+All 37 reachable states; the file name is `<build>-<ready>-<merge>-<deliver>-<theme>.png`.
 
 **`pending-pending-pending-pending`**
 
@@ -1255,6 +1261,10 @@ All 30 reachable states; the file name is `<build>-<ready>-<merge>-<deliver>-<th
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="../../../assets/cards/hold-pending-pending-pending-dark.png"><img src="../../../assets/cards/hold-pending-pending-pending-light.png" width="560" alt="Atelier: Held at Build & review. Needs you. Build & review needs you, Verify not reached, Merge not reached, Deliver not reached."></picture>
 
+**`input-pending-pending-pending`**
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../../assets/cards/input-pending-pending-pending-dark.png"><img src="../../../assets/cards/input-pending-pending-pending-light.png" width="560" alt="Atelier: Build & review needs your input. Paused, not broken. Build & review your input, Verify not reached, Merge not reached, Deliver not reached."></picture>
+
 **`failed-pending-pending-pending`**
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="../../../assets/cards/failed-pending-pending-pending-dark.png"><img src="../../../assets/cards/failed-pending-pending-pending-light.png" width="560" alt="Atelier: Build & review failed. Needs a fix. Build & review failed, Verify not reached, Merge not reached, Deliver not reached."></picture>
@@ -1271,6 +1281,10 @@ All 30 reachable states; the file name is `<build>-<ready>-<merge>-<deliver>-<th
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="../../../assets/cards/done-hold-pending-pending-dark.png"><img src="../../../assets/cards/done-hold-pending-pending-light.png" width="560" alt="Atelier: Held at Verify. Needs you. Build & review done, Verify needs you, Merge not reached, Deliver not reached."></picture>
 
+**`done-input-pending-pending`**
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../../assets/cards/done-input-pending-pending-dark.png"><img src="../../../assets/cards/done-input-pending-pending-light.png" width="560" alt="Atelier: Verify needs your input. Paused, not broken. Build & review done, Verify your input, Merge not reached, Deliver not reached."></picture>
+
 **`done-failed-pending-pending`**
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="../../../assets/cards/done-failed-pending-pending-dark.png"><img src="../../../assets/cards/done-failed-pending-pending-light.png" width="560" alt="Atelier: Verify failed. Needs a fix. Build & review done, Verify failed, Merge not reached, Deliver not reached."></picture>
@@ -1282,6 +1296,10 @@ All 30 reachable states; the file name is `<build>-<ready>-<merge>-<deliver>-<th
 **`skipped-hold-pending-pending`**
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="../../../assets/cards/skipped-hold-pending-pending-dark.png"><img src="../../../assets/cards/skipped-hold-pending-pending-light.png" width="560" alt="Atelier: Held at Verify. Needs you. Build & review skipped, Verify needs you, Merge not reached, Deliver not reached."></picture>
+
+**`skipped-input-pending-pending`**
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../../assets/cards/skipped-input-pending-pending-dark.png"><img src="../../../assets/cards/skipped-input-pending-pending-light.png" width="560" alt="Atelier: Verify needs your input. Paused, not broken. Build & review skipped, Verify your input, Merge not reached, Deliver not reached."></picture>
 
 **`skipped-failed-pending-pending`**
 
@@ -1298,6 +1316,10 @@ All 30 reachable states; the file name is `<build>-<ready>-<merge>-<deliver>-<th
 **`done-done-hold-pending`**
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="../../../assets/cards/done-done-hold-pending-dark.png"><img src="../../../assets/cards/done-done-hold-pending-light.png" width="560" alt="Atelier: Held at Merge. Needs you. Build & review done, Verify done, Merge needs you, Deliver not reached."></picture>
+
+**`done-done-input-pending`**
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../../assets/cards/done-done-input-pending-dark.png"><img src="../../../assets/cards/done-done-input-pending-light.png" width="560" alt="Atelier: Merge needs your input. Paused, not broken. Build & review done, Verify done, Merge your input, Deliver not reached."></picture>
 
 **`done-done-failed-pending`**
 
@@ -1319,6 +1341,10 @@ All 30 reachable states; the file name is `<build>-<ready>-<merge>-<deliver>-<th
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="../../../assets/cards/skipped-done-hold-pending-dark.png"><img src="../../../assets/cards/skipped-done-hold-pending-light.png" width="560" alt="Atelier: Held at Merge. Needs you. Build & review skipped, Verify done, Merge needs you, Deliver not reached."></picture>
 
+**`skipped-done-input-pending`**
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../../assets/cards/skipped-done-input-pending-dark.png"><img src="../../../assets/cards/skipped-done-input-pending-light.png" width="560" alt="Atelier: Merge needs your input. Paused, not broken. Build & review skipped, Verify done, Merge your input, Deliver not reached."></picture>
+
 **`skipped-done-failed-pending`**
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="../../../assets/cards/skipped-done-failed-pending-dark.png"><img src="../../../assets/cards/skipped-done-failed-pending-light.png" width="560" alt="Atelier: Merge failed. Needs a fix. Build & review skipped, Verify done, Merge failed, Deliver not reached."></picture>
@@ -1339,6 +1365,10 @@ All 30 reachable states; the file name is `<build>-<ready>-<merge>-<deliver>-<th
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="../../../assets/cards/done-done-done-hold-dark.png"><img src="../../../assets/cards/done-done-done-hold-light.png" width="560" alt="Atelier: Held at Deliver. Needs you. Build & review done, Verify done, Merge done, Deliver needs you."></picture>
 
+**`done-done-done-input`**
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../../assets/cards/done-done-done-input-dark.png"><img src="../../../assets/cards/done-done-done-input-light.png" width="560" alt="Atelier: Deliver needs your input. Paused, not broken. Build & review done, Verify done, Merge done, Deliver your input."></picture>
+
 **`done-done-done-failed`**
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="../../../assets/cards/done-done-done-failed-dark.png"><img src="../../../assets/cards/done-done-done-failed-light.png" width="560" alt="Atelier: Deliver failed. Needs a fix. Build & review done, Verify done, Merge done, Deliver failed."></picture>
@@ -1354,6 +1384,10 @@ All 30 reachable states; the file name is `<build>-<ready>-<merge>-<deliver>-<th
 **`skipped-done-done-hold`**
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="../../../assets/cards/skipped-done-done-hold-dark.png"><img src="../../../assets/cards/skipped-done-done-hold-light.png" width="560" alt="Atelier: Held at Deliver. Needs you. Build & review skipped, Verify done, Merge done, Deliver needs you."></picture>
+
+**`skipped-done-done-input`**
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../../assets/cards/skipped-done-done-input-dark.png"><img src="../../../assets/cards/skipped-done-done-input-light.png" width="560" alt="Atelier: Deliver needs your input. Paused, not broken. Build & review skipped, Verify done, Merge done, Deliver your input."></picture>
 
 **`skipped-done-done-failed`**
 

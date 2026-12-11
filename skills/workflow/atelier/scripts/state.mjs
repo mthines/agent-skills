@@ -80,8 +80,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { gateJsonFrom, loadLayered, resolveAdapters } from "./config.mjs";
-import { ENDINGS, STAGE_TITLE, altText, cardKey, outcomeOf, outcomes, verdict } from "./card.mjs";
+import { gateJsonFrom, loadLayered, readRepoConfig, resolveAdapters } from "./config.mjs";
+import { ENDINGS, STAGE_TITLE, altText, cardKey, isHandoff, outcomeOf, outcomes, verdict } from "./card.mjs";
 import { decide as handbackDecision, shapeProblems } from "./handback.mjs";
 import { companionDecision, isMain, makeTester, NEEDS_YOU_TYPES, needsYou, parseArgs, parseDegraded, requiredCompanions } from "./lib.mjs";
 import { isNoCiEvidence, proofCheck, proofRequired, repoSurface, userVisible } from "./merge-gate.mjs";
@@ -456,7 +456,6 @@ export const README_URL = "https://github.com/mthines/agent-skills/blob/main/ski
 
 // GitHub alert type per outcome: red for a stop that failed or refused, amber for a hold.
 const ALERT = { failed: "CAUTION", refuse: "CAUTION", hold: "WARNING" };
-const humanHandoff = (entry) => entry?.decision === "hold" && ["needs-review", "needs-decision", "user-requested"].includes(entry.kind);
 const STOP_WORD = { hold: "held", failed: "failed", refuse: "refused" };
 const sentence = (x) => {
 	const t = oneLine(x).replace(/[.;\s]+$/, "");
@@ -517,7 +516,7 @@ function actionBlock(state) {
 	].filter(Boolean).join(" ");
 	const then = esc ? "Push a fix (a new commit resumes the run), or, once the cause is gone, re-run with `--retry`:" : info?.then ?? "Then re-run:";
 	const cmd = command(state, esc ? "--retry" : "");
-	if (humanHandoff(e)) return quote("NOTE", [
+	if (isHandoff(e)) return quote("NOTE", [
 		`**${title(state.stage)} needs your input.**`, "",
 		...list.map((p) => `- [ ] Confirm the next step: ${p}`), "",
 		...(context ? [context, ""] : []),
@@ -576,8 +575,7 @@ export function render(state, { assetBase = ASSET_BASE } = {}) {
 		}`;
 	const hv = state.human_verified;
 	const hvLine = hv && `**Human-verified at \`${String(hv.sha || "").slice(0, 7)}\`:** 🟢 by ${cell(hv.by)}${hv.note ? ` — ${cell(hv.note)}` : ""} (${when(hv.at)})`;
-	const handoff = humanHandoff(last);
-	const v = handoff ? { mood: "ready", title: `${title(state.stage)} needs your input` } : verdict(o);
+	const v = verdict(o);
 	const meta = [last?.sha && `head <code>${last.sha.slice(0, 7)}</code>`, latest && `updated ${when(latest)}`].filter(Boolean);
 	const action = actionBlock(state);
 	const status = statusLine(state);
@@ -585,7 +583,7 @@ export function render(state, { assetBase = ASSET_BASE } = {}) {
 		MARKER,
 		`<img src="${assetBase}/mascot/${v.mood}.png" width="20" height="20" alt=""> **<a href="${README_URL}">Atelier</a>** · ${v.title}`,
 		"",
-		...(handoff ? [] : [`<picture><source media="(prefers-color-scheme: dark)" srcset="${assetBase}/cards/${key}-dark.png"><img src="${assetBase}/cards/${key}-light.png" width="700" alt="${altText(o)}"></picture>`]),
+		`<picture><source media="(prefers-color-scheme: dark)" srcset="${assetBase}/cards/${key}-dark.png"><img src="${assetBase}/cards/${key}-light.png" width="700" alt="${altText(o)}"></picture>`,
 		"",
 		...(action ? [action, ""] : []),
 		...(meta.length ? [`<sub>${meta.join(" · ")}</sub>`, ""] : []),
@@ -873,7 +871,7 @@ function selfTest() {
 	const machine = render(record(s, { stage: "ready", decision: "hold", head: "a1", reason: "CI_WAIT: pending — l1 still running; typecheck queued" }));
 	t("a script's machine line stays one problem, never a fix list", machine.includes("**Verify held: CI_WAIT: pending — l1 still running; typecheck queued.**") && !machine.includes("fix 2 things"));
 	t("a refusal is a red alert", render(record(s, { stage: "merge", decision: "refuse", head: "a1", reason: "no flag contract" })).includes("> [!CAUTION]\n> **Merge refused: no flag contract.**"));
-	t("a human handoff omits the amber card", !heldBody.includes("<picture>"));
+	t("a human handoff shows the calm input card, never the amber held one", /cards\/[a-z]+-input-pending-pending-light\.png/.test(heldBody) && !/cards\/[a-z-]*-hold-/.test(heldBody), heldBody.match(/cards\/\S+?-light\.png/)?.[0]);
 	t("the title line names the human handoff", heldBody.includes(`<img src="${ASSET_BASE}/mascot/ready.png" width="20" height="20" alt=""> **<a href="${README_URL}">Atelier</a>** · Verify needs your input`));
 	t("a machine hold keeps the card at its design width, 700", machine.includes('width="700"'));
 	t("a failure names its reason under the card", render(record(s, { stage: "ready", decision: "failed", head: "a1", reason: "CI red" })).includes("**Verify failed: CI red.**"));

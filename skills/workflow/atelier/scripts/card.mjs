@@ -24,7 +24,11 @@ export const ENDINGS = {
 
 export const outcomeOf = (decision) => OUTCOME[decision];
 
-/** The four card outcomes (done|skipped|ask|hold|failed|refuse|pending) for a parsed state. */
+/** A hold of these kinds waits for a person's call, so its card is the calm `input` look, not the amber `hold`. */
+export const HANDOFF_KINDS = ["needs-review", "needs-decision", "user-requested"];
+export const isHandoff = (entry) => entry?.decision === "hold" && HANDOFF_KINDS.includes(entry.kind);
+
+/** The four card outcomes (done|skipped|ask|input|hold|failed|refuse|pending) for a parsed state. */
 export function outcomes(state) {
 	// The current stage is the last one recorded (`state.stage`), not the furthest: a re-run of Ready
 	// after a refused merge leaves the merge entry behind, and it must not decide the card.
@@ -32,7 +36,7 @@ export function outcomes(state) {
 	return CARD_STAGES.map((s, i) => {
 		if (i > cur) return "pending";
 		const x = OUTCOME[state.stages?.[s]?.decision];
-		if (i === cur) return x ?? "pending";
+		if (i === cur) return isHandoff(state.stages?.[s]) ? "input" : x ?? "pending";
 		return x === "skipped" ? "skipped" : "done";
 	});
 }
@@ -47,7 +51,8 @@ export function allKeys() {
 	CARD_STAGES.forEach((stage, cur) => {
 		const firsts = cur === 0 ? [null] : ["done", "skipped"];
 		for (const first of firsts)
-			for (const end of ENDINGS[stage]) {
+			// A hold at any stage can wait on a person, which has its own card.
+			for (const end of ENDINGS[stage].flatMap((e) => (e === "hold" ? ["hold", "input"] : [e]))) {
 				const o = CARD_STAGES.map((_, i) => (i > cur ? "pending" : i === cur ? end : i === 0 ? first : "done"));
 				keys.push(cardKey(o));
 			}
@@ -67,6 +72,7 @@ export function verdict(o) {
 	const at = STAGE_TITLE[CARD_STAGES[cur]];
 	const end = o[cur];
 	if (end === "ask") return { mood: "ready", tone: "sky", lead: "Ready to merge.", tail: "Waiting for your go.", title: "Ready to merge, waiting for your go" };
+	if (end === "input") return { mood: "ready", tone: "sky", lead: `${at} needs your input.`, tail: "Paused, not broken.", title: `${at} needs your input` };
 	if (end === "hold") return { mood: "held", tone: "amber", lead: `Held at ${at}.`, tail: "Needs you.", title: `Held at ${at}` };
 	if (end === "failed") return { mood: "failed", tone: "red", lead: `${at} failed.`, tail: "Needs a fix.", title: `${at} failed` };
 	if (end === "refuse") return { mood: "refused", tone: "coral", lead: `${at} refused.`, tail: "The gate said no.", title: `${at} refused` };
@@ -78,7 +84,7 @@ export function verdict(o) {
 	return { mood: "working", tone: "blue", lead: end === "skipped" ? "Existing PR." : "Built and reviewed.", tail: "Verifying…", title: `${end === "skipped" ? "Existing PR" : "Reviewed"}, verify next` };
 }
 
-const LABEL = { done: "done", skipped: "skipped", ask: "your go", hold: "needs you", failed: "failed", refuse: "refused", pending: "not reached" };
+const LABEL = { done: "done", skipped: "skipped", ask: "your go", input: "your input", hold: "needs you", failed: "failed", refuse: "refused", pending: "not reached" };
 
 /** One-line plain-text summary, the image's alt text. */
 export function altText(o) {
@@ -109,12 +115,13 @@ const BADGE = {
 	done: '<path d="m5 10 3 3 7-7"/>',
 	skipped: '<path d="m4 5 5 5-5 5M11 5l5 5-5 5"/>',
 	ask: '<path d="M7.5 5.5v9l7-4.5z"/>',
+	input: '<path d="M4.5 10h.01M10 10h.01M15.5 10h.01"/>',
 	hold: '<path d="M7.5 5v10M12.5 5v10"/>',
 	failed: '<path d="m5 5 10 10M15 5 5 15"/>',
 	refuse: '<path d="M4 10h12"/>',
 	pending: "",
 };
-const COLOR = { done: "green", skipped: "faint", ask: "sky", hold: "amber", failed: "red", refuse: "coral", pending: "faint" };
+const COLOR = { done: "green", skipped: "faint", ask: "sky", input: "sky", hold: "amber", failed: "red", refuse: "coral", pending: "faint" };
 
 /** The card as a transparent 1400×214 page, the pipeline only; shown at width 700, so every size here is twice its on-screen size. render-cards.mjs screenshots it. */
 export const CARD_SIZE = [1400, 214];
@@ -163,7 +170,7 @@ body::after{content:"";position:absolute;left:${pct(cur) * 14}px;top:62px;width:
 function selfTest() {
 	const { t, done } = makeTester("card");
 	const keys = allKeys();
-	t("30 reachable states (29 decided + the --init placeholder)", keys.length === 30, String(keys.length));
+	t("37 reachable states (29 decided + 7 waiting on a person + the --init placeholder)", keys.length === 37, String(keys.length));
 	t("keys are unique", new Set(keys).size === keys.length);
 	t("no state → build pending", cardKey(outcomes(null)) === "pending-pending-pending-pending");
 	const s = { stage: "ready", stages: { build: { decision: "skipped" }, ready: { decision: "proceed" } } };
@@ -173,12 +180,16 @@ function selfTest() {
 	t("a stage before the current one counts as done", cardKey(outcomes({ stage: "merge", stages: { build: { decision: "hold" }, merge: { decision: "proceed" } } })) === "done-done-done-pending");
 	t("a refused Build has a card and names its stage", keys.includes("refuse-pending-pending-pending") && verdict(["refuse", "pending", "pending", "pending"]).lead === "Build & review refused.");
 	t("nothing recorded yet reads as starting, never as if Build already finished", verdict(["pending", "pending", "pending", "pending"]).lead === "Starting." && verdict(["pending", "pending", "pending", "pending"]).mood === "working");
-	const decisionOf = { done: "proceed", skipped: "skipped", ask: "ask", hold: "hold", failed: "failed", refuse: "refuse" };
-	const stateOf = (k) => { const o = k.split("-"); return { stage: CARD_STAGES[o.findLastIndex((x) => x !== "pending")], stages: Object.fromEntries(o.map((x, i) => [CARD_STAGES[i], x === "pending" ? undefined : { decision: decisionOf[x] }])) }; };
+	const decisionOf = { done: "proceed", skipped: "skipped", ask: "ask", input: "hold", hold: "hold", failed: "failed", refuse: "refuse" };
+	const stateOf = (k) => { const o = k.split("-"); return { stage: CARD_STAGES[o.findLastIndex((x) => x !== "pending")], stages: Object.fromEntries(o.map((x, i) => [CARD_STAGES[i], x === "pending" ? undefined : { decision: decisionOf[x], ...(x === "input" && { kind: "needs-decision" }) }])) }; };
 	t("every reachable state round-trips to its own key", keys.every((k) => cardKey(outcomes(stateOf(k))) === k));
 	t("a refused merge reads as refused", verdict(["done", "done", "refuse", "pending"]).lead === "Merge refused.");
 	t("waiting for the user's go at Merge has its own card and reads as ready, never as held", keys.includes("done-done-ask-pending") && keys.includes("skipped-done-ask-pending") && verdict(["done", "done", "ask", "pending"]).lead === "Ready to merge." && verdict(["done", "done", "ask", "pending"]).mood === "ready");
 	t("only Merge can end waiting for a go", Object.entries(ENDINGS).every(([stage, ends]) => ends.includes("ask") === (stage === "merge")));
+	const heldAt = (kind) => ({ stage: "ready", stages: { build: { decision: "proceed" }, ready: { decision: "hold", kind } } });
+	t("a hold that waits on a person gets the calm input card, any other hold stays amber", HANDOFF_KINDS.every((k) => cardKey(outcomes(heldAt(k))) === "done-input-pending-pending") && ["environment", "machine", undefined].every((k) => cardKey(outcomes(heldAt(k))) === "done-hold-pending-pending"));
+	t("every stage that can hold can also wait on a person", Object.entries(ENDINGS).every(([stage, ends]) => !ends.includes("hold") || keys.some((k) => k.split("-")[CARD_STAGES.indexOf(stage)] === "input")));
+	t("the input card reads as paused, never broken", verdict(["done", "input", "pending", "pending"]).title === "Verify needs your input" && verdict(["done", "input", "pending", "pending"]).tone === "sky" && altText(["done", "input", "pending", "pending"]).includes("Verify your input"));
 	t("alt text names every stage", altText(["skipped", "done", "pending", "pending"]) === "Atelier: Verified. Waiting on the merge. Build & review skipped, Verify done, Merge not reached, Deliver not reached.");
 	for (const theme of Object.keys(THEMES)) t(`${theme} card renders`, card(["done", "hold", "pending", "pending"], theme).includes(`class="node hold cur"`));
 	return done();
