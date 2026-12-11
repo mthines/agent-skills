@@ -240,7 +240,7 @@ TESTING_PASSWORD=<the fixture test user's password>
 ```
 
 Reference them in `refresh.command`, e.g. `E2E_EMAIL="$TESTING_USERNAME" E2E_PASSWORD="$TESTING_PASSWORD" … node .agents/aw/scripts/auth/login-credentials.mjs`.
-A new worktree needs the file too: copy it with the repo's worktree setup (it copies ignored config), or export `AW_TEST_USER_ENV_FILE` as an absolute path.
+A new worktree without the file uses the first other worktree of the repo that has it; `AW_TEST_USER_ENV_FILE` (an absolute path) overrides both.
 An installed hook is optional: a Claude Code `PostToolUse` hook (`"matcher": "Bash|Write"`, command `node "$HOME/.claude/skills/aw-verify/scripts/login-hook.mjs"`, `timeout` above the longest `refresh.timeout_seconds`) starts the login as soon as the marker is written.
 
 The user installs a hook; an agent never edits its own hook settings.

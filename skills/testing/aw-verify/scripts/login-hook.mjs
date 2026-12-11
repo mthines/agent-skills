@@ -130,6 +130,12 @@ const gitRoot = (cwd) => {
   catch { return cwd; }
 };
 const gitIgnored = (root, rel) => spawnSync("git", ["check-ignore", "-q", rel], { cwd: root }).status === 0;
+// A new worktree often lacks the gitignored env file: use the first other worktree of this repo that has it.
+const inWorktrees = (root, rel) => {
+  const out = spawnSync("git", ["worktree", "list", "--porcelain"], { cwd: root, encoding: "utf8" }).stdout || "";
+  return out.split("\n").filter((l) => l.startsWith("worktree ")).map((l) => l.slice(9))
+    .find((w) => w !== root && existsSync(join(w, rel)));
+};
 const mtime = (p) => { try { return statSync(p).mtimeMs; } catch { return 0; } };
 
 // One marker → one login attempt. Returns the result it wrote.
@@ -157,13 +163,15 @@ export function handle(root, verifyDir, { envFile = process.env.AW_TEST_USER_ENV
   const bad = urlProblem(req.env, envCfg, req.url);
   if (bad) return write("failed", `url refused: ${bad}`, { env: req.env });
 
-  const envPath = isAbsolute(envFile) ? envFile : join(root, envFile);
+  let envRoot = root;
+  if (!isAbsolute(envFile) && !existsSync(join(root, envFile))) envRoot = inWorktrees(root, envFile) ?? root;
+  const envPath = isAbsolute(envFile) ? envFile : join(envRoot, envFile);
   const testUserVars = (process.env.AW_TEST_USER_ENV_VARS || DEFAULT_TEST_USER_VARS.join(","))
     .split(",").map((v) => v.trim()).filter(Boolean);
   let creds = {};
   if (existsSync(envPath)) {
-    const inRepo = !relative(root, envPath).startsWith("..");
-    if (inRepo && !gitIgnored(root, relative(root, envPath))) return write("failed", `${envFile} is not gitignored; refusing to read it`, { env: req.env });
+    const inRepo = !relative(envRoot, envPath).startsWith("..");
+    if (inRepo && !gitIgnored(envRoot, relative(envRoot, envPath))) return write("failed", `${envFile} is not gitignored; refusing to read it`, { env: req.env });
     creds = parseDotenv(readFileSync(envPath, "utf8"));
   } else {
     // No file — the credentials may already be real env vars on this host (CI, a sandbox that injects
@@ -330,6 +338,21 @@ async function selfTest() {
 
     // Restore the file: the tests below assume it exists.
     writeFileSync(join(dir, ENV_FILE), Object.entries(fixtureCreds).map(([k, v]) => `${k}=${v}`).join("\n") + "\n");
+
+    // A new linked worktree has no copy of the gitignored env file: the hook finds it in another worktree.
+    git("add", ".gitignore", ".agents/aw/environments.yml");
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "--no-verify", "-qm", "x"], { cwd: dir, stdio: "ignore" });
+    const wt = realpathSync(dir) + "-wt";
+    git("worktree", "add", "-q", wt);
+    try {
+      const wvd = join(wt, ".agent/feat/x/verify");
+      mkdirSync(wvd, { recursive: true });
+      writeFileSync(join(wvd, MARKER), JSON.stringify({ env: "preview", url: "https://shop-git-feat-x.vercel.app" }));
+      const [w] = runHook(wt);
+      t("a new worktree without the env file signs in with another worktree's copy", w?.status === "ok" && existsSync(join(wt, ".auth/preview.json")));
+    } finally {
+      rmSync(wt, { recursive: true, force: true });
+    }
 
     // A refresh.command that fails because Playwright's Chromium is missing gets a specific, actionable
     // reason (install command named), never a bare "exited 7; see login-hook.log".
