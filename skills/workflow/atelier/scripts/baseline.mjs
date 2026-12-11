@@ -84,7 +84,7 @@ export function record({ repoDir, base, cfg }) {
 			if (s.status !== 0) throw new Error(`setup \`${cfg.setup}\` exited ${s.status} on ${short(sha)}: ${s.output.trim().split("\n").at(-1)}`);
 		}
 		const left = timeoutMs ? deadline - Date.now() : 0; // 0: no limit, as spawnSync reads it
-		if (timeoutMs && left < 60_000) throw new Error(`setup used the ${Math.round(timeoutMs / 60_000)} min timeout; no time left to run \`${cfg.run}\``);
+		if (timeoutMs && left <= 0) throw new Error(`setup used the ${Math.round(timeoutMs / 60_000)} min timeout; no time left to run \`${cfg.run}\``);
 		const r = sh(cfg.run, dir, left);
 		const failures = failuresFrom(r.output, cfg.failure_pattern);
 		mkdirSync(join(path, ".."), { recursive: true });
@@ -129,6 +129,12 @@ async function selfTest() {
 		const first = record({ repoDir: repo, base: "HEAD", cfg });
 		t("record: runs in a throwaway worktree on the base, not the checkout", /^BASELINE: recorded [0-9a-f]{7} — 2 failing on the base: a, b$/.test(first.line), first.line);
 		t("record: the throwaway worktree is removed", git(["worktree", "list"], repo).split("\n").length === 1);
+		const short1 = mkdtempSync(join(tmpdir(), "atelier-baseline-short-"));
+		git(["init", "-q"], short1);
+		git(["-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "base"], short1);
+		const oneMin = record({ repoDir: short1, base: "HEAD", cfg: { run: cfg.run, failure_pattern: cfg.failure_pattern, timeout_minutes: 1 } });
+		t("record: timeout_minutes 1 with no setup records normally", /^BASELINE: recorded [0-9a-f]{7} — 2 failing on the base/.test(oneMin.line), oneMin.line);
+		rmSync(short1, { recursive: true, force: true });
 		const again = record({ repoDir: repo, base: "HEAD", cfg: { ...cfg, run: "echo should-not-run; exit 9" } });
 		t("record: the same base SHA again is cached and runs nothing", /^BASELINE: cached [0-9a-f]{7} — 2 failing on the base/.test(again.line), again.line);
 		const cmp = compare({ repoDir: repo, base: "HEAD", cfg, output: "FAIL b\nFAIL c\n" });
