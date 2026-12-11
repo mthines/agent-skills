@@ -75,6 +75,7 @@ export function record({ repoDir, base, cfg }) {
 	const existing = readRecord(path);
 	if (cacheDecision(existing, sha) === "cached") return { exit: 0, line: `BASELINE: cached ${short(sha)} — ${existing.failures.length} failing on the base (recorded ${existing.recordedAt})` };
 	const timeoutMs = (cfg.timeout_minutes ?? 30) * 60_000;
+	const deadline = Date.now() + timeoutMs; // setup and run share one budget
 	const dir = mkdtempSync(join(tmpdir(), "atelier-baseline-"));
 	try {
 		git(["worktree", "add", "--detach", "--quiet", dir, sha], repoDir);
@@ -82,7 +83,9 @@ export function record({ repoDir, base, cfg }) {
 			const s = sh(cfg.setup, dir, timeoutMs);
 			if (s.status !== 0) throw new Error(`setup \`${cfg.setup}\` exited ${s.status} on ${short(sha)}: ${s.output.trim().split("\n").at(-1)}`);
 		}
-		const r = sh(cfg.run, dir, timeoutMs);
+		const left = timeoutMs ? deadline - Date.now() : 0; // 0: no limit, as spawnSync reads it
+		if (timeoutMs && left < 60_000) throw new Error(`setup used the ${Math.round(timeoutMs / 60_000)} min timeout; no time left to run \`${cfg.run}\``);
+		const r = sh(cfg.run, dir, left);
 		const failures = failuresFrom(r.output, cfg.failure_pattern);
 		mkdirSync(join(path, ".."), { recursive: true });
 		writeFileSync(path, `${JSON.stringify({ sha, base, failures, exit: r.status, command: cfg.run, recordedAt: new Date().toISOString() }, null, 2)}\n`);
