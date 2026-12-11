@@ -23,6 +23,8 @@ The record means onboarding decisions were reviewed, not that credentials still 
 1. Sole `init` → run the full procedure below even with a record; keep working exporters and explicit opt-outs.
    Without a human, report `Needs you: run /atelier init interactively` in `ATELIER INIT`, change nothing, and end initialization.
 2. In Amp, read `ATELIER_INIT_STATE` at **personal** scope with `manage_amp` before deciding, even when the script reports `done`; an injected variable may be stale or come from project scope.
+   Issue that read in the same response as the shell calls of [Step 0](./step0.md#amp-two-parallel-batches).
+   `INIT: unknown personal-amp-settings` means the shell has no value and cannot see the personal setting: it is neither `missing` nor a record, and only the `manage_amp` value decides.
    Use that saved value as the record, not the shell value, and accept only `v1:configured`, `v1:disabled`, `v1:declined`, or `v1:deferred`.
    Personal lookup unavailable → report the persistence check unavailable and continue normal checks with no onboarding questions and no save.
    Never use workspace or project settings as the personal record.
@@ -41,6 +43,8 @@ A declined or deferred telemetry choice is not a `Degraded:` item and never trig
 ✓ New Amp orb, empty home, personal ATELIER_INIT_STATE=v1:declined → continue without telemetry questions.
 ✗ New Amp orb, empty home → ask for a token again despite the personal record.
 ✓ Shell says initialized, personal setting absent → initialize; a project variable cannot mark personal setup complete.
+✓ Amp, INIT: unknown, manage_amp returns v1:configured → a valid record; run diagnose and continue.
+✗ Amp, INIT: unknown → onboard without reading the personal setting; the shell never saw it.
 ✓ No personal record, existing working exporter → adopt configured; no token prompt or automatic smoke.
 ✗ .agents/aw/.env exists → assume the person completed personal initialization.
 ✓ Missing record under --unattended → report init pending and continue; no inferred consent.

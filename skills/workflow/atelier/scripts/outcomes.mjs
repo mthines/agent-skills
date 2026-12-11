@@ -10,6 +10,8 @@
 //
 //   node outcomes.mjs --pr <n> --sha <squash sha> [--base origin/main] [--days 14] [--repo-dir .] [--now <ISO>]
 //   node outcomes.mjs --merged '[{"pr":12,"sha":"abc…"}]'   or   --input <file.json>   (same shape)
+//   node outcomes.mjs --stale --stamp <ISO|none> [--hours 24] [--now <ISO>]
+//                                                           SWEEP: skip — swept <n>h ago | SWEEP: run — <why>; exit 0
 //   node outcomes.mjs --self-test                           builds its own temp git repo
 //
 // Prints a JSON array, one { pr, sha, outcome, final, evidence: [{ sha, subject, at, files, why }] } per PR;
@@ -140,7 +142,31 @@ function selfTest() {
 		[{ pr: 1, outcome: "reverted", final: true }, { pr: 2, outcome: "reverted", final: true }, { pr: 3, outcome: "clean", final: true }, { pr: 4, outcome: "clean", final: false }, { pr: 5, outcome: "hotfixed", final: true }],
 	);
 	t("only a final outcome that differs from a given stored one is a transition", tr.map((x) => `${x.pr}:${x.stored}`).join() === "1:clean,5:null", JSON.stringify(tr));
+	const NOW = Date.parse("2026-12-11T12:00:00Z");
+	const dec = (stamp, extra = {}) => sweepDecision(stamp, { now: NOW, ...extra });
+	t("sweep: a stamp 2h old skips", dec("2026-12-11T10:00:00Z") === "SWEEP: skip — swept 2h ago");
+	t("sweep: one second short of --hours still skips", dec("2026-12-10T12:00:01Z").startsWith("SWEEP: skip"));
+	t("sweep: a stamp exactly --hours old runs", dec("2026-12-10T12:00:00Z") === "SWEEP: run — stamp is 24h old");
+	t("sweep: an older stamp runs", dec("2026-12-01T12:00:00Z").startsWith("SWEEP: run — stamp is 240h"));
+	t("sweep: no stamp runs", dec("none") === "SWEEP: run — no stamp" && dec(undefined) === "SWEEP: run — no stamp" && dec("") === "SWEEP: run — no stamp");
+	t("sweep: an unparseable stamp runs", dec("garbage") === "SWEEP: run — stamp is unparseable");
+	t("sweep: a future stamp runs", dec("2026-12-12T12:00:00Z").startsWith("SWEEP: run"));
+	t("sweep: an unparseable --now runs", sweepDecision("2026-12-01T00:00:00Z", { now: Date.parse("garbage") }) === "SWEEP: run — now is unparseable");
+	t("sweep: --hours moves the boundary", dec("2026-12-11T10:00:00Z", { hours: 2 }).startsWith("SWEEP: run") && dec("2026-12-11T10:00:01Z", { hours: 2 }).startsWith("SWEEP: skip"));
 	return done();
+}
+
+// Is the last sweep's stamp (the LoreKit sweep record's `updated_at`) fresh enough to skip this run's sweep?
+// A missing or unparseable stamp, a future one, or one exactly `hours` old runs it.
+export function sweepDecision(stamp, { hours = 24, now = Date.now() } = {}) {
+	if (stamp == null || stamp === "" || stamp === "none") return "SWEEP: run — no stamp";
+	const at = Date.parse(stamp);
+	if (Number.isNaN(at)) return "SWEEP: run — stamp is unparseable";
+	const age = (now - at) / 3600000;
+	if (Number.isNaN(age)) return "SWEEP: run — now is unparseable";
+	if (age < 0) return "SWEEP: run — stamp is in the future";
+	if (age >= hours) return `SWEEP: run — stamp is ${Math.floor(age)}h old`;
+	return `SWEEP: skip — swept ${Math.floor(age)}h ago`;
 }
 
 // Final results whose outcome differs from the stored one: the transitions worth exporting.
@@ -154,6 +180,15 @@ export function transitions(list, results) {
 async function main() {
 	const a = parseArgs(process.argv.slice(2));
 	if (a["self-test"]) process.exit(selfTest());
+	if (a.stale) {
+		const hours = a.hours === undefined ? 24 : Number(a.hours);
+		if (!(hours > 0)) {
+			console.error("outcomes: --hours must be a positive number");
+			process.exit(2);
+		}
+		console.log(sweepDecision(a.stamp === true ? "none" : a.stamp, { hours, now: a.now ? Date.parse(a.now) : Date.now() }));
+		return;
+	}
 	try {
 		let list;
 		if (a.input) list = JSON.parse(readFileSync(a.input, "utf8"));

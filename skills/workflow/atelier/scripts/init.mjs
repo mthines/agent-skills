@@ -49,7 +49,9 @@ function main() {
 		} catch (e) {
 			if (e.code !== "ENOENT") value = "invalid";
 		}
-		console.log(`INIT: ${value === undefined ? "missing" : valid(value) ? `done ${value.slice(3)}` : "invalid"} ${source}`);
+		// A shell cannot read the personal Amp setting: an absent variable there is unknown, not missing.
+		if (value === undefined && amp) console.log(`INIT: unknown ${source} — read ATELIER_INIT_STATE at personal scope with manage_amp`);
+		else console.log(`INIT: ${value === undefined ? "missing" : valid(value) ? `done ${value.slice(3)}` : "invalid"} ${source}`);
 		return 0;
 	}
 	const value = `v1:${a.telemetry}`;
@@ -106,7 +108,7 @@ function selfTest() {
 		mkdirSync(join(tmp, "another-checkout"));
 		t("another checkout shares the person's decision", run(["--check"], {}, join(tmp, "another-checkout")).stdout.trim() === "INIT: done declined personal-file");
 		t("local Claude auto-detection uses the persistent record", run(["--check"], { ATELIER_HARNESS: undefined, CLAUDECODE: "1" }).stdout.trim() === "INIT: done declined personal-file");
-		t("a local marker cannot initialize an Amp orb", run(["--check"], { ATELIER_HARNESS: "amp" }).stdout.trim() === "INIT: missing personal-amp-settings");
+		t("a local marker cannot initialize an Amp orb", run(["--check"], { ATELIER_HARNESS: "amp" }).stdout.trim() === "INIT: unknown personal-amp-settings — read ATELIER_INIT_STATE at personal scope with manage_amp");
 		const before = existsSync(state) ? readFileSync(state, "utf8") : "";
 		const amp = run(["--complete", "--telemetry", "configured"], { ATELIER_HARNESS: "amp" });
 		t("Amp requests managed persistence instead of claiming success", amp.status === 0 && amp.stdout.split("\n")[0] === "INIT: persist-personal ATELIER_INIT_STATE=v1:configured" && !/INIT: done/.test(amp.stdout));
@@ -115,7 +117,8 @@ function selfTest() {
 			["/h/u/.cache/amp/plugin-cache/mthines-skills/checkouts/" + "a".repeat(40) + "/skills/workflow/atelier", "/h/u/.cache/amp/global-plugins/x/atelier"].every((d) => aliasLine(d, "/h/u").startsWith("INIT: alias none")));
 		t("completion prints exactly one alias line", (marked.stdout.match(/^INIT: alias /gm) ?? []).length === 1, marked.stdout);
 		t("Amp leaves local state untouched", existsSync(state) && readFileSync(state, "utf8") === before);
-		t("orb auto-detection ignores the local file", run(["--check"], { ATELIER_HARNESS: undefined, AMP_THREAD_ID: "T-fixture" }).stdout.trim() === "INIT: missing personal-amp-settings");
+		t("orb auto-detection ignores the local file", run(["--check"], { ATELIER_HARNESS: undefined, AMP_THREAD_ID: "T-fixture" }).stdout.trim().startsWith("INIT: unknown personal-amp-settings"));
+		t("Amp with no variable exits 0 so a batched shell call never aborts", run(["--check"], { ATELIER_HARNESS: "amp" }).status === 0);
 		t("local Amp shares managed state with orbs", run(["--check"], { ATELIER_HARNESS: undefined, AGENT: "amp", ATELIER_INIT_STATE: "v1:disabled" }).stdout.trim() === "INIT: done disabled personal-amp-settings");
 		for (const choice of ["configured", "disabled", "declined", "deferred"]) {
 			t(`fresh Amp home restores ${choice} from personal settings`, run(["--check"], {
