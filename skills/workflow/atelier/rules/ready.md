@@ -124,6 +124,26 @@ amp.create_github_subscription({ title: "CI for <sha>", repository: "<owner>/<na
 Run `node "$A/atelier.mjs" config --run --at ready.after-review --pr <pr-url>` after `THREADS: clear`, and `--at ready.after-proof` after `PROOF: ok` ([`repo-checks.md`](./repo-checks.md)).
 Only `CHECKS: pass` lets Ready go on.
 
+## Suite failures and the baseline
+
+When a test suite fails anywhere in Ready (CI, `prepare`, the verifier) and `preflight.baseline` is configured, classify the failure before fixing or waiving it:
+
+```bash
+node "$A/atelier.mjs" baseline --compare --base origin/<base> --output-file <the suite's saved output>   # or --run in the PR's checkout
+```
+
+| Last line | Do |
+| --- | --- |
+| `BASELINE: pre-existing — …` | cite the line: the failure is on the base too; never fix it in this PR, never call it this PR's regression |
+| `BASELINE: introduced — …` | the new ids are this PR's: fix them through the normal loop |
+| `BASELINE: missing — …` | run `baseline --record --base origin/<base>` once, then compare again |
+| `BASELINE: none`, `clean` | nothing to classify |
+
+```text
+✗ 24 UI tests fail → "probably flaky on main" → waive
+✓ 24 fail → BASELINE: pre-existing — 24 failing, all also failing on 1a2b3c4 → cite it; nothing to fix here
+```
+
 ## Proof
 
 Run the configured verifier as [`verification.md`](./verification.md#who-verifies) says: skip when proof is not required, else check, run once, check again, and decide by the `PROOF:` line ([Decide](#decide)).

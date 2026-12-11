@@ -32,6 +32,7 @@ It reads state each time, so a re-run repeats nothing done and keeps no checkpoi
    Exit 0 → continue.
    Exit 1 → hand the builder the `MERGE_GATE:` and how-to lines once, as [Build step 4](./build.md#checklist) does, then run the gate again; a second exit 1 → Build `refuse`, reason = the `MERGE_GATE:` line.
    Exit 2 → Build `failed`, reason = its stderr.
+5. **Forecast.** `node "$A/atelier.mjs" forecast --pr <pr-url>`; append its `FORECAST:` line to the Build `skipped` reason as [Build step 4](./build.md#checklist) does. It never holds Intake.
 
 A resumed Build `hold` whose reason starts `intake:` re-runs Intake and records Build `skipped` (reason `existing PR`) once the criteria are confirmed, the door is settled, or `--accept-gaps` is given; it never rebuilds the PR.
 

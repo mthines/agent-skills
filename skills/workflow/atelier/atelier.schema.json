@@ -49,6 +49,44 @@
               "flag-provider": "no flag system; a person flips flags by hand"
             }
           ]
+        },
+        "baseline": {
+          "description": "Opt-in base-branch test baseline. Before Build, Atelier runs this command once per base SHA in a throwaway worktree and stores the failing test ids, so a later suite failure is classified as pre-existing (also failing on the base) or introduced by the PR. Leave out to record nothing.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "run",
+            "failure_pattern"
+          ],
+          "properties": {
+            "setup": {
+              "description": "A command run first in the throwaway worktree, such as installing dependencies.",
+              "type": "string",
+              "minLength": 1
+            },
+            "run": {
+              "description": "The test command, run from the worktree root. Its exit code is ignored; failing tests are read from its output.",
+              "type": "string",
+              "minLength": 1
+            },
+            "failure_pattern": {
+              "description": "A regular expression applied to each output line (multiline). Capture group 1 is the failing test's id; each distinct id is one failure.",
+              "type": "string",
+              "minLength": 1
+            },
+            "timeout_minutes": {
+              "description": "How long setup plus run may take.",
+              "$ref": "#/$defs/minutes",
+              "default": 30
+            }
+          },
+          "examples": [
+            {
+              "setup": "pnpm install --frozen-lockfile",
+              "run": "pnpm vitest run --reporter=verbose",
+              "failure_pattern": "^\\s*(?:×|✗|FAIL)\\s+(\\S+)"
+            }
+          ]
         }
       }
     },
@@ -450,8 +488,9 @@
           "type": "string"
         },
         "at": {
-          "description": "Where in the run the check runs. build.after: once aw has opened the PR. ready.after-review: once review threads are resolved, before the proof. ready.after-proof: once the acceptance criteria are proven. merge.before: after the merge gate and the approval, right before the merge. deliver.after-pipeline: once the default-branch pipeline is green. deliver.after-verify: once the deploy is verified. Checks at build, ready or merge run before the merge and can stop it; deliver checks run after it.",
+          "description": "Where in the run the check runs. build.before: before the builder starts and before any PR exists, so it takes no when and no {pr}, {head}, {merge_sha}, or {repo}; use it for environment probes (credentials, a reachable stack). build.after: once aw has opened the PR. ready.after-review: once review threads are resolved, before the proof. ready.after-proof: once the acceptance criteria are proven. merge.before: after the merge gate and the approval, right before the merge. deliver.after-pipeline: once the default-branch pipeline is green. deliver.after-verify: once the deploy is verified. Checks at build, ready or merge run before the merge and can stop it; deliver checks run after it.",
           "enum": [
+            "build.before",
             "build.after",
             "ready.after-review",
             "ready.after-proof",

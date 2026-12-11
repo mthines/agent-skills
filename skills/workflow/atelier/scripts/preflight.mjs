@@ -242,7 +242,7 @@ export function mergeStep(req) {
 }
 
 // Reads the default branch's protection and rulesets through gh; any failure is null (unknown), never a guess.
-export function readReviewRequirement(repo) {
+export function readProtection(repo) {
 	const run = (args) => {
 		try {
 			return JSON.parse(execFileSync("gh", args, { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 15_000 }));
@@ -251,11 +251,14 @@ export function readReviewRequirement(repo) {
 		}
 	};
 	const branch = run(["repo", "view", "--json", "defaultBranchRef,nameWithOwner"]);
-	if (!branch?.nameWithOwner || !branch.defaultBranchRef?.name) return { required: null, count: 0 };
+	if (!branch?.nameWithOwner || !branch.defaultBranchRef?.name) return null;
 	const base = `repos/${branch.nameWithOwner}`;
-	const protection = run(["api", `${base}/branches/${branch.defaultBranchRef.name}/protection`]);
-	const rules = run(["api", `${base}/rules/branches/${branch.defaultBranchRef.name}`]);
-	return reviewRequirement(protection, rules);
+	return { protection: run(["api", `${base}/branches/${branch.defaultBranchRef.name}/protection`]), rules: run(["api", `${base}/rules/branches/${branch.defaultBranchRef.name}`]) };
+}
+
+export function readReviewRequirement(repo) {
+	const p = readProtection(repo);
+	return p ? reviewRequirement(p.protection, p.rules) : { required: null, count: 0 };
 }
 
 export function setupPlan(checks, { profile = true, pipeline = true, tracker = true, accepted = {}, review = null } = {}) {

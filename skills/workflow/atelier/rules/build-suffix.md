@@ -14,6 +14,7 @@ Load this file before handing a new request to the builder ([`build.md`](./build
 3. Add each line that applies:
    - under `--unattended`: `No human is present: run interview with --non-interactive; a blocking question ends the run.`
    - with a ticket: `Link ticket <TICKET>: put "<node "$TK" --pr-line --ticket <TICKET>>" in the PR body.`
+   - when `atelier.mjs config --explain` shows `preflight.baseline`: `Before attributing a test failure, classify it with node <atelier-scripts>/atelier.mjs baseline --compare --base origin/<base> --output-file <saved output>; a pre-existing failure is not this change's to fix.` (substitute the absolute scripts dir)
    - with `--improve <id>`: `Put <!-- improve:v1 id=<id> --> on its own line in the PR body.`
 
 When `stages.merge.flags` is `false` (`node "$A/atelier.mjs" config --explain`), send the block below with its lines from `Atelier merges this PR.` through `§ Explain the door decision).` replaced by this one line, so the builder never hears about flags:

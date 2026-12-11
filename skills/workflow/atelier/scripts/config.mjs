@@ -33,7 +33,8 @@ import { globToRegExp, isMain, makeTester, parseArgs, skillDir } from "./lib.mjs
 const SKILL_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const CONFIG_FILE = join(".agents", "aw", "atelier.yml");
 export const SCHEMA_URL = "https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/atelier.schema.json";
-export const HOOKS = ["build.after", "ready.after-review", "ready.after-proof", "merge.before", "deliver.after-pipeline", "deliver.after-verify"];
+export const HOOKS = ["build.before", "build.after", "ready.after-review", "ready.after-proof", "merge.before", "deliver.after-pipeline", "deliver.after-verify"];
+export const PRE_BUILD = "build.before";
 export const CHECK_STATUSES = ["pass", "fail", "hold", "skip"];
 export const RUN_EXIT = { pass: 0, fail: 1, hold: 3, human: 5 };
 const GATE_FACTS = ["user_visible", "door", "flagged"];
@@ -91,6 +92,12 @@ export function validate(schema, doc) {
 		}
 	};
 	walk(schema, doc, "");
+	// build.before runs before any PR exists: no PR facts for a `when`, no {pr}/{head}/{merge_sha}/{repo} to fill.
+	(Array.isArray(doc?.checks) ? doc.checks : []).forEach((c, i) => {
+		if (c?.at !== PRE_BUILD) return;
+		if (c.when !== undefined) errors.push(`checks[${i}]: a ${PRE_BUILD} check runs before any PR exists, so it cannot have a when`);
+		if (/\{(pr|head|merge_sha|repo)\}/.test(String(c.run ?? ""))) errors.push(`checks[${i}]: a ${PRE_BUILD} check runs before any PR exists, so its run cannot use {pr}, {head}, {merge_sha}, or {repo}`);
+	});
 	for (const list of APPENDED_LISTS) {
 		const seen = new Set();
 		(Array.isArray(doc?.[list]) ? doc[list] : []).forEach((item, i) => {
@@ -593,7 +600,11 @@ async function selfTest() {
 		const e = v(doc);
 		t(`✗ schema rejects ${label}`, e.length > 0 && re.test(e.join("; ")), e.join("; ") || "accepted");
 	};
-	rejects("an unknown hook point, naming the path", { ...base, checks: [{ name: "x-y", at: "ready", run: "true" }] }, /^checks\[0\]\.at: must be one of build\.after/);
+	rejects("an unknown hook point, naming the path", { ...base, checks: [{ name: "x-y", at: "ready", run: "true" }] }, /^checks\[0\]\.at: must be one of build\.before, build\.after/);
+	rejects("✗ a build.before check with a when: no PR exists yet", { ...base, checks: [{ name: "x-y", at: "build.before", when: { paths: ["src/**"] }, run: "true" }] }, /build\.before check runs before any PR exists, so it cannot have a when/);
+	rejects("✗ a build.before check that fills {pr}: no PR exists yet", { ...base, checks: [{ name: "x-y", at: "build.before", run: "echo {head}" }] }, /build\.before check runs before any PR exists, so its run cannot use \{pr\}/);
+	t("✓ a build.before check with neither validates", validate(schema, { ...base, checks: [{ name: "aws-creds", at: "build.before", run: "true", on_fail: "block" }] }).length === 0);
+	t("✓ preflight.baseline validates; a baseline without failure_pattern does not", validate(schema, { ...base, preflight: { baseline: { run: "pnpm test", failure_pattern: "^FAIL (\\S+)" } } }).length === 0 && validate(schema, { ...base, preflight: { baseline: { run: "pnpm test" } } }).some((e) => /failure_pattern/.test(e)));
 	rejects("an unknown need", { ...base, human: [{ name: "x-y", when: { paths: ["a"] }, need: "merge" }] }, /human\[0\]\.need/);
 	rejects("an empty condition", { ...base, human: [{ name: "x-y", when: {}, need: "review" }] }, /human\[0\]\.when: needs at least 1 key/);
 	rejects("an unknown top-level key", { ...base, deploy: true }, /unknown key deploy/);
@@ -877,9 +888,10 @@ async function main() {
 			const hook = hookOf(a);
 			const { config } = await loadConfig(repoDir);
 			const checks = config.checks.filter((c) => c.at === hook);
-			const human = hook === "merge.before" || a.eval ? config.human : [];
+			const human = hook === "merge.before" || (a.eval && hook !== PRE_BUILD) ? config.human : [];
 			const needGate = [...checks.map((c) => c.when), ...human.map((r) => r.when)].some(needsGateFacts);
-			const facts = readFacts(a, { needGate, repoDir });
+			// Before Build no PR exists: its checks read no facts, and validation keeps them from needing any.
+			const facts = hook === PRE_BUILD ? {} : readFacts(a, { needGate, repoDir });
 			if (a.eval) {
 				for (const c of checks) if (evalCondition(c.when, facts)) console.log(`CHECK_RUN: ${c.name}`);
 				const matched = matchHumanRules(human, facts);
@@ -887,7 +899,7 @@ async function main() {
 				console.log(`EVAL: ${checks.filter((c) => evalCondition(c.when, facts)).length} check(s) at ${hook}, ${matched.length} human rule(s)`);
 				return;
 			}
-			const vars = { pr: a.pr ?? facts.pr, head: facts.head, merge_sha: typeof a["merge-sha"] === "string" ? a["merge-sha"] : facts.merge_sha, repo: repoOfPr(a.pr ?? facts.pr ?? "") ?? facts.repo };
+			const vars = hook === PRE_BUILD ? {} : { pr: a.pr ?? facts.pr, head: facts.head, merge_sha: typeof a["merge-sha"] === "string" ? a["merge-sha"] : facts.merge_sha, repo: repoOfPr(a.pr ?? facts.pr ?? "") ?? facts.repo };
 			const accept = typeof a["accept-skip"] === "string" ? a["accept-skip"].split(",").map((s) => s.trim()) : [];
 			const results = runChecks(checks, { facts, vars, repoDir, accept });
 			for (const r of results) {

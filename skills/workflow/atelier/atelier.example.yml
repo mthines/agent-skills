@@ -29,6 +29,13 @@ preflight:
   accept:
     flag-provider: "no flag system; risky changes ship behind config, not flags"
     # telemetry: "this repo does not export run telemetry"
+  # Opt-in: before Build, run the suite once per base SHA in a throwaway worktree, so a later failure is
+  # classified as pre-existing (on the base too) or introduced (atelier.mjs baseline --compare).
+  baseline:
+    setup: "pnpm install --frozen-lockfile"
+    run: "pnpm vitest run --reporter=verbose"
+    failure_pattern: '^\s*(?:×|✗|FAIL)\s+(\S+)'   # group 1 is the failing test's id
+    timeout_minutes: 30
 
 stages:
   ready:
@@ -68,6 +75,12 @@ stages:
 # Extra checks at fixed points. The last output line is `CHECK: pass|fail|hold|skip — <reason>`.
 # on_fail: report (show it), block (stop at this point), human (hold until /atelier <pr> --accept-skip <name>).
 checks:
+  - name: aws-creds
+    description: "the verifier's AWS profile is signed in"
+    at: build.before           # before the builder starts: no PR yet, so no when and no {pr}/{head}
+    run: "aws sts get-caller-identity --profile dev >/dev/null 2>&1 && echo 'CHECK: pass — signed in' || { echo 'CHECK: fail — run aws sso login --profile dev'; exit 1; }"
+    on_fail: block             # a missing login stops the run before Build: Needs you: fix-env
+
   - name: bundle-size
     description: "the client bundle grows less than 5%"
     at: ready.after-review
