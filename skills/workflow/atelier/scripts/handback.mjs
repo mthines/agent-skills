@@ -20,16 +20,16 @@ import { dirname } from "node:path";
 
 import { companionDecision, isMain, makeTester, parseArgs, parseDegraded, requiredCompanions } from "./lib.mjs";
 
-export const EVIDENCE_KINDS = ["review", "pr", "quality", "proof"];
+export const EVIDENCE_KINDS = ["review", "pr", "proof"];
 // Each evidence kind stands for one companion the aw adapter already requires; the names stay aw's so a
 // hand-back from either adapter reads the same in the Build record and the companions telemetry.
-export const KIND_OF = { "review-loop": "review", "create-pr": "pr", "quality-pass": "quality", "aw-verify": "proof" };
+export const KIND_OF = { "review-loop": "review", "create-pr": "pr", "aw-verify": "proof" };
 const TIERS = ["Micro", "Lite", "Full"];
 const SHA = /^[0-9a-f]{7,40}$/i;
 const PR_URL = /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+$/;
 
-// The evidence kinds a Build at this tier must carry: the companions requiredCompanions() names, as kinds.
-export const requiredEvidence = (tier) => requiredCompanions({ tier }).map((c) => KIND_OF[c]);
+// The evidence kinds every Build must carry: the companions requiredCompanions() names, as kinds.
+export const requiredEvidence = () => requiredCompanions().map((c) => KIND_OF[c]);
 
 // aw's block → hand-back. Every required companion aw did not name as skipped counts as evidence from aw.
 export function fromAw(text, { pr, head }) {
@@ -94,7 +94,7 @@ function selfTest() {
 	const block = (deg, tier = "Full") => `noise\nAW RUN COMPLETE\n- Tier: ${tier}\n- Delivered: ${PR}\n- Degraded: ${deg}\n- Needs you: nothing\n`;
 
 	const aw = fromAw(block("none"), { pr: PR, head: H });
-	t("aw adapter: a clean Full block carries all four evidence kinds", aw.evidence.map((e) => e.kind).join() === "review,pr,quality,proof", JSON.stringify(aw.evidence));
+	t("aw adapter: a clean block carries review, pr, and proof", aw.evidence.map((e) => e.kind).join() === "review,pr,proof", JSON.stringify(aw.evidence));
 	t("aw adapter: the shape is valid and keeps aw's block", shapeProblems(aw).length === 0 && aw.aw.startsWith("AW RUN COMPLETE"));
 	const awSkip = fromAw(block("review-loop skipped (context budget)"), { pr: PR, head: H });
 	t("aw adapter: a skipped review-loop drops review evidence", !awSkip.evidence.some((e) => e.kind === "review"));
@@ -102,12 +102,12 @@ function selfTest() {
 	t("aw adapter: a user --accept-skip proceeds", decide(awSkip, { accept: ["review-loop"] }).decision === "proceed");
 	t("✗ aw adapter: a bare marker is refused", (() => { try { fromAw("AW RUN COMPLETE", { pr: PR, head: H }); return false; } catch (e) { return /no Degraded/.test(e.message); } })());
 
-	const full = fromSession({ adapter: "session", pr: PR, head: H, tier: "Full", evidence: ["review=branch-reviewer findings.jsonl", "pr=create-pr", "quality=polish", "proof=verify report"] });
+	const full = fromSession({ adapter: "session", pr: PR, head: H, tier: "Full", evidence: ["review=branch-reviewer findings.jsonl", "pr=create-pr", "proof=verify report"] });
 	t("session adapter: full evidence proceeds", decide(full).decision === "proceed");
 	const thin = fromSession({ adapter: "session", pr: PR, head: H, tier: "Full", evidence: ["pr=gh pr create"] });
-	t("✗ session adapter: missing review, quality and proof holds naming each companion", decide(thin).reason === "skipped: review-loop, quality-pass, aw-verify", decide(thin).reason);
+	t("✗ session adapter: missing review and proof holds naming each companion", decide(thin).reason === "skipped: review-loop, aw-verify", decide(thin).reason);
 	const micro = fromSession({ adapter: "skill:my-flow", pr: PR, head: H, tier: "Micro", evidence: ["review=x", "pr=y"] });
-	t("skill adapter: Micro needs only review and pr", decide(micro).decision === "proceed");
+	t("✗ skill adapter: no size waives proof", decide(micro).decision === "hold" && decide(micro).reason === "skipped: aw-verify", decide(micro).reason);
 	t("✗ a hand-back for another PR is invalid", decide(full, { pr: "https://github.com/o/r/pull/8" }).decision === "invalid");
 	t("✗ an unknown evidence kind is invalid", shapeProblems({ ...full, evidence: [{ kind: "vibes", ref: "x" }] }).some((p) => /unknown evidence kind/.test(p)));
 	t("✗ an aw hand-back without its block is invalid", shapeProblems({ ...aw, aw: "" }).some((p) => /keeps aw's block/.test(p)));

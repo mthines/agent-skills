@@ -813,7 +813,7 @@ function selfTest() {
 	t("Build proceed stores the tier aw's hand-back named, for Ready's proof step to size itself to", record(null, { stage: "build", decision: "proceed", head: "a1", aw: AW_OK }).stages.build.tier === "Full");
 	{
 		const P = "https://github.com/o/r/pull/7";
-		const sess = { v: 1, adapter: "session", tier: "Lite", pr: P, head: "abc1234", evidence: [{ kind: "review", ref: "x" }, { kind: "pr", ref: "y" }, { kind: "quality", ref: "z" }, { kind: "proof", ref: "w" }], degraded: [] };
+		const sess = { v: 1, adapter: "session", tier: "Lite", pr: P, head: "abc1234", evidence: [{ kind: "review", ref: "x" }, { kind: "pr", ref: "y" }, { kind: "proof", ref: "w" }], degraded: [] };
 		const rec = (o) => record(null, { stage: "build", decision: "proceed", head: "abc1234", pr: P, ...o });
 		t("✓ a session hand-back records Build proceed in a session repo, storing adapter and tier", (() => { const b = rec({ handback: sess, buildAdapter: "session" }).stages.build; return b.adapter === "session" && b.tier === "Lite"; })());
 		t("✗ a session hand-back in an aw repo is refused (a hand-built PR is not an aw Build)", (() => { try { rec({ handback: sess, buildAdapter: "aw" }); return false; } catch (e) { return /builds with aw/.test(e.message); } })());
@@ -943,12 +943,13 @@ function selfTest() {
 	const held = companionDecision(block("review-loop skipped (context budget)"));
 	t("✓ Degraded: review-loop skipped → hold", held.decision === "hold" && held.reason === "skipped: review-loop", JSON.stringify(held));
 	const many = parseDegraded(block("create-pr skipped (opened with gh, to save context); /fit and /ux skipped, lorekit unreachable"));
-	t("several skips split on ; and commas outside parentheses", many.skipped.join() === "create-pr,quality-pass" && many.items.length === 3, JSON.stringify(many));
+	t("several skips split on ; and commas outside parentheses", many.skipped.join() === "create-pr" && many.items.length === 3, JSON.stringify(many));
 	t("a non-companion degradation does not hold", companionDecision(block("lorekit unreachable — lessons skipped")).decision === "proceed");
 	t("the one-line Micro form parses", companionDecision("AW RUN COMPLETE — Micro, PR https://x/pull/2, Degraded: none, Needs you: nothing").decision === "proceed");
-	t("Micro requires no quality pass", companionDecision("AW RUN COMPLETE — Micro, PR https://x/pull/2, Degraded: fit skipped, Needs you: nothing").decision === "proceed");
+	t("a skipped quality pass no longer holds", companionDecision(block("fit skipped")).decision === "proceed");
+	t("✓ a block with no Tier line still holds a skipped proof", companionDecision("AW RUN COMPLETE\n- Delivered: https://x/pull/2\n- Degraded: aw-verify skipped (no stack)\n- Needs you: nothing").decision === "hold");
 	t("aw-verify is required on a UI and a non-UI diff alike", companionDecision(block("aw-verify skipped (no browser)")).decision === "hold" && companionDecision(block("aw-verify skipped (no browser)"), { uiDiff: true }).decision === "hold");
-	t("required companions by tier", requiredCompanions({ tier: "Micro", uiDiff: true }).join() === "review-loop,create-pr" && requiredCompanions({ tier: "Lite", uiDiff: true }).join() === "review-loop,create-pr,quality-pass,aw-verify" && requiredCompanions({ tier: "Lite", uiDiff: false }).join() === "review-loop,create-pr,quality-pass,aw-verify");
+	t("every build needs review, a PR, and proof", requiredCompanions().join() === "review-loop,create-pr,aw-verify");
 	const acc = companionDecision(block("review-loop skipped (context budget)"), { accept: ["review-loop"] });
 	t("--accept-skip from the user proceeds and says so", acc.decision === "proceed" && acc.reason === "accepted skip: review-loop (user)");
 	t("no Degraded: line holds", companionDecision("AW RUN COMPLETE\n- Tier: Full").decision === "hold");
