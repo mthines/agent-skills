@@ -376,6 +376,8 @@ export function buildRun(records, now = nowNs()) {
 				const prev = run.proof.get(c.id);
 				run.proof.set(c.id, { method: c.method, status: c.status, checks: (prev?.checks ?? 0) + 1, failed: !!prev?.failed || c.status === "fail", ns });
 			}
+			// Comma lists, so a dashboard groups runs by the profiles that shaped their criteria.
+			if (r.profiles) Object.assign(run.attrs, { "intent.profiles": (r.profiles.all ?? []).join(",") || null, "intent.profiles.repo": (r.profiles.repo ?? []).join(",") || null });
 		} else if (r.t === "wait") {
 			if (r.phase === "start") run.waits.push({ kind: r.kind, startNs: ns, endNs: null, attrs: {}, stage: open?.name ?? null });
 			else {
@@ -947,11 +949,12 @@ export const markCheckpoint = guarded(async ({ step, pr = null, runDir } = {}) =
 });
 
 /** prove.mjs --check: each criterion's method and status (pass, fail, human, missing) on this check. */
-export const markProof = guarded(async ({ criteria = [], pr = null, runDir } = {}) => {
+/** `profiles`: the task profiles the sealed region covers, and the repo-defined ones among them. */
+export const markProof = guarded(async ({ criteria = [], profiles = null, pr = null, runDir } = {}) => {
 	const dir = activeRunDir({ runDir });
 	if (!dir || !criteria.length) return null;
 	if (pr) appendRecord(dir, { t: "facts", pr });
-	appendRecord(dir, { t: "proof", criteria: criteria.map(({ id, method, status }) => ({ id, method, status })) });
+	appendRecord(dir, { t: "proof", criteria: criteria.map(({ id, method, status }) => ({ id, method, status })), ...(profiles ? { profiles } : {}) });
 	return dir;
 });
 
@@ -1377,7 +1380,7 @@ async function selfTest() {
 				rec({ t: "stage", name: "build" }, 1),
 				rec({ t: "decision", stage: "build", decision: "proceed", reason: "", sha: "abc1234", pr }, 100),
 				rec({ t: "proof", criteria: [{ id: "AC-1", method: "test", status: "fail" }, { id: "AC-2", method: "human", status: "human" }] }, 150),
-				rec({ t: "proof", criteria: [{ id: "AC-1", method: "test", status: "pass" }, { id: "AC-2", method: "human", status: "human" }] }, 250),
+				rec({ t: "proof", criteria: [{ id: "AC-1", method: "test", status: "pass" }, { id: "AC-2", method: "human", status: "human" }], profiles: { all: ["agent-tools", "ui-component"], repo: ["agent-tools"] } }, 250),
 				rec({ t: "finish" }, 300),
 			]);
 			const ps = toExporter(proved, env, otlp).tracePayload().resourceSpans[0].scopeSpans[0].spans;
@@ -1388,6 +1391,8 @@ async function selfTest() {
 			t("✗ a criterion that failed and then passed is recovered, not an error", get(ac1, "atelier.proof.recovered") === true && ac1.status.code === 0);
 			t("the root counts criteria, passes, human, and recovered, and carries the conversation id", get(proot, "atelier.proof.criteria") === 2 && get(proot, "atelier.proof.passed") === 1
 				&& get(proot, "atelier.proof.human") === 1 && get(proot, "atelier.proof.recovered") === 1 && get(proot, "atelier.proof.failed") === undefined && get(proot, "gen_ai.conversation.id") === "T-abc");
+			t("the root names the profiles the criteria cover, and which the repo defines", get(proot, "atelier.intent.profiles") === "agent-tools,ui-component" && get(proot, "atelier.intent.profiles.repo") === "agent-tools");
+			t("✗ a run whose proof names no profile carries no profile attribute", toExporter(buildRun([rec({ t: "run", run_id: "r-np", facts: {} }, 0), rec({ t: "proof", criteria: [{ id: "AC-1", method: "test", status: "pass" }] }, 10), rec({ t: "finish" }, 20)]), env, otlp).tracePayload().resourceSpans[0].scopeSpans[0].spans.every((x) => get(x, "atelier.intent.profiles") === undefined));
 			const clean = buildRun([
 				rec({ t: "run", run_id: "r-clean", facts: { repo: "acme/web" } }, 0),
 				rec({ t: "stage", name: "build" }, 1),

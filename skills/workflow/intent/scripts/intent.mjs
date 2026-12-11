@@ -306,23 +306,25 @@ export function parseProfile(text, name) {
 	return { name, surfaces: field("surfaces"), targets: field("targets"), appliesTo: field("applies-to"), items };
 }
 
-// Built-in profiles, then the repo's .agents/intent/profiles/; a repo file of a built-in's name replaces it.
+// Built-in profiles first, then the repo's .agents/intent/profiles/; a repo file of a built-in's name replaces it.
 export function loadProfiles(dirs) {
 	const byName = new Map();
-	for (const dir of dirs) {
+	for (const [i, dir] of dirs.entries()) {
 		if (!existsSync(dir)) continue;
 		for (const f of readdirSync(dir).filter((x) => x.endsWith(".md") && x !== "README.md").sort()) {
 			const name = f.slice(0, -3);
-			byName.set(name, { ...parseProfile(readFileSync(join(dir, f), "utf8"), name), path: join(dir, f) });
+			byName.set(name, { ...parseProfile(readFileSync(join(dir, f), "utf8"), name), path: join(dir, f), repo: i > 0 });
 		}
 	}
 	return [...byName.values()];
 }
 
 // A profile applies when a criterion has one of its surfaces or matches one of its targets, or a changed file matches its applies-to.
-export function profileProblems({ criteria, covers = {} }, profiles, changed = []) {
+// A sealed region that already covers a profile is judged by what it sealed: items the profile gained since are notes.
+export function profileProblems({ criteria, covers = {}, sealed = null }, profiles, changed = []) {
 	const problems = [];
 	const applied = [];
+	const notes = [];
 	for (const p of profiles) {
 		let res;
 		try {
@@ -334,7 +336,7 @@ export function profileProblems({ criteria, covers = {} }, profiles, changed = [
 		const bySurface = criteria.find((c) => p.surfaces.includes(c.kind) || res.some((r) => r.test(`${c.kind}:${c.target}`)));
 		const byFile = p.appliesTo.length ? changed.find((f) => matches(f, p.appliesTo)) : null;
 		if (!bySurface && !byFile) continue;
-		applied.push(p.name);
+		applied.push(p.repo ? `${p.name} (repo)` : p.name);
 		const why = bySurface ? `${bySurface.id} [${bySurface.kind}:${bySurface.target}]` : `${byFile} changed`;
 		const have = covers[p.name] ?? {};
 		if ("*" in have) {
@@ -342,12 +344,14 @@ export function profileProblems({ criteria, covers = {} }, profiles, changed = [
 			continue;
 		}
 		const missing = p.items.filter((i) => !(i.id in have)).map((i) => i.id);
-		if (missing.length) {
+		if (missing.length && sealed !== null && p.name in covers) {
+			notes.push(`${p.name} gained ${missing.join(", ")} after the seal`);
+		} else if (missing.length) {
 			problems.push(`profile ${p.name} applies (${why}); add criteria for ${missing.join(", ")} and a "Covers ${p.name}:" line (read ${p.path})`);
 			continue;
 		}
 		for (const [item, ref] of Object.entries(have)) {
-			if (!p.items.some((i) => i.id === item)) problems.push(`Covers ${p.name}: unknown item "${item}" (${p.items.map((i) => i.id).join("|")})`);
+			if (!p.items.some((i) => i.id === item)) (sealed !== null ? notes : problems).push(sealed !== null ? `${p.name} no longer has ${item}` : `Covers ${p.name}: unknown item "${item}" (${p.items.map((i) => i.id).join("|")})`);
 			else if (/^n\/a\b/i.test(ref)) {
 				if (!/^n\/a\s*—\s*\S/i.test(ref)) problems.push(`Covers ${p.name}: ${item}=n/a needs a reason (n/a — <why>)`);
 			} else {
@@ -358,7 +362,7 @@ export function profileProblems({ criteria, covers = {} }, profiles, changed = [
 		}
 	}
 	for (const name of Object.keys(covers)) if (!profiles.some((p) => p.name === name)) problems.push(`Covers ${name}: no such profile`);
-	return { problems, applied };
+	return { problems, applied, notes };
 }
 
 // --no-renames lists a moved file under its old path too, so the criterion that owned it is re-proven.
@@ -462,7 +466,7 @@ export function run(argv, { cwd = process.cwd(), readPr, writePr, exec, profileD
 		const humans = intent.criteria.filter((c) => c.proof === "human").map((c) => c.id);
 		const runtime = intent.criteria.filter((c) => RUNTIME_METHODS.includes(c.proof)).map((c) => c.id);
 		const seal = intent.sealed === null ? "unsealed" : `sealed ${intent.sealed}`;
-		return { code: 0, out: `INTENT: ok — ${intent.criteria.length} criteria (${humans.length} need a human${humans.length ? `: ${humans.join(",")}` : ""}; ${runtime.length} need a runtime${runtime.length ? `: ${runtime.join(",")}` : ""}; ${seal})${intent.door ? ` · door: ${intent.door}` : ""}${prof.applied.length ? ` · profiles: ${prof.applied.join(", ")}` : ""}` };
+		return { code: 0, out: `INTENT: ok — ${intent.criteria.length} criteria (${humans.length} need a human${humans.length ? `: ${humans.join(",")}` : ""}; ${runtime.length} need a runtime${runtime.length ? `: ${runtime.join(",")}` : ""}; ${seal})${intent.door ? ` · door: ${intent.door}` : ""}${prof.applied.length ? ` · profiles: ${prof.applied.join(", ")}` : ""}${prof.notes.length ? ` · note: ${prof.notes.join("; ")}` : ""}` };
 	}
 	if (typeof a.since !== "string" || !a.since.trim()) return { code: 2, err: "intent: --affected needs --since <sha>" };
 	if (typeof a.head === "string" && !a.head.trim()) return { code: 2, err: "intent: --head must not be empty" };
@@ -605,8 +609,22 @@ function selfTest() {
 			t("✗ a data criterion applies it too", body("", "- AC-1 [data:views]{x/**} Views persist — proof: test `true`"), /profile tools applies \(AC-1 \[data:views\]\)/, 1, { profileDirs: [repo] });
 			t("a lib-only region needs no ui profile", body("", "- AC-1 [lib:x]{x/**} X works — proof: test `true`"), /^INTENT: ok — 1 criteria \(0 need a human; 0 need a runtime; unsealed\)$/, 0, P);
 			t("✗ a changed .tsx applies the ui profile to a lib-only region", [...body("", "- AC-1 [lib:x]{x/**} X works — proof: test `true`"), "--changed-file", "src/Button.tsx"], /profile ui-x applies \(src\/Button\.tsx changed\)/, 1, P);
+			// A profile that grows after the seal does not invalidate the criteria already sealed against it.
+			{
+				const grown = join(dir, "grown");
+				mkdirSync(grown);
+				writeFileSync(join(grown, "ui-x.md"), "---\nsurfaces: ui\n---\n- `states` — renders states — proof: ui\n- `layout` — no overlap — proof: ui\n");
+				const sealedBody = (cov) => {
+					const args = body(`Door: two-way — test\n${cov}`);
+					if (run(["--seal", "--body-file", args[2]]).code !== 0) throw new Error("seal failed");
+					return args;
+				};
+				t("a sealed region keeps checking after its profile gains and drops items", sealedBody("Covers ui-x: states=AC-1; motion=AC-1"), /^INTENT: ok .*· note: ui-x gained layout after the seal; ui-x no longer has motion$/, 0, { profileDirs: [grown] });
+				t("✗ a sealed region with no Covers line for a profile that now applies still fails", sealedBody(""), /^INTENT: invalid — profile ui-x applies/, 1, { profileDirs: [grown] });
+				t("✗ an unsealed region gets no such grace", body("Covers ui-x: states=AC-1; motion=AC-1"), /^INTENT: invalid — profile ui-x applies .*add criteria for layout/, 1, { profileDirs: [grown] });
+			}
 			writeFileSync(join(repo, "ui-x.md"), "---\nsurfaces: ui\n---\n- `states` — repo version — proof: ui\n");
-			t("a repo profile of a built-in's name replaces it", body("Covers ui-x: states=AC-1"), /^INTENT: ok .*profiles: ui-x$/, 0, P);
+			t("a repo profile of a built-in's name replaces it, and the output says it came from the repo", body("Covers ui-x: states=AC-1"), /^INTENT: ok .*profiles: ui-x \(repo\)$/, 0, P);
 			const shipped = loadProfiles([BUILTIN_PROFILES]);
 			const okShipped = shipped.length > 0 && shipped.every((p) => p.items.length && p.items.every((i) => i.proof.split("|").every((m) => PROOF_METHODS.includes(m))));
 			if (!okShipped) failed++;

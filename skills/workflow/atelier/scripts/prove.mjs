@@ -327,7 +327,10 @@ async function main() {
 			const r = proofLine(problems, { proven });
 			console.log(r.line);
 			const { parseIntent } = await intentLib();
-			await markProof({ criteria: criterionStatuses(parseIntent(full).criteria, problems), pr });
+			const intent = parseIntent(full);
+			const all = Object.keys(intent.covers ?? {}).sort();
+			const repo = all.filter((n) => existsSync(join(repoDir, ".agents", "intent", "profiles", `${n}.md`)));
+			await markProof({ criteria: criterionStatuses(intent.criteria, problems), profiles: { all, repo }, pr });
 			process.exit(r.code);
 		}
 		throw new Error("pass --run, --revert <sha>, --human <AC-n>, --check, or --self-test");

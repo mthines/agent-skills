@@ -58,7 +58,9 @@ An empty file named after a built-in turns that built-in off for the repository,
 ✗ Covers ui-component: n/a — small component                  # small still has states and keyboard
 ```
 
-`--check` prints `· profiles: <names>` on success, so a reader sees which standing criteria the change met.
+`--check` prints `· profiles: <names>` on success, a repo-defined one marked `(repo)`, so a reader sees which standing criteria the change met; atelier records the same names on its run as `atelier.intent.profiles`.
+A sealed region is judged by the profile items it sealed: items a profile gained or dropped since print as `· note:`, never as invalid.
+A profile that newly applies to a sealed region (Build touched a `.tsx`) still needs its criteria appended.
 
 ## Read the guidance files
 
