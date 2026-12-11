@@ -43,7 +43,6 @@ stages:
     # review_sources:          # external reviewers that must all review the head before Ready passes
     #   - login: coderabbitai[bot]
     #     contains: "Review completed"
-    # build_review: defer      # skip the draft-stage review and let review_sources do the first one
 
   merge:
     flags: true                # false: no feature flags; any one-way change waits for a person's approving review, and nothing mentions flags

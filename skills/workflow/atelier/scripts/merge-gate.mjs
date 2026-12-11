@@ -19,7 +19,7 @@
 //   node merge-gate.mjs --pr <n|url>                          files, body, and CI via gh
 //   node merge-gate.mjs --pr <n|url> --early                  the contract, and a verify report in the template shape; no CI read,
 //                                                             no --proven (atelier's early gate after Build)
-//   node merge-gate.mjs --pr <n|url> --contract-only          the contract half only (decision-log's user_visible fill)
+//   node merge-gate.mjs --pr <n|url> --contract-only          the contract half only (review mode)
 //   node merge-gate.mjs --files "a.tsx,b.md" --body-file <f> (--rollup-file <json> | --early | --contract-only)   offline;
 //                                                             add --comments-file <json array of bodies> for a report in a comment
 //                                                             add --threads-file <json> (threads.mjs's saved graphql response) for the threads half
@@ -124,7 +124,7 @@ export function gitDiffFiles(repoDir) {
 export function decideProof(problems, { ui = false, early = false, verifier = "aw-verify" } = {}) {
 	if (!problems?.length) return null;
 	const more = problems.length > 1 ? ` (+${problems.length - 1} more)` : "";
-	const run = ui ? "/aw-verify run preview <pr>: a UI diff" : "/aw-verify run checks <pr>: no UI file, so recorded test runs prove each criterion";
+	const run = ui ? "/aw-verify run preview <pr>: a UI diff" : "atelier prove --run <pr>: each sealed test command proves its criterion, and /aw-verify run local <pr> proves one that needs a running app";
 	const how = verifier === "aw-verify"
 		? [
 			early ? `Still in Build: run ${run.split(":")[0]} now (${run}),` : `Record this on Ready (failed), then run /aw-verify on <pr> (${run}),`,
@@ -1035,7 +1035,7 @@ async function fromGh(pr, { contractOnly, early = false }) {
 	return { files, body, comments, ci, threads, head, approval: mergeApproval(reviews, head), stats: diffStats(entries) };
 }
 
-// A complete checks-only verify report (aw-verify's checksReport over its fixtures), and a green CI rollup.
+// A complete checks-only verify report, and a green CI rollup.
 const PROOF_BODY = readFileSync(new URL("./fixtures/proof-body.md", import.meta.url), "utf8");
 const GREEN_ROLLUP = JSON.parse(readFileSync(new URL("./fixtures/green-rollup.json", import.meta.url), "utf8"));
 
@@ -1159,7 +1159,7 @@ async function selfTest() {
 	// The proof half (aw-verify's --check): a merge needs every criterion proven in the PR's verify report.
 	const greenCi = await ciFromRollup(GREEN_ROLLUP);
 	r = await gate({ files: ["docs/guide.md"], body: "no report", repoDir: empty, ci: greenCi, comments: [] });
-	t("green CI with no verify report refuses on proof", r.decision === "refuse" && r.refused_by === "proof" && /no intent region/.test(r.reason) && /\/aw-verify run checks/.test(r.how), JSON.stringify(r));
+	t("green CI with no verify report refuses on proof", r.decision === "refuse" && r.refused_by === "proof" && /no intent region/.test(r.reason) && /prove --run/.test(r.how), JSON.stringify(r));
 	r = await gate({ files: ["docs/guide.md"], body: PROOF_BODY, repoDir: empty, ci: greenCi, comments: [] });
 	t("green CI with a complete checks-only report passes", r.decision === "pass" && r.refused_by === null && r.proof === "report complete" && /every criterion proven/.test(r.reason), JSON.stringify(r));
 	// The threads half: every review thread resolved on the head CI was read at.
@@ -1195,9 +1195,8 @@ async function selfTest() {
 	t("a verify report in a comment counts", r.decision === "pass", JSON.stringify(r));
 	r = await gate({ files: ["docs/guide.md"], body: PROOF_BODY, repoDir: empty, ci: { ...greenCi, head: "deadbeef00" }, comments: [] });
 	t("a report run on an older commit than the CI head refuses on proof", r.refused_by === "proof" && /abc1234/.test(r.reason) && /deadbee/.test(r.reason), JSON.stringify(r));
-	const { checksReport, withBlock, splice } = await import(pathToFileURL(join(skillDir("aw-verify", "testing", "AW_VERIFY_DIR"), "scripts", "verify-comment.mjs")).href);
-	const fx = (f) => readFileSync(join(skillDir("aw-verify", "testing", "AW_VERIFY_DIR"), "scripts", "fixtures", "checks", f), "utf8");
-	const failed = checksReport(fx("plan.md"), JSON.parse(fx("runs-fail.json")));
+	const { withBlock, splice } = await import(pathToFileURL(join(skillDir("aw-verify", "testing", "AW_VERIFY_DIR"), "scripts", "verify-comment.mjs")).href);
+	const failed = JSON.parse(readFileSync(join(skillDir("aw-verify", "testing", "AW_VERIFY_DIR"), "scripts", "fixtures", "reports", "bad.json"), "utf8"));
 	r = await gate({ files: ["docs/guide.md"], body: withBlock("t", splice(splice("", "intent", failed.intent), "aggregate", failed.report)), repoDir: empty, ci: greenCi, comments: [] });
 	t("a complete but ❌ Not verified report refuses on proof", r.refused_by === "proof" && /AC-2/.test(r.reason) && r.proof.some((p) => /Not verified/.test(p)), JSON.stringify(r));
 	r = await gate({ files: ["docs/guide.md"], body: PROOF_BODY.replace(/✅&nbsp;AC‑2/, "⬜&nbsp;AC‑2"), repoDir: empty, ci: greenCi, comments: [] });

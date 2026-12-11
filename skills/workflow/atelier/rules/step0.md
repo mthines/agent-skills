@@ -7,7 +7,7 @@ tags: [atelier, step0, preflight, ticket, telemetry]
 # Step 0 — Setup
 
 Run Step 0 at the top level of a session, never inside a dispatched sub-agent: a nested context drops companions to save itself.
-Run items 1–7 in order, from the target repo's checkout.
+Run items 1–5 in order, from the target repo's checkout.
 
 ## Script paths
 
@@ -28,12 +28,12 @@ In Amp the shell cannot read the personal setting: `INIT: unknown personal-amp-s
 
 ## Amp: two parallel batches
 
-In Amp, items 1–3 and 5 need no result from each other, so issue them together instead of one turn each.
+In Amp, items 1–3 need no result from each other, so issue them together instead of one turn each.
 
 | Turn | Issue together, in one response | Then |
 | --- | --- | --- |
 | 1 | `manage_amp` `environment_variables get ATELIER_INIT_STATE` at personal scope; one shell call running `init --check`, the item 2 probe, `telemetry.mjs diagnose`, `ticket.mjs --decide`, and `atelier.mjs config --adapters` | route the `manage_amp` value through the [first-run gate](./init.md#first-run-gate); act on the ticket decision (item 3) |
-| 2 | `preflight.mjs` (item 4, with `--ticket` from the decision) and the LoreKit stamp read ([`decision-log.md` § Outcomes](./decision-log.md#outcomes), which also answers item 5) | items 6 and 7 |
+| 2 | `preflight.mjs` (item 4, with `--ticket` from the decision) | item 5 |
 
 The batch changes the order of reads, never what a read decides: a missing or invalid record still runs personal init before turn 2, and a record never bypasses preflight.
 
@@ -77,9 +77,7 @@ The batch changes the order of reads, never what a read decides: a missing or in
    ✓ telemetry: ok (dash0-mcp) → one call finds this repo's spans → PREFLIGHT: ok
    ```
 
-5. **LoreKit.** Probe `memory.*` with one call (the sweep stamp read of item 6 is that call); absent or failing → `Degraded: lorekit unreachable — decision log and outcomes skipped`, and every LoreKit step is a no-op.
-6. **Outcomes.** Run [`decision-log.md` § Outcomes](./decision-log.md#outcomes) once: it reads the repo's sweep stamp and sweeps only when `outcomes.mjs --stale` says `SWEEP: run`.
-7. **Existing PR.** With a request, the stage is `build`; skip this item.
+5. **Existing PR.** With a request, the stage is `build`; skip this item.
    With a PR (pass the URL, not a bare number) and a first argument other than `review`:
    1. **Author guard.** `gh pr view <pr-url> --json author -q .author.login` differs from `gh api user -q .login`, and is not in `~/.agents/aw/config.yml` `policies.trusted_bots` → record nothing; terminal contract with `Stage reached: build` and `Needs you: PR by <author>: atelier would merge it; re-run with 'review' to review only (/atelier review <pr-url>)`.
       Never switch to review mode on your own.
@@ -93,7 +91,7 @@ The batch changes the order of reads, never what a read decides: a missing or in
 
    No atelier comment yet → first `node "$A/atelier.mjs" state --resume-step --pr <pr-url> --head <sha> --aw-out aw.txt --handback-out .agent/<branch>/handback.json`:
    - `RESUME: companions`, `sentinel`, `early-gate`, or `record` → resume the [after-Build checklist](./build.md#after-build-returns) at that step with whichever hand-back file was written (`record` is step 6); never run the builder again.
-   - `RESUME: none` → record Build `skipped` (reason `existing PR`); `state` refuses it when the builder left `.agent/<branch>/plan.md` for a PR newer than the run journal (then resume the builder per [`build.md`](./build.md)).
+   - `RESUME: none` → record Build `skipped` (reason `existing PR`); `state` refuses it when the builder left `.agent/<branch>/intent.md` for a PR newer than the run journal (then resume the builder per [`build.md`](./build.md)).
      Then run [Intake](./intake.md), then `--next`.
 
 ## Preflight

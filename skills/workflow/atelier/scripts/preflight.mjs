@@ -24,7 +24,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { atelierConfig, flagsEnabled } from "./config.mjs";
 import { journalPath, markHandedIn, resetJournal } from "./journal.mjs";
-import { isMain, makeTester, parseArgs, skillDir, unresolvedCompanions } from "./lib.mjs";
+import { COMPANION_SKILLS, isMain, makeTester, parseArgs, skillDir, unresolvedCompanions } from "./lib.mjs";
 import { markPreflight, reportTelemetry } from "./telemetry.mjs";
 
 function deploymentVerifyModule(file) {
@@ -610,7 +610,7 @@ async function selfTest() {
 				threw = e;
 			}
 			t("✗ a copy with no skills/ siblings and no HOME install blocks before the gap table, naming every companion",
-				threw?.status === 2 && /PREFLIGHT: blocked — cannot resolve 10 companion skills/.test(threw.stderr) && /aw:/.test(threw.stderr) && /ticket:/.test(threw.stderr), threw?.stderr);
+				threw?.status === 2 && new RegExp(`PREFLIGHT: blocked — cannot resolve ${Object.keys(COMPANION_SKILLS).length} companion skills`).test(threw.stderr) && /aw:/.test(threw.stderr) && /ticket:/.test(threw.stderr), threw?.stderr);
 			t("✓ the real checkout (every companion a sibling of this script) resolves and prints its normal table", (() => {
 				try {
 					const out = execFileSync(process.execPath, ["preflight.mjs", "--repo", targetRepo], {

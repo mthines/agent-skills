@@ -35,6 +35,7 @@ import { pathToFileURL } from "node:url";
 
 import { loadConfig, resolveAdapters } from "./config.mjs";
 import { isMain, makeTester, parseArgs, skillDir } from "./lib.mjs";
+import { markProof } from "./telemetry.mjs";
 
 const intentLib = () => import(pathToFileURL(join(skillDir("intent", "workflow", "INTENT_DIR"), "scripts", "intent.mjs")).href);
 // The report region's grammar has one owner, the intent skill: parse and write it through intent.mjs.
@@ -206,6 +207,15 @@ export async function proofCheck({ body, comments = [], ui = false, browser = fa
 	return [...j.fail, ...j.incomplete, ...j.human];
 }
 
+// Each criterion's status for telemetry, read off the same problems the PROOF line prints: a problem names its AC-n first.
+export function criterionStatuses(criteria, problems) {
+	return criteria.map((c) => {
+		const mine = problems.filter((p) => new RegExp(`^${c.id}\\b`).test(p));
+		const status = mine.some((p) => /\bfailed\b|❌/.test(p)) ? "fail" : mine.some((p) => /person's word/.test(p)) ? "human" : mine.length ? "missing" : "pass";
+		return { id: c.id, method: c.proof, status };
+	});
+}
+
 // The one PROOF line for a list of problems (aw-verify's included): a failed criterion first, then a person's word.
 export function proofLine(problems, { proven = 0 } = {}) {
 	if (!problems.length) return { line: `PROOF: ok — ${proven ? `${proven} criteria proven` : "every criterion proven"}`, code: 0 };
@@ -241,6 +251,11 @@ function selfTest() {
 		t("under none every criterion needs a person", (await judge({ body, head: h, verifier: "none", changedSince: () => [] })).human.length === 2);
 		t("✗ --human needs --by", (() => { try { recordHuman(body, { id: "AC-2", by: "", head: h }); return false; } catch { return true; } })());
 		t("the PROOF line puts a fail first, then a gap, then a person", proofLine(["AC-3 needs a person's word (proof: human)", "AC-1 failed"]).line === "PROOF: fail — AC-1 failed" && proofLine(["AC-3 needs a person's word (proof: human)", "AC-2 has no proof row: run prove.mjs --run"]).code === 1 && proofLine(["AC-3 needs a person's word (proof: human)", "AC-4 needs a person's word (proof: no verifier)"]).line === "PROOF: human — AC-3, AC-4");
+		{
+			const st = criterionStatuses([{ id: "AC-1", proof: "test" }, { id: "AC-2", proof: "ui" }, { id: "AC-3", proof: "human" }, { id: "AC-10", proof: "api" }],
+				["AC-2: ❌ Not verified", "AC-3 needs a person's word (proof: human)", "AC-10 has no proof row: run prove.mjs --run"]);
+			t("each criterion's telemetry status comes from the problem naming it, and AC-1 never matches AC-10's", st.map((c) => c.status).join() === "pass,fail,human,missing" && st[1].method === "ui", JSON.stringify(st));
+		}
 		t("an aw-verify ❌ criterion is a fail line", proofLine(["AC-2: ❌ Not verified"]).line === "PROOF: fail — AC-2: ❌ Not verified");
 		t("✗ two rows for one id are a problem", parseReport(`${OPEN}\n- AC-1 pass @abc1234 — run: x exit 0\n- AC-1 fail @abc1234 — run: x exit 1\n${CLOSE}`).problems.length === 1);
 		const rv = "x\n<!-- intent:v1 -->\nDone when: the revert lands.\n- AC-1 [lib:revert]{**} The revert undoes abc1234 exactly — proof: test\n<!-- /intent -->\n";
@@ -311,6 +326,8 @@ async function main() {
 			const proven = report ? 0 : (await judge({ body: full, head: a.head, verifier, changedSince: gitChangedSince(repoDir, a.head), revertExact: gitRevertExact(repoDir) })).proven;
 			const r = proofLine(problems, { proven });
 			console.log(r.line);
+			const { parseIntent } = await intentLib();
+			await markProof({ criteria: criterionStatuses(parseIntent(full).criteria, problems), pr });
 			process.exit(r.code);
 		}
 		throw new Error("pass --run, --revert <sha>, --human <AC-n>, --check, or --self-test");

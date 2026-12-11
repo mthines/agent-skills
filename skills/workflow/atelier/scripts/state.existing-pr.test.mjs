@@ -26,12 +26,12 @@ test("AC-2 BUILT_BY_THIS_RUN and CREATED_DURING_RUN refuse while HANDED_IN_AFTER
 });
 
 test("AC-3 HANDED_IN_AFTER_START with aw's brief on disk refuses toward aw continue; without one it records flagged", () => {
-	assert.throws(() => skip("HANDED_IN_AFTER_START", "/w/.agent/feat/plan.md"), /aw left a brief for this branch at \/w\/\.agent\/feat\/plan\.md.*Skill\("aw", "continue"\)/);
+	assert.throws(() => skip("HANDED_IN_AFTER_START", "/w/.agent/feat/intent.md"), /aw left a brief for this branch at \/w\/\.agent\/feat\/intent\.md.*Skill\("aw", "continue"\)/);
 	assert.equal(skip("HANDED_IN_AFTER_START").stages.build.flag, "user-supplied");
 });
 
-test("AC-4 findAwPlan finds .agent/<branch>/plan.md in a listed worktree and returns null otherwise", () => {
-	const plan = join("/b", ".agent", "feat", "plan.md");
+test("AC-4 findAwPlan finds .agent/<branch>/intent.md in a listed worktree and returns null otherwise", () => {
+	const plan = join("/b", ".agent", "feat", "intent.md");
 	assert.equal(findAwPlan("worktree /a\nHEAD x\n\nworktree /b\nHEAD y\n", "feat", (p) => p === plan), plan);
 	assert.equal(findAwPlan("worktree /a\n", "feat", () => false), null);
 	assert.equal(findAwPlan("worktree /a\n", null, () => true), null);

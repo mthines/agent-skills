@@ -22,7 +22,6 @@ The scripts record every run boundary; never spend a tool call on telemetry alon
 | Build end, the companions, each after-Build checklist step | `state.mjs --companions`, `--checkpoint` |
 | the gate decision and its facts | `merge-gate.mjs` |
 | a stage decision; a run-ending decision exports the run | `state.mjs --record` |
-| one `atelier.outcome` span per changed outcome | `outcomes.mjs` |
 | the `atelier.run.state` gauge at each boundary above and each `wait` | `telemetry.mjs` |
 
 The ledger is `<git common dir>/atelier-telemetry/telemetry.jsonl`, shared by every worktree of the clone; the run journal and checklist live beside it.
@@ -42,8 +41,7 @@ Three things, each on a command you already run.
    ✓ node "$A/telemetry.mjs" wait ci -- node "$A/ci-wait.mjs" --pr <pr-url>
    ```
 
-2. **Memory.** On Build's `--record`, pass `--memory "lorekit=<ok|unreachable>,lessons_used=<n>"`: Step 0's LoreKit probe and the lessons the builder applied (`0` when none).
-   On any later `--record` after a bus write failed, pass `--memory "bus_failed=<n>"`.
+2. **Memory.** On Build's `--record`, pass `--memory "lessons_used=<n>"`: the lessons the builder applied (`0` when none).
 3. **Exits with nothing recorded.** A preflight stop, or a Build that fails before a PR exists, ends the run on your last command:
 
    ```bash
@@ -74,7 +72,7 @@ The first row that applies wins:
    The token comes from the macOS keychain, then `AMP_PLUGIN_OPTION_AUTH_TOKEN`, then the file's `auth_token`; never `DASH0_AUTH_TOKEN`.
 3. `ATELIER_MODEL` (or `preflight.mjs --model <id>`) names the model; `ATELIER_HARNESS` overrides the detected harness.
    `telemetry.mjs diagnose` prints the harness, the ledger path, and the selected export, and sends nothing.
-   `telemetry.mjs smoke` exports one synthetic run and outcome, and exits 1 when the export failed.
+   `telemetry.mjs smoke` exports one synthetic run, and exits 1 when the export failed.
 4. A run is marked `atelier.smoke=true` and dropped from every panel only when `ATELIER_SMOKE=1` (`env`), the repo has no `origin` (`no-remote`), or it came from `smoke` (`smoke-command`).
    Set `ATELIER_SMOKE=1` in every test or e2e path that can export.
 

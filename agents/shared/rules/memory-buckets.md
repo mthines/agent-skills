@@ -84,10 +84,9 @@ hosts and silently halve every usage roll-up.
 
 | Bucket | Host | Read → Write | Scope default | Notes |
 | --- | --- | --- | --- | --- |
-| `aw-lessons` | `aw` (dispatcher, shared with `aw-executor`) | dispatcher start → on friction | `global` \| `repo::` | Universal loop hoisted to the dispatcher; promotes to `diagnose`. |
+| `aw-lessons` | `aw` | run start → on friction | `global` \| `repo::` | Promotes to `diagnose`; schema in [`self-improvement-loop.md`](./self-improvement-loop.md). |
 | `aw-tester-lessons` | `aw-tester` | spec run start → on spec-verify friction | `global` \| `repo::` | UI-verification lessons. Also read by `ui-verify` at author time (cross-bucket read). |
 | `ui-verify-lessons` | `ui-verify` | `author` (read) → `run` on spec-navigation friction (write) | `global` \| `repo::` | Spec-quality / navigation lessons for PR-preview verification. The author also reads `aw-tester-lessons`; the runner writes navigation friction here, locator friction goes to `aw-tester-lessons`. |
-| `fix-bug-lessons` | `fix-bug` | Phase 0.5 → Phase 5·7·8 | `global` \| `repo::` | Diagnostic-phase lessons; inherits `aw-lessons` via its in-session Phase 6. |
 | `reviewer-lessons` | `reviewer` (agent: `pr-reviewer`) | Step 0.7 / Step 1.0 → post-merge promotion only | `global` \| `repo::` | Distilled from the `review-outcomes` bus at promotion time. `pr-reviewer` NEVER writes in-run — writes come from `outcome-learning.md` after the PR closes. |
 | `implement-suggestion-lessons` | `implement-suggestion` | Phase 3 → Phase 7 + `--watch` | `global` \| `repo::` | Classification, gate calibration, lane selection. |
 | `ci-auto-fix-lessons` | `ci-auto-fix` | Phase 3 → Phase 8·9 | **`repo::`** | More conservative: `seen_count ≥ 5` promotion; regression lessons `volatile`, 30d. |
@@ -99,18 +98,6 @@ hosts and silently halve every usage roll-up.
 | Bucket | Owner rule | Producer → Consumer | Lifetime | Never |
 | --- | --- | --- | --- | --- |
 | `review-outcomes` | [`review-outcomes.md`](./review-outcomes.md) | `implement-suggestion` (Phase 7 + `--watch`) → promotion in [`outcome-learning.md`](./outcome-learning.md) | volatile 30d (`.agents/review/config.yaml` `outcome-ttl`) | **Never loaded into a per-review run.** Fingerprint = `category:claim-gist:code-pattern`, reused from `prior-comment-awareness.md` 2.5b. |
-
-### Bus (`loop::quality-finding-outcomes`, key `quality-finding-outcomes::<pr>:<fp>`)
-
-| Bucket | Owner rule | Producer → Consumer | Lifetime | Never |
-| --- | --- | --- | --- | --- |
-| `quality-finding-outcomes` | [`finding-outcomes.md`](../../../skills/workflow/autonomous-workflow/rules/finding-outcomes.md) | `scripts/finding-outcomes.mjs --record`, run at merge time by whoever merges → `finding-outcomes.mjs --precision` | 180d (`repo::{owner}/{repo}`) | **Never loaded into a run, and never gates yet.** `kind: bus`, `host: aw`, set explicitly; one event per quality-pass finding, outcome from human action only. |
-
-### Bus (`loop::atelier-decisions`, key `atelier-decisions::pr-<n>-<stage>-<decision>-<sha7>` and `atelier-decisions::pr-<n>-outcome`)
-
-| Bucket | Owner rule | Producer → Consumer | Lifetime | Never |
-| --- | --- | --- | --- | --- |
-| `atelier-decisions` | [`atelier/rules/decision-log.md`](../../../skills/workflow/atelier/rules/decision-log.md) | `atelier` (after every stage decision, and the outcome sweep at run start) → `atelier`'s own outcome sweep, and a later promotion step | 90d, scope `branch::{owner}/{repo}::{head-branch}`, `kind: bus` and `host: atelier` set explicitly | **Never read to decide a stage.** Outcomes are only human decisions, `decide.mjs` verdicts, and reverts or hotfixes. |
 
 ### Bus (`loop::improve-hypotheses`, key `improve-hypotheses::<id>`)
 
@@ -157,7 +144,7 @@ Two properties keep them safe to read on every run:
 - **They are surfaced only once earned.** A hotspot shows to a reader at `confirmed >= 2`, or `missed > 0`, or `regressed > 0`; a docs file with only doc-sync findings is never recorded. Both gates are in-process (no extra read or write), see [`codebase-knowledge.md`](./codebase-knowledge.md).
 - **They are keyed to something structural.** A record keyed by prose re-keys on every re-phrasing and accumulates nothing; `knowledge::<symbol>@<path>` and `hotspot::<path>` survive a rename of the finding but not a rename of the code, which is the correct sensitivity.
 
-**`codebase-knowledge` is the one shared cross-loop bucket, read *and* written by many hosts.** Because these records are keyed by symbol and path rather than by loop, they are the one bucket every host reads across the tag boundary. `pr-reviewer` **Step 4d** is the primary writer — it traces symbols and confirms findings on a full review, so it produces the richest facts — but the bucket is **multi-writer**: `aw`, `implement-suggestion`, `fix-bug`, and `ci-auto-fix` each read it at their plan/apply seam (the moment they hold the concrete file/symbol list they will change), match `hotspot::<path>` / `knowledge::<symbol>@<path>` against those paths and symbols, and plan with that history in hand rather than blind. A host that itself *verifies* a structural fact contributes it back, so the layer compounds across every loop in the repo. Multi-writer is safe only behind the write contract in [`codebase-knowledge.md`](./codebase-knowledge.md): a structural key, `verified_at_sha` and `source_agent` on every fact, only what the run verified, merge-never-clobber, raise-care-never-suppress. The read is the sanctioned exception to bucket isolation — permitted precisely because the key is structural (`symbol@path`), the match is bounded to the plan, and it raises care without suppressing anything. It does **not** license wholesale cross-reads of another host's `loop::<host>-lessons`, which stay siloed by tag.
+**`codebase-knowledge` is the one shared cross-loop bucket, read *and* written by many hosts.** Because these records are keyed by symbol and path rather than by loop, they are the one bucket every host reads across the tag boundary. `pr-reviewer` **Step 4d** is the primary writer — it traces symbols and confirms findings on a full review, so it produces the richest facts — but the bucket is **multi-writer**: `aw`, `implement-suggestion`, and `ci-auto-fix` each read it at their plan/apply seam (the moment they hold the concrete file/symbol list they will change), match `hotspot::<path>` / `knowledge::<symbol>@<path>` against those paths and symbols, and plan with that history in hand rather than blind. A host that itself *verifies* a structural fact contributes it back, so the layer compounds across every loop in the repo. Multi-writer is safe only behind the write contract in [`codebase-knowledge.md`](./codebase-knowledge.md): a structural key, `verified_at_sha` and `source_agent` on every fact, only what the run verified, merge-never-clobber, raise-care-never-suppress. The read is the sanctioned exception to bucket isolation — permitted precisely because the key is structural (`symbol@path`), the match is bounded to the plan, and it raises care without suppressing anything. It does **not** license wholesale cross-reads of another host's `loop::<host>-lessons`, which stay siloed by tag.
 
 ### State records (`ci::<host>-state`, key `ci-state::<slug>`)
 
@@ -211,7 +198,7 @@ Three things about it are load-bearing and easy to get wrong:
 | Property | Values | Meaning |
 | --- | --- | --- |
 | `kind` | `lesson` \| `bus` \| `signal` | The memory's role — the three kinds above. |
-| `host` | kebab slug (`aw`, `reviewer`, `fix-bug`, `ci-auto-fix`, `ideate`, … ; `review` for the shared **bus**, `reviewer` for the **signal** — see the inference table below) | The owning skill or agent. |
+| `host` | kebab slug (`aw`, `reviewer`, `ci-auto-fix`, `ideate`, … ; `review` for the shared **bus**, `reviewer` for the **signal** — see the inference table below) | The owning skill or agent. |
 
 A loop's `memory.write` may set `kind` and `host` explicitly; when omitted, LoreKit infers them from the `loop::<host>-lessons` tag (below), so a tagged write records them without extra arguments. The `loop::<host>-lessons` **tags stay** — they remain the cross-tool read filter and the back-compat contract — so the property is additive, not a rename.
 

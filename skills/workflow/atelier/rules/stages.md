@@ -33,15 +33,14 @@ After every stage decision, in this order:
    | Stage or decision | Also pass |
    | --- | --- |
    | a `hold` with a free-text reason | `--kind <kind>` ([`state.md` § Hold kinds](./state.md#hold-kinds)); a script's own line decides it |
-   | Build | `--memory "lorekit=<ok\|unreachable>,lessons_used=<n>"` ([`telemetry.md` § What you add](./telemetry.md#what-you-add)) |
+   | Build | `--memory "lessons_used=<n>"` ([`telemetry.md` § What you add](./telemetry.md#what-you-add)) |
    | a repeated Build early-gate refusal | `--gate-file gate.json` from the last repair check on this head |
    | Ready `proceed` | `--ci-file ci.json --threads-file threads.json`; without green CI and clear threads at `--head`, `state` exits 2 |
 
-2. Write one `bus` event ([`decision-log.md`](./decision-log.md)).
-3. On a `proceed` with a ticket: `Skill("ticket", "move <TICKET> <stage>")`; on Build also `Skill("ticket", "link <TICKET> <pr-url>")`.
+2. On a `proceed` with a ticket: `Skill("ticket", "move <TICKET> <stage>")`; on Build also `Skill("ticket", "link <TICKET> <pr-url>")`.
    A tracker failure is one `Degraded:` line, never a stage outcome.
 
-A run that picks up an existing PR records the Build `skipped` baseline first ([Step 0](./step0.md) item 7).
+A run that picks up an existing PR records the Build `skipped` baseline first ([Step 0](./step0.md) item 5).
 A stage the run did but did not record is written afterwards with `--record … --backfill`, carrying only checkable facts (head, `ci.json`, `threads.json`, merge commit), and named under `Degraded:` (`state recorded after the fact: <stages>`).
 The merge gate never accepts a backfilled Ready, so a backfill is only for a merge that already happened.
 

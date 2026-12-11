@@ -15,13 +15,13 @@ The verifier is configuration; `prove.mjs` is the one judge, and the merge gate 
 
 | `adapters.verify` | Run it | The proof lives in |
 | --- | --- | --- |
-| `aw-verify` | [Routing by environment](#routing-by-environment), then `Skill("aw-verify", "run <checks\|local\|preview> <pr-url>")` | its verify report |
+| `aw-verify` | `node "$A/atelier.mjs" prove --run --pr <pr-url> --head <sha>` for the rows that carry a sealed command; then, when a criterion needs a running app, [Routing by environment](#routing-by-environment) | `intent-report:v1` rows for the commands, aw-verify's verify report for the rest |
 | `command:<cmd>` | `node "$A/atelier.mjs" prove --run --pr <pr-url> --head <sha> [--only <ids>]`: runs `<cmd>` once per criterion with `INTENT_AC`, `INTENT_PROOF`, `INTENT_KIND`, `INTENT_TARGET`, and `INTENT_HEAD` set; exit 0 pass, 1 fail, anything else the verifier failing | rows in the PR body's `<!-- intent-report:v1 -->` region |
 | `none` | nothing to run: every criterion needs a person | `prove --human` rows |
 
 A `proof: human` criterion takes only a person's word, whatever the verifier.
 A revert PR's criterion is proven by git with `prove --revert <merged sha>` under any verifier ([`revert.md`](./revert.md#revert-lane)); `prove --check` compares the diffs again, so a hand-edited row never passes.
-`prove --run` exits 2 under `aw-verify`, which writes its own report.
+Under `aw-verify`, `prove --run` runs only the rows with a sealed command and exits 2 when no row has one.
 
 ## Is proof required
 
@@ -62,34 +62,24 @@ After a loop pushes commits, run `node "${INTENT_DIR:-$HOME/.claude/skills/inten
 
 ## Routing by environment
 
-This section applies only when `adapters.verify` is `aw-verify`.
+This section applies only when `adapters.verify` is `aw-verify` and `node "${INTENT_DIR:-$HOME/.claude/skills/intent}/scripts/intent.mjs" --check --pr <pr-url>` names a criterion that needs a runtime (`r need a runtime: <ids>`).
+With none, `prove --run` is the whole proof: run no stack and no browser.
 
-1. Tier: `node "$A/atelier.mjs" state --build-tier --body-file state.md`.
-   `TIER: Micro` → mode `checks`, whatever a `verify:` path rule says; skip to step 4.
-2. UI: `node "${UI_VERIFY_DIR:-$HOME/.claude/skills/ui-verify}/scripts/is-ui-diff.mjs" --base origin/<base> [--surface-json '<.agents/aw/ui.yml surface as JSON>']` prints `UI_DIFF: yes|no`.
-3. Route, from the PR's checkout:
+1. Route, from the PR's checkout:
 
 ```bash
-node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/verify-env.mjs" --base origin/<base> --ui-diff <yes|no>   # last line: VERIFY_ENV: …
+node "${AW_VERIFY_DIR:-$HOME/.claude/skills/aw-verify}/scripts/verify-env.mjs" --base origin/<base> --runtime yes   # last line: VERIFY_RUN: …
 ```
 
-4. Map `VERIFY_ENV` to the mode: `preview` → `preview`, and add `--browser` to the check; `local` → `local`; `checks`, or `none` on a non-UI diff → `checks`; `none` on a UI diff → `preview`.
-   Then `Skill("aw-verify", "run <mode> <pr-url>")`; in review mode append `--no-fix`.
-5. `LOGIN: no-hook` or `LOGIN: failed` → hold, reason `proof: sign-in — <its line>`, `Needs you:` the `!` command it prints; never ask for credentials.
-6. No preview environment or browser → run `Skill("aw-verify", "setup")` in this session first; only when setup fails, hold `--kind blocked-env`.
+2. Act on the line: `local …` → `Skill("aw-verify", "run local <pr-url>")`; `preview …` → `Skill("aw-verify", "run preview <pr-url>")`, and add `--browser` to the check; `blocked …` → run `Skill("aw-verify", "setup")` in this session once, then route again; still `blocked` → hold `--kind blocked-env`.
+   In review mode append `--no-fix`.
+3. `LOGIN: no-hook` or `LOGIN: failed` → hold, reason `proof: sign-in — <its line>`, `Needs you:` the `!` command it prints; never ask for credentials.
 
-In Build, set `AW_VERIFY_ROUTER` to `verify-env.mjs`'s absolute path, persist it in the brief, and restore it on resume.
 In review mode, run `Skill("aw-verify", "intent <pr-url>")` first; this call is the yes to posting on another author's PR, and `INTENT: diff only` rows carry `derived from the diff — author please confirm`.
 
-### Guidance-only diffs
-
-The router routes a nonempty diff made only of prose paths (root README, CONTRIBUTING, CHANGELOG, AGENTS, or CLAUDE Markdown; Markdown under `docs/`; review lenses; agent rules; skill instructions, rules, or references; plus CODEOWNERS) to `VERIFY_RUN: checks before-pr`.
-An explicit `verify.rules` match, a UI classification, and any mixed diff keep the repository route.
-Checks mode is focused proof, not none: check changed facts, links, and commands against their source; exercise loaders, fixtures, and changed scripts; report model behaviour as untested unless an approved eval ran.
-Report browser and product telemetry as `not applicable: documentation/guidance-only diff`.
-
 ```text
-✗ review-lens Markdown → repository default local → boot the product stack
-✓ review-lens Markdown → checks → exercise the lens loader → proven report
-✗ Markdown plus a script → guidance-only → skip the script
+✗ README-only diff, test rows only → boot the local stack                      # nothing needs a running app
+✓ README-only diff, test rows only → prove --run → prove --check → PROOF: ok
+✗ ui criterion, no environments.yml → downgrade to the test rows              # an unproven ui criterion
+✓ ui criterion, no environments.yml → VERIFY_RUN: blocked → setup → route again
 ```

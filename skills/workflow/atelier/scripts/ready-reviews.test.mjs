@@ -20,15 +20,14 @@ test("every source must submit a matching review for this head", () => {
 	assert.deepEqual(matchReviews(sources, reviews, "next").pending, ["one[bot]", "two"]);
 });
 
-test("draft review can only be deferred to configured reviewers", () => {
+test("Ready reviews what Build deferred", () => {
 	const errors = ready => validate(loadSchema(), { version: 1, stages: { ready } });
-	assert.deepEqual(errors({ build_review: "defer", review_sources: sources }), []);
-	assert.ok(errors({ build_review: "defer" }).length);
+	assert.deepEqual(errors({ build_review: "defer" }), []);
 	assert.ok(errors({ review_sources: [] }).length);
 	const receipt = "AW RUN COMPLETE — Lite\nDegraded: review-loop deferred to external Ready review";
-	assert.equal(companionDecision(receipt).decision, "hold");
-	assert.equal(companionDecision(receipt, { deferredReview: true }).decision, "proceed");
-	assert.equal(companionDecision(receipt + "; aw-verify skipped", { deferredReview: true }).decision, "hold");
+	assert.equal(companionDecision(receipt).decision, "proceed");
+	assert.equal(companionDecision(receipt + "; aw-verify skipped").decision, "hold");
+	assert.equal(companionDecision("AW RUN COMPLETE\nDegraded: review-loop skipped").decision, "hold");
 });
 
 test("a repository named pull keeps its name in the REST endpoint", () => {

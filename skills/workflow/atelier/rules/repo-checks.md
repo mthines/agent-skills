@@ -72,13 +72,12 @@ A repo can require several GitHub reviewers to finish on the same head: each ent
 ```yaml
 stages:
   ready:
-    build_review: defer          # Build opens a draft; Ready runs the external review loop after undrafting
     review_sources:
       - login: "code-review[bot]"
         contains: "Review complete"
       - login: "accessibility-review[bot]"
 ```
 
-1. Omit `build_review` to keep the local review on the draft too; omit both keys for the built-in review only.
+1. Omit `review_sources` for the built-in review only; Build never reviews the draft, so Ready's review is the first one.
 2. A pending reviewer holds Ready until its review arrives.
 3. `stages.merge.approval` still decides merge approval.

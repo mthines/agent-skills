@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// telemetry.mjs — one OTLP trace per atelier run, plus a small trace per merged-PR outcome (rules/telemetry.md).
+// telemetry.mjs — one OTLP trace per atelier run (rules/telemetry.md).
 //
-// A run is not one process: preflight.mjs, state.mjs, merge-gate.mjs, and outcomes.mjs are short commands
+// A run is not one process: preflight.mjs, state.mjs, merge-gate.mjs, and prove.mjs are short commands
 // with hours of `aw`, CI, and human time between them. Each of them appends to one ledger,
 // `<run-dir>/telemetry.jsonl`; the record that ends the run reads it back and exports one trace:
 //
@@ -11,6 +11,7 @@
 //   ├─ atelier.stage companions         the after-Build checklist: companions, sentinel, early gate
 //   ├─ atelier.stage ready              undraft, CI, prepare, CI evidence
 //   │  └─ atelier.wait ci               a command run through `telemetry.mjs wait ci -- <cmd>`
+//   │  └─ atelier.proof AC-n            one per criterion at its last prove --check: method, status, failed before passing
 //   └─ atelier.stage merge              gate, prepare --merge
 //
 // The agent marks nothing by hand except a wait: every stage boundary rides on a command atelier already runs.
@@ -58,12 +59,10 @@ export const DECISIONS = Object.freeze(["proceed", "skipped", "refuse", "hold", 
 // run asked it to (Merge `ask`); kept apart from `held`, since nothing is wrong and nothing is waited out.
 export const OUTCOMES = Object.freeze(["merged", "held", "refused", "failed", "stopped", "abandoned", "awaiting_go"]);
 export const WAIT_KINDS = Object.freeze(["ci", "review", "human", "other"]);
-export const PR_OUTCOMES = Object.freeze(["clean", "reverted", "hotfixed"]);
 export const RUN_STATES = Object.freeze(["active", ...WAIT_KINDS.map((k) => `waiting_${k}`), ...OUTCOMES]);
 export const STATE_GAUGE = "atelier.run.state";
 export const RUN_COUNTER = "atelier.runs";
 export const MERGED_COUNTER = "atelier.prs.merged";
-export const OUTCOME_COUNTER = "atelier.outcomes";
 export const LOOP_COUNTER = "atelier.loops";
 const RUN_ENDING = new Set(["refuse", "hold", "failed", "ask"]);
 const NEXT_STAGE = { build: "ready", ready: "merge" };
@@ -72,7 +71,7 @@ const COUNTER_MAX_POINTS = 480;
 const SECONDS_BOUNDS = [10, 30, 60, 120, 300, 600, 1200, 1800, 3600, 7200, 14400, 28800, 86400];
 // An abandoned run active this long or less, with no decision, is `duplicate` (rules/telemetry.md § Abandoned runs).
 export const DUPLICATE_MAX_ACTIVE_S = 20;
-const MEMORY_KEYS = { lorekit: ["ok", "unreachable"], lessons_used: "int", bus_failed: "int" };
+const MEMORY_KEYS = { lessons_used: "int" };
 
 const nowNs = () => BigInt(Date.now()) * 1_000_000n;
 const warn = (msg) => process.stderr.write(`atelier-telemetry: ${msg}\n`);
@@ -237,6 +236,9 @@ export function hostFacts(env = process.env, cwd = process.cwd()) {
 	const harness = detectHarness(env);
 	if (harness) out.harness = harness;
 	if (env.ATELIER_MODEL) out.model = env.ATELIER_MODEL;
+	// Links this run's trace to the harness's own spans for the same conversation (Amp's plugin spans carry it).
+	const conversation = env.AMP_CURRENT_THREAD_ID || env.AMP_THREAD_ID || env.CODEX_THREAD_ID;
+	if (conversation) out.conversation = conversation;
 	const repo = originRepo(cwd);
 	if (repo) out.repo = repo;
 	const branch = currentBranch(cwd);
@@ -300,7 +302,7 @@ export function reasonBucket(reason) {
 	return "other";
 }
 
-// `--memory "lorekit=ok,lessons_used=2,bus_failed=0"`: only these keys, only these value shapes.
+// `--memory "lessons_used=2"`: only these keys, only these value shapes.
 export function parseMemory(s) {
 	const out = {};
 	for (const pair of String(s ?? "").split(",")) {
@@ -328,7 +330,7 @@ export function buildRun(records, now = nowNs()) {
 	if (!runRec) return null;
 	const run = {
 		runId: String(runRec.r.run_id), facts: { ...(runRec.r.facts || {}) }, startNs: runRec.ns, endNs: now,
-		stages: [], waits: [], loops: [], attrs: {}, memory: {}, decisions: [], finish: null,
+		stages: [], waits: [], loops: [], attrs: {}, memory: {}, decisions: [], finish: null, proof: new Map(),
 	};
 	let open = null;
 	let boundary = runRec.ns;
@@ -368,6 +370,12 @@ export function buildRun(records, now = nowNs()) {
 			}
 		} else if (r.t === "loop") {
 			run.loops.push({ edge: r.edge, to: r.to, iteration: r.iteration, max: r.max, result: r.result, stop: r.stop || null, fingerprint: r.fingerprint || null, ns, stage: open?.name ?? null });
+		} else if (r.t === "proof") {
+			// The last check decides each criterion's status; a fail on any earlier check marks it recovered once it passes.
+			for (const c of r.criteria || []) {
+				const prev = run.proof.get(c.id);
+				run.proof.set(c.id, { method: c.method, status: c.status, checks: (prev?.checks ?? 0) + 1, failed: !!prev?.failed || c.status === "fail", ns });
+			}
 		} else if (r.t === "wait") {
 			if (r.phase === "start") run.waits.push({ kind: r.kind, startNs: ns, endNs: null, attrs: {}, stage: open?.name ?? null });
 			else {
@@ -412,6 +420,17 @@ export function buildRun(records, now = nowNs()) {
 	run.needsYou = run.loopEnd ? "decide" : (run.holdKind ? needsYouOf(run.holdKind) : (run.outcome === "awaiting_go" ? "approve" : null));
 	// A run that decided nothing and was active for seconds is a double invocation or a dropped start, not lost work.
 	run.duplicate = run.outcome === "abandoned" && run.decisions.length === 0 && run.totalS - run.waitS <= DUPLICATE_MAX_ACTIVE_S;
+	if (run.proof.size) {
+		const all = [...run.proof.values()];
+		const count = (f) => all.filter(f).length;
+		Object.assign(run.attrs, {
+			"proof.criteria": all.length,
+			"proof.passed": count((c) => c.status === "pass"),
+			"proof.failed": count((c) => c.status === "fail") || null,
+			"proof.human": count((c) => c.status === "human") || null,
+			"proof.recovered": count((c) => c.failed && c.status === "pass") || null,
+		});
+	}
 	return run;
 }
 
@@ -471,6 +490,7 @@ export function identity(run) {
 		"atelier.run.id": run.runId,
 		"atelier.harness": f.harness || null,
 		"gen_ai.request.model": f.model || null,
+		"gen_ai.conversation.id": f.conversation || null,
 		"atelier.smoke": f.smoke === true ? true : null,
 		"atelier.smoke_reason": f.smoke === true ? f.smoke_reason || null : null,
 	};
@@ -623,7 +643,6 @@ export function toExporter(run, env, otlp) {
 			"atelier.run.needs_you": run.needsYou,
 			...prefixed(run.attrs),
 			...prefixed(Object.fromEntries(Object.entries(run.memory).map(([k, v]) => [`memory.${k}`, v]))),
-			"atelier.memory.decision_events": run.memory.lorekit === "ok" ? run.decisions.filter((d) => d.decision !== "skipped").length : null,
 			...(failed ? { "error.type": "atelier_failed" } : {}),
 		}),
 		status: failed ? { code: 2, message: String(lastReason || "atelier run failed").slice(0, 300) } : { code: 0 },
@@ -670,6 +689,18 @@ export function toExporter(run, env, otlp) {
 			startTimeUnixNano: String(l.ns), endTimeUnixNano: String(l.ns + 1_000_000n),
 			attributes: otlp.attrs({ ...id, "atelier.loop.edge": l.edge, "atelier.loop.to": l.to, "atelier.loop.iteration": l.iteration, "atelier.loop.max": l.max, "atelier.loop.result": l.result, "atelier.loop.stop": l.stop, "atelier.loop.fingerprint": l.fingerprint }),
 			status: { code: 0 },
+		});
+	});
+	// A criterion is an instant at its last check, a child of the stage that ran it (Build's early gate, Ready, review).
+	[...run.proof].forEach(([ac, c]) => {
+		const i = run.stages.findIndex((s) => c.ns >= s.startNs && c.ns <= s.endNs);
+		const parent = i >= 0 ? spanId(run.runId, `stage:${i}:${run.stages[i].name}`) : rootId;
+		const failed = c.status === "fail";
+		ex.spans.push({
+			traceId, spanId: spanId(run.runId, `proof:${ac}`), parentSpanId: parent, name: `atelier.proof ${ac}`, kind: 1,
+			startTimeUnixNano: String(c.ns), endTimeUnixNano: String(c.ns + 1_000_000n),
+			attributes: otlp.attrs({ ...id, "atelier.proof.ac": ac, "atelier.proof.method": c.method, "atelier.proof.status": c.status, "atelier.proof.checks": c.checks, "atelier.proof.recovered": c.failed && c.status === "pass" ? true : null, ...(failed ? { "error.type": "criterion_failed" } : {}) }),
+			status: failed ? { code: 2, message: `${ac} failed` } : { code: 0 },
 		});
 	});
 	for (const w of run.waits) ex.histogram("atelier.wait.duration", Number(w.endNs - w.startNs) / 1e9, { "atelier.wait.kind": w.kind, ...smoke }, "s");
@@ -915,6 +946,15 @@ export const markCheckpoint = guarded(async ({ step, pr = null, runDir } = {}) =
 	return dir;
 });
 
+/** prove.mjs --check: each criterion's method and status (pass, fail, human, missing) on this check. */
+export const markProof = guarded(async ({ criteria = [], pr = null, runDir } = {}) => {
+	const dir = activeRunDir({ runDir });
+	if (!dir || !criteria.length) return null;
+	if (pr) appendRecord(dir, { t: "facts", pr });
+	appendRecord(dir, { t: "proof", criteria: criteria.map(({ id, method, status }) => ({ id, method, status })) });
+	return dir;
+});
+
 // Friction evidence is diagnostic only. Failure here cannot change a gate or stop.
 export const markFriction = guarded(async ({ pr, runDir, ...observation }, env = process.env) => {
 	const dir = activeRunDir({ runDir });
@@ -995,8 +1035,7 @@ export const markDecision = guarded(async ({ stage, decision, reason = "", head 
 		await beginRun(dir, { ...host, ...(repo ? { repo } : {}), ...smokeFacts(env, repo), ...prf }, {}, env);
 	}
 	if (stage === "build" && decision === "hold") {
-		const impediment = reason.startsWith("BLOCKED: AW budget exhausted") ? "budget_exhausted" : reason.startsWith("BLOCKED: AW budget unknown") ? "budget_unknown" : kind;
-		await markFriction({ pr, runDir: dir, kind: "handoff", cause: impediment || "build_hold", impediment: impediment || "build_hold" }, env);
+		await markFriction({ pr, runDir: dir, kind: "handoff", cause: kind || "build_hold", impediment: kind || "build_hold" }, env);
 	} else if (stage === "build" && decision === "proceed") await markFriction({ pr, runDir: dir, kind: "passed" }, env);
 	if (memory && Object.keys(memory).length) appendRecord(dir, { t: "memory", memory });
 	if (author) appendRecord(dir, { t: "facts", facts: { author } });
@@ -1014,47 +1053,6 @@ export const markEscalated = guarded(async ({ stage, kind, repeat = null, runDir
 	if (STAGES.includes(stage)) appendRecord(dir, { t: "stage", name: stage });
 	appendRecord(dir, { t: "attr", target: "run", attrs: { "run.hold_kind": kind, "run.hold_repeat": repeat, "hold.escalated": true } });
 	return finishRun(dir, { outcome: "held", reason: `escalated: the same ${kind} hold at ${stage} was recorded ${repeat ?? "several"} times on this head` }, env);
-});
-
-/** outcomes.mjs: one small trace per PR whose outcome changed, plus the outcomes counter. */
-export const emitOutcomes = guarded(async ({ results = [], repo = null } = {}, env = process.env) => {
-	if (!results.length || !exportTarget(env).endpoint) return null;
-	const envSmoke = smokeEnv(env);
-	const otlp = await loadOtlp(env);
-	const startNs = nowNs();
-	const [owner, name] = String(repo || "").split("/");
-	const { endpoint, headers } = exportTarget(env);
-	const ex = new otlp.OtlpExporter({ endpoint, headers, scopeName: SCOPE_NAME, resource: resource({}, randomBytes(16).toString("hex")) });
-	for (const r of results) {
-		const tid = createHash("sha256").update(`atelier-outcome:${repo}:${r.pr}:${r.outcome}`).digest("hex").slice(0, 32);
-		ex.spans.push({
-			traceId: tid, spanId: tid.slice(0, 16), name: "atelier.outcome", kind: 1,
-			startTimeUnixNano: String(startNs), endTimeUnixNano: String(startNs + 1_000_000n),
-			attributes: otlp.attrs({
-				"atelier.outcome": r.outcome, "atelier.outcome.previous": r.stored || null, "atelier.outcome.evidence_count": (r.evidence || []).length,
-				"vcs.repository.name": name || null, "vcs.owner.name": owner || null, "vcs.change.id": String(r.pr),
-				"atelier.pr.url": owner && name ? `https://github.com/${owner}/${name}/pull/${r.pr}` : null, "atelier.merge_sha": r.sha || null,
-				"atelier.smoke": r.smoke === true || envSmoke ? true : null,
-			}),
-			status: { code: 0 },
-		});
-		ex.cumulativeSum(OUTCOME_COUNTER, {
-			unit: "{pr}", startNs,
-			points: [
-				{ attributes: { "atelier.outcome": r.outcome, ...(r.smoke || envSmoke ? { "atelier.smoke": true } : {}) }, timeNs: startNs + 1_000_000n, value: 0 },
-				{ attributes: { "atelier.outcome": r.outcome, ...(r.smoke || envSmoke ? { "atelier.smoke": true } : {}) }, timeNs: startNs + 2_000_000n, value: 1 },
-			],
-		});
-	}
-	return ex.flush();
-});
-
-/** outcomes.mjs: the sweep's memory reads, on the open run. */
-export const markSweep = guarded(async ({ listed, final, changed, runDir } = {}) => {
-	const dir = activeRunDir({ runDir });
-	if (!dir) return null;
-	appendRecord(dir, { t: "attr", target: "run", attrs: { "memory.outcomes_listed": listed, "outcomes.final": final, "outcomes.changed": changed } });
-	return dir;
 });
 
 // ───────────────────────────── CLI ─────────────────────────────
@@ -1100,7 +1098,7 @@ async function smoke(env = process.env) {
 	appendRecord(dir, { t: "stage", name: "build", ns: at(3) });
 	appendRecord(dir, { t: "stage", name: "companions", ns: at(300) });
 	appendRecord(dir, { t: "attr", target: "run", attrs: { tier: "Lite", "companions.decision": "proceed" }, ns: at(301) });
-	appendRecord(dir, { t: "memory", memory: { lorekit: "ok", lessons_used: 2 }, ns: at(320) });
+	appendRecord(dir, { t: "memory", memory: { lessons_used: 2 }, ns: at(320) });
 	appendRecord(dir, { t: "decision", stage: "build", decision: "proceed", reason: "", sha: "0000000", pr, ns: at(320) });
 	appendRecord(dir, { t: "wait", phase: "start", kind: "ci", ns: at(330) });
 	appendRecord(dir, { t: "wait", phase: "end", kind: "ci", ns: at(480) });
@@ -1108,9 +1106,8 @@ async function smoke(env = process.env) {
 	appendRecord(dir, { t: "attr", target: "stage", attrs: { "gate.decision": "pass", user_visible: false, has_flag_contract: false }, ns: at(510) });
 	appendRecord(dir, { t: "decision", stage: "merge", decision: "proceed", reason: "merged 0000000", sha: "0000000", pr, ns: at(540) });
 	const out = await finishRun(dir, {}, env);
-	const outcome = await emitOutcomes({ results: [{ pr: 0, sha: "0000000", outcome: "clean", final: true, smoke: true }], repo: "mthines/agent-skills" }, env);
 	rmSync(dir, { recursive: true, force: true });
-	return { run: out, outcome };
+	return { run: out };
 }
 
 export function reportTelemetry(options, print = console.error) {
@@ -1160,7 +1157,7 @@ async function main(argv) {
 			// HTTP header names are case-insensitive, so `dash0-dataset=…` routes the same way.
 			const dataset = Object.entries(t.headers).find(([k]) => k.toLowerCase() === "dash0-dataset")?.[1] ?? null;
 			if (!dataset) warn(`smoke: no Dash0-Dataset header (keys: ${Object.keys(t.headers).join(",") || "none"}) — the token's org's default dataset receives the data`);
-			console.log(JSON.stringify({ exported: r.run.exported, trace_id: r.run.trace_id, run_id: r.run.run_id, outcome_exported: r.outcome?.exported ?? false, via: t.source, endpoint: t.endpoint, dataset, responses: r.run.responses ?? [] }));
+			console.log(JSON.stringify({ exported: r.run.exported, trace_id: r.run.trace_id, run_id: r.run.run_id, via: t.source, endpoint: t.endpoint, dataset, responses: r.run.responses ?? [] }));
 			if (!r.run.exported) process.exit(1);
 		} else warn("pass one of diagnose, wait, finish, summary, smoke, --self-test");
 	} catch (e) {
@@ -1220,7 +1217,7 @@ async function selfTest() {
 		rec({ t: "stage", name: "build" }, 2),
 		rec({ t: "stage", name: "companions" }, 1000),
 		rec({ t: "attr", target: "stage", attrs: { "companions.skipped": "review-loop" } }, 1001),
-		rec({ t: "memory", memory: { lorekit: "ok", lessons_used: 2 } }, 1100),
+		rec({ t: "memory", memory: { lessons_used: 2 } }, 1100),
 		rec({ t: "decision", stage: "build", decision: "proceed", reason: "", sha: "abc1234", pr }, 1100),
 		rec({ t: "wait", phase: "start", kind: "ci" }, 1200),
 		rec({ t: "wait", phase: "end", kind: "ci", attrs: { "wait.exit_code": 0 } }, 1500),
@@ -1251,7 +1248,7 @@ async function selfTest() {
 	t("a person's standing instruction to hold a passing gate buckets apart from a mechanical approval wait", reasonBucket("merge hold: gate pass; Darkplane AutoMerge approved (score 82/100); withheld per the user's standing instruction not to merge unless asked") === "human_hold" && reasonBucket("changes were requested: a person has to review") === "approval_wait" && reasonBucket("the PR changes paths marked manual-merge (ops/**), which atelier never merges: a person has to review and merge") === "approval_wait");
 	t("a proof refusal buckets as proof, at Merge and at Ready", reasonBucket("MERGE_GATE: refuse — no proof the criteria hold: criteria still ⬜ after the run: AC-2 (set them with --marks)") === "gate_proof" && reasonBucket("proof: no intent region") === "proof_missing");
 	t("every bucket is in the enum", ["x", "CHECKS 3/5 FAIL: AC-1", "no AW RUN COMPLETE block", "prepare blocked"].every((r) => REASON_BUCKETS.includes(reasonBucket(r))));
-	t("--memory keeps only known keys and shapes", JSON.stringify(parseMemory("lorekit=ok,lessons_used=3,bus_failed=x,secret=1")) === '{"lorekit":"ok","lessons_used":3}');
+	t("--memory keeps only known keys and shapes", JSON.stringify(parseMemory("lorekit=ok,lessons_used=3,bus_failed=x,secret=1")) === '{"lessons_used":3}');
 	t("outcomes: merge proceed → merged, refuse → refused, none → stopped", outcomeOf({ stage: "merge", decision: "proceed" }) === "merged" && outcomeOf({ stage: "merge", decision: "refuse" }) === "refused" && outcomeOf(null) === "stopped");
 	const skippedBuild = buildRun([rec({ t: "run", run_id: "r4", facts: {} }, 0), rec({ t: "stage", name: "setup" }, 1), rec({ t: "decision", stage: "build", decision: "skipped", reason: "existing PR" }, 2),
 		rec({ t: "stage", name: "ready" }, 3), rec({ t: "decision", stage: "ready", decision: "hold", reason: "CI: pending" }, 9), rec({ t: "finish" }, 9)]);
@@ -1349,7 +1346,7 @@ async function selfTest() {
 		const hasAuthor = (list) => list.some((x) => x.key === "atelier.pr.author" && x.value.stringValue === "octocat");
 		t("the author rides on both run counters and the state gauge", hasAuthor(authoredAttrs(RUN_COUNTER)) && hasAuthor(authoredAttrs(MERGED_COUNTER))
 			&& hasAuthor(authoredMetrics.find((m) => m.name === STATE_GAUGE).gauge.dataPoints[0].attributes));
-		t("root carries memory: lorekit, lessons used, expected decision events", get(root, "atelier.memory.lorekit") === "ok" && get(root, "atelier.memory.lessons_used") === 2 && get(root, "atelier.memory.decision_events") === 2);
+		t("root carries memory: lessons used, and no LoreKit or decision-event keys", get(root, "atelier.memory.lessons_used") === 2 && get(root, "atelier.memory.lorekit") === undefined && get(root, "atelier.memory.decision_events") === undefined);
 		t("a hold is not an error", root.status.code === 0 && spans.every((s) => s.status.code === 0));
 		{
 			const looped = buildRun([
@@ -1375,6 +1372,22 @@ async function selfTest() {
 			const final = (name, pick) => lm.find((m) => m.name === name)?.sum.dataPoints.filter(pick).map((p) => Number(p.asInt ?? p.asDouble)).at(-1);
 			const has = (p, k, v) => p.attributes.some((x) => x.key === k && x.value.stringValue === v);
 			t("the loop counter counts each edge's loops and stops apart", final(LOOP_COUNTER, (p) => has(p, "atelier.loop.result", "loop")) === 1 && final(LOOP_COUNTER, (p) => has(p, "atelier.loop.stop", "no-progress")) === 1);
+			const proved = buildRun([
+				rec({ t: "run", run_id: "r-proof", facts: { repo: "acme/web", conversation: "T-abc" } }, 0),
+				rec({ t: "stage", name: "build" }, 1),
+				rec({ t: "decision", stage: "build", decision: "proceed", reason: "", sha: "abc1234", pr }, 100),
+				rec({ t: "proof", criteria: [{ id: "AC-1", method: "test", status: "fail" }, { id: "AC-2", method: "human", status: "human" }] }, 150),
+				rec({ t: "proof", criteria: [{ id: "AC-1", method: "test", status: "pass" }, { id: "AC-2", method: "human", status: "human" }] }, 250),
+				rec({ t: "finish" }, 300),
+			]);
+			const ps = toExporter(proved, env, otlp).tracePayload().resourceSpans[0].scopeSpans[0].spans;
+			const ac1 = ps.find((x) => x.name === "atelier.proof AC-1");
+			const proot = ps.find((x) => x.name === "atelier.run");
+			t("each criterion is one span at its last check, under the stage that checked it", ps.filter((x) => x.name.startsWith("atelier.proof")).length === 2
+				&& ac1.parentSpanId === ps.find((x) => x.name === "atelier.stage ready").spanId && get(ac1, "atelier.proof.status") === "pass" && get(ac1, "atelier.proof.checks") === 2, ps.map((x) => x.name).join());
+			t("✗ a criterion that failed and then passed is recovered, not an error", get(ac1, "atelier.proof.recovered") === true && ac1.status.code === 0);
+			t("the root counts criteria, passes, human, and recovered, and carries the conversation id", get(proot, "atelier.proof.criteria") === 2 && get(proot, "atelier.proof.passed") === 1
+				&& get(proot, "atelier.proof.human") === 1 && get(proot, "atelier.proof.recovered") === 1 && get(proot, "atelier.proof.failed") === undefined && get(proot, "gen_ai.conversation.id") === "T-abc");
 			const clean = buildRun([
 				rec({ t: "run", run_id: "r-clean", facts: { repo: "acme/web" } }, 0),
 				rec({ t: "stage", name: "build" }, 1),
@@ -1562,11 +1575,6 @@ async function selfTest() {
 		const attr = (k) => abandoned?.attributes?.find((x) => x.key === k)?.value;
 		t("an unfinished run is exported as abandoned when the next begins", attr("atelier.run.outcome")?.stringValue === "abandoned" && attr("atelier.stage.reached")?.stringValue === "ready");
 		t("the resumed run recorded the human wait since the hold", Number(attr("atelier.resume.idle_s")?.intValue) >= 3599 && attr("atelier.resume.after_bucket")?.stringValue === "ci_not_run_draft");
-		const n = received.length;
-		const oc = await emitOutcomes({ results: [{ pr: 41, sha: "deadbee", outcome: "reverted", stored: "clean", evidence: [{}] }], repo: "acme/web" }, env);
-		const os = received.slice(n).find((r) => r.path === "/v1/traces")?.body?.resourceSpans?.[0]?.scopeSpans?.[0]?.spans?.[0];
-		t("an outcome exports its own atelier.outcome span with the previous outcome", oc?.exported === true && os?.name === "atelier.outcome"
-			&& os.attributes.some((x) => x.key === "atelier.outcome.previous" && x.value.stringValue === "clean"));
 		process.env.ATELIER_TELEMETRY = "off";
 		t("ATELIER_TELEMETRY=off records nothing", (await markCompanions({ decision: "proceed" })) === null);
 		delete process.env.ATELIER_OTLP_ENDPOINT;

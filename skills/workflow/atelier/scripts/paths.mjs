@@ -7,9 +7,8 @@
 //
 //   node paths.mjs <name>                 prints the resolved directory, or exits 2 naming every
 //                                          path it tried (<name> must be a skill in lib.mjs's
-//                                          COMPANION_SKILLS table: aw, autonomous-workflow, ticket,
-//                                          create-pr, prepare, review-loop, aw-verify, ui-verify,
-//                                          deployment-verify)
+//                                          COMPANION_SKILLS table: aw, ticket, create-pr, prepare,
+//                                          review-loop, aw-verify, ui-verify, deployment-verify, intent)
 //   node paths.mjs --check [<name>…]      prints RESOLVED/MISSING for each (default: every companion);
 //                                          exit 0 only when every one resolved — preflight.mjs's own
 //                                          loud up-front check runs the same unresolvedCompanions()

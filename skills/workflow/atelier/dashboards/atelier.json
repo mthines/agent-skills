@@ -105,37 +105,6 @@
           ]
         }
       },
-      "revert_rate": {
-        "kind": "Panel",
-        "spec": {
-          "display": {
-            "name": "Revert rate",
-            "description": "Merged PRs outcomes.mjs later classified reverted, over all classified PRs (outcome transitions; a clean PR later reverted counts in both)."
-          },
-          "plugin": {
-            "kind": "StatChart",
-            "spec": {
-              "calculation": "last-number",
-              "format": {
-                "unit": "percentunit"
-              }
-            }
-          },
-          "queries": [
-            {
-              "kind": "TimeSeriesQuery",
-              "spec": {
-                "plugin": {
-                  "kind": "PrometheusTimeSeriesQuery",
-                  "spec": {
-                    "query": "sum(increase({otel_metric_name=\"atelier.outcomes\", service_name=\"atelier\", atelier_smoke=\"\", atelier_outcome=\"reverted\"}[$__range] anchored)) / sum(increase({otel_metric_name=\"atelier.outcomes\", service_name=\"atelier\", atelier_smoke=\"\"}[$__range] anchored))"
-                  }
-                }
-              }
-            }
-          ]
-        }
-      },
       "runs_by_outcome": {
         "kind": "Panel",
         "spec": {
@@ -527,45 +496,12 @@
           ]
         }
       },
-      "outcomes": {
-        "kind": "Panel",
-        "spec": {
-          "display": {
-            "name": "Merged PR outcomes",
-            "description": "Transitions outcomes.mjs recorded: clean · reverted · hotfixed."
-          },
-          "plugin": {
-            "kind": "BarChart",
-            "spec": {
-              "calculation": "last-number",
-              "format": {
-                "unit": "decimal"
-              },
-              "sort": "desc"
-            }
-          },
-          "queries": [
-            {
-              "kind": "TimeSeriesQuery",
-              "spec": {
-                "plugin": {
-                  "kind": "PrometheusTimeSeriesQuery",
-                  "spec": {
-                    "query": "sum by (atelier_outcome) (increase({otel_metric_name=\"atelier.outcomes\", service_name=\"atelier\", atelier_smoke=\"\"}[$__range] anchored))",
-                    "seriesNameFormat": "{{atelier_outcome}}"
-                  }
-                }
-              }
-            }
-          ]
-        }
-      },
       "memory": {
         "kind": "Panel",
         "spec": {
           "display": {
-            "name": "LoreKit per run",
-            "description": "Runs by LoreKit status and by how many aw lessons the Build applied."
+            "name": "Lessons per run",
+            "description": "Lessons the builder applied, per run."
           },
           "plugin": {
             "kind": "BarChart",
@@ -578,18 +514,6 @@
             }
           },
           "queries": [
-            {
-              "kind": "TimeSeriesQuery",
-              "spec": {
-                "plugin": {
-                  "kind": "PrometheusTimeSeriesQuery",
-                  "spec": {
-                    "query": "sum by (atelier_memory_lorekit) (increase({otel_metric_name=\"dash0.spans\", service_name=\"atelier\", otel_span_name=\"atelier.run\", atelier_smoke=\"\"}[$__range]))",
-                    "seriesNameFormat": "lorekit {{atelier_memory_lorekit}}"
-                  }
-                }
-              }
-            },
             {
               "kind": "TimeSeriesQuery",
               "spec": {
@@ -1146,15 +1070,6 @@
               }
             },
             {
-              "x": 18,
-              "y": 0,
-              "width": 6,
-              "height": 4,
-              "content": {
-                "$ref": "#/spec/panels/revert_rate"
-              }
-            },
-            {
               "x": 0,
               "y": 4,
               "width": 12,
@@ -1277,15 +1192,6 @@
               "height": 8,
               "content": {
                 "$ref": "#/spec/panels/preflight"
-              }
-            },
-            {
-              "x": 12,
-              "y": 8,
-              "width": 12,
-              "height": 8,
-              "content": {
-                "$ref": "#/spec/panels/outcomes"
               }
             }
           ]

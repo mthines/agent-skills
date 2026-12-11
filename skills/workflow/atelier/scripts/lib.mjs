@@ -52,8 +52,7 @@ export function skillDir(name, category, envVar) {
 // `preflight.mjs`'s loud up-front check (rules/step0.md § Script paths) never drift apart on
 // what "a companion atelier needs" means.
 export const COMPANION_SKILLS = {
-	aw: ["workflow/autonomous-workflow", "aw", "AW_DISPATCHER_DIR"],
-	"autonomous-workflow": ["workflow", "autonomous-workflow", "AW_SKILL_DIR"],
+	aw: ["workflow", "aw", "AW_DIR"],
 	ticket: ["delivery", "ticket", "TICKET_DIR"],
 	"create-pr": ["delivery", "create-pr", "CREATE_PR_DIR"],
 	prepare: ["delivery", "prepare", "PREPARE_DIR"],
@@ -182,11 +181,12 @@ export function parseDegraded(text) {
 // The Build decision for companions: `hold` with `skipped: <names>` when a required one did not run
 // and the user did not accept that skip (`--accept-skip <name>[,<name>]`); `proceed` otherwise.
 // No `Degraded:` line at all is a hold too: a hand-back that hides what ran proves nothing ran.
-export function companionDecision(text, { accept = [], deferredReview = false } = {}) {
+export function companionDecision(text, { accept = [] } = {}) {
 	const d = parseDegraded(text);
 	const required = requiredCompanions();
 	if (!d.found) return { decision: "hold", reason: "skipped: unknown — no Degraded: line in aw's hand-back", missing: required, accepted: [] };
-	const deferred = deferredReview && d.items.includes("review-loop deferred to external Ready review");
+	// Ready always runs review-loop, so a review aw deferred to it is not skipped.
+	const deferred = d.items.includes("review-loop deferred to external Ready review");
 	const missing = d.skipped.filter((n) => required.includes(n) && !(deferred && n === "review-loop"));
 	const accepted = missing.filter((n) => accept.includes(n));
 	const open = missing.filter((n) => !accept.includes(n));

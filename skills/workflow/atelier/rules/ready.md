@@ -48,8 +48,7 @@ The review runs after `prepare` and before the proof, so every commit Ready push
 
 1. `stages.ready.review_sources` configured → `Skill("review-loop", "<pr-url> --external-ready [--cap <n>] --max-wait <minutes>")`, even on an unchanged head; pass its receipt to the Ready record with `--review-receipt`.
 2. Otherwise → `Skill("review-loop", "<pr-url> [--cap <n>]")` at the top level of the session, never with `--force` or `--merge`.
-3. Cap: `node "$A/atelier.mjs" state --build-tier --body-file state.md` → `TIER: Micro` or `TIER: Lite` → `--cap 2`; `Full` or `unknown` → no flag (default 5).
-4. Read its `Stop reason:` line:
+3. Read its `Stop reason:` line:
 
 | Line | Do |
 | --- | --- |
@@ -148,9 +147,5 @@ node "$A/atelier.mjs" baseline --compare --base origin/<base> --output-file <the
 ## Proof
 
 Run the configured verifier as [`verification.md`](./verification.md#who-verifies) says: skip when proof is not required, else check, run once, check again, and decide by the `PROOF:` line ([Decide](#decide)).
-When the verifier routes by environment ([verification.md](./verification.md#routing-by-environment)), size it with `state --build-tier` and route from the PR's checkout:
-
-```bash
-node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/verify-env.mjs" --base origin/<base> --ui-diff <yes|no>   # last line: VERIFY_ENV: …
-```
+Under `aw-verify`, a criterion that needs a running app routes by environment ([verification.md](./verification.md#routing-by-environment)).
 

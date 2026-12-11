@@ -187,7 +187,7 @@ async function runShortcutSuite() {
 		t("✗ existing-pr-created-during-run: a handed-in PR with aw's brief still on disk → refused toward aw continue", (() => {
 			const provenance = journalProvenance({ startedAt: "2026-01-01T00:00:00Z", builtPrs: [], handedIn: U }, { pr: U, prCreatedAt: "2026-01-01T00:05:00Z" });
 			try {
-				record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance, awPlan: "/w/.agent/feat/plan.md" });
+				record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance, awPlan: "/w/.agent/feat/intent.md" });
 				return false;
 			} catch (e) {
 				return provenance === "HANDED_IN_AFTER_START" && /aw left a brief for this branch/.test(e.message);
