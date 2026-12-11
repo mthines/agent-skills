@@ -143,6 +143,7 @@ const KIND_BY_REASON = [
 	[/^(?:fix|revert) PR \S/, "waiting-pipeline"],
 	[/^THREADS: open\b/, "needs-review"],
 	[/^review:/, "needs-review"],
+	[/^(?:COMPANIONS: hold — )?skipped:[^(]*\(blocked-env:/, "blocked-env"],
 	[/^(?:COMPANIONS: hold — )?skipped:/, "needs-decision"],
 	[/^intake:/, "needs-decision"],
 	[/^EXTERNAL_REVIEW: pending\b/, "waiting-check"],
@@ -980,7 +981,7 @@ function selfTest() {
 		"APPROVAL_WAIT: pending — policy-bot is still running": "waiting-approval", "APPROVAL_WAIT: manual — changes were requested: a person has to review": "needs-review",
 		"CHECKS: hold — profile-verify: too few samples": "waiting-check", "CHECKS: human — openapi-drift: drift — a person decides; continue with --accept-skip openapi-drift": "needs-decision", "PIPELINE: cancelled — run 12 was cancelled": "waiting-pipeline", "PIPELINE: pending — run 12": "waiting-pipeline", "verifying — step 2 of 4": "waiting-pipeline", "VERIFY: hold — verifying — step 2 of 4": "waiting-pipeline",
 		"VERIFY: hold — INCONCLUSIVE: too little traffic": "needs-decision", "VERIFY: hold — verifying — deployment-verify IN PROGRESS (hold) — step 10%: HOLD": "needs-decision", "verifying — deployment-verify IN PROGRESS (step) — step 50%": "waiting-pipeline", "fix PR https://github.com/acme/web/pull/42": "waiting-pipeline", "revert PR https://github.com/acme/web/pull/43": "waiting-pipeline",
-		"THREADS: open — 2 unresolved at 5c786a5": "needs-review", "review: Stop reason: cap-reached": "needs-review", "skipped: review-loop": "needs-decision", "intake: door unclear": "needs-decision", "proof: sign-in — LOGIN: no-hook": "blocked-env",
+		"THREADS: open — 2 unresolved at 5c786a5": "needs-review", "review: Stop reason: cap-reached": "needs-review", "skipped: review-loop": "needs-decision", "COMPANIONS: hold — skipped: aw-verify (blocked-env: aw-verify not run: LOGIN: no-hook)": "blocked-env", "intake: door unclear": "needs-decision", "proof: sign-in — LOGIN: no-hook": "blocked-env",
 		"APPROVAL_WAIT: moved — head moved: expected abc1234, PR is at def5678": "needs-decision", "MERGE_GATE: refuse — CI pending at abc1234: 1 check still running": "waiting-ci",
 		"MERGE_GATE: refuse — CI not run at abc1234: every required check skipped (4)": "blocked-env", "no pipeline run for abc1234": "needs-decision", "MERGE_GATE: refuse — user-visible diff, a flag is required: src/app/page.tsx": "needs-decision", "COMPANIONS: hold — skipped: review-loop": "needs-decision", "revert needs a human (policies.rollback: ask)": "needs-decision",
 	};

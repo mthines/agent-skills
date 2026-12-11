@@ -190,7 +190,14 @@ export function companionDecision(text, { accept = [] } = {}) {
 	const missing = d.skipped.filter((n) => required.includes(n) && !(deferred && n === "review-loop"));
 	const accepted = missing.filter((n) => accept.includes(n));
 	const open = missing.filter((n) => !accept.includes(n));
-	if (open.length) return { decision: "hold", reason: `skipped: ${open.join(", ")}`, missing: open, accepted };
+	if (open.length) {
+		// A companion the environment stopped (sign-in, a missing browser or config) is a blocked-env hold, not a decision.
+		const ENV = /\b(?:sign-in|sign in|log ?in|LOGIN:|auth|credential|browser|Chromium|environments\.yml|no local port|fix-env)\b/i;
+		const why = d.items.find((i) => open.some((n) => i.includes(n)) && ENV.test(i))
+			?? (/Needs you:[^\n]*\bfix-env\b/.test(String(text)) ? "aw asked to fix the environment" : null);
+		const reason = `skipped: ${open.join(", ")}${why ? ` (blocked-env: ${why.slice(0, 120)})` : ""}`;
+		return { decision: "hold", reason, missing: open, accepted };
+	}
 	return { decision: "proceed", reason: accepted.length ? `accepted skip: ${accepted.join(", ")} (user)` : "", missing: [], accepted };
 }
 
