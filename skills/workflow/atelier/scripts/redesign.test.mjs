@@ -220,12 +220,25 @@ const CASES = {
 			const half = mkdtempSync(join(tmpdir(), "atelier-setup-"));
 			dirs.push(half);
 			const presetOnly = node("config.mjs", ["--setup", "--repo-dir", half, "--preset", "aw"]);
+			const older = mkdtempSync(join(tmpdir(), "atelier-setup-"));
+			dirs.push(older);
+			mkdirSync(join(older, ".agents", "aw"), { recursive: true });
+			const olderText = "# ours\nversion: 1\nautonomy: auto\nstages:\n  merge:\n    approval:\n      wait_for: [bot]\nchecks: []\nhuman: []\n";
+			writeFileSync(file(older), olderText);
+			const olderAsk = node("config.mjs", ["--setup", "--repo-dir", older]);
+			const olderUnasked = readFileSync(file(older), "utf8") === olderText;
+			node("config.mjs", ["--setup", "--repo-dir", older, "--preset", "none", "--flags", "no"]);
+			const olderDoc = await parseRepoConfig(readFileSync(file(older), "utf8"));
+			const olderAgain = node("config.mjs", ["--setup", "--repo-dir", older]);
+			const olderOk = /^SETUP_ASK: preset aw\|none\b/m.test(olderAsk.stdout) && /^SETUP_ASK: flags yes\|no\b/m.test(olderAsk.stdout) && olderUnasked
+				&& olderDoc.stages.merge.flags === false && JSON.stringify(olderDoc.stages.merge.approval.wait_for) === '["bot"]' && !("adapters" in olderDoc)
+				&& /SETUP: unchanged/.test(olderAgain.stdout) && !/SETUP_ASK/.test(olderAgain.stdout);
 			const ok = /^SETUP_ASK: preset aw\|none\b/m.test(ask.stdout) && /^SETUP_ASK: flags yes\|no\b/m.test(ask.stdout) && !existsSync(file(dirs[0]))
 				&& /^SETUP_ASK: flags yes\|no\b/m.test(presetOnly.stdout) && !/SETUP_ASK: preset/.test(presetOnly.stdout) && !existsSync(file(half))
 				&& awDoc?.stages?.merge?.flags === true && /flags: false/.test(noneText)
 				&& awDoc?.adapters?.build === "aw" && awDoc?.adapters?.verify === "aw-verify" && validate(loadSchema(), awDoc).length === 0
-				&& noneText && !/adapters/.test(noneText);
-			return [ok, `a fresh repo is asked for a preset and whether it uses flags; aw pins aw and aw-verify, none pins nothing:\n${out(ask)}\n${out(aw)}\n${out(none)}`];
+				&& noneText && !/adapters/.test(noneText) && olderOk;
+			return [ok, `a fresh repo is asked for a preset and whether it uses flags; aw pins aw and aw-verify, none pins nothing; a file from before the questions is asked once:\n${out(ask)}\n${out(olderAsk)}\n${out(olderAgain)}\n${out(aw)}\n${out(none)}`];
 		} finally { for (const d of dirs) rmSync(d, { recursive: true, force: true }); }
 	},
 	async "no-flags-gate"() {

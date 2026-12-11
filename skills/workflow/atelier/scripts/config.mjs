@@ -489,21 +489,53 @@ function missingLeaves(detected, doc, path = "") {
 
 // { action: wrote|updated|unchanged, text, added: [lines], suggestions: [{path, value}], kept: [merge.yml keys] }. Pure: no I/O.
 export const PRESETS = { aw: { build: "aw", verify: "aw-verify" }, none: null };
+// A file without stages.merge.flags predates the preset and flags questions, so setup asks them again.
+export const predatesQuestions = (doc) => doc?.stages?.merge?.flags === undefined;
+
+// Adds `flags:` under the user's stages.merge with a line edit that keeps their comments; null when the result
+// does not read back as their document plus that one key (an indent the edit cannot match, a flow map).
+async function insertMergeFlag(text, doc, flags) {
+	const lines = text.split("\n");
+	const s = lines.findIndex((l) => /^stages:\s*(#.*)?$/.test(l));
+	if (s < 0) return null;
+	const end = lines.findIndex((l, i) => i > s && /^\S/.test(l));
+	const m = lines.findIndex((l, i) => i > s && (end < 0 || i < end) && /^ {2}merge:\s*(#.*)?$/.test(l));
+	if (m >= 0) lines.splice(m + 1, 0, `    flags: ${flags}`);
+	else lines.splice(s + 1, 0, "  merge:", `    flags: ${flags}`);
+	const out = lines.join("\n");
+	const want = structuredClone(doc);
+	want.stages.merge = { flags, ...want.stages.merge };
+	const got = await parseYaml(out).catch(() => null);
+	const norm = (d) => JSON.stringify(d, (_, v) => (v && typeOf(v) === "object" ? Object.fromEntries(Object.entries(v).sort()) : v));
+	return got && norm(got) === norm(want) ? out : null;
+}
+
 export async function planSetup({ existing = null, merge = {}, preflight = {}, preset = "none", flags = null }) {
 	const detected = fromLegacy(merge, preflight);
-	if (PRESETS[preset] && existing === null) detected.adapters = { ...PRESETS[preset] };
-	if (flags !== null && existing === null) detected.stages = { ...detected.stages, merge: { flags, ...detected.stages?.merge } };
+	const doc = existing === null ? null : ((await parseYaml(existing)) ?? {});
+	const asked = doc === null || predatesQuestions(doc);
+	if (PRESETS[preset] && asked && !(doc && "adapters" in doc)) detected.adapters = { ...PRESETS[preset] };
+	if (flags !== null && (doc === null || !("stages" in doc))) detected.stages = { ...detected.stages, merge: { flags, ...detected.stages?.merge } };
 	const kept = list(merge.manual_merge_paths)?.length ? ["manual_merge_paths"] : [];
-	if (existing === null) {
+	if (doc === null) {
 		const text = `${HEADER}${toYaml(detected)}\n`;
 		return { action: "wrote", text, added: text.trimEnd().split("\n"), suggestions: [], kept };
 	}
-	const doc = (await parseYaml(existing)) ?? {};
 	const blocks = Object.keys(detected).filter((k) => !(k in doc));
 	const suggestions = missingLeaves(Object.fromEntries(Object.entries(detected).filter(([k]) => k in doc && k !== "version")), doc);
-	if (!blocks.length) return { action: "unchanged", text: existing, added: [], suggestions, kept };
-	const add = blocks.map((k) => toYaml({ [k]: detected[k] })).join("\n");
-	return { action: "updated", text: `${existing.trimEnd()}\n${add}\n`, added: add.split("\n"), suggestions, kept };
+	let text = existing;
+	const added = [];
+	if (flags !== null && "stages" in doc && predatesQuestions(doc)) {
+		const withFlag = typeOf(doc.stages) === "object" ? await insertMergeFlag(text, doc, flags) : null;
+		if (withFlag) { text = withFlag; added.push(`stages.merge.flags: ${flags}`); }
+		else suggestions.push({ path: "stages.merge.flags", value: flags });
+	}
+	if (blocks.length) {
+		const add = blocks.map((k) => toYaml({ [k]: detected[k] })).join("\n");
+		text = `${text.trimEnd()}\n${add}\n`;
+		added.push(...add.split("\n"));
+	}
+	return { action: added.length ? "updated" : "unchanged", text, added, suggestions, kept };
 }
 
 async function readYamlFile(path) {
@@ -515,11 +547,15 @@ async function setup(repoDir, { preset = null, flags = null } = {}) {
 	const fresh = !existsSync(path);
 	if (preset !== null && !(preset in PRESETS)) throw new Error(`--preset must be ${Object.keys(PRESETS).join(" or ")}, got ${preset}`);
 	if (flags !== null && !["yes", "no"].includes(flags)) throw new Error(`--flags must be yes or no, got ${flags}`);
-	if (fresh && (preset === null || flags === null)) {
+	const doc = fresh ? null : ((await parseYaml(readFileSync(path, "utf8"))) ?? {});
+	const askFlags = fresh || predatesQuestions(doc);
+	const askPreset = askFlags && !(doc && "adapters" in doc);
+	if ((askPreset && preset === null) || (askFlags && flags === null)) {
 		const propose = awIsInstalled() ? "aw" : "none";
-		if (preset === null) console.log(`SETUP_ASK: preset aw|none — propose ${propose}. aw: the team builds with aw and proves with aw-verify (atelier.aw.example.yml). none: the repo pins no adapter; each person's builder applies`);
+		if (!fresh) console.log(`SETUP_ASK: ${CONFIG_FILE} predates the ${askPreset ? "preset and flags questions" : "flags question"}; the answers add keys and change none of yours`);
+		if (askPreset && preset === null) console.log(`SETUP_ASK: preset aw|none — propose ${propose}. aw: the team builds with aw and proves with aw-verify (atelier.aw.example.yml). none: the repo pins no adapter; each person's builder applies`);
 		if (flags === null) console.log("SETUP_ASK: flags yes|no — does this repo ship risky changes behind feature flags? no: atelier never mentions flags, and any one-way change (a migration, a deletion, a contract change) waits for a person's approval");
-		console.log(`SETUP_ASK: re-run with ${[preset === null && "--preset <answer>", flags === null && "--flags <answer>"].filter(Boolean).join(" ")}; nothing was written`);
+		console.log(`SETUP_ASK: re-run with ${[askPreset && preset === null && "--preset <answer>", flags === null && "--flags <answer>"].filter(Boolean).join(" ")}; nothing was written`);
 		return;
 	}
 	const plan = await planSetup({
@@ -773,7 +809,18 @@ async function selfTest() {
 	t("setup: --flags no writes stages.merge.flags false on a fresh file", (await parseYaml((await planSetup({ preset: "none", flags: false })).text)).stages.merge.flags === false);
 	t("the shipped defaults keep flags on", defaults.stages.merge.flags === true);
 	t("setup: preset none writes no adapters", !/adapters/.test((await planSetup({ preset: "none" })).text));
-	t("setup: an existing file never gets a preset written", !/adapters/.test((await planSetup({ existing: "version: 1\n", preset: "aw" })).text));
+	t("setup: a file that already answered flags never gets a preset written", !/adapters/.test((await planSetup({ existing: "version: 1\nstages:\n  merge:\n    flags: true\n", preset: "aw" })).text));
+	{
+		const old = "# mine\nversion: 1\nstages:\n  ready:\n    proof: never\n  merge:   # keep\n    approval:\n      wait_for: [bot]\nchecks: []\nhuman: []\n";
+		plan = await planSetup({ existing: old, preset: "aw", flags: false });
+		const doc = await parseYaml(plan.text);
+		t("setup: a file from before the questions gets the preset and flags under the user's own stages.merge, comments kept",
+			plan.action === "updated" && doc.stages.merge.flags === false && doc.adapters.build === "aw" && doc.stages.ready.proof === "never"
+				&& JSON.stringify(doc.stages.merge.approval.wait_for) === '["bot"]' && plan.text.includes("  merge:   # keep\n    flags: false\n") && v(doc).length === 0, plan.text);
+		t("setup: rerun after the answers is unchanged", (await planSetup({ existing: plan.text, preset: "aw", flags: true })).action === "unchanged");
+		plan = await planSetup({ existing: "version: 1\nstages: {}\n", flags: true });
+		t("setup: a flags line it cannot place is suggested, never written", plan.suggestions.some((s) => s.path === "stages.merge.flags") && !/flags/.test(plan.text), JSON.stringify(plan));
+	}
 
 	rmSync(repo, { recursive: true, force: true });
 	return done();

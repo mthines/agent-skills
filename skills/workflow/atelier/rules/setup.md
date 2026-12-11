@@ -19,8 +19,8 @@ The setup skills ask the user questions: under `--unattended`, print `Needs you:
 
    | It prints | Do |
    | --- | --- |
-   | `SETUP_ASK: preset aw\|none — propose <p> …` and `SETUP_ASK: flags yes\|no — …` (no `atelier.yml` yet; nothing written) | ask the user both in one message, recommending `<p>`, then rerun with what the last `SETUP_ASK:` line names (`--preset <answer> --flags <answer>`) |
-   | `+ <key>` lines and `SETUP: wrote\|updated\|unchanged — .agents/aw/atelier.yml` | the file is written or extended; it never removes or rewrites a key, and carries over `merge.yml` and `preflight.yml` |
+   | `SETUP_ASK: preset aw\|none — propose <p> …` and/or `SETUP_ASK: flags yes\|no — …` (no `atelier.yml` yet, or one without `stages.merge.flags`; nothing written) | ask the user every question printed, in one message, recommending `<p>`, then rerun with what the last `SETUP_ASK:` line names (`--preset <answer> --flags <answer>`) |
+   | `+ <key>` lines and `SETUP: wrote\|updated\|unchanged — .agents/aw/atelier.yml` | the file is written or extended; it never removes or rewrites a key, and carries over `merge.yml` and `preflight.yml`; on an existing file the answers add `adapters` and `stages.merge.flags` only |
    | `SETUP_SUGGEST: <path> = <value>` | not written, because the block is the user's: show it under `Needs you:` |
    | exit 2 with a `CONFIG:` line | print it under `Needs you:` and continue; never edit the file to make it pass |
 
