@@ -104,7 +104,7 @@ Record its first report line for Step 10. Never write a media placeholder.
 
 ## Step 6.4: Author the UI verification spec (default ON for UI changes)
 
-**Skip this step** when `--no-ui-verify` or `--no-quality` is in `$ARGUMENTS`, or when `ui-verify` is not installed (`Skill()` raises — catch, log one line, continue).
+**Skip this step** when `--no-ui-verify` or `--no-quality` is in `$ARGUMENTS`, when the PR body holds a sealed `<!-- intent:v1 -->` region (its `ui` rows already say what the browser checks; a second list drifts), or when `ui-verify` is not installed (`Skill()` raises — catch, log one line, continue).
 
 Do not eyeball the diff to decide whether it is UI: `ui-verify author` decides mechanically with its shared `is-ui-diff` gate and returns `not authored (no UI files in diff)` for a non-UI diff.
 So delegate unconditionally when neither skip condition holds:
@@ -116,7 +116,7 @@ Skill("ui-verify", "author <pr-url>")
 `ui-verify` edits the PR body in place, adding one `<!-- ui-verify:v2 -->` block; the block is exempt from the length budget and preserved by the review-loop's description refresh ([description contract](./rules/description-contract.md#ui-verification-spec-optional)).
 Continue to Step 6.5 regardless. This step only authors; Step 6.5's `review-loop` runs the spec against the preview once at exit (do not pass `--no-preview-run`).
 
-**Record which branch you took, now, before continuing.** Write down exactly one of the six values for the Step 10 `UI verify` slot:
+**Record which branch you took, now, before continuing.** Write down exactly one of the seven values for the Step 10 `UI verify` slot:
 
 | What happened here | Record |
 | --- | --- |
@@ -124,6 +124,7 @@ Continue to Step 6.5 regardless. This step only authors; Step 6.5's `review-loop
 | Delegated, and `ui-verify`'s `is-ui-diff` gate found no UI files in the diff | `not authored (no UI files in diff)` |
 | Skipped: `--no-ui-verify` in `$ARGUMENTS` | `skipped (--no-ui-verify)` |
 | Skipped: `--no-quality` in `$ARGUMENTS` | `skipped (--no-quality)` |
+| Skipped: the PR body holds a sealed `intent:v1` region | `skipped (sealed intent)` |
 | Skipped: `Skill()` raised — `ui-verify` not installed | `skipped (ui-verify not available)` |
 | Delegated, and `ui-verify` reported a failure — including its own `failed (no GitHub access path)`, which means the block never reached the PR body | `failed (<reason>)`, quoting its reason verbatim |
 
