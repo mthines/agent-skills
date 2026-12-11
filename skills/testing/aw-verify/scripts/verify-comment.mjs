@@ -1410,7 +1410,7 @@ else if (isMain) {
       }
       const problems = [...checkReport(body, comments, { ui: has("--ui") }), ...(has("--proven") ? provenProblems(body, comments, { head: liveHead }) : []), ...(has("--browser") ? browserProblems(body, comments, { head: liveHead }) : []), ...mediaProblems];
       if (problems.length) { console.error(`verify-comment: the PR's report is incomplete:\n${problems.map((p) => `  - ${p}`).join("\n")}`); process.exit(1); }
-      console.log("report complete: intent region ticked, aggregate in the template shape" + (has("--ui") ? ", ui-verify spec present" : "") + (has("--proven") ? ", every criterion proven" : "") + (has("--browser") ? ", browser run on the preview at the head" : "") + (has("--media-fresh") ? ", media fresh at the head" : ""));
+      console.log("report complete: intent region ticked, aggregate in the template shape" + (has("--ui") ? ", browser checks published" : "") + (has("--proven") ? ", every criterion proven" : "") + (has("--browser") ? ", browser run on the preview at the head" : "") + (has("--media-fresh") ? ", media fresh at the head" : ""));
       process.exit(0);
     }
     const section = opt("--section");

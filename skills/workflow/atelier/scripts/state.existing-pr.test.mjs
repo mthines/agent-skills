@@ -26,7 +26,7 @@ test("AC-2 BUILT_BY_THIS_RUN and CREATED_DURING_RUN refuse while HANDED_IN_AFTER
 });
 
 test("AC-3 HANDED_IN_AFTER_START with aw's brief on disk refuses toward aw continue; without one it records flagged", () => {
-	assert.throws(() => skip("HANDED_IN_AFTER_START", "/w/.agent/feat/intent.md"), /aw left a brief for this branch at \/w\/\.agent\/feat\/intent\.md.*Skill\("aw", "continue"\)/);
+	assert.throws(() => skip("HANDED_IN_AFTER_START", "/w/.agent/feat/intent.md"), /aw left a brief for this branch at \/w\/\.agent\/feat\/intent\.md.*Skill\("aw", "continue --defer-review-to-ready"\)/);
 	assert.equal(skip("HANDED_IN_AFTER_START").stages.build.flag, "user-supplied");
 });
 

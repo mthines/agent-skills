@@ -119,7 +119,8 @@ Tie a ticket to a PR.
 Set the ticket's state for a pipeline stage.
 
 1. `node "$T" --state --stage <build|ready|merge>` prints the state; `none` → do nothing.
-2. Linear: `save_issue` with that state. GitHub: `closed` at `merge` is done by the PR's `Closes #n`; confirm the issue closed, never close it by hand before the merge.
+2. Never move a ticket backwards: when its current state comes later in the tracker's workflow than the printed one (In Review, and `build` prints In Progress), or the PR only does part of it (`Part of`), leave it.
+3. Linear: `save_issue` with that state. GitHub: `closed` at `merge` is done by the PR's `Closes #n`; confirm the issue closed, never close it by hand before the merge.
 
 ## Hard rules
 
