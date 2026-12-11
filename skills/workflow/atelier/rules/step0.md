@@ -99,6 +99,13 @@ accept:
   flag-provider: "no flag system; a human flips flags by hand"
 ```
 
+These rows decide nothing: a value `unknown (could not parse …)`; `ci-on-draft: no` (Ready undrafts, or holds under `--keep-draft`); `ci: none` (Ready takes it as [no CI](./ready.md#no-ci)).
+
+```text
+✗ PREFLIGHT: limited — 1 gap (flag-provider) → stop       # no criterion is about the rollout
+✓ PREFLIGHT: limited — 1 gap (telemetry), request "prove the span is emitted", no --accept-gaps → stop, Needs you:
+```
+
 ## Before Build
 
 Run once, after preflight and before the builder starts, only on a new request (never on a resume that already has a PR).
@@ -122,11 +129,4 @@ Run once, after preflight and before the builder starts, only on a new request (
 ✗ AWS sign-in fails on day 2 during verification → three stops for the same login
 ✓ build.before check aws-creds (on_fail: block) fails → Needs you: fix-env: run aws sso login --profile dev — then /atelier <request>
 ✗ --accept-gaps → skip a failing build.before block check
-```
-
-These rows decide nothing: a value `unknown (could not parse …)`; `ci-on-draft: no` (Ready undrafts, or holds under `--keep-draft`); `ci: none` (Ready takes it as [no CI](./ready.md#no-ci)).
-
-```text
-✗ PREFLIGHT: limited — 1 gap (flag-provider) → stop       # no criterion is about the rollout
-✓ PREFLIGHT: limited — 1 gap (telemetry), request "prove the span is emitted", no --accept-gaps → stop, Needs you:
 ```
