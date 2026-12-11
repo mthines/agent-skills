@@ -11,7 +11,7 @@ tags:
 # Runner
 
 The `run` operation: get the spec, point the selected runner at the live preview, and report its verdict.
-The runner is an **on-demand orchestrator** — it resolves once, dispatches the spec run, then the [adversarial pass](./adversarial.md) and the telemetry read in parallel, and writes lessons. It does not watch, retry the browser, or fix code. It picks between two runners with `--driver`; both emit the same verdict per the [spec-run contract](./spec-run-contract.md).
+The runner is an **on-demand orchestrator** — it resolves once, dispatches the spec run, then the layout check and the telemetry read, and writes lessons. It does not watch, retry the browser, or fix code. It picks between two runners with `--driver`; both emit the same verdict per the [spec-run contract](./spec-run-contract.md).
 
 ## Contents
 
@@ -20,10 +20,8 @@ The runner is an **on-demand orchestrator** — it resolves once, dispatches the
 - [Step 2: Resolve the preview URL](#step-2-resolve-the-preview-url)
 - [Step 3: Materialize the ephemeral files](#step-3-materialize-the-ephemeral-files)
 - [Step 4: Select the driver and run](#step-4-select-the-driver-and-run)
-- [Step 4b: Adversarial pass — try to break it](#step-4b-adversarial-pass--try-to-break-it)
 - [Step 4c: Telemetry — `telemetry-verify` on each window](#step-4c-telemetry--telemetry-verify-on-each-window)
 - [Step 4d: Motion profile — only when the diff adds motion](#step-4d-motion-profile--only-when-the-diff-adds-motion)
-- [Step 4e: Theme pair capture — only when the diff touches color/theme tokens](#step-4e-theme-pair-capture--only-when-the-diff-touches-colortheme-tokens)
 - [Step 4f: Layout check — overlap, clipped text, overflow](#step-4f-layout-check--overlap-clipped-text-overflow)
 - [Step 5: Report the verdict](#step-5-report-the-verdict)
 - [Step 5a: Post the `ui` region](#step-5a-post-the-ui-region)
@@ -33,7 +31,7 @@ The runner is an **on-demand orchestrator** — it resolves once, dispatches the
 ## Step 0: Resolve the config and the environment
 
 Resolve the suite config per the `aw-verify` skill's `rules/config.md`: `.agents/aw/environments.yml` and `.agents/aw/ui.yml`, with `~/.agents/aw/config.yml` → `repos.<owner>/<name>` merged over them.
-`ENV` is `--env` (default `preview`); `environments.<ENV>` supplies the URL source, `auth`, and `fixtures`, and `ui.yml` supplies `driver`, `screenshots`, `recording`, `constraints`, and `adversarial`.
+`ENV` is `--env` (default `preview`); `environments.<ENV>` supplies the URL source, `auth`, and `fixtures`, and `ui.yml` supplies `driver`, `screenshots`, `recording`, `constraints`.
 A flag beats `ui.yml`; `ui.yml` beats the defaults.
 No `.agents/aw/environments.yml` → run with `auth.strategy: none` and say `no login configured (run /aw-verify setup)` in the report; never guess a login.
 
@@ -49,7 +47,7 @@ Extract the first region found, in this order (see [`spec-format.md § The marke
 
 Only when none of the three is present is there no spec.
 A v2 region whose header lacks `Format: intent` is still run as an intent spec: add the line when materializing it in Step 3, and say so in the report.
-The committed PR body is the **only** source the PR path reads. It never reads `.agent/{branch}/specs.md` — that file is gitignored and absent on a fresh checkout ([`spec-sources.md § Two artifacts, two lifetimes`](./spec-sources.md#two-artifacts-two-lifetimes)). Verifying against the PR is therefore independent of any local aw run.
+The committed PR body is the **only** source the PR path reads. It never reads `.agent/{branch}/specs.md` — that file is gitignored and absent on a fresh checkout ([`spec-sources.md § Two artifacts, two lifetimes`](./spec-sources.md#source-1-specsmd)). Verifying against the PR is therefore independent of any local aw run.
 
 - No markers → report `no spec — nothing to run` and stop. The PR has no embedded spec; `author` never ran, or the diff was not UI.
 - Markers present but empty body → report `empty spec` and stop.
@@ -186,58 +184,13 @@ Then append each clause whose condition holds, in this order, separated by `; `:
 Exactly one of the three login clauses always applies, because the Playwright run never inherits the Chrome session.
 Step 5 names the driver that produced the verdict, so the report always says `playwright` after a fallback.
 
-## Step 4b: Adversarial pass — try to break it
-
-The spec proved the happy path; this step tries to break the same change and documents every probe with screenshots.
-Start it in the same message as Step 4c's first dispatch, so the two run in parallel.
-Full procedure, catalog, oracles, and guardrails: [`adversarial.md`](./adversarial.md).
-**It never changes the verdict from Step 4** — its findings travel in a separate `adversarial:` block.
-
-A run that already stopped (`NOT RUN …`, or a terminal `inconclusive: …` from Step 2 or Step 4) never reaches this step.
-Otherwise run it only when **all** of these hold, and when one fails, record its line and go to Step 5:
-
-| Condition | When it fails, record |
-| --- | --- |
-| `--no-adversarial` was not passed | `adversarial: skipped (--no-adversarial)` |
-| `ui.yml` does not set `adversarial.enabled: false` | `adversarial: skipped (disabled in ui.yml)` |
-| at least one spec has `result: pass` | `adversarial: skipped (no passing spec to probe)` |
-
-Probe only the specs whose `result` is `pass`, and use the driver Step 4 actually ran:
-
-**Driver `chrome`** — follow [`adversarial.md`](./adversarial.md) in this session with the extension, running only the categories its [§ Driver capabilities](./adversarial.md#driver-capabilities) table marks available to Chrome.
-
-**Driver `playwright`** — dispatch a general-purpose sub-agent that reads the rule file, with these input lines:
-
-```text
-Task(
-  subagent_type: "general-purpose",
-  description: "ui-verify adversarial pass against PR preview",
-  prompt: |
-    Try to break the change these specs describe on the live preview, and document every probe with screenshots.
-    Your procedure is <absolute path of this skill>/rules/adversarial.md — read it and follow it.
-    Aw-Target file: <TARGET>
-    Specs file: .agent/{branch}/.ui-verify/specs.md
-    Probe specs: <ids of the specs whose result was pass>
-    Playwright bin: .agent/{branch}/.aw-tester/playwright-bin
-    Output dir: .agent/{branch}/.ui-verify/adversarial/
-    Lessons: <matched ui-verify-lessons bodies, or none>
-    Mode: --driver playwright
-)
-```
-
-Fill `Lessons:` per [`memory.md § Read at run time`](./memory.md#read-at-run-time), and append `--no-screenshots` and `--no-recording` to the `Mode:` line when the caller passed them.
-On a Dash0 Agent0 sandbox, dispatch it as [`agent0-runtime.md § Dispatch the adversarial pass`](./agent0-runtime.md#dispatch-the-adversarial-pass) shows instead.
-A reply with no `adversarial:` block is `adversarial: not run (<first line of the reply>)` — never an empty findings list.
-
-When this step returns, or when it was skipped, record `RUN_ENDED_AT` (UTC ISO-8601).
-
 ## Step 4c: Telemetry — `telemetry-verify` on each window
 
 The browser proved what the user sees; `telemetry-verify` proves what the services recorded during the same run.
 **It never changes the verdict from Step 4** — its findings travel in a separate `telemetry:` block.
 `--no-telemetry` skips it with `telemetry: skipped (--no-telemetry)`; so does a run that already stopped.
 
-1. **Spec window, in parallel with Step 4b.** In the message that starts the adversarial pass, also dispatch:
+1. **Spec window, after Step 4.** Dispatch:
 
    ```text
    Agent(subagent_type="general-purpose",
@@ -245,8 +198,7 @@ The browser proved what the user sees; `telemetry-verify` proves what the servic
    ```
 
    Pass `--brief` only when that file exists. On Agent0 the sub-agent type is `general`.
-2. **Adversarial window, after Step 4b.** When the adversarial pass returns, dispatch the same call with `--from <SPECS_ENDED_AT> --to <RUN_ENDED_AT>` and no `--brief` (probes are not acceptance criteria). Skip it when Step 4b did not run.
-3. With no sub-agent dispatch tool, run `Skill("telemetry-verify", "<the same args> --no-comment")` in this session after Step 4b, once per window.
+2. With no sub-agent dispatch tool, run `Skill("telemetry-verify", "<the same args> --no-comment")` in this session.
 
 A reply with no `TELEMETRY` block is `telemetry: not run (<first line of the reply>)`.
 `telemetry-verify` owns the server, the ingest wait, the oracles, and the skip reasons; never query telemetry from this runner.
@@ -263,7 +215,7 @@ node "<animations>/scripts/is-motion-diff.mjs" --base "$(git merge-base origin/H
 On `MOTION_DIFF: no`, record `motion: skipped (no motion in the diff)` and go to Step 5 **without reading [`motion-profile.md`](./motion-profile.md)** — the rule costs nothing on a diff without motion.
 Also skip with its line when `--no-motion` was passed (`motion: skipped (--no-motion)`), no spec passed (`motion: skipped (no passing spec to profile)`), the run already stopped, or the detector is absent (`motion: skipped (animations skill not installed)`).
 
-On `MOTION_DIFF: yes`, start it **after Step 4b returns**, never alongside it — a parallel browser skews the frame times it measures.
+On `MOTION_DIFF: yes`, start it **after the layout check returns**, never alongside it — a parallel browser skews the frame times it measures.
 **Driver `chrome`** — follow [`motion-profile.md`](./motion-profile.md) in this session.
 **Driver `playwright`** — dispatch a general-purpose sub-agent (`general` on Agent0):
 
@@ -285,30 +237,13 @@ Task(
 
 A reply with no `motion:` block is `motion: not run (<first line of the reply>)`.
 
-## Step 4e: Theme pair capture — only when the diff touches color/theme tokens
-
-Run `ui-verify`'s own detector, in the same shape as Step 4d:
-
-```bash
-gh pr diff <pr> | node "${CLAUDE_SKILL_DIR}/scripts/is-theme-diff.mjs"          # a PR
-node "${CLAUDE_SKILL_DIR}/scripts/is-theme-diff.mjs" --base "$(git merge-base origin/HEAD HEAD)"   # a local specs-path run
-```
-
-On `THEME_DIFF: no`, record `theme: skipped (no color/theme tokens in the diff)` and go to Step 5 **without reading [`recording.md` § Theme pair capture](./recording.md#theme-pair-capture)** — the rule costs nothing on a diff that does not touch theming.
-Also skip with its line when `--no-theme-pair` was passed, no spec passed (`theme: skipped (no passing spec to capture)`), the run already stopped, or `--no-screenshots` was passed (`theme: skipped (--no-screenshots)`).
-
-On `THEME_DIFF: yes`, run it in this session, right after Step 4 (or after Step 4d when it ran) — it only re-shoots the already-passing specs' screenshots in the other color scheme, so it needs no sub-agent dispatch and no separate browser session the way motion profiling does.
-Follow [`recording.md` § Theme pair capture](./recording.md#theme-pair-capture).
-
-A pair whose second shot could not be forced (the Chrome driver on a page with no in-app toggle) is one `theme:` line, never a silent single screenshot.
-
 ## Step 4f: Layout check — overlap, clipped text, overflow
 
 **Unlike every other pass in this step, this one's findings cap the verdict** — full procedure, oracles, exclusions, and config: [`layout-check.md`](./layout-check.md).
-Run it for every UI diff, right after Step 4 (it can start in the same message as Step 4b's adversarial dispatch — both read the already-passed specs and neither touches the other's state) and before Step 5.
+Run it for every UI diff, right after Step 4 (in the same message as the telemetry dispatch) and before Step 5.
 
 Skip it, and record the line named, when: `ui.yml` sets `layout.enabled: false` (requires a `reason`) → `layout: skipped (disabled in ui.yml: <reason>)`; no spec has `result: pass` → `layout: skipped (no passing spec to check)`; the run already stopped.
-`--no-screenshots` still runs the check (its findings need the image) but drops a *passing* row's screenshot, same as the adversarial pass.
+`--no-screenshots` still runs the check (its findings need the image) but drops a *passing* row's screenshot.
 There is no `--no-layout` flag — [`layout-check.md § Opt-out`](./layout-check.md#opt-out) is deliberately the only way off.
 
 **Driver `chrome`** — follow [`layout-check.md`](./layout-check.md) in this session, resizing the window per viewport.
@@ -350,29 +285,19 @@ Spec-1 pass — route: explored — changed: exercised — 2/2 expected observed
 Print every `expected` item with its `evidence`, and every deviation, exactly as the runner returned them.
 Never shorten a pass to its verdict word: the evidence lines are what lets a reviewer trust it.
 Relay each spec's `result` and `reason` exactly as the runner graded them: never soften a `fail`, and never harden a `skipped` — contract § 6.5 grades a closed-list `unreachable` cause `skipped` before it looks at `changed`, so `changed: not-exercised` on a preview with a named flag off is `skipped`, not `fail`.
-List the specs whose title starts with `Out of bounds:` after the others, under an **Out of bounds** heading ([`out-of-bounds.md`](./out-of-bounds.md)); they are graded and counted in `verdict` exactly like the rest.
 
-**Surface the screenshots.** When the verdict carries a `captures:` array (it does on every default run, since `--auto-capture` is on — see Step 4), list each `path` in the report under a **Screenshots** heading. State the count and the directory (`.agent/{branch}/.aw-tester/captures/`); if `captures:` is absent, say `no screenshots (--no-screenshots)`. Never inline the image bytes — the paths are the deliverable. When Step 4e captured a theme pair, list both files per spec, labelled `(light)` / `(dark)`, per [`recording.md` § Theme pair capture](./recording.md#theme-pair-capture); otherwise say `theme: skipped (<reason>)`.
+**Surface the screenshots.** When the verdict carries a `captures:` array (it does on every default run, since `--auto-capture` is on — see Step 4), list each `path` in the report under a **Screenshots** heading. State the count and the directory (`.agent/{branch}/.aw-tester/captures/`); if `captures:` is absent, say `no screenshots (--no-screenshots)`. Never inline the image bytes — the paths are the deliverable.
 
 Never tell the user to attach files by hand: Step 5a uploads them into the PR comment.
 
-**Surface the recordings** under a **Recordings** heading, after the screenshots, per [`recording.md § Report`](./recording.md#report): one line per video with its spec or probe id, result, and path, or the one-line reason there are none.
+**Surface the recordings** under a **Recordings** heading, after the screenshots, per [`recording.md § Report`](./recording.md#report): one line per video with its spec id, result, and path, or the one-line reason there are none.
 
-**Surface the adversarial pass** under an **Adversarial pass** heading, after the recordings:
-
-1. One summary line, which callers relay verbatim: `adversarial: <probes_run> probes, <N> findings (<C> critical, <H> high, <M> medium, <L> low)`, followed by ` — partial: <reason>` when the block's `status` is `partial`; or the `skipped (…)` / `not run (…)` line from Step 4b.
-2. Each finding, most severe first: its id, severity, oracle, probe, expected vs actual, and its before and after image paths.
-3. The passed probes, one line each, then `categories_skipped` with their reasons.
-4. The path of `report.md` — the document with every probe and its images inline.
-
-Keep the happy-path verdict line first and unchanged; a critical finding is stated in the summary line, never by rewriting `verdict`.
-
-**Surface the layout check** under a **Layout** heading, right after the adversarial pass — **this one does rewrite the acceptance picture**: one summary line (`layout: <n> viewports checked, <N> findings (overlap <o>, clipped <c>, overflow <v>)`, or the `skipped (…)` / `not run (…)` line from Step 4f), then each finding with its viewport, expected vs actual, and its screenshot path, then the passed rows.
+**Surface the layout check** under a **Layout** heading, right after the recordings — **this one does rewrite the acceptance picture**: one summary line (`layout: <n> viewports checked, <N> findings (overlap <o>, clipped <c>, overflow <v>)`, or the `skipped (…)` / `not run (…)` line from Step 4f), then each finding with its viewport, expected vs actual, and its screenshot path, then the passed rows.
 State plainly, in the same line, that every finding here was folded into `findings.jsonl` as `severity: high` and will keep the report at `❌ not verified` until fixed — never let a reader infer this from the findings table alone.
 Then say explicitly, per [`layout-check.md § Visual review of the screenshots`](./layout-check.md#visual-review-of-the-screenshots), whether every screenshot from this run (the happy-path captures and this check's per-viewport captures) was opened and inspected for overlap and responsiveness: `layout screenshots reviewed: yes` or `not reviewed (<reason>)` — the latter is itself a gap worth flagging, since the automated probe alone does not satisfy the acceptance criterion.
 
 **Surface the telemetry** under a **Telemetry** heading, after the layout check: each window's `TELEMETRY` block verbatim — its journey lines, `signals:` and `findings:` lines, and `[receipt] verdict:` line — or the `skipped (…)` / `not run (…)` line.
-Like the adversarial pass, a telemetry finding never rewrites `verdict`.
+A telemetry finding never rewrites `verdict`.
 
 **Surface the motion profile** under a **Motion** heading, after the telemetry: the `motion:` block's `summary` line, then each finding most severe first, then each target's status line — or the `skipped (…)` / `not run (…)` line.
 A motion finding never rewrites `verdict`.
@@ -431,7 +356,6 @@ The list still shows the old name after Save. First unmet expectation: heading "
 **ui-verify** · head `<head-sha>` · <preview-url> · driver <driver>
 
 - verdict: <green | red | inconclusive> (<pass>/<total> specs)
-- adversarial: <the summary line>
 - telemetry: <each window's `findings:` line and `[receipt] verdict:` | not run (--no-telemetry)>
 - threads: <N> posted, <D> deduped, <X> declined | failed (<reason>) | not posted (no --post-findings)
 - finished: <UTC ISO-8601>
@@ -451,7 +375,7 @@ Print `comment: <comment-url> (region ui)`, or the `not posted (<reason>)` / `fa
 
 ## Step 5b: Post findings (under `--post-findings`)
 
-Only when the caller passed `--post-findings`: write every failing spec, every `critical` or `high` adversarial finding, and every `critical` or `high` telemetry finding to the PR as a file-level review thread, deduped by fingerprint, and fill the `threads:` line of the `ui` region Step 5a posts.
+Only when the caller passed `--post-findings`: write every failing spec, every layout finding, and every `critical` or `high` telemetry finding to the PR as a file-level review thread, deduped by fingerprint, and fill the `threads:` line of the `ui` region Step 5a posts.
 Full procedure: [`post-findings.md`](./post-findings.md).
 `run` with a local `specs-path` has no PR and ignores the flag with the note `post-findings: skipped (no PR)`.
 
@@ -459,4 +383,3 @@ Full procedure: [`post-findings.md`](./post-findings.md).
 
 Write to `ui-verify-lessons` **only** when a spec failed for a navigation or precondition reason that a better spec would have avoided, or an intent spec passed with an `adapted` or `added` deviation the author could have written as a step or hint — see [`memory.md § Write at run time`](./memory.md) for exactly what qualifies and what does not.
 A locator miss that the runner healed is the runner's lesson (`aw-tester-lessons`), not this skill's; do not duplicate it.
-An adversarial probe error caused by an app-wide quirk (debounced inputs, an optimistic toast that reverts) also qualifies — see [`memory.md § Write at run time`](./memory.md#write-at-run-time).

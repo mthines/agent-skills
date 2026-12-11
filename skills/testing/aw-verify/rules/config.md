@@ -24,7 +24,7 @@ It is committed, so a teammate who clones the repo runs `/aw-verify` with no set
 | Path | Committed | Read by | Holds | Schema |
 | --- | --- | --- | --- | --- |
 | `.agents/aw/environments.yml` | yes | every skill in the suite | Per environment (`local`, `preview`): URL, stack, login, fixtures | [`environments.schema.json`](../environments.schema.json) |
-| `.agents/aw/ui.yml` | yes | `ui-verify`, `aw-tester` | What counts as a UI change, driver, screenshots, recording, the adversarial pass | [`ui.schema.json`](../ui.schema.json) |
+| `.agents/aw/ui.yml` | yes | `ui-verify`, `aw-tester` | What counts as a UI change, driver, screenshots, recording, the layout check | [`ui.schema.json`](../ui.schema.json) |
 | `.agents/aw/telemetry.yml` | yes | `telemetry-verify` | Backend, dataset and service per environment, web SDK events, thresholds | [`telemetry.schema.json`](../telemetry.schema.json) |
 | `.agents/aw/notes.md` | yes | every skill in the suite | Repo facts: login quirks, test commands, commit format, which telemetry server is right | — |
 | `.agents/aw/ux.md` | yes | `ux` (via `aw`'s quality pass) | The house UX rubric: `when <situation>, we <do X>, not <Y>` lines; format in the `ux` skill's `rules/house-rubric.md` | — |
@@ -171,14 +171,6 @@ driver: auto                          # auto | chrome | playwright
 screenshots: true
 recording: true
 constraints: { parallelism: 1, reset_between_specs: false }
-adversarial:
-  enabled: true
-  max_probes: 24
-  time_budget_minutes: 10
-  allowed_origins: [https://api.staging.example.com]
-  deny_actions: ['/reset workspace/i']
-  mock_endpoints: ['POST /api/invites/**']
-  mask_testids: [user-avatar]
 layout:                               # overlap/overflow/clipped-text check — ui-verify's rules/layout-check.md
   enabled: true                       # the only way off is enabled: false with a reason (see layout-check.md § Opt-out)
   viewports:

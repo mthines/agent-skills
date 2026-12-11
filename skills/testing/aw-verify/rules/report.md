@@ -132,6 +132,6 @@ Caption and alt-text every item with its provenance — the AC it proves and the
 ## `report` mode
 
 Re-render from the existing run directory, re-run the Media steps, upsert the `aggregate` region (always, on any PR), and print the terminal block.
-Then make the criteria current: when the PR has no `intent` region, publish it ([`intent.md § Step 6`](./intent.md#step-6--publish-the-criteria-on-the-pr)); either way set each row's **Status** from the run's results, so a PR `/aw` opened ends with every criterion ticked.
+Then make the criteria current: when the PR has no `intent` region, publish it ([`intent.md § Step 6`](./intent.md#step-4--publish-the-criteria-on-the-pr)); either way set each row's **Status** from the run's results, so a PR `/aw` opened ends with every criterion ticked.
 Finish with the gate: `node "${CLAUDE_SKILL_DIR}/scripts/verify-comment.mjs" --pr <pr-url> --check [--ui] --media-fresh --repo-dir .` must print `report complete`; a hand-written report that skips the template shows up there as a `must open with` or `no … Details` line.
 Missing run directory → `no verify run found for <branch>`.

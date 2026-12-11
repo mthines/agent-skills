@@ -12,7 +12,7 @@ tags:
 
 When the PR adds or edits motion, measure each changed animation in the browser: frame times under CPU throttling, React commits per frame, animated properties, layout shift, and whether it still moves under `prefers-reduced-motion: reduce`.
 [`scripts/motion-probe.js`](../scripts/motion-probe.js) measures in the page; [`scripts/grade-motion.mjs`](../scripts/grade-motion.mjs) turns the numbers into findings with fixed thresholds.
-**It never changes the verdict from Step 4** — its findings travel in a separate `motion:` block, like the adversarial pass.
+**It never changes the verdict from Step 4** — its findings travel in a separate `motion:` block.
 
 ## Contents
 
@@ -50,7 +50,7 @@ When the PR adds or edits motion, measure each changed animation in the browser:
 
 1. Copy [`templates/motion-profile.spec.ts.template`](../templates/motion-profile.spec.ts.template) to `<output dir>/motion.spec.ts`; keep everything above its `TARGETS` marker unchanged and replace the worked example with one `test()` per plan line, reusing the spec route's locators for `reach`.
 2. Write `<output dir>/playwright.config.ts`: `testDir: '.'`, `testMatch: 'motion.spec.ts'`, `workers: 1`, `timeout: 60_000`, `reporter: 'line'`, `outputDir: './test-results'`.
-3. Link `aw-tester`'s install when the repo has none, exactly as [`adversarial.md` § Step 3](./adversarial.md#step-3-run-the-probes) item 3 does; with neither, return `motion: skipped (no playwright install)` — never install into the project.
+3. Link `aw-tester`'s install when the repo has none, (`ln -sfn "$(pwd)/.agent/{branch}/.aw-tester/node_modules" "<output dir>/node_modules"`); with neither, return `motion: skipped (no playwright install)` — never install into the project.
 4. Export `MP_OUT`, `MP_BASE_URL`, `MP_PROBE` (absolute path of `scripts/motion-probe.js`), `MP_STORAGE_STATE`, `MP_BYPASS_NAME`, `MP_BYPASS_ENV` (the env var **name**), then run `"$(cat "<Playwright bin>")" test --config "<output dir>/playwright.config.ts"`.
 
 Each target runs twice — motion allowed, then reduced motion — at 4× CPU slowdown, and appends both results to `<output dir>/results.jsonl`.

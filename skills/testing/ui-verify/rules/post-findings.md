@@ -30,9 +30,9 @@ Without the flag, `run` posts no threads; it still posts its `ui` region per [`r
 | Result | Posted as a thread |
 | --- | --- |
 | A spec with `result: fail` | Yes, severity `high` — the happy path the PR promises is broken |
-| An adversarial finding rated `critical` or `high` | Yes, at its own severity |
+| A layout finding | Yes, at `high` |
 | A `telemetry-verify` finding rated `critical` or `high` (`crash`, `telemetry-error`, `performance`, `missing-signal`, `unlinked`) | Yes, at its own severity |
-| An adversarial or telemetry finding rated `medium` or `low` | No — the `ui` region only |
+| A telemetry finding rated `medium` or `low` | No — the `ui` region only |
 | `skipped`, `inconclusive`, `NOT RUN`, `unconfirmed`, a probe error | No — none is a defect in the PR |
 
 The bar matches the loop's: a thread is a request to change code, so only what a reviewer would block on becomes one.
@@ -51,7 +51,7 @@ Pick the first that resolves:
 
 ```markdown
 <!-- ui-verify:finding id=<fingerprint> head=<head-sha> -->
-**ui-verify · <spec fail | adversarial <oracle> | telemetry <kind>> · <severity>**
+**ui-verify · <spec fail | layout <kind> | telemetry <kind>> · <severity>**
 
 <one line: what is wrong, as an observable fact>
 
@@ -75,7 +75,7 @@ Every key part is a stable identifier; never hash `Actual` or any other prose th
 | Kind | Key |
 | --- | --- |
 | spec fail | `spec\|<spec id>\|<1-based index of the first failing Expected item>` |
-| adversarial | `adversarial\|<the finding's spec>\|<oracle>` — never the `ADV-NN` id, which is numbered per run |
+| layout | `layout\|<the finding's spec>\|<kind>\|<viewport>` |
 | telemetry | `telemetry\|<kind>\|<service>\|<operation, signal name, or route>` |
 
 Read the PR's review threads (resolved and open) before posting.
@@ -109,7 +109,7 @@ Under this flag the region always posts, and its status lines are the lane's con
 **ui-verify** · head `<head-sha>` · <preview-url> · driver <driver>
 
 - verdict: <green | red | inconclusive> (<pass>/<total> specs)
-- adversarial: <the summary line>
+- layout: <the summary line>
 - telemetry: <each window's `findings:` line and `[receipt] verdict:`>
 - threads: <N> posted, <D> deduped, <X> declined | failed (<reason>)
 - finished: <UTC ISO-8601>

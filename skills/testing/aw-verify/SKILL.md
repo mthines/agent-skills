@@ -2,9 +2,8 @@
 name: aw-verify
 description: >
   Proves the intent criteria a running app decides (ui, api, telemetry), locally or on the
-  PR preview: reads the sealed intent region, gets the environment ready, probes it in the
-  browser (ui-verify) with concurrency and fault cases, then reads what the
-  services recorded (telemetry-verify), fixes what it finds on a local stack one
+  PR preview: reads the sealed intent region, routes each runtime criterion to one witness
+  (ui-verify in the browser, a request probe, or telemetry-verify), fixes what it finds on a local stack one
   commit per finding, and reports with real screenshots. `setup` writes the committed `.agents/aw/` config every
   suite skill reads. Triggers on "/aw-verify".
 disable-model-invocation: false
@@ -19,10 +18,10 @@ metadata:
 
 # aw-verify
 
-Prove a feature works on a real environment, try hard to break it, read what the services recorded while you did, and report it in one shape.
-The checks, the browser, and the telemetry must agree.
+Prove the sealed runtime criteria on a real environment, read what the services recorded while you did, and report it in one shape.
+Edge cases are proven only as sealed criteria (the profiles' repeat, interrupt, retry, invalid-input, idempotency, and layout items); this skill never invents its own.
 Repo values come from `.agents/aw/` ([`rules/config.md`](./rules/config.md)); repo facts from `.agents/aw/notes.md`.
-Who owns what, the spec contract, and the anti-patterns: [`rules/delegation.md`](./rules/delegation.md); why it is shaped this way: [`references/design.md`](./references/design.md); why each criterion test exists: [`references/criterion-quality.md`](./references/criterion-quality.md).
+Who owns what, the spec contract, and the anti-patterns: [`rules/delegation.md`](./rules/delegation.md); why it is shaped this way: [`references/design.md`](./references/design.md).
 
 ## Modes and flags
 
@@ -30,7 +29,7 @@ Who owns what, the spec contract, and the anti-patterns: [`rules/delegation.md`]
 It proves only the criteria whose method is `ui`, `api`, or `telemetry`: a `test` criterion carries a sealed command that `intent.mjs --run --write` already proved, and its `intent-report:v1` row is its evidence in this report.
 When `intent.mjs --check` names no criterion that needs a runtime, there is nothing to run: print `aw-verify: not needed — every criterion is a sealed test` and stop.
 Which environment a caller runs comes from `ui.yml` → `verify:` when the repo has one: `scripts/verify-env.mjs --runtime yes|no` prints the run to take, `VERIFY_RUN: <none|local|preview|blocked> <before-pr|after-pr>` ([`rules/config.md § verify`](./rules/config.md#verify--path-scoped-environments)).
-`intent [<pr>]` publishes the acceptance criteria and stops: it runs the Run card's steps 0 and 1 (config, then `intent.md` and its [Step 6](./rules/intent.md#step-6--publish-the-criteria-on-the-pr) publish), starts no stack, browser, or probe, and prints `INTENT: <source> — <n> criteria`, where `<source>` is `intent`, `pr+ticket`, `pr`, or `diff only` ([`rules/intent.md` § Step 1](./rules/intent.md#step-1--find-the-intent-source-first-that-exists-wins) decides which). A later `run` reuses the same `intent.md` and the published `AC-n` IDs.
+`intent [<pr>]` publishes the acceptance criteria and stops: it runs the Run card's steps 0 and 1 (config, then `intent.md` and its [Step 4](./rules/intent.md#step-4--publish-the-criteria-on-the-pr) publish), starts no stack, browser, or probe, and prints `INTENT: <sealed|derived> — <n> criteria` ([`rules/intent.md` § Step 1](./rules/intent.md#step-1--read-the-sealed-region)). A later `run` reuses the same `intent.md` and the published `AC-n` IDs.
 `setup` writes `.agents/aw/` ([`rules/setup.md`](./rules/setup.md)); `report` re-renders the last report and re-upserts the PR's verify report, with no stack, browser, or telemetry calls.
 Every run with a PR ends by rendering its proof and, on trusted PRs, posting it — what was tested, why, the result, and uploaded screenshots and recordings — as the `aggregate` region of the PR's one verify report — on your own PR a region of the PR description, on anyone else's a comment — which a re-run from any account updates in place ([`rules/pr-comment.md`](./rules/pr-comment.md)): the verdict, what needs a human, the criteria once in a collapsed table above it, what is worth a look in the preview, and a media strip (one recording, then up to two screenshot thumbnails), everything else collapsed; whatever `policies.pr_comment` says. It posts without asking on your own PRs and on PRs opened by a bot in `policies.trusted_bots`; on anyone else's PR it renders the report, prints `comment: not posted (not your PR — ask)`, and asks once ([`rules/pr-comment.md § Whose PR posts automatically`](./rules/pr-comment.md#whose-pr-posts-automatically)). The comment is always written by `verify-comment.mjs` from `report.md`, never by hand. The script uploads every local screenshot and recording the report names (`--no-upload` skips that), never folds the aggregate (an older commit gets a visible banner), and refuses an aggregate that is only collapsed blocks.
 **Your own PR:** fix, push, and re-verify until the verdict is `✅ verified`, at most 3 iterations — on `local` and `preview` alike — then post ([`rules/fix-loop.md § Own PR`](./rules/fix-loop.md#own-pr-fix-until-verified)). Someone else's PR: report only.
@@ -52,13 +51,12 @@ Do these in order; `Read` a step's rule before its first action when it is not a
 Everything this run writes goes under `.agent/{branch}/verify/`, never `/tmp`, where another run uses the same names.
 
 0. **Config** ([`rules/config.md § Resolve`](./rules/config.md#resolve-the-config-every-skill-before-any-other-step)). No `.agents/aw/environments.yml`, or no entry for the environment → run `setup` first; never guess a URL, dataset, or start command. Read lessons ([`rules/lessons.md § Read`](./rules/lessons.md#read-step)).
-1. **Intent** ([`rules/intent.md`](./rules/intent.md)). Write `intent.md`: the sealed region's `AC-n` verbatim, each tagged `ui:` / `api:` / `worker:`, every criterion linted ([`§ Step 3b`](./rules/intent.md#step-3b--lint-every-criterion-and-map-the-surfaces)), the changed surfaces mapped to criteria, and the edge-case matrix ([`rules/edge-cases.md`](./rules/edge-cases.md): the `EC-n` rows already in `intent.md` first, then the gaps, on every surface).
-   Then publish the criteria as the PR's `intent` region ([`§ Step 6`](./rules/intent.md#step-6--publish-the-criteria-on-the-pr)) whenever a PR resolves, before the first probe.
-   The matrix always has a **Concurrency** row for any `ui:` AC that creates a record (fire the trigger twice in parallel, count rows), an **Idempotency** row for an `api:` one, and a **Duplicate delivery** row for a `worker:` one and one **Failure** row per guardrail in `intent.md` (break the dependency the guardrail names: make the file unwritable, block the route, stop the service).
+1. **Intent** ([`rules/intent.md`](./rules/intent.md)). Read the sealed region, keep the criteria `intent.mjs --check` names as needing a runtime, route each to its witness, and write `intent.md` and `specs.md` (one spec per `ui` criterion).
+   Then publish the criteria as the PR's `intent` region ([`§ Step 4`](./rules/intent.md#step-4--publish-the-criteria-on-the-pr)) whenever a PR resolves, before the first probe.
 2. **Stack** ([`rules/local-stack.md`](./rules/local-stack.md) + the driver file; login per [`rules/auth.md`](./rules/auth.md): a stale session asks the [login hook](./rules/auth.md#the-login-hook-autonomous-sign-in) through a `needs-login` marker before it asks the user; the agent never reads `.agents/aw/.env.test-user`). Start it detached, logs to `procs/<name>.log`, poll the ready URL. A sandbox that refuses `listen` → drive the app's own request handler in-process and say `browser: not run (no local port)`.
    A criterion that needs a feature flag in a given state sets, proves, and restores it per [`rules/flags.md`](./rules/flags.md); it never asks the user to edit an env file.
    Before the stack starts, restore any flag an earlier run left set ([`flags.md` step 0](./rules/flags.md#protocol)); a `shared: true` flag is restored on every exit, and any flag that could not be restored is a `Degraded: flag <key> not restored …` line.
-3. **Probe in windows** ([`rules/browser-verification.md`](./rules/browser-verification.md)). Per batch, append to `probes.jsonl`: `window_start`, run it, then `window_end` and each log's byte `log_offsets`. Batches: acceptance specs, then edge rows, then fault rows; restore every injected fault before the next batch.
+3. **Probe in windows** ([`rules/browser-verification.md`](./rules/browser-verification.md)). Per batch, append to `probes.jsonl`: `window_start`, run it, then `window_end` and each log's byte `log_offsets`. Batches: `ui` specs, then `api` and `worker` probes.
    A defect that blocks the path (a 500, a build error, a crash) → record it, then route around it without changing code (another dev-server mode, a direct request, seeded state) and keep probing; one defect must not hide the next.
 4. **Telemetry, once** ([The two witnesses](#the-two-witnesses)). After the last window closes, dispatch `telemetry-verify` over all of them; save its block to `telemetry.md`.
 5. **Findings** ([`rules/findings.md`](./rules/findings.md)): one JSON line per defect in `findings.jsonl`, with its probe and evidence.
@@ -97,7 +95,7 @@ Agent(subagent_type="general-purpose",
 - [ ] `verify-comment.mjs --check [--ui]` printed `report complete` after the last post, or, with no PR, `--check --local` printed `local report complete`: it is the proof of the next four items on the PR, so a run that skipped any of them cannot pass it.
 - [ ] The `intent` region on the PR (visible, collapsed), never skipped: a `test` row shows its `intent-report:v1` run as its proof. A collapsed table (`| status AC‑n | criterion | proven by |`) with every Proven by cell filled. Its statuses (`⬜ ✅ ❌ ⏭️`) match the final results, written with `--marks` after the report and after every fix-loop re-verify.
 - [ ] `intent.md`, `probes.jsonl`, `findings.jsonl`, and `report.md` under `.agent/{branch}/verify/`; `specs.md` for a UI change.
-- [ ] Every AC and guardrail: `pass`, `fixed → pass`, `fail`, or `⏭️ not verified on target (<what ran instead>)`, with evidence; every edge row probed or `n/a` with a reason; every changed surface in the Coverage table.
+- [ ] Every AC and guardrail: `pass`, `fixed → pass`, `fail`, or `⏭️ not verified on target (<what ran instead>)`, with evidence; every changed surface in the Coverage table.
 - [ ] A `TELEMETRY` block covering every window, or `telemetry: skipped (<reason>)`. Never leave it out: the report is incomplete without one of the two, and a connected Dash0 MCP server is never a valid skip reason.
 - [ ] Each fix its own commit, pushed per policy; stack left per policy.
 - [ ] The PR comment's `aggregate` region posted with every screenshot and recording uploaded, or a `comment: not posted (<reason>)` line.

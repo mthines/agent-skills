@@ -12,7 +12,8 @@
 // No `verify:` block → `VERIFY_ENV: none`. `env: checks` means the sealed test commands prove the change.
 // A `verify:` block whose rules match nothing and that has no `default` → `none` as well.
 //
-// INPUTS: --files "a,b" | --base <ref> [--head <ref>] | stdin (newline list), as is-ui-diff.mjs takes them;
+// INPUTS: --files "a,b" | --pr <n|url> (gh pr diff) | --base <ref> [--head <ref>] | stdin (newline list);
+//         an unknown flag is an error, never ignored, so a typo cannot answer for an empty diff;
 //         --ui-yml <path> (default .agents/aw/ui.yml) or --verify-json '<json of the verify block>'.
 //         --runtime <yes|no> [--environments-yml <path>, default .agents/aw/environments.yml]
 //         adds the run aw-verify takes (chooseRun below); --runtime is whether intent.mjs --check named any
@@ -92,6 +93,8 @@ export function chooseRun({ env, when }, { runtime, hasEnvironments }) {
 
 export const runLine = (r) => `VERIFY_RUN: ${r.run} ${r.when}`;
 
+const FLAGS = ["files", "pr", "base", "head", "ui-yml", "verify-json", "runtime", "environments-yml", "self-test"];
+
 function parseArgs(argv) {
   const a = {};
   for (let i = 0; i < argv.length; i++) {
@@ -106,6 +109,7 @@ function parseArgs(argv) {
 
 export function resolveFiles(a) {
   if (typeof a.files === "string") return a.files.split(/[,\n]/);
+  if (typeof a.pr === "string") return execFileSync("gh", ["pr", "diff", a.pr, "--name-only"], { encoding: "utf8" }).split("\n");
   if (typeof a.base === "string") {
     const head = typeof a.head === "string" ? a.head : "HEAD";
     return execFileSync("git", ["diff", "--no-renames", "--name-only", "-z", `${a.base}...${head}`], { encoding: "utf8" }).split("\0");
@@ -173,6 +177,8 @@ function main() {
   const a = parseArgs(process.argv.slice(2));
   if (a["self-test"]) process.exit(selfTest());
   try {
+    const unknown = Object.keys(a).filter((k) => !FLAGS.includes(k));
+    if (unknown.length) throw new Error(`unknown flag ${unknown.map((k) => `--${k}`).join(", ")} (takes ${FLAGS.map((k) => `--${k}`).join(", ")})`);
     const result = chooseEnv(resolveFiles(a), resolveVerify(a));
     if (a.runtime === undefined) {
       console.log(JSON.stringify(result, null, 2));

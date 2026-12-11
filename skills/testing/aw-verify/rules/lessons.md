@@ -68,7 +68,7 @@ Never write a lesson whose fix works around a defect in the code under verificat
 | A finding was missed until telemetry caught it | `near-miss` | Spec passed while api logged a 500 on retry |
 | A precedent search settled an unclear expectation fast | `paid-off` | Empty states in the UI package use `<EmptyState>` with a primary action |
 | A path this run reported verified later shows a defect (a review, Bugbot, or a human found it) | `near-miss` | The run checked the automation form; the SLO form had the defect. Add tag `criterion-quality` |
-| [`intent.md § Step 3b`](./intent.md#step-3b--lint-every-criterion-and-map-the-surfaces) test 3 flagged a criterion this run wrote | `assumption-wrong` | "No badge" passed without the feature; write the count. Add tag `criterion-quality` |
+| [`intent.md § Step 3b`](./intent.md#step-1--read-the-sealed-region) test 3 flagged a criterion this run wrote | `assumption-wrong` | "No badge" passed without the feature; write the count. Add tag `criterion-quality` |
 
 A `criterion-quality` lesson's **What happened** names the criterion shape that missed, and **Do this instead** names the shape that would have caught it.
 

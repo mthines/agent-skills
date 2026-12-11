@@ -14,7 +14,7 @@ tags:
 
 Overlapping content is broken: text sitting on top of a tag, badge, or icon; a label truncated so its meaning is lost; a page that scrolls horizontally; a layout that breaks at a width real users hit.
 This check measures all four, automatically, at several viewport widths, on every spec the happy-path run passed.
-**Unlike the adversarial pass and the motion profile, a layout finding caps the verdict** — see [§ The check caps the verdict](#the-check-caps-the-verdict) and [`findings.md`](../../aw-verify/rules/findings.md).
+**Unlike the motion profile, a layout finding caps the verdict** — see [§ The check caps the verdict](#the-check-caps-the-verdict) and [`findings.md`](../../aw-verify/rules/findings.md).
 [`scripts/layout-check-probe.js`](../scripts/layout-check-probe.js) measures in the page; [`scripts/grade-layout.mjs`](../scripts/grade-layout.mjs) turns the numbers into findings with fixed severity.
 Trigger: [dash0hq/dash0#30955](https://github.com/dash0hq/dash0/pull/30955) shipped a breadcrumb where a "Managed agent" tag overlapped the agent name, and the browser proof passed anyway — the spec's `**Expected:**` items were all true, and nothing looked at whether the page was also legible. This check is the missing look.
 
@@ -33,7 +33,7 @@ Trigger: [dash0hq/dash0#30955](https://github.com/dash0hq/dash0/pull/30955) ship
 
 ## The check caps the verdict
 
-Every other pass in this skill — adversarial, motion, theme pair — reports in a side block that never changes `verdict`, because those passes probe *beyond* what the spec promised.
+Every other pass in this skill (motion, telemetry) reports in a side block that never changes `verdict`, because those passes probe *beyond* what the spec promised.
 This check is different: a spec that passes while its own screen overlaps or overflows did not actually observe what the user sees, so a `layout:` finding is reported **as a `ui-verify` finding for `aw-verify` to fold into `findings.jsonl`**, with `severity: high` always (never `low` — [`findings.md`](../../aw-verify/rules/findings.md) already caps a `report.md` verdict at `❌ not verified` for an open `high` finding, so this check adds no new verdict rule — it only ensures overlap, clipped text, and overflow are graded at the severity that was always meant to block a merge).
 
 ```text
@@ -49,7 +49,7 @@ This check needs no separate loop of its own: it only has to report at the right
 | Input | Source |
 | --- | --- |
 | `Aw-Target file:` / `Specs file:` | The Step 3 files from [`runner.md`](./runner.md). |
-| `Layout specs:` | The spec ids whose happy-path `result` was `pass` — the same universe the adversarial pass probes. |
+| `Layout specs:` | The spec ids whose happy-path `result` was `pass` . |
 | `Viewports:` | `.agents/aw/ui.yml`'s `layout.viewports`, or the [default table](#configuration). |
 | `Output dir:` | `.agent/{branch}/.ui-verify/layout/`. |
 
@@ -69,13 +69,13 @@ This check needs no separate loop of its own: it only has to report at the right
 **Playwright driver.**
 
 1. Copy [`templates/layout-check.spec.ts.template`](../templates/layout-check.spec.ts.template) to `<output dir>/layout.spec.ts`, replacing its worked example with one `test()` per plan row, reusing the spec's already-reached route (navigate once, then resize — a layout bug is about space, not a fresh page load).
-2. Write `<output dir>/playwright.config.ts` the same shape as [`adversarial.md` Step 3 item 2](./adversarial.md#step-3-run-the-probes), `testMatch: 'layout.spec.ts'`.
-3. Link the repo's or `aw-tester`'s Playwright install exactly as the adversarial pass does; with neither, `status: skipped` reason `no playwright install`.
+2. Write `<output dir>/playwright.config.ts`, so the project's own config never applies: `defineConfig({ testDir: '.', testMatch: 'layout.spec.ts', workers: 1, timeout: 60_000, reporter: 'line', outputDir: './test-results' })`.
+3. When the repo has no `node_modules/@playwright/test`, link `aw-tester`'s install: `ln -sfn "$(pwd)/.agent/{branch}/.aw-tester/node_modules" "<output dir>/node_modules"`; with neither, `status: skipped` reason `no playwright install` — never install into the project.
 4. Export `LC_OUT`, `LC_BASE_URL`, `LC_STORAGE_STATE`, `LC_BYPASS_NAME`, `LC_BYPASS_ENV`, `LC_EXCLUDE_SELECTORS` (JSON array, `layout.exclude_selectors`), `LC_MIN_RATIO` (`layout.min_intersection_ratio`), `LC_OVERFLOW_TOLERANCE` (`layout.overflow_tolerance_px`).
 5. Run `"$(cat "<Playwright bin>")" test --config "<output dir>/playwright.config.ts"`; each test sets its viewport with `page.setViewportSize`, injects [`scripts/layout-check-probe.js`](../scripts/layout-check-probe.js) with `page.evaluate`, calls `window.__layoutCheckProbe.collect({...})`, and appends one line to `<output dir>/results.jsonl`: `{id, spec, viewport, width, findings}` — the probe's own return shape, keyed by the plan row.
 6. Full-page screenshot per row into `<output dir>/captures/lc-<NN>-<viewport>.png`, always — a layout finding without the image is not reviewable; a passing row keeps its image too unless `--no-screenshots`.
 
-**Chrome driver.** Per plan row: resize in-session (the extension's own resize, when available — [`adversarial.md` § Driver capabilities](./adversarial.md#driver-capabilities) notes when it cannot), inject the probe with `javascript_tool`, call `__layoutCheckProbe.collect({...})`, screenshot, append the same JSON line.
+**Chrome driver.** Per plan row: resize in-session (the extension's own resize, when available), inject the probe with `javascript_tool`, call `__layoutCheckProbe.collect({...})`, screenshot, append the same JSON line.
 A Chrome session that cannot resize the window skips the check with reason `chrome driver: cannot resize window`, never a silent single-width pass.
 
 ## Step 3: Grade and return
@@ -84,8 +84,8 @@ A Chrome session that cannot resize the window skips the check with reason `chro
 node <this skill>/scripts/grade-layout.mjs "<output dir>/results.jsonl"
 ```
 
-Returns a `layout:` block: `status` (`ran` | `partial` | `skipped`, same meaning as the adversarial block), `viewports_checked`, `findings` (each `id`, `spec`, `viewport`, `kind`, `severity: high`, `expected`, `actual`), `passed`.
-Relay it verbatim in the report under a **Layout** heading, after the adversarial pass, with each finding's before/after screenshot.
+Returns a `layout:` block: `status` (`ran` | `partial` | `skipped`), `viewports_checked`, `findings` (each `id`, `spec`, `viewport`, `kind`, `severity: high`, `expected`, `actual`), `passed`.
+Relay it verbatim in the report under a **Layout** heading, after the recordings, with each finding's before/after screenshot.
 Hand every finding to `aw-verify`'s findings file per [`findings.md`](../../aw-verify/rules/findings.md) — `kind: layout`, `severity: high`, `surface` the spec's changed target, `evidence` the viewport's screenshot.
 
 | `kind` returned by the probe | Means |
@@ -129,7 +129,7 @@ Keeping the false-positive rate low matters as much as catching the real ones �
 | resize viewport | yes | yes, when the extension can resize the window; otherwise skipped with reason |
 | screenshot per viewport | yes | yes |
 
-Never work around a missing capability with page scripts; report what was not measured, same as the adversarial pass and the motion profile.
+Never work around a missing capability with page scripts; report what was not measured, same as the motion profile.
 
 ## Configuration
 
@@ -155,7 +155,6 @@ layout:
 This check is on for every repo `ui-verify` treats as a UI diff.
 The **only** way to turn it off is a committed `.agents/aw/ui.yml` with `layout: { enabled: false, reason: "<why>" }` — both keys required; `enabled: false` with no `reason` is read as `enabled: true` (the default) and the check still runs.
 Never pass a CLI flag to skip it for one run: there is none, because a per-run skip is exactly the silent downgrade this feature closes — the same gap that let [#30955](https://github.com/dash0hq/dash0/pull/30955) merge.
-A repo that opts out still gets the adversarial pass's own `overflow` oracle ([`adversarial.md`](./adversarial.md)), which is unaffected — that oracle never capped the verdict and still does not.
 
 ```yaml
 # ✗ no reason — read as enabled: true, the check still runs

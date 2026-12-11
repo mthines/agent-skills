@@ -75,7 +75,7 @@ node "${AW_VERIFY_DIR:-$HOME/.claude/skills/aw-verify}/scripts/verify-env.mjs" -
    In review mode append `--no-fix`.
 3. `LOGIN: no-hook` or `LOGIN: failed` → hold, reason `proof: sign-in — <its line>`, `Needs you:` the `!` command it prints; never ask for credentials.
 
-In review mode, run `Skill("aw-verify", "intent <pr-url>")` first; this call is the yes to posting on another author's PR, and `INTENT: diff only` rows carry `derived from the diff — author please confirm`.
+In review mode, run `Skill("aw-verify", "intent <pr-url>")` first; this call is the yes to posting on another author's PR, and `INTENT: derived` rows carry `derived — author please confirm`.
 
 ```text
 ✗ README-only diff, test rows only → boot the local stack                      # nothing needs a running app

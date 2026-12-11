@@ -24,8 +24,6 @@ Rationale for the on-demand browser install below — the two-stage design, the 
 - [Driver selection: Playwright, without the prompt](#driver-selection-playwright-without-the-prompt)
 - [The browser precondition](#the-browser-precondition)
 - [Dispatch `aw-tester` as a `general` sub-agent](#dispatch-aw-tester-as-a-general-sub-agent)
-- [Dispatch the adversarial pass](#dispatch-the-adversarial-pass)
-- [The out-of-bounds brainstorm dispatches from `author`](#the-out-of-bounds-brainstorm-dispatches-from-author)
 - [Preview auth comes from the automation's secrets](#preview-auth-comes-from-the-automations-secrets)
 
 ---
@@ -110,44 +108,6 @@ Drop `--auto-capture` under `--no-screenshots` and `--record-video` under `--no-
 The sub-agent is one level deep and dispatches nothing; `aw-tester` never does.
 
 A reply that opens with a refusal or a `BLOCKED` line is `inconclusive: aw-tester refused (<first line>)`, never a verdict.
-
-## Dispatch the adversarial pass
-
-In place of the `Task(subagent_type: "general-purpose", …)` block in [`runner.md § Step 4b`](./runner.md#step-4b-adversarial-pass--try-to-break-it), after the `aw-tester` dispatch above has returned:
-
-```text
-<dispatch>(
-  subagent_type: "general",
-  description: "ui-verify adversarial pass against PR preview",
-  prompt: |
-    Try to break the change these specs describe on the live preview, and document every probe with screenshots.
-    Your procedure is /tmp/workspace/pr-reviewer/skills/ui-verify/rules/adversarial.md — read it and follow it.
-    Run `. /tmp/workspace/agent-skills/env.sh` at the start of every Bash call.
-    Work in <the checkout directory>.
-    Aw-Target file: <TARGET>
-    Specs file: .agent/{branch}/.ui-verify/specs.md
-    Probe specs: <ids of the specs whose result was pass>
-    Playwright bin: .agent/{branch}/.aw-tester/playwright-bin
-    Output dir: .agent/{branch}/.ui-verify/adversarial/
-    Lessons: <matched ui-verify-lessons bodies, or none>
-    Mode: --driver playwright
-)
-```
-
-The `.aw-tester/node_modules` link from [§ The browser precondition](#the-browser-precondition) is what the probe file's `@playwright/test` import resolves through, so the pass downloads nothing.
-The Chrome categories never apply here — this host has no extension.
-Dispatch [`runner.md § Step 4c`](./runner.md#step-4c-telemetry--telemetry-verify-on-each-window)'s `telemetry-verify` calls as `general` sub-agents the same way, the spec-window call in the same message as this one.
-
-## The out-of-bounds brainstorm dispatches from `author`
-
-On this host a dispatched sub-agent can never dispatch another: OpenCode refuses the Task tool at its default depth of 1 and denies `task` to child sessions, and the automation's configuration changes neither.
-So the brainstorm in [`out-of-bounds.md`](./out-of-bounds.md) runs where `author` runs — the top-level session — and its `fan-out` mode sends five `general` generators in one message, then one `general` judge.
-Each prompt carries everything inline, so no generator reads a file or calls a tool.
-
-When `author` itself runs inside a dispatched `general` sub-agent, the `task` tool is absent: take the `in-context` row, never a probe dispatch.
-Never brainstorm inside the `aw-tester` or adversarial-pass dispatches above; they only execute the specs `author` wrote.
-
-An automation that runs `author` or `verify` has its own run timeout, which defaults to 10 minutes; `fan-out` adds one generator round and one judge to it, and `--brainstorm deep` adds far more.
 
 ## Preview auth comes from the automation's secrets
 

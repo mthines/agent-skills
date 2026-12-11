@@ -184,7 +184,7 @@ the probe budget. A `fatal` value means `start` itself did not load.
 # overlay: "${SCREENCAST_DIR:-$HOME/.claude/skills/screencast}/scripts/overlay.js" when that file exists.
 # label: the spec's own words for the step (the WHEN line), shown as the video caption.
 # apiOrigins: the app's own API origins besides the preview's (it is always included) —
-#   the aw-target's adversarial.allowed_origins when set; never analytics or third-party hosts.
+#   the preview origin; never analytics or third-party hosts.
 # settleMs: wait after each action before reading `fired` (default 1500; raise it for a debounced control).
 # A locator is the single-braces form as JSON, optionally scoped:
 #   {"role": "button", "name": "Rename", "within": {"role": "banner"}}

@@ -46,7 +46,6 @@ Lessons are **advisory**. They shape the spec; they never make you skip authorin
 
 ## Read at run time
 
-Before [`runner.md` Step 4b](./runner.md#step-4b-adversarial-pass--try-to-break-it), list `ui-verify-lessons` narrow-to-broad and pass the bodies whose **Applies when** line matches the probed specs on the adversarial pass's `Lessons:` input line — `none` when nothing matches or `memory.*` is not connected:
 
 ```text
 memory.list { scope: "repo::{owner}/{repo}", tags: ["loop::ui-verify-lessons"], limit: 50 }
@@ -61,14 +60,13 @@ After the runner reports its verdict (`run` Step 6), write a `ui-verify-lessons`
 - A route that needs a query param or path segment to render the changed component.
 - A preview-deployment access quirk (a protection-bypass header, an auth-refresh step specific to the preview environment).
 - The spec's `Target: preview` resolved but the app required a navigation the spec did not encode.
-- An adversarial probe ([`adversarial.md`](./adversarial.md)) hit a `probe-error` twice because of an app-wide quirk the next pass should plan around — inputs that debounce, an optimistic success toast that reverts on failure, a route that needs a query param. Pass the matched lessons to the next pass on its `Lessons:` input line.
-- Every `Expected` item passed on a `Changed` target, and a defect on that target surfaced afterwards (the adversarial pass, a reviewer, a later run). Add tag `criterion-quality`; **What happened** names the `Expected` shape that passed, **Do this instead** names the shape that would have failed.
+- Every `Expected` item passed on a `Changed` target, and a defect on that target surfaced afterwards (a reviewer, a later run). Add tag `criterion-quality`; **What happened** names the `Expected` shape that passed, **Do this instead** names the shape that would have failed.
 - An intent spec passed with an `adapted` or `added` deviation the author could have written — a step the page always needs, or the real route to the changed control. Record the route the runner took, so the next author writes it as a step or a `**Hints:**` line.
 
 **Do not write** when:
 
 - The only failure was a locator miss `aw-tester` healed — that is `aw-tester-lessons`, and `aw-tester` writes it.
-- Every spec passed cleanly — no failure, no `adapted` or `added` deviation — and no adversarial probe hit a repeated `probe-error`.
+- Every spec passed cleanly — no failure, no `adapted` or `added` deviation —.
 - The run stopped at `inconclusive` because the preview was not deployed — that is a timing outcome, not a lesson.
 - `memory.*` is not connected.
 

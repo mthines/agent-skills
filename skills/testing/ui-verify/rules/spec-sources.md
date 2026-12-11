@@ -1,62 +1,44 @@
 ---
-title: Spec sources — reuse what the flow already produced, else generate
+title: Spec sources — the sealed criteria first, then specs.md, then the diff
 impact: HIGH
 tags:
   - ui-verify
-  - ui-verify
-  - reuse
+  - intent
   - single-source-of-truth
 ---
 
 # Spec sources
 
-When `ui-verify author` runs inside a larger flow, that flow has often **already written a spec** for the same UI change and verified it locally.
-Reuse it. Regenerating from the diff produces a second, divergent description of the same behavior — the PR block would then disagree with what was actually run.
+A spec restates acceptance criteria for the browser runner, so it comes from the criteria whenever they exist.
+Pick the first source that exists; never stitch two together, because a second description of the same behavior drifts from the first.
 
-Check these sources in priority order. The first that exists wins; fall through to generating from the diff only when none do.
+| # | Source | How to tell | Use |
+| --- | --- | --- | --- |
+| 0 | The sealed `intent:v1` region | The PR body, or `.agent/{branch}/intent.md`, passes `intent.mjs --check` | One `## Spec N: AC-<n> <criterion, shortened>` per `ui` criterion, in a `<!-- ui-verify:v2 -->` block |
+| 1 | `.agent/{branch}/specs.md` | The file exists in this worktree | Lift its `## Spec N:` blocks verbatim; `Format: intent` → v2, else v1 |
+| 2 | The diff | Neither exists | Write 1 to 3 intent specs per [`spec-format.md § Writing an intent spec (v2)`](./spec-format.md#writing-an-intent-spec-v2) |
 
-## Two artifacts, two lifetimes
+## Source 0: one spec per `ui` criterion
 
-`.agent/{branch}/specs.md` and the PR-body block are **different files with different lifetimes**. Do not conflate them.
+| Spec field | From the criterion |
+| --- | --- |
+| `**Changed:**` | The `[ui:<target>]` and the row's base clause, `(base: …)`, or `(new in this change)` |
+| `**Start:**` | The target route |
+| `**Steps:**` | The user actions the criterion's outcome needs; the step on the changed target is `[must-follow]` |
+| `**Expected:**` | One bullet per outcome the criterion names, in its own words; never add an outcome it does not name |
+| `**Hints:**` | Any `hints:` line the builder wrote under the row |
 
-| Artifact | Lifetime | Who reads it |
-| --- | --- | --- |
-| `.agent/{branch}/specs.md` | Gitignored, local to the worktree. Lives as long as the worktree. | `aw-tester` (aw Phase 4, against a local target; Phase 7 Spec Rehearsal, against the preview) and `/aw-verify` (against a local stack). |
-| The ui-verify block in the PR body (`<!-- ui-verify:v2 -->`, or `<!-- ui-verify:v1 -->` for a lifted grammar spec) | Committed to GitHub as part of the PR description. Outlives the run and survives a fresh checkout. | `ui-verify run` and any on-demand agent, in any later session. |
+```text
+✗ ## Spec 1: Invite flow works
+  **Expected:** - the dialog behaves correctly              # not the criterion's words
+✓ ## Spec 1: AC-4 Escape closes the invite dialog
+  **Changed:** the Invite dialog (base: Escape does nothing)
+  **Expected:** - the dialog is gone - focus is on the "Invite" button
+```
 
-`author` is the **one-way bridge** between them. It runs during the aw flow, while `specs.md` still exists in the worktree, and copies that content into the committed PR body. That is why the gitignore never breaks verification: the durable artifact is the PR block, `run` reads **only** the PR block (never `specs.md`), and `specs.md` itself is never committed — only its lifted content reaches GitHub.
+Set the header to `Target: preview` and `Format: intent`; the spec ID carries the `AC-n`, so `aw-verify` marks the right criterion from the verdict.
 
-So both uses are supported, and they are separate:
+## Source 1: `specs.md`
 
-- **Local verification during the aw run** reads `specs.md` directly (Phase 4, Phase 7). Fast, in-worktree, no PR needed.
-- **Verification against the PR** reads the committed block (`ui-verify run`). Portable, checkout-independent, repeatable after the run ends.
-
-## Source 1: the `specs.md` that `/aw` or `/aw-verify` wrote
-
-Path: `.agent/{branch}/specs.md`.
-
-`/aw`'s executor writes it for UI tasks once the UI exists and runs it at Phase 4 (correction C5); `/aw-verify` writes it, or reuses `/aw`'s, and runs it on a local stack.
-Both write the **intent format** (`Format: intent`), so reuse is a lift into a `<!-- ui-verify:v2 -->` block.
-A legacy file in the WHEN/THEN grammar (no `Format: intent` line) lifts into a `<!-- ui-verify:v1 -->` block instead.
-Never translate between the two.
-
-The file is gitignored, but this works because `author` runs in the same worktree as the run that wrote it. You are reading a local file and writing its content into the committed PR body — see [Two artifacts, two lifetimes](#two-artifacts-two-lifetimes). A standalone `author` on a fresh checkout finds no `specs.md` and falls through to [Source 2](#source-2-generate-from-the-diff).
-
-How to reuse:
-
-1. Read `.agent/{branch}/specs.md` and pick the marker by its header: `Format: intent` → v2, else v1.
-2. Lift its `## Spec N:` blocks **verbatim** into the collapsed block (see [`spec-format.md § Which format to write`](./spec-format.md#which-format-to-write)).
-3. Set the header to `Target: preview` — the file targets `local`; the PR block runs against the preview deployment. Keep `Format: intent` when present. The target is the one field you change.
-4. Do not re-derive or trim the specs. They were written against the brief and already run; the PR block is the same contract pointed at a different environment.
-5. Run the out-of-bounds brainstorm as usual and append its specs after the lifted ones — an intent `specs.md` and the brainstorm's intent specs share one format, so one v2 block holds both. Skip the brainstorm for a v1 lift: the formats cannot mix.
-
-## Source 2: generate from the diff
-
-When no `specs.md` exists — a standalone `create-pr` run, or a flow that produced no spec — write a `<!-- ui-verify:v2 -->` intent spec from the diff as the `author` operation's step 3 describes.
-This is the fallback, not the default, whenever a flow-produced source is available.
-
-## Why priority, not merge
-
-Pick one source; do not stitch a generated spec onto a lifted one.
-A lifted `specs.md` is already the complete, verified description of the change; appending diff-derived specs risks contradicting it.
-If the lifted source genuinely misses a behavior the diff added after the plan was written, that is a signal the plan drifted — note it in the author report rather than silently patching the block.
+`.agent/{branch}/specs.md` is gitignored and local to the worktree; `author` copies its content into the committed PR body.
+Change only the header's `Target:` to `preview`; never re-derive or trim the specs.

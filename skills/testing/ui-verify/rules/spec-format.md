@@ -85,7 +85,6 @@ The rules below are what an author needs, restated so this file stands alone —
 Do not add fields, tokens, or syntax the template does not define.
 
 Write one `## Spec N:` block per user-visible behavior the diff changes — 1 to 3 specs, the behaviors a reviewer would click through.
-After them, `author` may append the out-of-bounds specs its brainstorm selects by severity ([§ Out-of-bounds specs](#out-of-bounds-specs)).
 Each block carries, in this order:
 
 | Field | Required | Rule |
@@ -110,17 +109,6 @@ Five authoring rules decide whether the run can prove anything:
 
 Never put a CSS selector, `nth-child`, or XPath in any field, and never a credential — the block is public.
 
-### Out-of-bounds specs
-
-An out-of-bounds spec covers a user who leaves the happy path while the changed component is waiting on something.
-It uses the same fields as any intent spec — no new syntax — with four conventions, owned by [`out-of-bounds.md § Step 5`](./out-of-bounds.md#step-5-write-each-selected-idea-as-an-intent-spec):
-
-1. The title starts with `Out of bounds:` and ends with its edge-case ID, `(EC-n)`.
-2. Plain steps reach the pending state; the interruption is a `[must-follow]` step; the keep-going step after it is a second `[must-follow]` step.
-3. Every `**Expected:**` item is a recovery outcome — the user can continue, the pending item has one clear state, nothing is lost silently, one action has one effect, or views agree — never a design choice.
-4. The `EC-n` comes from the shared edge-case matrix (`aw-verify`'s `rules/edge-cases.md`), numbered after the highest one in the branch's `intent.md` or brief.
-
-```markdown
 ## Spec 3: Out of bounds: reload while a question is pending, then answer it (EC-2)
 **Changed:** the question card in an Agent0 thread (base: the card is lost on reload)
 **Start:** /agent0
@@ -156,7 +144,7 @@ One spec per PR may carry a `[smoke]` tag on its title line — `## Spec N: <tit
   1. [must-follow] Click a dashboard row and confirm it opens.      <!-- read-only, exercises the changed route -->
 ```
 
-Never mark an out-of-bounds spec (its interruption step is rarely safe to repeat) or a spec whose `Start` needs seeded fixture state a production account does not have.
+Never mark a spec that interrupts a flow (its interruption step is rarely safe to repeat) or a spec whose `Start` needs seeded fixture state a production account does not have.
 
 ## Two host-contract rules
 
