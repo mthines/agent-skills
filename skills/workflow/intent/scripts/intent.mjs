@@ -44,6 +44,8 @@ export const RUNTIME_METHODS = ["ui", "api", "telemetry"];
 const ROW = /^- (?:\[[ xX]\] )?(AC-\d+)\s+\[([a-z]+):([^\]]*)\](?:\{([^}]*)\})?\s+(.*?)\s+—\s+proof:\s*(\S+)(?:\s+`([^`]+)`)?\s*$/;
 const CRITERION_LIKE = /^(?:[*+]|\d+[.)])?\s*(?:\[[ xX]\]\s*)?AC-\d+\b/;
 const SEAL = /^Sealed:\s*(\S*)$/i;
+// The door decision, made from the request before Build: it decides flag, contract, or a person's approval.
+const DOOR = /^Door:\s*(two-way|one-way:(?:flag-contained|outward|irreversible))\s+—\s+\S/;
 const COVERS = /^Covers ([a-z0-9-]+):\s*(.*)$/;
 const OPEN = "<!-- intent:v1 -->";
 const CLOSE = "<!-- /intent -->";
@@ -90,7 +92,15 @@ export function parseIntent(body) {
 	let done = null;
 	let sealed = null;
 	const covers = {};
+	let door = null;
 	for (const line of r.lines) {
+		if (/^Door:/i.test(line)) {
+			const d = line.match(DOOR);
+			if (door !== null) problems.push("more than one Door: line");
+			else if (!d) problems.push("Door: must be two-way or one-way:<flag-contained|outward|irreversible>, then — <why>");
+			door = d?.[1] ?? "";
+			continue;
+		}
 		const cv = line.match(COVERS);
 		if (cv) {
 			if (covers[cv[1]]) problems.push(`more than one Covers ${cv[1]}: line`);
@@ -140,7 +150,7 @@ export function parseIntent(body) {
 			else problems.push(`criteria changed after sealing (Sealed: ${sealed || "empty"}, now ${now}); a person reviews the change and runs --seal`);
 		}
 	}
-	return { done, criteria, problems, sealed, covers };
+	return { done, criteria, problems, sealed, covers, door };
 }
 
 // Puts `region` (the full <!-- intent:v1 --> … <!-- /intent --> block) into `body`: replaces the one there, else appends.
@@ -170,6 +180,7 @@ function seal(body, { reseal = false } = {}) {
 		const intact = Array.from({ length: n }, (_, i) => i + 1).some((k) => sealOf({ done: intent.done, criteria: intent.criteria.slice(0, k) }) === old);
 		if (!intact) return { problem: `sealed criteria changed (Sealed: ${old}); only new rows may be added — a person reviews the change and runs --seal --reseal` };
 	}
+	if (!intent.door) return { problem: "missing Door: line (two-way — <why>, or one-way:<tier> — <why>); decide it from the request before sealing" };
 	const bare = intent.criteria.find((c) => c.proof === "test" && !c.command);
 	if (bare) return { problem: `${bare.id}: a test proof needs its command in backticks before sealing` };
 	const hash = sealOf(intent);
@@ -443,7 +454,7 @@ export function run(argv, { cwd = process.cwd(), readPr, writePr, exec, profileD
 		const humans = intent.criteria.filter((c) => c.proof === "human").map((c) => c.id);
 		const runtime = intent.criteria.filter((c) => RUNTIME_METHODS.includes(c.proof)).map((c) => c.id);
 		const seal = intent.sealed === null ? "unsealed" : `sealed ${intent.sealed}`;
-		return { code: 0, out: `INTENT: ok — ${intent.criteria.length} criteria (${humans.length} need a human${humans.length ? `: ${humans.join(",")}` : ""}; ${runtime.length} need a runtime${runtime.length ? `: ${runtime.join(",")}` : ""}; ${seal})${prof.applied.length ? ` · profiles: ${prof.applied.join(", ")}` : ""}` };
+		return { code: 0, out: `INTENT: ok — ${intent.criteria.length} criteria (${humans.length} need a human${humans.length ? `: ${humans.join(",")}` : ""}; ${runtime.length} need a runtime${runtime.length ? `: ${runtime.join(",")}` : ""}; ${seal})${intent.door ? ` · door: ${intent.door}` : ""}${prof.applied.length ? ` · profiles: ${prof.applied.join(", ")}` : ""}` };
 	}
 	if (typeof a.since !== "string" || !a.since.trim()) return { code: 2, err: "intent: --affected needs --since <sha>" };
 	if (typeof a.head === "string" && !a.head.trim()) return { code: 2, err: "intent: --head must not be empty" };
@@ -490,13 +501,13 @@ function selfTest() {
 	{
 		const dir = mkdtempSync(join(tmpdir(), "intent-seal-"));
 		try {
-			const body = (rows) => `intro\n<!-- intent:v1 -->\nDone when: the docs say x.\n${rows}\n<!-- /intent -->\n`;
+			const body = (rows) => `intro\n<!-- intent:v1 -->\nDone when: the docs say x.\nDoor: two-way — docs only\n${rows}\n<!-- /intent -->\n`;
 			const p = join(dir, "intent.md");
 			writeFileSync(p, body("- AC-1 [docs:README.md]{README.md} README says x — proof: test `grep -q x README.md`"));
-			t("a test row with a command parses", ["--check", "--body-file", p], /^INTENT: ok — 1 criteria \(0 need a human; 0 need a runtime; unsealed\)$/, 0);
+			t("a test row with a command parses", ["--check", "--body-file", p], /^INTENT: ok — 1 criteria \(0 need a human; 0 need a runtime; unsealed\) · door: two-way$/, 0);
 			t("--seal writes the seal", ["--seal", "--body-file", p], /^SEALED: [0-9a-f]{12}$/, 0);
 			const hash = readFileSync(p, "utf8").match(/Sealed: (\S+)/)[1];
-			t("a sealed region checks as sealed", ["--check", "--body-file", p], `INTENT: ok — 1 criteria (0 need a human; 0 need a runtime; sealed ${hash})`, 0);
+			t("a sealed region checks as sealed", ["--check", "--body-file", p], `INTENT: ok — 1 criteria (0 need a human; 0 need a runtime; sealed ${hash}) · door: two-way`, 0);
 			t("--seal is idempotent", ["--seal", "--body-file", p], `SEALED: ${hash}`, 0);
 			const sealedText = readFileSync(p, "utf8");
 			writeFileSync(join(dir, "prose.md"), sealedText.replace("intro", "changed prose").replace("<!-- /intent -->", "A note inside the region.\n<!-- /intent -->"));
@@ -589,7 +600,7 @@ function selfTest() {
 			console.log(`${okShipped ? "PASS" : "FAIL"}: every shipped profile has items with known proof methods (${shipped.map((p) => `${p.name}:${p.items.length}`).join(", ")})`);
 			// Append-only seal: the build may add criteria, never change sealed ones.
 			const sp = join(dir, "seal.md");
-			writeFileSync(sp, "<!-- intent:v1 -->\nDone when: x.\n- AC-1 [lib:x]{x/**} X works — proof: test `true`\n<!-- /intent -->\n");
+			writeFileSync(sp, "<!-- intent:v1 -->\nDone when: x.\nDoor: two-way — a revert undoes it\n- AC-1 [lib:x]{x/**} X works — proof: test `true`\n<!-- /intent -->\n");
 			run(["--seal", "--body-file", sp]);
 			const sealed = readFileSync(sp, "utf8");
 			writeFileSync(sp, sealed.replace("<!-- /intent -->", "- AC-2 [lib:y]{y/**} Y works — proof: test `true`\n<!-- /intent -->"));
@@ -599,6 +610,24 @@ function selfTest() {
 			writeFileSync(sp, readFileSync(sp, "utf8").replace("X works", "X mostly works"));
 			t("✗ --seal refuses to reseal an edited sealed row", ["--seal", "--body-file", sp], /only new rows may be added/, 1);
 			t("--seal --reseal is a person's override", ["--seal", "--reseal", "--body-file", sp], /^SEALED: /, 0);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	}
+
+	{
+		const dir = mkdtempSync(join(tmpdir(), "intent-door-"));
+		try {
+			const d = (door) => {
+				const f = join(dir, `${Math.random().toString(36).slice(2)}.md`);
+				writeFileSync(f, `<!-- intent:v1 -->\nDone when: x.\n${door}\n- AC-1 [lib:x]{x/**} X works — proof: test \`true\`\n<!-- /intent -->\n`);
+				return f;
+			};
+			t("✗ --seal refuses a region with no Door line", ["--seal", "--body-file", d("")], /missing Door: line/, 1);
+			t("a one-way door with a tier seals and --check names it", ["--seal", "--body-file", d("Door: one-way:irreversible — drops the views table")], /^SEALED: /, 0);
+			t("--check prints the door", ["--check", "--body-file", d("Door: one-way:outward — sends email")], /· door: one-way:outward$/, 0);
+			t("✗ a door with no reason is invalid", ["--check", "--body-file", d("Door: two-way")], /Door: must be two-way or one-way/, 1);
+			t("✗ an unknown tier is invalid", ["--check", "--body-file", d("Door: one-way:maybe — x")], /Door: must be/, 1);
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}

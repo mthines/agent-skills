@@ -50,6 +50,7 @@ Format: [`rules/region-format.md`](./rules/region-format.md).
 ```markdown
 <!-- intent:v1 -->
 Done when: a signed-in admin can enable SSO and the next login uses it.
+Door: one-way:outward — changes how every user of the org logs in
 - AC-1 [ui:/settings/sso]{apps/web/settings/sso/**} Admin sees an "Enable SSO" toggle — proof: ui
 - AC-2 [api:POST /sso/enable]{apps/api/sso/enable.ts} Returns 403 for non-admins — proof: test `pnpm vitest run apps/api/sso`
 - AC-3 [human:design] Toggle copy approved by design — proof: human
@@ -57,6 +58,7 @@ Done when: a signed-in admin can enable SSO and the next login uses it.
 ```
 
 1. Write one `Done when:` line: the outcome a reviewer checks first.
+   Then one `Door:` line, decided from the request before any code: `two-way` when a plain revert undoes it; `one-way:<tier>` for a migration, deletion, schema, API, auth, or billing change, or an effect outside the system. It decides whether Build adds a flag, a contract, or waits for a person; the merge gate still refuses a one-way diff this line missed.
 2. Write one row per observable outcome, numbered `AC-1`, `AC-2`, …; at least one row, always.
 3. Give each row a surface `[kind:target]`, and owned-file globs in `{ }` when you know which files implement it.
 4. Give every `test` row its command in backticks: the command is the proof, so a test row without one cannot be sealed.

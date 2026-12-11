@@ -14,6 +14,7 @@ tags: [intent, format, contract]
 <!-- intent:v1 -->
 Done when: <one sentence>
 Sealed: <hash>                    # written by --seal, never by hand
+Door: two-way — <why> | one-way:<flag-contained|outward|irreversible> — <why>
 Covers <profile>: <item>=AC-<n>[ AC-<m>]; <item>=n/a — <reason>   # one per profile that applies (rules/profiles.md)
 - AC-<n> [<kind>:<target>]{<glob>, <glob>} <statement> — proof: <method> [`<command>`]
 <!-- /intent -->
@@ -22,6 +23,7 @@ Covers <profile>: <item>=AC-<n>[ AC-<m>]; <item>=n/a — <reason>   # one per pr
 | Part | Rule |
 | --- | --- |
 | `Done when:` | exactly one, non-empty |
+| `Door:` | exactly one before `--seal`: `two-way` when a plain revert undoes the change, else `one-way:<tier>` as atelier's flag policy defines the tiers; then ` — <why>`. Not part of the seal |
 | `Sealed:` | at most one; `--check` fails when it no longer matches the Done line and the rows |
 | `Covers <profile>:` | at most one per profile; every item of an applying profile names a criterion in the region or `n/a — <reason>`; `Covers <profile>: n/a — <reason>` waives a change with no behavior, layout, or style effect |
 | `AC-<n>` | unique in the region; an optional `[ ]` or `[x]` checkbox may precede it |
