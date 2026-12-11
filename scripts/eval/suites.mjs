@@ -247,7 +247,7 @@ export const SUITES = [
   {
     name: "criterion-quality",
     golden: "golden/criterion-quality.jsonl",
-    // 21 cases: 5 pass / 3 observable / 3 target / 4 base / 3 reachable / 3 construction. Four are
+    // 23 cases: 5 pass / 3 observable / 3 target / 5 base / 4 reachable / 3 construction. Four are
     // decoys that point at a failure and pass — a removal paired with its observable effect (reads
     // as an absence), a list entry that is the action's direct effect (reads as a sibling surface),
     // a flag the environment has on (reads as unreachable), and a count-and-parent telemetry

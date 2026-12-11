@@ -16,8 +16,8 @@ Run all five tests on every `AC-{n}` before `--seal`, and on every row Build app
 | --- | --- | --- |
 | 1 | Observable | No screenshot, response, span, or log line could show it, or it names a quality instead of an outcome ("works correctly", "is resilient", "handles errors", "feels faster"); judge this before every other test |
 | 2 | On the changed target | It checks a sibling surface instead of the one the diff changed |
-| 3 | Fails on base | It is absence only, checks a UI attribute (an `aria-pressed` or class value) and not the effect it should have, reaches a state without checking it moved, accepts either of two outcomes, or base already satisfies it. A removal passes this test when it checks the removal's observable effect, such as a request that stops firing |
-| 4 | Reachable on this environment | A seeded record, credential, or backend change it needs is missing, or a flag it needs is neither in the needed state nor settable through `.agents/aw/environments.yml` |
+| 3 | Fails on base | It is absence only, checks a UI attribute (an `aria-pressed` or class value) and not the effect it should have, reaches a state without checking it moved, accepts either of two outcomes, or base already satisfies it, including when its sizes, data, or steps stop short of the condition that made base fail. A removal passes this test when it checks the removal's observable effect, such as a request that stops firing |
+| 4 | Reachable on this environment | A seeded record, credential, or backend change it needs is missing, it names a record the environment's test user cannot open, or a flag it needs is neither in the needed state nor settable through `.agents/aw/environments.yml` |
 | 5 | Not by construction | Reading the source would satisfy it: it asserts only that a declared name exists (a span, metric attribute, log line, or route) with no count, value, parent, or condition a run must observe |
 
 ## What a failure does
