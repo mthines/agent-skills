@@ -26,7 +26,7 @@ Run all five tests on every `AC-{n}` before `--seal`, and on every row Build app
 | --- | --- |
 | Before the seal, fails 1, 2, 3, or 5 | Rewrite it in place, on the changed target, so it passes |
 | Before the seal, fails 4 | Keep it on its own target and name the missing precondition under `Not checked:`; never move it onto a reachable sibling |
-| After the seal | Never edit it; stop with `Needs you: decide — AC-<n> fails <test> because <reason>` |
+| After the seal | Never edit a sealed row (Build may only append new ones); stop with `Needs you: decide — AC-<n> fails <test> because <reason>` |
 
 ```text
 ✗ Perf claim "idle chats run no animations" → AC-4 [ui:/agent0] the chat looks the same as before

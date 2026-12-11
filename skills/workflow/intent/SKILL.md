@@ -6,7 +6,7 @@ description: >
   kind needs, and publish criteria and proof together on the PR. intent.mjs lints, seals,
   publishes, and lists what a loop must prove again. Used by aw, aw-verify, review-loop,
   and atelier; works in any session. Triggers on "write acceptance criteria", "/intent".
-argument-hint: '--check | --seal | --publish --pr <url> | --affected --since <sha> [--failed <ids>] (--body-file <path> | --pr <url>)'
+argument-hint: '--check | --seal [--after-build] | --publish --pr <url> | --affected --since <sha> [--failed <ids>] (--body-file <path> | --pr <url>)'
 license: MIT
 disable-model-invocation: false
 metadata:
@@ -30,7 +30,7 @@ A script decides every question about it, never your judgment.
 1. **Read** every `AGENTS.md` and `CLAUDE.md` from the directories you will touch up to the repo root; the most specific wins ([`rules/profiles.md`](./rules/profiles.md#read-the-guidance-files)).
 2. **Write** `.agent/<branch>/intent.md` holding the region ([Write the region](#write-the-region)).
 3. **Check** with `intent.mjs --check --body-file .agent/<branch>/intent.md --since <base>`; fix every problem it prints, including each task profile it says applies ([Task profiles](#task-profiles)).
-4. **Seal** with `intent.mjs --seal --body-file .agent/<branch>/intent.md` before the first source edit.
+4. **Seal** with `intent.mjs --seal --body-file .agent/<branch>/intent.md` before the first source edit; the first seal runs every test command and refuses one that already passes (a filter matching no test exits 0).
 5. **Build** one criterion at a time, checking each before the next ([Build in small loops](#build-in-small-loops)); append a criterion when a guidance file or the code reveals one, then `--seal` again.
    Before Prove, run `--check --since <base>` once more: the diff can apply a profile the criteria did not, and its criteria are appended the same way.
 6. **Prove** each criterion by its method ([Prove by method](#prove-by-method)).
@@ -160,7 +160,7 @@ A docs or copy change is one `test` row (`pnpm lint`, a `grep`, the build) and n
 ```bash
 I="${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/intent}/scripts/intent.mjs"
 node "$I" --check    --body-file <file> | --pr <url> [--since <base> | --changed-file <path>…]
-node "$I" --seal     --body-file <file> [--reseal]
+node "$I" --seal     --body-file <file> [--reseal | --after-build]
 node "$I" --publish  --pr <url> --body-file <file>
 node "$I" --affected --since <proven head> [--head <sha>] [--failed <ids>] --body-file <file> | --pr <url> [--changed-file <path>…] [--shared <glob,…>]
 ```
@@ -168,7 +168,7 @@ node "$I" --affected --since <proven head> [--head <sha>] [--failed <ids>] --bod
 | Mode | Prints | Exit |
 | --- | --- | --- |
 | `--check` | `INTENT: ok — <n> criteria (<k> need a human[: ids]; <r> need a runtime[: ids]; sealed <hash>\|unsealed)[ · profiles: <names>]` or `INTENT: invalid — <first problem>` | 0 / 1 |
-| `--seal` | `SEALED: <hash>`; extends an existing seal only over appended rows (`--reseal` is a person's override) | 0 / 1 |
+| `--seal` | `SEALED: <hash>`; the first seal refuses a test command that passes on the unchanged code (`--after-build` skips that run when the change is already in the checkout); extends an existing seal only over appended rows (`--reseal` is a person's override) | 0 / 1 |
 | `--publish` | `PUBLISHED: <n> criteria (Sealed: <hash>)`; refuses an unsealed body or a PR holding other sealed criteria | 0 / 1 |
 | `--affected` | `AFFECTED: <ids\|all\|none> — <reason>` | 0 |
 

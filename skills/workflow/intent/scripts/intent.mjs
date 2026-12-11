@@ -397,6 +397,14 @@ export function run(argv, { cwd = process.cwd(), readPr, writePr, exec, profileD
 		}
 		const s = seal(text, { reseal: !!a.reseal });
 		if (s.problem) return { code: 1, out: `INTENT: invalid — ${s.problem}` };
+		// The first seal comes before the first source edit, so every test command must fail now: one that passes
+		// already proves nothing (a test filter that matches no test exits 0). --after-build: the change is already in.
+		const first = !text.split("\n").some((l) => SEAL.test(l.trim()));
+		if (first && !a.reseal && !a["after-build"]) {
+			const ex = exec ?? ((c, env) => spawnSync(c, { cwd, shell: true, stdio: "ignore", env: { ...process.env, ...env } }).status);
+			const vacuous = parseIntent(s.body).criteria.filter((c) => c.command && ex(c.command, { INTENT_AC: c.id }) === 0).map((c) => c.id);
+			if (vacuous.length) return { code: 1, out: `INTENT: invalid — ${vacuous.join(",")} already pass${vacuous.length === 1 ? "es" : ""} before the change, so ${vacuous.length === 1 ? "its command checks" : "their commands check"} nothing (a test filter that matches no test exits 0); make each fail on the unchanged code, or pass --after-build when the change is already in the checkout` };
+		}
 		writeFileSync(a["body-file"], s.body);
 		return { code: 0, out: `SEALED: ${s.hash}` };
 	}
@@ -488,7 +496,7 @@ function selfTest() {
 	const fx = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
 	let failed = 0;
 	const t = (name, argv, want, code, opts) => {
-		const r = run(argv, { profileDirs: [], ...opts });
+		const r = run(argv, { profileDirs: [], exec: () => 1, ...opts });
 		const text = r.out ?? r.err ?? "";
 		const ok = (want instanceof RegExp ? want.test(text) : text === want) && r.code === code;
 		if (!ok) failed++;
@@ -616,7 +624,7 @@ function selfTest() {
 				writeFileSync(join(grown, "ui-x.md"), "---\nsurfaces: ui\n---\n- `states` — renders states — proof: ui\n- `layout` — no overlap — proof: ui\n");
 				const sealedBody = (cov) => {
 					const args = body(`Door: two-way — test\n${cov}`);
-					if (run(["--seal", "--body-file", args[2]]).code !== 0) throw new Error("seal failed");
+					if (run(["--seal", "--body-file", args[2]], { exec: () => 1 }).code !== 0) throw new Error("seal failed");
 					return args;
 				};
 				t("a sealed region keeps checking after its profile gains and drops items", sealedBody("Covers ui-x: states=AC-1; motion=AC-1"), /^INTENT: ok .*· note: ui-x gained layout after the seal; ui-x no longer has motion$/, 0, { profileDirs: [grown] });
@@ -632,11 +640,15 @@ function selfTest() {
 			// Append-only seal: the build may add criteria, never change sealed ones.
 			const sp = join(dir, "seal.md");
 			writeFileSync(sp, "<!-- intent:v1 -->\nDone when: x.\nDoor: two-way — a revert undoes it\n- AC-1 [lib:x]{x/**} X works — proof: test `true`\n<!-- /intent -->\n");
-			run(["--seal", "--body-file", sp]);
+			t("✗ the first seal refuses a test command that already passes", ["--seal", "--body-file", sp], /^INTENT: invalid — AC-1 already passes before the change/, 1, { exec: () => 0 });
+			t("--after-build seals a region written after the change", ["--seal", "--after-build", "--body-file", sp], /^SEALED: /, 0, { exec: () => 0 });
+			rmSync(sp);
+			writeFileSync(sp, "<!-- intent:v1 -->\nDone when: x.\nDoor: two-way — a revert undoes it\n- AC-1 [lib:x]{x/**} X works — proof: test `true`\n<!-- /intent -->\n");
+			run(["--seal", "--body-file", sp], { exec: () => 1 });
 			const sealed = readFileSync(sp, "utf8");
 			writeFileSync(sp, sealed.replace("<!-- /intent -->", "- AC-2 [lib:y]{y/**} Y works — proof: test `true`\n<!-- /intent -->"));
 			t("a row appended after the seal is flagged as an addition", ["--check", "--body-file", sp], /AC-2 added after sealing; the sealed rows are intact, so --seal extends the seal/, 1);
-			t("--seal extends the seal over an appended row", ["--seal", "--body-file", sp], /^SEALED: /, 0);
+			t("--seal extends the seal over an appended row, without a base run (the change may be in by now)", ["--seal", "--body-file", sp], /^SEALED: /, 0, { exec: () => 0 });
 			t("the extended seal checks clean", ["--check", "--body-file", sp], /^INTENT: ok — 2 criteria .*sealed /, 0);
 			writeFileSync(sp, readFileSync(sp, "utf8").replace("X works", "X mostly works"));
 			t("✗ --seal refuses to reseal an edited sealed row", ["--seal", "--body-file", sp], /only new rows may be added/, 1);

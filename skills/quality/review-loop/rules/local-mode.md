@@ -53,6 +53,17 @@ if "Task" not in available_tools: skip
 if no available tool dispatches a sub-agent (Task, Agent, or another spelling): skip
 ```
 
+**A dispatch tool with no agent-type parameter (Amp's `Task`) still dispatches.**
+Resolve `$AGENT_SUPPORT` as [`general-host.md`](./general-host.md) does, then send one general sub-agent per pass straight at the agent file; the apply worker is an ordinary general dispatch on this host:
+
+```text
+<dispatch>(description: "branch-reviewer pass", prompt: |
+  export CLAUDE_AGENT_FILE=<AGENT_SUPPORT>/branch-reviewer.md
+  Read that file and follow it exactly, from Step 0, as the branch-reviewer agent, with: --base $BASE --out $BUS <flags>
+  Re-run the export line at the start of every later Bash call.
+  End with the verdict line (PASS | WARN | FAIL) and the count of new findings.)
+```
+
 **Absent dispatch is a skip, not a fallback.** Reviewing in this context would be a self-review
 wearing a reviewer's label — the same reasoning [`pr-review`](../../pr-review/SKILL.md) applies. Report
 it and stop:

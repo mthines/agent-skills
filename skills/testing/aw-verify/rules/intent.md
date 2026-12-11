@@ -19,7 +19,7 @@ Run `intent.mjs --check --body-file <the PR body or .agent/{branch}/intent.md>`.
 | Result | Do |
 | --- | --- |
 | `INTENT: ok` with a seal | Use its criteria verbatim, IDs and proof methods included |
-| No region, your own PR or no PR yet | Write the region with the `intent` skill's Write steps (its profiles, and the five tests in its `rules/criterion-quality.md`), `--seal` it, and note `intent source: written by verify` in `intent.md` |
+| No region, your own PR or no PR yet | Write the region with the `intent` skill's Write steps (its profiles, and the five tests in its `rules/criterion-quality.md`), `--seal --after-build` it (the change is already built), and note `intent source: written by verify` in `intent.md` |
 | No region, someone else's PR | Write the criteria from the PR, its ticket, and the diff with the same Write steps, never seal them, and publish each row with `derived — author please confirm` |
 
 Only the criteria `intent.mjs --check` names under `need a runtime` are proven here; a `test` row is already proven by `intent.mjs --run --write`, so copy its `intent-report:v1` row as its evidence and never re-prove it.
