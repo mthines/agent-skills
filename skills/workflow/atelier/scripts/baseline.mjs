@@ -18,7 +18,8 @@
 //        BASELINE: none — …                                                     exit 0
 //   node baseline.mjs --self-test
 //
-// Exit 2 on an error (a ref that does not resolve, a setup that fails, a timeout). The record lives in the git
+// Exit 2 on an error (a ref that does not resolve, a setup that fails, a timeout, a --record run that exits non-zero
+// while failure_pattern matches nothing). The record lives in the git
 // common dir (`<common>/atelier-baseline/<sha>.json`): every worktree of the repo shares it, and git never commits it.
 
 import { execFileSync, spawnSync } from "node:child_process";
@@ -87,10 +88,11 @@ export function record({ repoDir, base, cfg }) {
 		if (timeoutMs && left <= 0) throw new Error(`setup used the ${Math.round(timeoutMs / 60_000)} min timeout; no time left to run \`${cfg.run}\``);
 		const r = sh(cfg.run, dir, left);
 		const failures = failuresFrom(r.output, cfg.failure_pattern);
+		// Cached per SHA, so a record that missed every failure would call each head failure introduced until the base moves.
+		if (r.status !== 0 && !failures.length) throw new Error(`\`${cfg.run}\` exited ${r.status} on ${short(sha)} but failure_pattern matched no failing test; nothing recorded — check the pattern or the run`);
 		mkdirSync(join(path, ".."), { recursive: true });
 		writeFileSync(path, `${JSON.stringify({ sha, base, failures, exit: r.status, command: cfg.run, recordedAt: new Date().toISOString() }, null, 2)}\n`);
-		const odd = r.status !== 0 && !failures.length ? `; the command exited ${r.status} but failure_pattern matched nothing — check the pattern` : "";
-		return { exit: 0, line: `BASELINE: recorded ${short(sha)} — ${failures.length} failing on the base${failures.length ? `: ${list(failures)}` : ""}${odd}` };
+		return { exit: 0, line: `BASELINE: recorded ${short(sha)} — ${failures.length} failing on the base${failures.length ? `: ${list(failures)}` : ""}` };
 	} finally {
 		spawnSync("git", ["worktree", "remove", "--force", dir], { cwd: repoDir });
 		rmSync(dir, { recursive: true, force: true });
@@ -146,6 +148,8 @@ async function selfTest() {
 		git(["-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "base"], other);
 		const failing = (() => { try { record({ repoDir: other, base: "HEAD", cfg: { ...cfg, setup: "exit 4" } }); return ""; } catch (e) { return e.message; } })();
 		t("✗ a failing setup is an error and leaves no record", /setup `exit 4` exited 4/.test(failing) && compare({ repoDir: other, base: "HEAD", cfg, output: "" }).exit === 3, failing);
+		const unmatched = (() => { try { record({ repoDir: other, base: "HEAD", cfg: { ...cfg, setup: undefined, run: "echo boom; exit 7" } }); return ""; } catch (e) { return e.message; } })();
+		t("✗ record: a non-zero suite with no matched failure is an error and caches nothing", /exited 7 .* matched no failing test; nothing recorded/.test(unmatched) && compare({ repoDir: other, base: "HEAD", cfg, output: "FAIL a" }).exit === 3, unmatched);
 		rmSync(other, { recursive: true, force: true });
 	} finally {
 		rmSync(repo, { recursive: true, force: true });
