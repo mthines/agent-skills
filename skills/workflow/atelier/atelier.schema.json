@@ -52,6 +52,57 @@
         }
       }
     },
+    "loops": {
+      "description": "How many rounds each named gate failure may loop before the run stops for a person. The four edges and their targets are fixed (rules/loops.md); a repo sets only max. atelier.mjs next counts rounds on the PR's state comment and also stops when the same failure repeats with no progress. Holds that wait on CI, an approval, or a pipeline are not loops and spend nothing.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "verify.fail": {
+          "$ref": "#/$defs/loop",
+          "description": "A criterion failed its proof (PROOF: fail). Loops to build, default max 1; the next round re-proves only what intent.mjs --affected lists."
+        },
+        "ready.ci-red": {
+          "$ref": "#/$defs/loop",
+          "description": "CI is red on the PR (CI: red). Loops to ready, default max 3."
+        },
+        "ready.review": {
+          "$ref": "#/$defs/loop",
+          "description": "review-loop stopped cap-reached or no-progress with fixable threads. Loops to ready, default max 2."
+        },
+        "merge.gate": {
+          "$ref": "#/$defs/loop",
+          "description": "The merge gate refused on CI, threads, or proof. Loops to ready, default max 1."
+        }
+      }
+    },
+    "adapters": {
+      "description": "Which skill or command does the work of a stage. Atelier judges the result with the same gates whatever adapter ran: Build leaves a .agent/<branch>/handback.json that handback.mjs --check accepts, and prove.mjs --check judges Verify. Unset keys resolve at run time: build is the person's builder (~/.config/atelier/profile.yml or ATELIER_BUILDER), else aw when installed, else session; verify is aw-verify when installed, else none.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "build": {
+          "description": "Who builds the change and opens the PR. aw: Skill(\"aw\", …), which writes its own hand-back. session: the agent running /atelier builds in this session, then writes the hand-back with handback.mjs --write --adapter session. skill:<name>: Skill(\"<name>\", …), then the same session hand-back. command:<cmd>: a shell command, then the same session hand-back.",
+          "type": "string",
+          "pattern": "^(aw|session|skill:[A-Za-z0-9._-]+|command:\\S.*)$",
+          "examples": [
+            "aw",
+            "session",
+            "skill:my-flow",
+            "command:make pr"
+          ]
+        },
+        "verify": {
+          "description": "Who proves the acceptance criteria. aw-verify: Skill(\"aw-verify\", …), judged on its verify report. command:<cmd>: prove.mjs --run runs <cmd> once per criterion (INTENT_AC, INTENT_PROOF, INTENT_KIND, INTENT_TARGET, INTENT_HEAD in its environment; exit 0 pass, 1 fail) and writes each row itself. none: every criterion needs a person's word, recorded with prove.mjs --human.",
+          "type": "string",
+          "pattern": "^(aw-verify|none|command:\\S.*)$",
+          "examples": [
+            "aw-verify",
+            "command:pnpm test:ac",
+            "none"
+          ]
+        }
+      }
+    },
     "stages": {
       "description": "Settings for the built-in stages. Only the settings listed here can be changed; the stages themselves always run in order.",
       "type": "object",
@@ -461,6 +512,22 @@
           "description": "One line telling the person why they are needed, shown under Needs you: in the PR comment.",
           "type": "string",
           "minLength": 1
+        }
+      }
+    },
+    "loop": {
+      "description": "One loop edge: how many rounds a failure gets before the run stops for a person.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "max"
+      ],
+      "properties": {
+        "max": {
+          "description": "Rounds before the run stops for a person; 0 stops at the first failure.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10
         }
       }
     }

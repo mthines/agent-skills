@@ -1,0 +1,18 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/atelier.schema.json
+#
+# atelier.aw.example.yml — an opinionated start for a team that builds with aw and proves with aw-verify.
+# `/atelier setup --preset aw` pins the two adapters below; copy the rest by hand when it fits your team.
+# `node scripts/config.mjs --explain` prints the merged result; `node scripts/flow.mjs` draws it.
+version: 1
+autonomy: ask                  # stop before every merge until a person runs /atelier <pr> --merge
+
+adapters:
+  build: aw                    # aw writes the brief, sealed checks, and a reviewed draft PR
+  verify: aw-verify            # aw-verify proves each criterion on a stack and posts the verify report
+
+loops:
+  verify.fail: { max: 2 }      # one more round than the default before asking
+  ready.ci-red: { max: 2 }
+
+checks: []
+human: []

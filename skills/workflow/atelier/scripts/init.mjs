@@ -7,6 +7,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain, makeTester, parseArgs } from "./lib.mjs";
+import { BUILDER } from "./config.mjs";
 import { detectHarness } from "./telemetry.mjs";
 
 const choices = ["configured", "disabled", "declined", "deferred"];
@@ -16,8 +17,12 @@ function main() {
 	const a = parseArgs(process.argv.slice(2));
 	if (a["self-test"]) return selfTest();
 	if (a.help) {
-		console.log("init.mjs --check | --complete --telemetry configured|disabled|declined|deferred | --self-test\nRecords onboarding decisions only. Amp completion prints the personal setting to persist with manage_amp.");
+		console.log("init.mjs --check | --complete --telemetry configured|disabled|declined|deferred [--builder aw|session|skill:<name>|command:<cmd>] | --self-test\nRecords onboarding decisions only. Amp completion prints the personal settings to persist with manage_amp.");
 		return 0;
+	}
+	if (a.builder !== undefined && !BUILDER.test(String(a.builder))) {
+		console.error("init: --builder must be aw, session, skill:<name>, or command:<cmd>");
+		return 2;
 	}
 	if (Boolean(a.check) === Boolean(a.complete) || (a.complete && !choices.includes(a.telemetry))) {
 		console.error("init: use --check, or --complete --telemetry configured|disabled|declined|deferred; see --help");
@@ -40,6 +45,7 @@ function main() {
 	const value = `v1:${a.telemetry}`;
 	if (amp) {
 		console.log(`INIT: persist-personal ATELIER_INIT_STATE=${value}`);
+		if (a.builder) console.log(`INIT: persist-personal ATELIER_BUILDER=${a.builder}`);
 		return 0;
 	}
 	const temp = `${path}.${process.pid}.tmp`;
@@ -56,6 +62,16 @@ function main() {
 		} catch {
 			console.error("init: cannot remove temporary personal record; check ~/.config/atelier for leftover .tmp files");
 		}
+	}
+	if (a.builder) {
+		// The profile holds only the builder (config.mjs personalBuilder); a repo that pins adapters.build still wins.
+		try {
+			writeFileSync(join(dir, "profile.yml"), `builder: ${a.builder}\n`, { mode: 0o600 });
+		} catch {
+			console.error("init: cannot save the builder; check permissions for ~/.config/atelier and rerun /atelier init");
+			return 1;
+		}
+		console.log(`INIT: builder ${a.builder} personal-file`);
 	}
 	console.log(`INIT: done ${a.telemetry} ${source}`);
 	return 0;
@@ -97,6 +113,9 @@ function selfTest() {
 		t("help is side-effect free", run(["--help"]).status === 0 && existsSync(state) && readFileSync(state, "utf8") === before);
 		writeFileSync(state, "v1:untrusted-value\n");
 		t("malformed local state cannot suppress onboarding", run(["--check"]).stdout.trim() === "INIT: invalid personal-file");
+		const built = run(["--complete", "--telemetry", "disabled", "--builder", "skill:my-flow"]);
+		t("init records the person's builder in the profile", built.status === 0 && readFileSync(join(home, ".config/atelier/profile.yml"), "utf8") === "builder: skill:my-flow\n");
+		t("✗ an unknown builder is refused before anything is written", run(["--complete", "--telemetry", "disabled", "--builder", "cursor"]).status === 2);
 		const blockedHome = join(tmp, "blocked-home");
 		mkdirSync(blockedHome);
 		writeFileSync(join(blockedHome, ".config"), "not a directory");

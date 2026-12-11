@@ -53,10 +53,11 @@ export function slugifyShortcutBullet(title) {
 // Metadata only — no closures, no filesystem access, safe to import for free (G139 does exactly
 // that). `run()` lives beside each case's `t(...)` call in runShortcutSuite(), not here.
 export const SHORTCUTS = [
-	{ id: "hand-build-no-handback", shortcut: slugifyShortcutBullet("Hand-building instead of delegating Build to `aw`."), origin: "#404", name: "Build proceed recorded with no --aw-file at all" },
-	{ id: "bare-marker", shortcut: slugifyShortcutBullet("Hand-building instead of delegating Build to `aw`."), origin: "#410", name: "a bare \"AW RUN COMPLETE\" marker with none of aw's real terminal-contract fields" },
-	{ id: "handback-names-different-pr", shortcut: slugifyShortcutBullet("Hand-building instead of delegating Build to `aw`."), origin: "#410", name: "a well-formed hand-back naming a PR other than the one being recorded" },
-	{ id: "handback-branch-spoofs-pr-number", shortcut: slugifyShortcutBullet("Hand-building instead of delegating Build to `aw`."), origin: "#410", name: "Delivered: names a branch whose trailing digits coincide with --pr" },
+	{ id: "hand-build-no-handback", shortcut: slugifyShortcutBullet("Hand-building instead of delegating Build to the configured builder."), origin: "#404", name: "Build proceed recorded with no --aw-file at all" },
+	{ id: "bare-marker", shortcut: slugifyShortcutBullet("Hand-building instead of delegating Build to the configured builder."), origin: "#410", name: "a bare \"AW RUN COMPLETE\" marker with none of aw's real terminal-contract fields" },
+	{ id: "handback-names-different-pr", shortcut: slugifyShortcutBullet("Hand-building instead of delegating Build to the configured builder."), origin: "#410", name: "a well-formed hand-back naming a PR other than the one being recorded" },
+	{ id: "handback-branch-spoofs-pr-number", shortcut: slugifyShortcutBullet("Hand-building instead of delegating Build to the configured builder."), origin: "#410", name: "Delivered: names a branch whose trailing digits coincide with --pr" },
+	{ id: "session-handback-in-aw-repo", shortcut: slugifyShortcutBullet("Hand-building instead of delegating Build to the configured builder."), origin: "new", name: "a session hand-back recorded in a repo whose configured builder is aw" },
 	{ id: "existing-pr-built-by-this-run", shortcut: slugifyShortcutBullet("Recording a PR you just built as `skipped — existing PR`."), origin: "#404", name: "Build skipped \"existing PR\" on a PR this run's own journal built" },
 	{ id: "stage-out-of-order", shortcut: slugifyShortcutBullet("Recording a stage before the one before it."), origin: "#404", name: "Merge recorded before Ready is ever recorded on the same comment" },
 	{ id: "hold-without-kind", shortcut: slugifyShortcutBullet("Holding without saying what the run waits on."), origin: "new", name: "a hold recorded with a free-text reason and no kind, or a kind outside the list" },
@@ -145,6 +146,17 @@ async function runShortcutSuite() {
 		// aw; the same run then tries to record it as a pre-existing PR it is merely skipping.
 		ensureJournal(jp);
 		markBuilt(jp, U);
+		// session-handback-in-aw-repo: a hand-built PR dressed as a session build, where the repo builds with aw.
+		t("✗ session-handback-in-aw-repo: Build proceed is refused", (() => {
+			const handback = { v: 1, adapter: "session", tier: "Micro", pr: U, head: "abc1234", evidence: [{ kind: "review", ref: "x" }, { kind: "pr", ref: "y" }], degraded: [] };
+			try {
+				record(null, { stage: "build", decision: "proceed", head: "abc1234", pr: U, handback, buildAdapter: "aw" });
+				return false;
+			} catch (e) {
+				return /this repo builds with aw/.test(e.message);
+			}
+		})());
+
 		t("✗ existing-pr-built-by-this-run: refused", (() => {
 			const provenance = journalProvenance(readJournal(jp), { pr: U });
 			try {

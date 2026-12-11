@@ -1,0 +1,16 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/atelier.schema.json
+#
+# atelier.session.example.yml — a team without aw that proves criteria with its own test command.
+# The agent running /atelier builds in its own session (or each person's builder, when build is unset), then
+# writes .agent/<branch>/handback.json; prove.mjs runs the verify command once per criterion and writes each row.
+version: 1
+autonomy: ask
+
+adapters:
+  verify: command:pnpm test:ac # gets INTENT_AC, INTENT_PROOF, INTENT_TARGET; exit 0 pass, 1 fail
+
+loops:
+  ready.ci-red: { max: 2 }
+
+checks: []
+human: []
