@@ -68,7 +68,7 @@ This is not optional and does not depend on the push policy: it is the `intent` 
 ```text
 ✗ the criteria listed again in the report's body, or only in a trace table, as `AC-2 | Saving … | ✅ pass | browser`
 ✓ node "$VC" --pr <pr-url> --section intent --file .agent/<branch>/verify/comment-intent.md
-  # own PR → a region of the description, next to the ui-verify spec; the ui spec keeps its own marker pair
+  # own PR → a region of the description
 ```
 
 ### The criteria are a living checklist
@@ -105,7 +105,7 @@ Every list item whose first word is an `AC-n` is counted, and one that does not 
 ✓ node "$VC" --pr <pr-url> --section intent --marks '{"AC-2":{"status":"✅"}}'
 ```
 
-The UI spec stays in the `ui-verify:v2` block, joined to its criterion by the `AC-n` in the spec title; the `intent` region holds what must be true, the spec holds how the browser checks it.
+The UI spec stays in `.agent/{branch}/specs.md`, joined to its criterion by the `AC-n` in the spec title; the `intent` region holds what must be true, the spec holds how the browser checks it.
 
 ## Common mistakes
 

@@ -752,7 +752,9 @@ export function checkReport(prBody, comments = [], { ui = false } = {}) {
     noReport: "no aggregate region: post the report (report.md)",
     setMarks: "set them with --marks",
   });
-  if (ui && !/<!-- (?:ui-verify:v2|ui-verify:v1|preview-spec:v1) -->/.test(prBody || "")) problems.push("no ui-verify spec block in the PR description (ui-verify author, or lift specs.md)");
+  // The browser checks are published either as a sealed intent region with a ui criterion (specs.md derives from it) or as a spec block.
+  const uiPublished = /<!-- (?:ui-verify:v2|ui-verify:v1|preview-spec:v1) -->/.test(prBody || "") || /<!-- intent:v1 -->[\s\S]*?\[ui:[\s\S]*?<!-- \/intent -->/.test(prBody || "");
+  if (ui && !uiPublished) problems.push("no ui criterion in the PR's intent region and no ui-verify spec block (publish the sealed criteria, or ui-verify author)");
   return problems;
 }
 
@@ -888,7 +890,10 @@ function selfTest() {
     const full = withBlock("text", splice(splice("", "intent", intentOk), "aggregate", aggOk));
     const spec = "<!-- ui-verify:v2 -->\n<details><summary>s</summary>\n</details>\n<!-- /ui-verify:v2 -->\n";
     assert(checkReport(full + spec, [], { ui: true }).length === 0, "a complete report passes the gate");
-    assert(checkReport(full, [], { ui: true }).some((p) => p.includes("ui-verify spec")), "a UI diff with no spec block fails the gate");
+    assert(checkReport(full, [], { ui: true }).some((p) => p.includes("ui-verify spec block")), "a UI diff with no spec block and no ui criterion fails the gate");
+    const sealedUi = "<!-- intent:v1 -->\nDone when: x.\n- AC-1 [ui:/x]{x/**} does x — proof: ui\n<!-- /intent -->\n";
+    assert(checkReport(sealedUi + full, [], { ui: true }).length === 0, "a sealed ui criterion stands in for the spec block");
+    assert(checkReport(sealedUi.replace("[ui:/x]", "[lib:x]") + full, [], { ui: true }).some((p) => p.includes("ui-verify spec block")), "✗ a sealed region with no ui criterion does not");
     assert(checkReport(withBlock("t", splice("", "aggregate", aggOk))).some((p) => p.includes("no intent region")), "no intent region fails the gate");
     assert(checkReport("<!-- intent:v1 -->\n" + withBlock("t", splice("", "aggregate", aggOk))).some((p) => p.includes("the sealed intent:v1 block is there")), "with a sealed region, the gate names the missing checklist copy, not the criteria");
     assert(checkReport(withBlock("t", splice(splice("", "intent", intentOk.replace("✅&nbsp;AC", "⬜&nbsp;AC")), "aggregate", aggOk))).some((p) => p.includes("still ⬜")), "a criterion left ⬜ fails the gate");

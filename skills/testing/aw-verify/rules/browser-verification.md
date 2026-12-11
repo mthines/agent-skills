@@ -13,14 +13,15 @@ tags:
 Phase 3 checks every runtime criterion against the environment's `url` with evidence, and has `telemetry-verify` read back every window.
 `ui-verify` owns the spec format, the runners, screenshots, recordings, and the layout check; `telemetry-verify` owns the telemetry read; this rule decides what to feed them and when.
 
-## Step 1 — Publish the acceptance specs
+## Step 1 — Keep the specs local
 
-| Condition | Action |
-| --- | --- |
-| The PR body has no ui-verify block, and the push policy allows writing to this PR (`always`, or `own-prs` and you are the author) | `Skill("ui-verify", "author <pr-url>")` — it lifts `.agent/{branch}/specs.md` verbatim into the PR body |
-| The PR body has a block, `specs.md` has a spec the block lacks or words differently, and the policy allows writing | Refresh it with `Skill("ui-verify", "author <pr-url>")`; a stale block is the spec `ui-verify run` will check |
-| The PR body already has a current block, or the policy forbids writing | Leave the PR body alone; note `spec not published (<reason>)` in the report |
-| The diff has no UI files | No spec block; the criteria still go up as the `intent` region ([`intent.md § Step 4`](./intent.md#step-4--publish-the-criteria-on-the-pr)) |
+`.agent/{branch}/specs.md` is derived from the sealed `ui` rows, so the sealed `intent:v1` region already publishes what the browser checks; never author a `ui-verify` block into the PR body beside it.
+Only a PR with no sealed region (someone else's, `INTENT: derived`) gets `Skill("ui-verify", "author <pr-url>")`, and only when the push policy allows writing to it.
+
+```text
+✗ intent:v1 + a ui-verify:v2 block rewritten from the diff + the report: three lists of the same checks
+✓ intent:v1 (what must hold) + the report (what held, with media); specs.md stays in .agent/
+```
 
 ## Step 2 — Run the browser witness
 
