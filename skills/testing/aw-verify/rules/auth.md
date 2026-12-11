@@ -196,8 +196,8 @@ Available only under the same personal gate as [Pre-authorized sign-in](#pre-aut
 
 ## The login hook (autonomous sign-in)
 
-A run that needs a fresh session asks a Claude Code hook to sign in, so no human waits and the agent never holds a credential.
-The hook, [`scripts/login-hook.mjs`](../scripts/login-hook.mjs), runs after every Bash or Write call; it does nothing unless a marker exists.
+A run that needs a fresh session asks a hook to sign in, so no human waits and the agent never holds a credential.
+The hook, [`scripts/login-hook.mjs`](../scripts/login-hook.mjs), runs after every shell or file-write tool call (a Claude Code `PostToolUse` hook, or an Amp plugin's `tool.result` handler); it does nothing unless a marker exists.
 
 1. **Ask.** In one Bash call, clear the last result and write the marker with the environment and its resolved URL:
 
@@ -257,6 +257,18 @@ Then paste into `~/.claude/settings.json` (all repos) or the repo's `.claude/set
     ]
   }
 }
+```
+
+On Amp, a plugin does the same job: on `tool.result` for `shell_command`, `create_file`, or `edit_file`, it walks the tool's repository for `.agent/**/verify/needs-login` and, when one exists, starts `node <aw-verify>/scripts/login-hook.mjs` detached with `{"cwd": "<the tool's directory>"}` on stdin. The `--wait` step reads the result either way.
+
+```ts
+amp.on('tool.result', async (event) => {
+  if (event.status !== 'done' || !['shell_command', 'create_file', 'edit_file'].includes(event.tool)) return
+  // dir = event.input.workdir, or the dirname of event.input.path; root = its git root
+  if (!hasMarker(join(root, '.agent'))) return
+  const child = spawn('node', [loginHook], { cwd: root, detached: true, stdio: ['pipe', 'ignore', 'ignore'] })
+  child.stdin.end(JSON.stringify({ cwd: dir })); child.unref()
+})
 ```
 
 The user installs it; an agent never edits its own hook settings.

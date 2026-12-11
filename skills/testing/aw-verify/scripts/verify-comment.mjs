@@ -746,7 +746,9 @@ export function checkReport(prBody, comments = [], { ui = false } = {}) {
   const regions = parseRegions(source);
   const intent = regions.get("intent");
   const problems = checkCompleteness(intent ? parseIntent(intent) : null, regions.get("aggregate") || null, {
-    noIntent: "no intent region: publish the criteria (intent.md § Step 6)",
+    noIntent: /<!-- intent:v1 -->/.test(prBody || "")
+      ? "no intent region in the verify report: the sealed intent:v1 block is there, but its checklist copy is not; run `aw-verify intent <pr>` (rules/intent.md § Step 4)"
+      : "no intent region: publish the criteria (rules/intent.md § Step 4)",
     noReport: "no aggregate region: post the report (report.md)",
     setMarks: "set them with --marks",
   });
@@ -888,6 +890,7 @@ function selfTest() {
     assert(checkReport(full + spec, [], { ui: true }).length === 0, "a complete report passes the gate");
     assert(checkReport(full, [], { ui: true }).some((p) => p.includes("ui-verify spec")), "a UI diff with no spec block fails the gate");
     assert(checkReport(withBlock("t", splice("", "aggregate", aggOk))).some((p) => p.includes("no intent region")), "no intent region fails the gate");
+    assert(checkReport("<!-- intent:v1 -->\n" + withBlock("t", splice("", "aggregate", aggOk))).some((p) => p.includes("the sealed intent:v1 block is there")), "with a sealed region, the gate names the missing checklist copy, not the criteria");
     assert(checkReport(withBlock("t", splice(splice("", "intent", intentOk.replace("✅&nbsp;AC", "⬜&nbsp;AC")), "aggregate", aggOk))).some((p) => p.includes("still ⬜")), "a criterion left ⬜ fails the gate");
     assert(checkReport(withBlock("t", splice(splice("", "intent", intentOk), "aggregate", aggOk.replace("✅ Verified — does x", "Verdict: verified")))).some((p) => p.includes("must open with")), "a free-text verdict fails the gate");
     assert(checkReport(withBlock("t", splice(splice("", "intent", intentOk), "aggregate", "## ✅ Verified — x\n\nno details"))).some((p) => p.includes("Details")), "a report with no Details block fails the gate");

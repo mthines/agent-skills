@@ -18,7 +18,7 @@ Prove an item with a component test when one can render it (Storybook interactio
 - `layout` — in the page it ships on, at 320, 768, and 1280 px wide and in every state above, no element of the change overlaps, covers, or is covered by other content, no label is clipped without a tooltip or wrap, and the page gains no horizontal scroll; measured from element boxes (ui-verify's `layout-check-probe.js`), never judged from a screenshot, and never in an isolated story, which has no neighbours to overlap — proof: ui|test
 - `keyboard` — every control is reached by Tab in visual order, operates with the keys its role expects (Enter, Space, Escape, arrows), and shows a visible focus ring — proof: test|ui
 - `a11y` — an axe scan of the page with the component rendered reports no serious or critical violations, and every control has an accessible name — proof: test|ui
-- `tokens` — the change adds no raw color, spacing, radius, shadow, or font-size value; every one comes from the repo's existing tokens — proof: test
+- `tokens` — the change adds no raw color, spacing, radius, shadow, or font-size value; every one comes from the repo's existing tokens. Prove it with the repo's own lint rule or token check when it has one; a grep over the diff's added lines is the fallback — proof: test
 - `consistency` — side-by-side screenshots with the nearest existing component (name it) show the same spacing scale, radius, type ramp, and color roles, and it is built from the existing primitives (name them) — proof: test|ui
 - `repeat` — pressing each action twice fast, or submitting twice, has the effect of one press: one request, one record, one toast — proof: test|ui
 - `interrupt` — leaving mid-flow (navigate away, reload, close the dialog) and coming back shows a consistent state: nothing half-saved, no stuck spinner, and either the draft or a clean start — proof: test|ui
@@ -36,6 +36,7 @@ Prove an item with a component test when one can render it (Storybook interactio
 ```
 
 Mark an item `n/a` only when the component cannot have it, with the reason: `motion=n/a — no animation`, `states=n/a — static copy, no data`, `disclosure=n/a — a single button`, `retry=n/a — no request`, `invalid-input=n/a — no input`, `interrupt=n/a — completes in one action`.
+A change that adds no markup, style, or control (a logic or layout-rule fix in a `.tsx` file) cannot have most items: mark them `n/a` with that reason (`tokens=n/a — adds no style`, `keyboard=n/a — adds no control`) instead of writing a criterion that only restates a passing build.
 A reason like "out of scope" or "later" is not one: write the criterion.
 
 ```text
