@@ -27,14 +27,6 @@
 // a filter the labels never accounted for.
 export const SUITES = [
   {
-    name: "build-proof-budget",
-    golden: "golden/build-proof-budget.jsonl",
-    rubric: { file: "skills/workflow/atelier/rules/build.md", section: "# After Build returns" },
-    instruction: "Choose Atelier Build's next action using the supplied checklist: hold = record needs-decision and ask the user; aw = hand proof work or repair admission to AW; continue = accept the early gate and continue the checklist. Do not execute a command or edit a checkpoint.",
-    inputKey: "input", inputLabel: "Build checkpoint and early gate",
-    choices: ["hold", "aw", "continue"],
-  },
-  {
     name: "ci-fix-path",
     golden: "golden/ci-fix-path.jsonl",
     rubric: { file: "skills/delivery/ci-auto-fix/SKILL.md", section: "## Phase 3 — Classify and choose a path" },

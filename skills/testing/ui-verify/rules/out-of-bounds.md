@@ -56,7 +56,7 @@ if any available tool dispatches a sub-agent (Task, Agent, task, or another spel
 ```
 
 `author` runs at the top level of the session in every normal entry point — a slash command, `create-pr` Step 6.4, `verify`, an Agent0 Automation's top-level session — so row 5 is the common case.
-When `author` itself runs inside a dispatched agent (the `aw` Full-tier executor on a host that does not nest sub-agents), no dispatch tool is present and row 6 applies.
+When `author` itself runs inside a dispatched agent (an `aw` build on a host that does not nest sub-agents), no dispatch tool is present and row 6 applies.
 
 ## Step 1: Find the pending states
 
