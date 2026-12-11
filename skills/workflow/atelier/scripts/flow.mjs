@@ -47,26 +47,30 @@ export function stageStops(config, loops, { flags, verifier }) {
 		return { type: "decide", when: l.max === 0 ? `${edge} fails once (loops off)` : `${edge} fails ${l.max + 1}× or repeats` };
 	};
 	const human = (config.human ?? []).map((r) => ({ type: NEED_TYPE[r.need] ?? "approve", when: `${r.name}: ${r.why ?? r.need}` }));
+	// A check stops the run only when its on_fail is block or human; report never stops.
+	const checkStops = (stage) => (config.checks ?? []).filter((c) => c.at.startsWith(`${stage}.`) && ["block", "human"].includes(c.on_fail))
+		.map((c) => ({ type: "decide", when: c.on_fail === "human" ? `check ${c.name} fails (--accept-skip ${c.name})` : `check ${c.name} fails (blocks)` }));
 	return {
 		intent: [
 			{ type: "decide", when: "no criteria, or one with no proof method" },
 			{ type: "fix-env", when: "a criterion needs a missing capability (preflight gap)" },
 		],
-		build: [{ type: "decide", when: "a companion did not run (--accept-skip)" }, { type: "decide", when: "the hand-back is invalid or for an older head" }, { type: "fix-env", when: "the builder cannot run" }],
+		build: [{ type: "decide", when: "a companion did not run (--accept-skip)" }, { type: "decide", when: "the hand-back is invalid or for an older head" }, { type: "fix-env", when: "the builder cannot run" }, ...checkStops("build")],
 		verify: [
 			loopStop("verify.fail"),
 			{ type: "review", when: verifier === "none" ? "every criterion: no verifier, so a person's word (prove.mjs --human)" : "a proof: human criterion (prove.mjs --human)" },
 			{ type: "decide", when: "the verifier left no proof (PROOF: incomplete)" },
 		],
-		ready: [loopStop("ready.ci-red"), loopStop("ready.review"), { type: "review", when: "a thread only a person can answer" }],
+		ready: [loopStop("ready.ci-red"), loopStop("ready.review"), { type: "review", when: "a thread only a person can answer" }, ...checkStops("ready")],
 		merge: [
 			loopStop("merge.gate"),
 			{ type: "approve", when: "an irreversible change (migration, deletion, contract)" },
 			{ type: "approve", when: flags ? "an outward flag flip (email, webhook)" : "any one-way change (no flags)" },
 			...(config.autonomy === "ask" ? [{ type: "approve", when: "every merge (autonomy: ask)" }] : []),
+			...checkStops("merge"),
 			...human,
 		],
-		deliver: [{ type: "decide", when: "the pipeline is red after the merge (a fix PR)" }, ...(flags ? [{ type: "decide", when: "the rollout holds or rolls back" }] : [])],
+		deliver: [{ type: "decide", when: "the pipeline is red after the merge (a fix PR)" }, ...(flags ? [{ type: "decide", when: "the rollout holds or rolls back" }] : []), ...checkStops("deliver")],
 	};
 }
 
@@ -97,7 +101,7 @@ export function renderFlow(m) {
     <text x="${x(i) + 14}" y="${Y + 28}" class="t">${esc(s.title)}</text>
     <text x="${x(i) + 14}" y="${Y + 50}" class="a">${esc(s.adapter)}</text>
     <text x="${x(i) + 14}" y="${Y + 72}" class="g">${esc(s.gate)}</text>
-    ${s.checks.length ? `<text x="${x(i) + 14}" y="${Y + 86}" class="g">+ ${esc(s.checks.join(", "))}</text>` : ""}
+    ${s.checks.length ? `<text x="${x(i) + 14}" y="${Y + 86}" class="g">+ ${s.checks.length} check${s.checks.length === 1 ? "" : "s"}</text>` : ""}
   </g>${i < m.stages.length - 1 ? `<path class="fwd" d="M${x(i) + W} ${Y + H / 2} L${x(i + 1) - 6} ${Y + H / 2}" marker-end="url(#ah)"/>` : ""}`).join("");
 	// Every back-edge gets its own lane above the row, labelled at its apex, so no two labels share a line.
 	// Shorter spans take lower lanes, so an arc never climbs through a shorter one's label.
@@ -184,6 +188,9 @@ function selfTest() {
 	t("a human rule lands on Merge with its need mapped to a type", st("merge").some((x) => x.type === "review" && /^infra: infra changes/.test(x.when)));
 	t("no flags: every one-way change waits for approval, and Deliver has no rollout stop", st("merge").some((x) => /any one-way change/.test(x.when)) && !st("deliver").some((x) => /rollout/.test(x.when)));
 	t("the page draws each stage's stops and the type legend", (() => { const h = renderFlow(stopped); return /aria-label="Merge stops"/.test(h) && /class="ty fix-env">fix-env/.test(h) && /What a stop asks for/.test(h); })());
+	const ch = flowModel({ ...base, checks: [{ name: "lic", at: "ready.after-proof", run: "x", on_fail: "human" }, { name: "rep", at: "ready.after-review", run: "x" }, { name: "smk", at: "deliver.after-pipeline", run: "x", on_fail: "block" }] }, { awInstalled: true });
+	const whens = (id) => ch.stages.find((s) => s.id === id).stops.map((x) => x.when);
+	t("a human or block check is a stop at its stage; a report check is not", whens("ready").includes("check lic fails (--accept-skip lic)") && whens("deliver").includes("check smk fails (blocks)") && !whens("ready").some((w) => w.includes("check rep")));
 	return done();
 }
 

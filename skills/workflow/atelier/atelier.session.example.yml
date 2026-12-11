@@ -4,7 +4,7 @@
 # The agent running /atelier builds in its own session (or each person's builder, when build is unset), then
 # writes .agent/<branch>/handback.json; prove.mjs runs the verify command once per criterion and writes each row.
 version: 1
-autonomy: ask
+autonomy: auto                 # merge on its own once every gate passes; the human rules below are the stops
 
 adapters:
   verify: command:pnpm test:ac # gets INTENT_AC, INTENT_PROOF, INTENT_TARGET; exit 0 pass, 1 fail
@@ -13,4 +13,13 @@ loops:
   ready.ci-red: { max: 2 }
 
 checks: []
-human: []
+
+human:
+  - name: stop-label
+    when: { labels: ["needs-human"] }
+    need: approve
+    why: "someone added needs-human to this PR"
+  - name: big-diff
+    when: { diff_lines: { gt: 800 } }
+    need: review
+    why: "more than 800 changed lines is too much to merge unread"

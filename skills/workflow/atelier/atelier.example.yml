@@ -1,0 +1,165 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/atelier.schema.json
+#
+# atelier.example.yml — every key atelier reads, annotated.
+# The run is autonomous by default: it builds, proves, merges, and delivers on its own.
+# A person is asked only when a condition below holds, and the run says exactly what they must do under `Needs you:`.
+# Copy what fits into .agents/aw/atelier.yml; a missing key keeps the default from atelier.defaults.yml.
+# `node scripts/atelier.mjs config --explain` prints the merged result; `node scripts/atelier.mjs flow` draws it.
+version: 1
+
+# auto: merge and deliver once every gate passes (default). ask: stop before every merge for /atelier <pr> --merge.
+autonomy: auto
+
+# Who does the work. Atelier judges the result with the same gates whatever does it.
+adapters:
+  build: aw                    # aw | session. Unset: each person's builder (ATELIER_BUILDER or ~/.config/atelier/profile.yml), else aw when installed, else session.
+  verify: aw-verify            # aw-verify | command:<cmd> | none. none: every criterion needs a person's word (prove --human).
+  # verify: command:pnpm test:ac   # runs once per criterion with INTENT_AC, INTENT_PROOF, INTENT_KIND, INTENT_TARGET, INTENT_HEAD; exit 0 pass, 1 fail
+
+# How many rounds a named gate failure loops before the run stops with `NEEDS_YOU: decide`.
+# The same failure twice in a row stops at once (no progress), whatever max says.
+loops:
+  verify.fail: { max: 2 }      # PROOF: fail → build again; the next round re-proves only the affected criteria
+  ready.ci-red: { max: 3 }     # CI: red → ready again (prepare fixes CI)
+  ready.review: { max: 2 }     # review-loop stopped with fixable threads → ready again
+  merge.gate: { max: 1 }       # the merge gate refused on CI, threads, or proof → ready again
+
+# Setup gaps this repo accepts on purpose, so they stop showing as Degraded: on every run.
+preflight:
+  accept:
+    flag-provider: "no flag system; risky changes ship behind config, not flags"
+    # telemetry: "this repo does not export run telemetry"
+
+stages:
+  ready:
+    proof: auto                # auto: prove when a verifier is configured | always | never
+    # review_sources:          # external reviewers that must all review the head before Ready passes
+    #   - login: coderabbitai[bot]
+    #     contains: "Review completed"
+    # build_review: defer      # skip the draft-stage review and let review_sources do the first one
+
+  merge:
+    approval:
+      wait_for: []             # check runs that approve the PR when the branch requires an approving review
+      # wait_for: ["Darkplane auto-approval"]
+      max_wait_minutes: 5      # one wait; a run that is still waiting holds and checks again on the next run
+      start_grace_minutes: 5   # how long a named approval check may take to appear
+
+    # Which diffs need a flag or a person. Only matters when the repo has flags or one-way changes;
+    # every key is optional and a missing key uses the gate's built-in default.
+    flag_policy:
+      route_globs: ["app/**/page.tsx", "pages/**"]
+      redirect_globs: ["next.config.*", "vercel.json"]
+      api_route_globs: ["app/api/**"]
+      migration_globs: ["db/migrations/**"]
+      one_way_globs: ["**/*.proto", "openapi/**", "prisma/schema.prisma"]
+      billing_auth_globs: ["src/billing/**", "src/auth/**"]
+      outward_globs: ["src/email/**", "src/webhooks/**"]
+      always_flag: ["src/checkout/**"]
+      public_url_params: ["filter", "view"]
+      classes: [bugfix, copy, style, a11y, refactor, internal, already-flagged]
+      # require_flag: always   # every user-visible change needs a flag, even a two-way one
+
+  deliver:
+    verify: false              # true: verify deployed health with deployment-verify after the merge (needs its setup)
+    rollback: auto             # auto: open a revert when the pipeline stays red after one fix | ask | never | inherit
+
+# Extra checks at fixed points. The last output line is `CHECK: pass|fail|hold|skip — <reason>`.
+# on_fail: report (show it), block (stop at this point), human (hold until /atelier <pr> --accept-skip <name>).
+checks:
+  - name: bundle-size
+    description: "the client bundle grows less than 5%"
+    at: ready.after-review
+    when:
+      paths: ["src/**", "package.json"]
+    run: "node .agents/aw/checks/bundle-size.mjs --pr {pr} --head {head}"
+    on_fail: block
+    timeout_minutes: 10
+
+  - name: license-scan
+    at: ready.after-proof
+    when:
+      paths: ["package.json", "pnpm-lock.yaml"]
+    run: "node .agents/aw/checks/license-scan.mjs --head {head}"
+    on_fail: human             # a new license is a person's call, not a retry
+
+  - name: changelog
+    at: build.after
+    run: "node .agents/aw/checks/changelog.mjs --pr {pr}"
+    on_fail: report            # start a new check on report until its signal is trusted
+
+  - name: sbom
+    at: merge.before
+    run: "node .agents/aw/checks/sbom.mjs --repo {repo} --head {head}"
+    on_fail: block
+
+  - name: smoke
+    at: deliver.after-pipeline
+    run: "node .agents/aw/checks/smoke.mjs --sha {merge_sha}"
+    on_fail: block             # after the merge, block runs the revert lane under stages.deliver.rollback
+    timeout_minutes: 20
+
+  - name: error-budget
+    at: deliver.after-verify
+    run: "node .agents/aw/checks/error-budget.mjs --sha {merge_sha} --window 30m"
+    on_fail: report
+
+# The conditions that stop the run for a person, evaluated by a script at the head the merge gate judges.
+# need: approve (/atelier <pr> --merge) | review (a person's approving GitHub review) | verify (a person tests it and records it).
+# Every key in one `when` must hold; combine with all, any, and not. Several matches list every one under Needs you:.
+human:
+  - name: stop-label
+    when:
+      labels: ["needs-human"]
+    need: approve
+    why: "someone added needs-human to this PR"
+
+  - name: infra
+    when:
+      paths: ["deployments/**", "terraform/**", ".github/workflows/**"]
+    need: approve
+    why: "infrastructure and CI changes need a person's go"
+
+  - name: one-way-door
+    when:
+      door: [irreversible]
+    need: review
+    why: "this change cannot be undone by a revert"
+
+  - name: outward-effect
+    when:
+      door: [outward]
+    need: approve
+    why: "this change sends something outside the system"
+
+  - name: big-diff
+    when:
+      diff_lines: { gt: 800 }
+    need: review
+    why: "more than 800 changed lines is too much to merge unread"
+
+  - name: unflagged-ui-in-checkout
+    when:
+      all:
+        - user_visible: true
+        - paths: ["src/checkout/**"]
+        - flagged: false
+    need: verify
+    why: "a person tries the checkout change before it ships without a flag"
+
+  - name: auth-without-tests
+    when:
+      all:
+        - paths: ["src/auth/**"]
+        - not:
+            paths: ["src/auth/**/*.test.ts"]
+    need: review
+    why: "auth code changed without a test change"
+
+  - name: data-or-billing
+    when:
+      any:
+        - paths: ["db/migrations/**"]
+        - paths: ["src/billing/**"]
+    need: approve
+    why: "migrations and billing changes need a person's go"

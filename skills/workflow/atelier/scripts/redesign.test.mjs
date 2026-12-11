@@ -226,7 +226,7 @@ const CASES = {
 	async "examples-valid"() {
 		const { parseRepoConfig, validate, loadSchema } = await load("./config.mjs");
 		const problems = [];
-		for (const f of ["atelier.aw.example.yml", "atelier.session.example.yml"]) {
+		for (const f of ["atelier.aw.example.yml", "atelier.session.example.yml", "atelier.example.yml"]) {
 			const doc = await parseRepoConfig(readFileSync(fileURLToPath(new URL(`../${f}`, import.meta.url)), "utf8"));
 			problems.push(...validate(loadSchema(), doc).map((e) => `${f}: ${e}`));
 		}

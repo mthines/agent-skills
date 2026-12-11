@@ -10,7 +10,7 @@
 //   node config.mjs --explain  [--repo-dir <path>]            also prints FROM: <key> = <value> (<file>) for every non-default key
 //   node config.mjs --setup    [--repo-dir <path>] [--preset aw|none]   write or extend .agents/aw/atelier.yml; never rewrites a key;
 //        a fresh file needs a preset: without one it prints SETUP_ASK and writes nothing. aw pins aw and aw-verify
-//        (atelier.aw.example.yml); none pins no adapter, so each person's builder applies (rules/profiles.md)
+//        (atelier.aw.example.yml); none pins no adapter, so each person's builder applies (rules/build.md § Who builds)
 //   node config.mjs --eval --at <hook> (--pr <url> | --facts-file <json>) [--gate-file <json>]
 //        prints `CHECK_RUN: <name>` per check that runs at <hook>, `HUMAN: <need> — <name>: <why>` per matching rule
 //   node config.mjs --run  --at <hook> (--pr <url> | --facts-file <json>) [--gate-file <json>] [--merge-sha <sha>]
@@ -538,7 +538,7 @@ async function selfTest() {
 	const defaults = await loadDefaults();
 	const v = (doc) => validate(schema, doc);
 
-	for (const f of ["atelier.defaults.yml", "atelier.dash0.example.yml", "atelier.aw.example.yml", "atelier.session.example.yml"]) {
+	for (const f of ["atelier.defaults.yml", "atelier.dash0.example.yml", "atelier.aw.example.yml", "atelier.session.example.yml", "atelier.example.yml"]) {
 		const errors = v(await parseYaml(readFileSync(join(SKILL_ROOT, f), "utf8")));
 		t(`schema accepts the shipped ${f}`, errors.length === 0, errors.join("; "));
 	}

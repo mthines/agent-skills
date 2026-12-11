@@ -2,9 +2,10 @@
 #
 # atelier.aw.example.yml — an opinionated start for a team that builds with aw and proves with aw-verify.
 # `/atelier setup --preset aw` pins the two adapters below; copy the rest by hand when it fits your team.
-# `node scripts/config.mjs --explain` prints the merged result; `node scripts/flow.mjs` draws it.
+# `node scripts/atelier.mjs config --explain` prints the merged result; `node scripts/atelier.mjs flow` draws it.
+# atelier.example.yml shows every key.
 version: 1
-autonomy: ask                  # stop before every merge until a person runs /atelier <pr> --merge
+autonomy: auto                 # merge on its own once every gate passes; the human rules below are the stops
 
 adapters:
   build: aw                    # aw writes the brief, sealed checks, and a reviewed draft PR
@@ -15,4 +16,13 @@ loops:
   ready.ci-red: { max: 2 }
 
 checks: []
-human: []
+
+human:
+  - name: stop-label
+    when: { labels: ["needs-human"] }
+    need: approve
+    why: "someone added needs-human to this PR"
+  - name: one-way-door
+    when: { door: [irreversible, outward] }
+    need: approve
+    why: "a revert cannot undo this change"
