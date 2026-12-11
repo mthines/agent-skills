@@ -1,6 +1,6 @@
 # Layout check fixtures
 
-Six static pages, each isolating one thing [`layout-check-probe.js`](../../layout-check-probe.js) must get right.
+Ten static pages, each isolating one thing [`layout-check-probe.js`](../../layout-check-probe.js) must get right.
 `prove-regression.mjs` beside this file runs the real probe against every one of them in a headless Chrome and asserts the expected verdict — the end-to-end proof that the check catches the regression it was built for, not just a unit test of the grading thresholds (`grade-layout.mjs --self-test` is that unit test, run by L1 `G114` on every PR).
 
 | Fixture | What it reproduces | Expected |
@@ -11,6 +11,10 @@ Six static pages, each isolating one thing [`layout-check-probe.js`](../../layou
 | `overflow.html` | A flex row of nav items wider than the viewport, no wrapping | `overflow` finding at 375px, clean at 1440px |
 | `clipped.html` | `text-overflow: ellipsis` with no `title`, `aria-label`, or tooltip fallback | `clipped` finding |
 | `clipped-with-title.html` | The same truncation with a `title` attribute carrying the full text | clean — a fallback exists, so the meaning is not hidden |
+| `button-over-content.html` | A floating button positioned on top of a paragraph | `overlap` finding |
+| `scrolled-list.html` | Rows below their scroll container's box, geometrically over a footer | clean — the container clips them |
+| `veiled.html` | Two overlapping labels under an opaque veil with no text | clean — the user sees neither |
+| `sr-only.html` | A screen-reader-only label over its visible sibling | clean — 1 px is never seen |
 
 ## Running the proof
 

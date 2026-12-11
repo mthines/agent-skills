@@ -56,17 +56,28 @@ function describeFinding(row, f, n) {
   };
 }
 
+// One problem seen in many states (every step of a spec, every spec on the page) is one finding, counted.
+const sameProblem = (row, f) => JSON.stringify([row.viewport, f.type, f.kind, f.selector, f.text, f.a?.selector, f.a?.text, f.b?.selector, f.b?.text]);
+
 export function grade(rows) {
   const findings = [];
   const passed = [];
+  const seen = new Map();
   let n = 0;
   for (const row of rows) {
     if (!row.findings || row.findings.length === 0) {
       passed.push({ id: row.id, spec: row.spec, viewport: row.viewport, width: row.width });
       continue;
     }
-    for (const f of row.findings) findings.push(describeFinding(row, f, ++n));
+    for (const f of row.findings) {
+      const key = sameProblem(row, f);
+      if (seen.has(key)) { seen.get(key).states++; continue; }
+      const d = { ...describeFinding(row, f, ++n), states: 1 };
+      seen.set(key, d);
+      findings.push(d);
+    }
   }
+  for (const d of findings) if (d.states > 1) d.actual += ` (in ${d.states} states)`;
   return { findings, passed };
 }
 
@@ -104,6 +115,12 @@ function selfTest() {
     ["clipped text with a title fallback is clean", kindsFor("Spec-clipped-with-title"), ""],
     ["every clean (spec, viewport) pair is counted as passed, not just omitted", String(passed.length), "4"],
   ];
+  {
+    const f = { type: "overlap", ratio: 1, a: { text: "Saved views", selector: "p" }, b: { text: "Show details", selector: "button.fab" } };
+    const g = grade([1, 2, 3].map((i) => ({ id: `s${i}`, spec: `Spec-${i}`, viewport: "mobile", width: 375, findings: [f] })).concat([{ id: "d", spec: "Spec-1", viewport: "desktop", width: 1280, findings: [f] }]));
+    checks.push(["one overlap seen in three states is one finding, counted", `${g.findings.length}:${g.findings[0].states}`, "2:3"]);
+    checks.push(["✗ the same overlap at another viewport stays its own finding", g.findings[1].viewport, "desktop"]);
+  }
   let failed = 0;
   for (const [name, got, want] of checks) {
     if (got !== want) { failed++; console.error(`FAIL ${name}: want "${want}", got "${got}"`); }

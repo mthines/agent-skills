@@ -71,7 +71,7 @@ This check needs no separate loop of its own: it only has to report at the right
 1. Copy [`templates/layout-check.spec.ts.template`](../templates/layout-check.spec.ts.template) to `<output dir>/layout.spec.ts`, replacing its worked example with one `test()` per plan row, reusing the spec's already-reached route (navigate once, then resize — a layout bug is about space, not a fresh page load).
 2. Write `<output dir>/playwright.config.ts`, so the project's own config never applies: `defineConfig({ testDir: '.', testMatch: 'layout.spec.ts', workers: 1, timeout: 60_000, reporter: 'line', outputDir: './test-results' })`.
 3. When the repo has no `node_modules/@playwright/test`, link `aw-tester`'s install: `ln -sfn "$(pwd)/.agent/{branch}/.aw-tester/node_modules" "<output dir>/node_modules"`; with neither, `status: skipped` reason `no playwright install` — never install into the project.
-4. Export `LC_OUT`, `LC_BASE_URL`, `LC_STORAGE_STATE`, `LC_BYPASS_NAME`, `LC_BYPASS_ENV`, `LC_EXCLUDE_SELECTORS` (JSON array, `layout.exclude_selectors`), `LC_MIN_RATIO` (`layout.min_intersection_ratio`), `LC_OVERFLOW_TOLERANCE` (`layout.overflow_tolerance_px`).
+4. Export `LC_OUT`, `LC_BASE_URL`, `LC_PROBE` (the absolute path of [`scripts/layout-check-probe.js`](../scripts/layout-check-probe.js)), `LC_STORAGE_STATE`, `LC_BYPASS_NAME`, `LC_BYPASS_ENV`, `LC_EXCLUDE_SELECTORS` (JSON array, `layout.exclude_selectors`), `LC_MIN_RATIO` (`layout.min_intersection_ratio`), `LC_OVERFLOW_TOLERANCE` (`layout.overflow_tolerance_px`).
 5. Run `"$(cat "<Playwright bin>")" test --config "<output dir>/playwright.config.ts"`; each test sets its viewport with `page.setViewportSize`, injects [`scripts/layout-check-probe.js`](../scripts/layout-check-probe.js) with `page.evaluate`, calls `window.__layoutCheckProbe.collect({...})`, and appends one line to `<output dir>/results.jsonl`: `{id, spec, viewport, width, findings}` — the probe's own return shape, keyed by the plan row.
 6. Full-page screenshot per row into `<output dir>/captures/lc-<NN>-<viewport>.png`, always — a layout finding without the image is not reviewable; a passing row keeps its image too unless `--no-screenshots`.
 
@@ -120,6 +120,11 @@ Keeping the false-positive rate low matters as much as catching the real ones �
 | Clipped text that has a `title`, `aria-label`, or a tooltip carrying the full value | The meaning is not hidden; a reader can still get it |
 | An overlap below `layout.min_intersection_ratio` (default 0.15) | Two elements' boxes touching at a shared border or a one-pixel anti-aliasing seam is not the user-visible collision this check exists for |
 | An overflow within `layout.overflow_tolerance_px` (default 1) | Sub-pixel rounding, not a scrollbar a user would see |
+| Text outside the viewport or cut away by a scrolling or clipping ancestor, or under 2 px on a side (screen-reader-only) | The probe measures the part a user can see, so off-screen rows overlap nothing |
+| Two texts both under a third layer at the overlap's centre (a modal backdrop, a loading veil) | Neither is visible; a button or tag on top of text is still a finding, because it is the top layer |
+
+One problem seen in many states is one finding: `grade-layout.mjs` counts the repeats as `(in N states)` instead of listing each.
+Every finding carries the measured boxes (`[x, y, width, height]`), so a reader confirms it without the screenshot.
 
 ## Driver capabilities
 
