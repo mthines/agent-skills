@@ -4,8 +4,8 @@
 // never counts toward a loop, and Merge still decides from merge-gate.mjs and approval-wait.mjs.
 // It reads the same sources Merge reads: the default branch's required reviews (minus a stages.merge.approval.wait_for
 // auto-approver), required code-owner review and the CODEOWNERS owners of the changed files, merge.yml
-// manual_merge_paths, and the repo's human: rules on paths and labels. A rule on gate facts (door, flagged,
-// user_visible) is listed as decided at merge, never guessed.
+// manual_merge_paths, and the repo's human: rules on paths, labels, and diff_lines. A rule on gate facts (door, flagged,
+// user_visible), or on diff_lines with --files (no diff size), is listed as decided at merge, never guessed.
 //
 //   node forecast.mjs --pr <url> [--repo-dir <path>]
 //   node forecast.mjs --files <a,b,…> [--labels <x,y>] [--repo-dir <path>]     offline, no PR
@@ -57,8 +57,11 @@ export function readCodeowners(repoDir) {
 	return "";
 }
 
-// Pure: the facts in, the forecast out.
-export function forecast({ files = [], labels = [], review = { required: false, count: 0, codeOwners: false }, codeowners = "", manualMergePaths = [], humanRules = [], waitFor = [] }) {
+// True when a condition, at any depth of all/any/not, reads diff_lines.
+const readsDiffLines = (cond) => !!cond && ("diff_lines" in cond || [...(cond.all ?? []), ...(cond.any ?? []), ...(cond.not ? [cond.not] : [])].some(readsDiffLines));
+
+// Pure: the facts in, the forecast out. diffLines is null when the diff size is unknown (--files).
+export function forecast({ files = [], labels = [], diffLines = null, review = { required: false, count: 0, codeOwners: false }, codeowners = "", manualMergePaths = [], humanRules = [], waitFor = [] }) {
 	const person = [];
 	const notes = [];
 	if (review.required === null) notes.push("review requirement unknown (branch protection unreadable)");
@@ -77,11 +80,11 @@ export function forecast({ files = [], labels = [], review = { required: false, 
 	if (hits.length) person.push(`manual_merge_paths: ${list(hits)} — a person merges it`);
 	const deferred = [];
 	for (const r of humanRules) {
-		if (needsGateFacts(r.when)) {
+		if (needsGateFacts(r.when) || (diffLines === null && readsDiffLines(r.when))) {
 			deferred.push(r.name);
 			continue;
 		}
-		if (evalCondition(r.when, { files, labels })) person.push(`human rule ${r.name} (${r.need})${r.why ? `: ${r.why}` : ""}`);
+		if (evalCondition(r.when, { files, labels, diff_lines: diffLines })) person.push(`human rule ${r.name} (${r.need})${r.why ? `: ${r.why}` : ""}`);
 	}
 	return { person, notes, deferred };
 }
@@ -110,6 +113,9 @@ async function selfTest() {
 	t("an auto-approver gives the required review; a door rule is decided at merge", bot === "FORECAST: none — required review given by Darkplane auto-approval; decided at merge: oneway", bot);
 	t("✗ a path rule that does not match adds nothing", forecastLine(forecast({ files: ["src/a.ts"], humanRules: [{ name: "infra", when: { paths: ["terraform/**"] }, need: "approve" }] })) === "FORECAST: none — nothing requires a person");
 	t("a label rule matches the PR's labels", /human rule hold \(approve\)/.test(forecastLine(forecast({ files: [], labels: ["needs-human"], humanRules: [{ name: "hold", when: { labels: ["needs-human"] }, need: "approve" }] }))));
+	const big = [{ name: "big", when: { not: { diff_lines: { lt: 50 } } }, need: "review" }];
+	t("a known diff size past a diff_lines rule needs a person", /human rule big \(review\)/.test(forecastLine(forecast({ files: ["a.ts"], diffLines: 120, humanRules: [{ name: "big", when: { diff_lines: { gt: 100 } }, need: "review" }] }))));
+	t("✗ an unknown diff size defers a diff_lines rule to merge", forecastLine(forecast({ files: ["a.ts"], humanRules: big })) === "FORECAST: none — nothing requires a person; decided at merge: big");
 	t("an unreadable protection is a note, never a person", forecastLine(forecast({ review: { required: null, count: 0, codeOwners: false } })) === "FORECAST: none — review requirement unknown (branch protection unreadable)");
 	return done();
 }
@@ -120,17 +126,19 @@ async function main() {
 	try {
 		const repoDir = typeof a["repo-dir"] === "string" ? a["repo-dir"] : process.cwd();
 		let files;
+		let diffLines = null;
 		let labels = typeof a.labels === "string" ? a.labels.split(",").filter(Boolean) : [];
 		if (typeof a.pr === "string") {
-			const v = JSON.parse(execFileSync("gh", ["pr", "view", a.pr, "--json", "files,labels"], { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }));
+			const v = JSON.parse(execFileSync("gh", ["pr", "view", a.pr, "--json", "files,labels,additions,deletions"], { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }));
 			files = (v.files ?? []).map((f) => f.path);
 			labels = (v.labels ?? []).map((l) => l.name);
+			diffLines = (v.additions ?? 0) + (v.deletions ?? 0);
 		} else if (typeof a.files === "string") files = a.files.split(",").filter(Boolean);
 		else throw new Error("pass --pr <url> or --files <a,b,…>");
 		const p = readProtection(repoDir);
 		const review = p ? reviewFrom(p.protection, p.rules) : { required: null, count: 0, codeOwners: false };
 		const cfg = await loadApprovalConfig(repoDir);
-		console.log(forecastLine(forecast({ files, labels, review, codeowners: review.codeOwners ? readCodeowners(repoDir) : "", manualMergePaths: cfg.manualMergePaths ?? [], humanRules: cfg.humanRules ?? [], waitFor: cfg.waitFor ?? [] })));
+		console.log(forecastLine(forecast({ files, labels, diffLines, review, codeowners: review.codeOwners ? readCodeowners(repoDir) : "", manualMergePaths: cfg.manualMergePaths ?? [], humanRules: cfg.humanRules ?? [], waitFor: cfg.waitFor ?? [] })));
 	} catch (e) {
 		console.error(`forecast.mjs: ${e.message}`);
 		process.exit(2);
