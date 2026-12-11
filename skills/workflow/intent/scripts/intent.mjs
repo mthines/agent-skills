@@ -3,13 +3,14 @@
 //   --check                      is the region well formed and still as sealed; which criteria need a person, which a runtime?
 //   --seal                       seal the criteria in --body-file, so a later edit fails --check
 //   --publish --pr <url>         put --body-file's region into the PR description, refusing to change sealed criteria
+//   --run --head <sha> [--write] run every sealed test command; --write records the rows in <!-- intent-report:v1 -->
 //   --affected --since <sha>     which criteria must a loop prove again (rules/re-proof.md)?
 // Whether a criterion is proven is the configured verifier's job (atelier's prove.mjs judges it), never this script's.
 // Input: --body-file <path> (a PR body or .agent/<branch>/intent.md) or --pr <url> (read with gh).
 // Exit: 0 yes, 1 no, 2 usage or IO error. Stdlib only.
 
 import { createHash } from "node:crypto";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -146,6 +147,59 @@ function seal(body) {
 	return { hash, body: lines.join("\n") };
 }
 
+// ─────────────── The proof rows: <!-- intent-report:v1 -->, written only from a run, a person's word, or git ───────────────
+
+export const REPORT_OPEN = "<!-- intent-report:v1 -->";
+export const REPORT_CLOSE = "<!-- /intent-report -->";
+const REPORT_ROW = /^- (AC-\d+) (pass|fail) @([0-9a-f]{7,40}) — (.+)$/;
+
+// The report region's rows by id. A marker counts only on a line of its own.
+export function parseReport(body) {
+	const lines = String(body ?? "").split("\n").map((l) => l.trim());
+	const start = lines.indexOf(REPORT_OPEN);
+	if (start === -1) return { rows: new Map(), problems: [] };
+	const end = lines.indexOf(REPORT_CLOSE, start);
+	if (end === -1) return { rows: new Map(), problems: ["the intent-report region has no closing marker"] };
+	const rows = new Map();
+	const problems = [];
+	for (const line of lines.slice(start + 1, end).filter(Boolean)) {
+		const m = line.match(REPORT_ROW);
+		if (!m) problems.push(`unparsable report row: ${line.slice(0, 80)}`);
+		else if (rows.has(m[1])) problems.push(`two report rows for ${m[1]}`);
+		else rows.set(m[1], { verdict: m[2], sha: m[3], evidence: m[4] });
+	}
+	return { rows, problems };
+}
+
+// The body with these rows set (replacing each id's row), in id order; the region opens after the intent region.
+export function writeRows(body, set) {
+	const { rows, problems } = parseReport(body);
+	if (problems.length) throw new Error(problems[0]);
+	for (const [id, r] of set) rows.set(id, r);
+	const text = [...rows.entries()].sort(([a], [b]) => Number(a.slice(3)) - Number(b.slice(3))).map(([id, r]) => `- ${id} ${r.verdict} @${r.sha} — ${r.evidence}`).join("\n");
+	const block = `${REPORT_OPEN}\n${text}\n${REPORT_CLOSE}`;
+	const lines = body.split("\n");
+	const at = lines.findIndex((l) => l.trim() === REPORT_OPEN);
+	if (at !== -1) {
+		const end = lines.findIndex((l, i) => i > at && l.trim() === REPORT_CLOSE);
+		return [...lines.slice(0, at), block, ...lines.slice(end + 1)].join("\n");
+	}
+	const close = lines.findIndex((l) => l.trim() === CLOSE);
+	if (close === -1) throw new Error("the body has no intent region to report on");
+	return [...lines.slice(0, close + 1), "", block, ...lines.slice(close + 1)].join("\n");
+}
+
+// Runs every test criterion's own sealed command once at `head`; a non-zero exit is a fail. Returns the rows.
+export function runTests({ criteria, head, only = null, exec }) {
+	const set = new Map();
+	for (const c of criteria) {
+		if (!c.command || (only && !only.includes(c.id))) continue;
+		const code = exec(c.command, { INTENT_AC: c.id, INTENT_PROOF: c.proof, INTENT_KIND: c.kind, INTENT_TARGET: c.target, INTENT_HEAD: head });
+		set.set(c.id, { verdict: code === 0 ? "pass" : "fail", sha: head, evidence: `run: ${c.command} exit ${code === 0 ? 0 : 1}` });
+	}
+	return set;
+}
+
 // Minimal glob: ** spans directories, * and ? stay within one segment.
 export function globToRegExp(glob) {
 	let re = "";
@@ -205,10 +259,10 @@ function parseArgs(argv) {
 	return a;
 }
 
-export function run(argv, { cwd = process.cwd(), readPr, writePr } = {}) {
+export function run(argv, { cwd = process.cwd(), readPr, writePr, exec } = {}) {
 	const a = parseArgs(argv);
-	const modes = ["check", "seal", "publish", "affected"].filter((m) => a[m]);
-	if (modes.length !== 1) return { code: 2, err: "intent: pass exactly one of --check, --seal, --publish, --affected --since <sha>" };
+	const modes = ["check", "seal", "publish", "run", "affected"].filter((m) => a[m]);
+	if (modes.length !== 1) return { code: 2, err: "intent: pass exactly one of --check, --seal, --publish, --run, --affected --since <sha>" };
 	if (a.seal) {
 		if (typeof a["body-file"] !== "string") return { code: 2, err: "intent: --seal needs --body-file <path>" };
 		let text;
@@ -255,6 +309,24 @@ export function run(argv, { cwd = process.cwd(), readPr, writePr } = {}) {
 	}
 	const intent = parseIntent(body);
 	if (intent.problems.length) return { code: 1, out: `INTENT: invalid — ${intent.problems[0]}` };
+	if (a.run) {
+		if (intent.sealed === null) return { code: 1, out: "INTENT: invalid — not sealed; run --seal before --run" };
+		if (typeof a.head !== "string" || !/^[0-9a-f]{7,40}$/i.test(a.head)) return { code: 2, err: "intent: --run needs --head <sha>" };
+		const only = typeof a.only === "string" ? list(a.only) : null;
+		const set = runTests({ criteria: intent.criteria, head: a.head, only, exec: exec ?? ((c, env) => spawnSync(c, { cwd, shell: true, stdio: "ignore", env: { ...process.env, ...env } }).status) });
+		if (!set.size) return { code: 0, out: "RUN: nothing to run — no test criterion carries a command" };
+		if (a.write) {
+			try {
+				const next = writeRows(body, set);
+				if (typeof a["body-file"] === "string") writeFileSync(a["body-file"], next);
+				else (writePr ?? ((pr, b) => execFileSync("gh", ["pr", "edit", pr, "--body-file", "-"], { input: b, encoding: "utf8" })))(a.pr, next);
+			} catch (e) {
+				return { code: 2, err: `intent: cannot write the proof rows: ${e.message.split("\n")[0]}` };
+			}
+		}
+		const fails = [...set].filter(([, r]) => r.verdict === "fail").map(([id]) => id);
+		return { code: fails.length ? 1 : 0, out: `RUN: ${[...set].map(([id, r]) => `${id} ${r.verdict}`).join(" · ")}${fails.length ? ` — failing: ${fails.join(",")}` : ""}` };
+	}
 	if (a.check) {
 		const humans = intent.criteria.filter((c) => c.proof === "human").map((c) => c.id);
 		const runtime = intent.criteria.filter((c) => RUNTIME_METHODS.includes(c.proof)).map((c) => c.id);
@@ -346,6 +418,26 @@ function selfTest() {
 			const ok3 = written === null;
 			if (!ok3) failed++;
 			console.log(`${ok3 ? "PASS" : "FAIL"}: a refused publish writes nothing`);
+			{
+				let n = 0;
+				const ex = (code) => ({ exec: () => (n++, code) });
+				t("✗ --run refuses an unsealed region", ["--run", "--head", "abc1234", "--body-file", join(dir, "bare.md")], /not sealed/, 1, ex(0));
+				t("--run reports a passing command", ["--run", "--head", "abc1234", "--body-file", p], "RUN: AC-1 pass", 0, ex(0));
+				t("--run reports a failing command and exits 1", ["--run", "--head", "abc1234", "--body-file", p], "RUN: AC-1 fail — failing: AC-1", 1, ex(3));
+				const before = readFileSync(p, "utf8");
+				t("--run without --write leaves the body alone", ["--run", "--head", "abc1234", "--body-file", p], /pass/, 0, ex(0));
+				const unchanged = readFileSync(p, "utf8") === before;
+				t("--run --write records the row after the region", ["--run", "--write", "--head", "abc1234", "--body-file", p], "RUN: AC-1 pass", 0, ex(0));
+				const after = readFileSync(p, "utf8");
+				const ok = unchanged && /<!-- \/intent -->\n\n<!-- intent-report:v1 -->\n- AC-1 pass @abc1234 — run: grep -q x README\.md exit 0\n<!-- \/intent-report -->/.test(after) && parseIntent(after).problems.length === 0;
+				if (!ok) failed++;
+				console.log(`${ok ? "PASS" : "FAIL"}: the written row matches what prove.mjs judges, and the seal still holds`);
+				t("--run --write again replaces the row", ["--run", "--write", "--head", "def5678", "--body-file", p], "RUN: AC-1 fail — failing: AC-1", 1, ex(1));
+				const rows = parseReport(readFileSync(p, "utf8")).rows;
+				const ok2 = rows.size === 1 && rows.get("AC-1").verdict === "fail" && rows.get("AC-1").sha === "def5678";
+				if (!ok2) failed++;
+				console.log(`${ok2 ? "PASS" : "FAIL"}: a re-run replaces the row, never appends`);
+			}
 			t("✗ --publish refuses an unsealed body", ["--publish", "--pr", pr, "--body-file", join(dir, "bare.md")], /not sealed/, 1, io(""));
 		} finally {
 			rmSync(dir, { recursive: true, force: true });

@@ -37,47 +37,11 @@ import { loadConfig, resolveAdapters } from "./config.mjs";
 import { isMain, makeTester, parseArgs, skillDir } from "./lib.mjs";
 
 const intentLib = () => import(pathToFileURL(join(skillDir("intent", "workflow", "INTENT_DIR"), "scripts", "intent.mjs")).href);
-const OPEN = "<!-- intent-report:v1 -->";
-const CLOSE = "<!-- /intent-report -->";
-const ROW = /^- (AC-\d+) (pass|fail) @([0-9a-f]{7,40}) — (.+)$/;
+// The report region's grammar has one owner, the intent skill: parse and write it through intent.mjs.
+const { parseReport, writeRows, REPORT_OPEN: OPEN, REPORT_CLOSE: CLOSE } = await intentLib();
+export { parseReport, writeRows };
 const SHA = /^[0-9a-f]{7,40}$/i;
 const sameSha = (a, b) => !!a && !!b && (a.startsWith(b) || b.startsWith(a));
-
-// The report region's rows by id. A marker counts only on a line of its own.
-export function parseReport(body) {
-	const lines = String(body ?? "").split("\n").map((l) => l.trim());
-	const start = lines.indexOf(OPEN);
-	if (start === -1) return { rows: new Map(), problems: [] };
-	const end = lines.indexOf(CLOSE, start);
-	if (end === -1) return { rows: new Map(), problems: ["the intent-report region has no closing marker"] };
-	const rows = new Map();
-	const problems = [];
-	for (const line of lines.slice(start + 1, end).filter(Boolean)) {
-		const m = line.match(ROW);
-		if (!m) problems.push(`unparsable report row: ${line.slice(0, 80)}`);
-		else if (rows.has(m[1])) problems.push(`two report rows for ${m[1]}`);
-		else rows.set(m[1], { verdict: m[2], sha: m[3], evidence: m[4] });
-	}
-	return { rows, problems };
-}
-
-// The body with these rows set (replacing each id's row), in id order; the region opens after the intent region.
-export function writeRows(body, set) {
-	const { rows, problems } = parseReport(body);
-	if (problems.length) throw new Error(problems[0]);
-	for (const [id, r] of set) rows.set(id, r);
-	const text = [...rows.entries()].sort(([a], [b]) => Number(a.slice(3)) - Number(b.slice(3))).map(([id, r]) => `- ${id} ${r.verdict} @${r.sha} — ${r.evidence}`).join("\n");
-	const region = `${OPEN}\n${text}\n${CLOSE}`;
-	const lines = body.split("\n");
-	const at = lines.findIndex((l) => l.trim() === OPEN);
-	if (at !== -1) {
-		const end = lines.findIndex((l, i) => i > at && l.trim() === CLOSE);
-		return [...lines.slice(0, at), region, ...lines.slice(end + 1)].join("\n");
-	}
-	const close = lines.findIndex((l) => l.trim() === "<!-- /intent -->");
-	if (close === -1) throw new Error("the body has no intent region to report on");
-	return [...lines.slice(0, close + 1), "", region, ...lines.slice(close + 1)].join("\n");
-}
 
 const commandOf = (verifier) => (String(verifier ?? "").startsWith("command:") ? verifier.slice("command:".length).trim() : null);
 
