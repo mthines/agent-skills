@@ -13,7 +13,7 @@
 //        NEEDS_YOU: <decide|approve|fix-env|review> — <line>               exit 3; not a loop, nothing counted
 //        HOLD: <waiting kind> — <line>                                      exit 3; a wait, never a loop
 //   node atelier.mjs loops [--repo-dir <path>]                             the loop table
-//   node atelier.mjs <state|gate|prove|config|init|flow|handback> …       runs that script with the rest, same output and exit
+//   node atelier.mjs <state|gate|prove|config|init|flow|handback|baseline|forecast> …       runs that script with the rest, same output and exit
 //   node atelier.mjs help                                                 one COMMAND: line per command
 //   node atelier.mjs --self-test
 //
@@ -41,6 +41,8 @@ export const COMMANDS = {
 	init: ["init.mjs", "this person's access: --check, --complete --telemetry <choice> [--builder <b>]"],
 	flow: ["flow.mjs", "renders the config with each stage's stops as one HTML page"],
 	handback: ["handback.mjs", "a builder's hand-back: --write, --check"],
+	baseline: ["baseline.mjs", "the base branch's failing tests: --record --base <ref>, --compare --base <ref> (--output-file <f> | --run)"],
+	forecast: ["forecast.mjs", "will Merge need a person: --pr <url> | --files <a,b>"],
 };
 
 // Each edge is one named gate failure, and where it always goes back to (rules/loops.md). A repo sets only max.

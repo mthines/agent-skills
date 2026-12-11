@@ -1,5 +1,5 @@
 ---
-title: Repo checks and human rules — the six hook points in .agents/aw/atelier.yml, and what each result does
+title: Repo checks and human rules — the seven hook points in .agents/aw/atelier.yml, and what each result does
 impact: HIGH
 tags: [atelier, config, checks, human, hooks]
 ---
@@ -26,6 +26,7 @@ node "$A/config.mjs" --run --at <hook> --pr <pr-url> [--gate-file gate.json] [--
 
 | Hook | Runs | Stage file |
 | --- | --- | --- |
+| `build.before` | before the builder starts; no PR exists, so the check takes no `when` and no `{pr}`, `{head}`, `{merge_sha}`, `{repo}` | [step0.md](./step0.md#before-build) |
 | `build.after` | after the early gate passes, before Build records `proceed` | [build.md](./build.md#after-build-returns) |
 | `ready.after-review` | after `threads.mjs` printed `THREADS: clear`, before the proof | [ready.md](./ready.md#repo-checks) |
 | `ready.after-proof` | after the proof passed, before Ready records `proceed` | [ready.md](./ready.md#repo-checks) |

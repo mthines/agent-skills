@@ -53,6 +53,7 @@ Then run `node "$A/atelier.mjs" init --check` and route it through the [first-ru
    A `telemetry: ok` row only means `telemetry.yml` names a backend: every run, call that tool once for a span of this repo's services in the last 7 days, in the named dataset, even if another step already used it.
    No tool, an error, or no span → `telemetry` is a gap on the line (`this session's <name> server shows no <repo> telemetry`). **Why:** [`references/design.md` § Preflight](../references/design.md#preflight).
    Decide with the [preflight table](#preflight); [`telemetry.md`](./telemetry.md) lists what you add to the trace preflight starts.
+   When the stage will be `build`, run [Before Build](#before-build) next.
 
    ```text
    ✗ telemetry: ok (dash0-mcp) → skip the call → PREFLIGHT: ok      # naming a backend is not the backend answering
@@ -103,4 +104,29 @@ These rows decide nothing: a value `unknown (could not parse …)`; `ci-on-draft
 ```text
 ✗ PREFLIGHT: limited — 1 gap (flag-provider) → stop       # no criterion is about the rollout
 ✓ PREFLIGHT: limited — 1 gap (telemetry), request "prove the span is emitted", no --accept-gaps → stop, Needs you:
+```
+
+## Before Build
+
+Run once, after preflight and before the builder starts, only on a new request (never on a resume that already has a PR).
+**Why:** a missing credential or a base-branch failure found in the first minutes costs one stop; found during verification it costs days.
+
+1. **Environment checks.** `node "$A/atelier.mjs" config --run --at build.before` (no `--pr`: no PR exists yet). Act on its `CHECKS:` line:
+
+   | `CHECKS:` | Do |
+   | --- | --- |
+   | `pass` (also `no checks at build.before`) | continue; each reported fail goes under `Degraded:` |
+   | `fail` | record no stage; `node "$A/telemetry.mjs" finish --outcome stopped --reason "<the line>"`; `Needs you: fix-env: <the failing check's reason> — then /atelier <request>` |
+   | `human` | record no stage; `Needs you: decide: <the line> — then /atelier <request> --accept-skip <names>` |
+   | `hold` | record no stage; `Needs you: nothing — waiting on <the line>`, then re-run |
+   | exit 2 | record no stage; `Needs you: fix-env: fix .agents/aw/atelier.yml (<the line>)` |
+
+   `--accept-gaps` never clears a `build.before` check; only `on_fail` decides, and `--accept-skip` clears a `human` one.
+2. **Baseline.** `node "$A/atelier.mjs" baseline --record --base origin/<default-branch>`; keep its `BASELINE:` line for the Build reason.
+   `none` → no baseline configured; `recorded` or `cached` → continue; exit 2 → one `Degraded: baseline — <stderr>` line, and Build still runs.
+
+```text
+✗ AWS sign-in fails on day 2 during verification → three stops for the same login
+✓ build.before check aws-creds (on_fail: block) fails → Needs you: fix-env: run aws sso login --profile dev — then /atelier <request>
+✗ --accept-gaps → skip a failing build.before block check
 ```

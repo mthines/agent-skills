@@ -92,6 +92,9 @@ node "$A/atelier.mjs" state --checkpoint --pr <pr-url> --step <companions|sentin
    - `proof`: hand the builder the first problem in `proof`; aw admits the work and runs the verifier with `--no-fix` for evidence.
    Rerun `--early` on the new head into `gate.json`; a pass continues; a refusal in a category already repaired once → Build `failed` (proof) or `refuse` (contract), with `--gate-file gate.json`.
 
+   Once the early gate passes, forecast the merge: `node "$A/atelier.mjs" forecast --pr <pr-url>` and keep its `FORECAST:` line.
+   It never changes Build's decision: append it to step 6's reason (`; FORECAST: person — …`) and, on `person`, tell the user now, so the review starts while Ready runs ([terminal contract](./terminal-contract.md#needs-you)).
+   Exit 2 → one `Degraded: forecast — <stderr>` line.
 5. **Repo checks.** `node "$A/atelier.mjs" config --run --at build.after --pr <pr-url>`; `CHECKS: fail`, `human`, or `hold` is Build's decision ([`repo-checks.md`](./repo-checks.md#what-the-result-does)).
 6. **Record** Build's decision with `--preflight "<PREFLIGHT line>"` and `--aw-file aw.txt` (its tier sizes [Ready's proof](./ready.md#proof)); write the bus event with `gate.json`'s `user_visible` and `has_flag_contract`; run Ready.
 

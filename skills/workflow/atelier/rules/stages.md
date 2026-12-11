@@ -76,6 +76,7 @@ At each hook point run `node "$A/atelier.mjs" config --run --at <hook>` and map 
 
 | Hook | Stage | When |
 | --- | --- | --- |
+| `build.before` | Build | before the builder starts, no PR yet ([step0.md](./step0.md#before-build)) |
 | `build.after` | Build | after the early gate, before the record |
 | `ready.after-review` | Ready | after the review and clear threads, before the proof |
 | `ready.after-proof` | Ready | after the proof, before the record |

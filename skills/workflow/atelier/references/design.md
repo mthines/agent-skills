@@ -192,7 +192,7 @@ Conditions and check results are decided by `config.mjs`, never by the agent: a 
 An agent asked "does this PR touch infrastructure?" sometimes says no; a glob does not.
 A gate fact that was not read is an error, not `false`, so a rule never passes because a fact was missing.
 
-Six hook points sit where a stage already has a decision to make, so a check's result maps onto a decision that exists: Build or Ready `failed`, Merge `refuse`, the revert lane after the merge.
+Seven hook points sit where a stage already has a decision to make, so a check's result maps onto a decision that exists: a stop before Build at `build.before`, Build or Ready `failed`, Merge `refuse`, the revert lane after the merge.
 New checks start on `report`, which only shows the result, until the team trusts the signal; profile-verify is the example, an advisory `deliver.after-verify` check that names production code paths no test exercised:
 
 ```yaml

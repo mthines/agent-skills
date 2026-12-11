@@ -40,6 +40,9 @@ Take the type from the script that stopped the run, never from your own reading:
 | a hold whose kind is `blocked-env` (a missing secret, token, or sign-in included) | `fix-env` |
 | a `waiting-*` hold | none: nothing to do, the run resumes on its own (`Needs you: nothing — waiting on <what>`) |
 
+A Build or Intake `FORECAST: person — …` line does not stop the run.
+When the run ends with `Needs you: nothing` (or a `waiting-*` hold) and that forecast is on the current head, `Needs you:` is `review: <the forecast's reasons> on <pr-url> — then /atelier <pr-url>`; any other stop wins, and the forecast stays in the Build reason on the state comment.
+
 `state.mjs --needs-you --kind <kind>` prints the type for a hold, from the kind alone, so the table is never applied by hand.
 
 ```text
