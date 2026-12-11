@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // intent.mjs — reads the shared intent contract (rules/region-format.md) and decides every question about it:
-//   --check                      is the region well formed and still as sealed; which criteria need a person, which a runtime?
+//   --check [--since <sha>]      is the region well formed, still as sealed, and does it cover every task profile that applies?
 //   --seal                       seal the criteria in --body-file, so a later edit fails --check
 //   --publish --pr <url>         put --body-file's region into the PR description, refusing to change sealed criteria
 //   --run --head <sha> [--write] run every sealed test command; --write records the rows in <!-- intent-report:v1 -->
@@ -11,7 +11,7 @@
 
 import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -44,6 +44,7 @@ export const RUNTIME_METHODS = ["ui", "api", "telemetry"];
 const ROW = /^- (?:\[[ xX]\] )?(AC-\d+)\s+\[([a-z]+):([^\]]*)\](?:\{([^}]*)\})?\s+(.*?)\s+—\s+proof:\s*(\S+)(?:\s+`([^`]+)`)?\s*$/;
 const CRITERION_LIKE = /^(?:[*+]|\d+[.)])?\s*(?:\[[ xX]\]\s*)?AC-\d+\b/;
 const SEAL = /^Sealed:\s*(\S*)$/i;
+const COVERS = /^Covers ([a-z0-9-]+):\s*(.*)$/;
 const OPEN = "<!-- intent:v1 -->";
 const CLOSE = "<!-- /intent -->";
 
@@ -64,6 +65,18 @@ export function sealOf({ done, criteria }) {
 	return createHash("sha256").update(text).digest("hex").slice(0, 12);
 }
 
+// `states=AC-3; motion=n/a — no animation` → { states: "AC-3", motion: "n/a — no animation" }.
+function parseCovers(s) {
+	// `Covers ui-component: n/a — copy-only label fix` waives the whole profile.
+	if (/^n\/a\b/i.test(s.trim())) return { "*": s.trim() };
+	const out = {};
+	for (const part of s.split(";").map((x) => x.trim()).filter(Boolean)) {
+		const i = part.indexOf("=");
+		out[i > 0 ? part.slice(0, i).trim() : part] = i > 0 ? part.slice(i + 1).trim() : "";
+	}
+	return out;
+}
+
 const list = (s) => (s ?? "").split(",").map((x) => x.trim()).filter((x) => x && x !== "none");
 
 // Owned globs sit in braces, not parentheses: [kind:target](x) would render as a broken link on GitHub.
@@ -76,7 +89,14 @@ export function parseIntent(body) {
 	const criteria = [];
 	let done = null;
 	let sealed = null;
+	const covers = {};
 	for (const line of r.lines) {
+		const cv = line.match(COVERS);
+		if (cv) {
+			if (covers[cv[1]]) problems.push(`more than one Covers ${cv[1]}: line`);
+			covers[cv[1]] = parseCovers(cv[2]);
+			continue;
+		}
 		const s = line.match(SEAL);
 		if (s) {
 			if (sealed !== null) problems.push("more than one Sealed: line");
@@ -113,9 +133,14 @@ export function parseIntent(body) {
 	// A sealed region whose criteria changed was edited after Build started: a person reseals it, never the agent.
 	if (sealed !== null && !problems.length) {
 		const now = sealOf({ done, criteria });
-		if (sealed !== now) problems.push(`criteria changed after sealing (Sealed: ${sealed || "empty"}, now ${now}); a person reviews the change and runs --seal`);
+		if (sealed !== now) {
+			// Rows appended after the seal, with every sealed row intact, only add proof: --seal may extend it.
+			const k = criteria.findIndex((_, i) => i > 0 && sealOf({ done, criteria: criteria.slice(0, i) }) === sealed);
+			if (k > 0) problems.push(`${criteria.slice(k).map((c) => c.id).join(",")} added after sealing; the sealed rows are intact, so --seal extends the seal`);
+			else problems.push(`criteria changed after sealing (Sealed: ${sealed || "empty"}, now ${now}); a person reviews the change and runs --seal`);
+		}
 	}
-	return { done, criteria, problems, sealed };
+	return { done, criteria, problems, sealed, covers };
 }
 
 // Puts `region` (the full <!-- intent:v1 --> … <!-- /intent --> block) into `body`: replaces the one there, else appends.
@@ -135,9 +160,16 @@ function regionText(body) {
 	return body.split("\n").slice(r.start, r.end + 1).join("\n").trim();
 }
 
-function seal(body) {
+// An existing seal may only be extended: every sealed row intact, new rows after them. Anything else is a person's --reseal.
+function seal(body, { reseal = false } = {}) {
 	const intent = parseIntent(body.replace(/^\s*Sealed:.*$/gim, ""));
 	if (intent.problems.length) return { problem: intent.problems[0] };
+	const old = body.split("\n").map((l) => l.trim().match(SEAL)).find(Boolean)?.[1];
+	if (old && !reseal) {
+		const n = intent.criteria.length;
+		const intact = Array.from({ length: n }, (_, i) => i + 1).some((k) => sealOf({ done: intent.done, criteria: intent.criteria.slice(0, k) }) === old);
+		if (!intact) return { problem: `sealed criteria changed (Sealed: ${old}); only new rows may be added — a person reviews the change and runs --seal --reseal` };
+	}
 	const bare = intent.criteria.find((c) => c.proof === "test" && !c.command);
 	if (bare) return { problem: `${bare.id}: a test proof needs its command in backticks before sealing` };
 	const hash = sealOf(intent);
@@ -241,6 +273,75 @@ export function affected({ criteria, changed, failed = [], shared = DEFAULT_SHAR
 	return { ids, all: false, reason: ids.length ? ids.map((id) => `${id} ${why.get(id)}`).join("; ") : "no criterion's files changed" };
 }
 
+// ─────────────── Task profiles: the criteria a kind of task always needs (rules/profiles.md) ───────────────
+
+const BUILTIN_PROFILES = join(dirname(fileURLToPath(import.meta.url)), "..", "profiles");
+const PROFILE_ITEM = /^- `([a-z0-9-]+)` — (.+?) — proof: ([a-z|]+)\s*$/;
+
+function repoRoot(cwd) {
+	try {
+		return execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+	} catch {
+		return cwd;
+	}
+}
+
+// One profile file: frontmatter `surfaces:` and `applies-to:` (comma lists), then `- \`item\` — what — proof: methods` rows.
+export function parseProfile(text, name) {
+	const fm = text.match(/^---\n([\s\S]*?)\n---/);
+	const field = (k) => list(fm?.[1].match(new RegExp(`^${k}:\\s*(.*)$`, "m"))?.[1]);
+	const items = text.split("\n").map((l) => l.match(PROFILE_ITEM)).filter(Boolean).map(([, id, what, proof]) => ({ id, what, proof }));
+	return { name, surfaces: field("surfaces"), appliesTo: field("applies-to"), items };
+}
+
+// Built-in profiles, then the repo's .agents/intent/profiles/; a repo file of a built-in's name replaces it.
+export function loadProfiles(dirs) {
+	const byName = new Map();
+	for (const dir of dirs) {
+		if (!existsSync(dir)) continue;
+		for (const f of readdirSync(dir).filter((x) => x.endsWith(".md") && x !== "README.md").sort()) {
+			const name = f.slice(0, -3);
+			byName.set(name, { ...parseProfile(readFileSync(join(dir, f), "utf8"), name), path: join(dir, f) });
+		}
+	}
+	return [...byName.values()];
+}
+
+// A profile applies when a criterion has one of its surfaces, or a changed file matches its applies-to.
+export function profileProblems({ criteria, covers = {} }, profiles, changed = []) {
+	const problems = [];
+	const applied = [];
+	for (const p of profiles) {
+		const bySurface = criteria.find((c) => p.surfaces.includes(c.kind));
+		const byFile = p.appliesTo.length ? changed.find((f) => matches(f, p.appliesTo)) : null;
+		if (!bySurface && !byFile) continue;
+		applied.push(p.name);
+		const why = bySurface ? `${bySurface.id} [${bySurface.kind}:${bySurface.target}]` : `${byFile} changed`;
+		const have = covers[p.name] ?? {};
+		if ("*" in have) {
+			if (!/^n\/a\s*—\s*\S/i.test(have["*"])) problems.push(`Covers ${p.name}: n/a needs a reason (n/a — <why>)`);
+			continue;
+		}
+		const missing = p.items.filter((i) => !(i.id in have)).map((i) => i.id);
+		if (missing.length) {
+			problems.push(`profile ${p.name} applies (${why}); add criteria for ${missing.join(", ")} and a "Covers ${p.name}:" line (read ${p.path})`);
+			continue;
+		}
+		for (const [item, ref] of Object.entries(have)) {
+			if (!p.items.some((i) => i.id === item)) problems.push(`Covers ${p.name}: unknown item "${item}" (${p.items.map((i) => i.id).join("|")})`);
+			else if (/^n\/a\b/i.test(ref)) {
+				if (!/^n\/a\s*—\s*\S/i.test(ref)) problems.push(`Covers ${p.name}: ${item}=n/a needs a reason (n/a — <why>)`);
+			} else {
+				const ids = list(ref.replace(/\s+/g, ","));
+				const bad = ids.find((id) => !criteria.some((c) => c.id === id));
+				if (!ids.length || bad) problems.push(`Covers ${p.name}: ${item}=${ref || "nothing"} names no criterion in the region`);
+			}
+		}
+	}
+	for (const name of Object.keys(covers)) if (!profiles.some((p) => p.name === name)) problems.push(`Covers ${name}: no such profile`);
+	return { problems, applied };
+}
+
 // --no-renames lists a moved file under its old path too, so the criterion that owned it is re-proven.
 function gitChanged(since, head, cwd) {
 	const out = execFileSync("git", ["diff", "--name-only", "--no-renames", `${since}..${head}`], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
@@ -259,7 +360,7 @@ function parseArgs(argv) {
 	return a;
 }
 
-export function run(argv, { cwd = process.cwd(), readPr, writePr, exec } = {}) {
+export function run(argv, { cwd = process.cwd(), readPr, writePr, exec, profileDirs } = {}) {
 	const a = parseArgs(argv);
 	const modes = ["check", "seal", "publish", "run", "affected"].filter((m) => a[m]);
 	if (modes.length !== 1) return { code: 2, err: "intent: pass exactly one of --check, --seal, --publish, --run, --affected --since <sha>" };
@@ -271,7 +372,7 @@ export function run(argv, { cwd = process.cwd(), readPr, writePr, exec } = {}) {
 		} catch (e) {
 			return { code: 2, err: `intent: cannot read the body: ${e.message.split("\n")[0]}` };
 		}
-		const s = seal(text);
+		const s = seal(text, { reseal: !!a.reseal });
 		if (s.problem) return { code: 1, out: `INTENT: invalid — ${s.problem}` };
 		writeFileSync(a["body-file"], s.body);
 		return { code: 0, out: `SEALED: ${s.hash}` };
@@ -328,10 +429,21 @@ export function run(argv, { cwd = process.cwd(), readPr, writePr, exec } = {}) {
 		return { code: fails.length ? 1 : 0, out: `RUN: ${[...set].map(([id, r]) => `${id} ${r.verdict}`).join(" · ")}${fails.length ? ` — failing: ${fails.join(",")}` : ""}` };
 	}
 	if (a.check) {
+		const given = a["changed-file"].filter((f) => typeof f === "string");
+		let changed = given;
+		if (!given.length && typeof a.since === "string") {
+			try {
+				changed = gitChanged(a.since, typeof a.head === "string" ? a.head : "HEAD", cwd);
+			} catch (e) {
+				return { code: 2, err: `intent: git diff failed: ${e.message.split("\n")[0]}` };
+			}
+		}
+		const prof = profileProblems(intent, loadProfiles(profileDirs ?? [BUILTIN_PROFILES, join(repoRoot(cwd), ".agents", "intent", "profiles")]), changed);
+		if (prof.problems.length) return { code: 1, out: `INTENT: invalid — ${prof.problems[0]}` };
 		const humans = intent.criteria.filter((c) => c.proof === "human").map((c) => c.id);
 		const runtime = intent.criteria.filter((c) => RUNTIME_METHODS.includes(c.proof)).map((c) => c.id);
 		const seal = intent.sealed === null ? "unsealed" : `sealed ${intent.sealed}`;
-		return { code: 0, out: `INTENT: ok — ${intent.criteria.length} criteria (${humans.length} need a human${humans.length ? `: ${humans.join(",")}` : ""}; ${runtime.length} need a runtime${runtime.length ? `: ${runtime.join(",")}` : ""}; ${seal})` };
+		return { code: 0, out: `INTENT: ok — ${intent.criteria.length} criteria (${humans.length} need a human${humans.length ? `: ${humans.join(",")}` : ""}; ${runtime.length} need a runtime${runtime.length ? `: ${runtime.join(",")}` : ""}; ${seal})${prof.applied.length ? ` · profiles: ${prof.applied.join(", ")}` : ""}` };
 	}
 	if (typeof a.since !== "string" || !a.since.trim()) return { code: 2, err: "intent: --affected needs --since <sha>" };
 	if (typeof a.head === "string" && !a.head.trim()) return { code: 2, err: "intent: --head must not be empty" };
@@ -353,7 +465,7 @@ function selfTest() {
 	const fx = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
 	let failed = 0;
 	const t = (name, argv, want, code, opts) => {
-		const r = run(argv, opts);
+		const r = run(argv, { profileDirs: [], ...opts });
 		const text = r.out ?? r.err ?? "";
 		const ok = (want instanceof RegExp ? want.test(text) : text === want) && r.code === code;
 		if (!ok) failed++;
@@ -439,6 +551,54 @@ function selfTest() {
 				console.log(`${ok2 ? "PASS" : "FAIL"}: a re-run replaces the row, never appends`);
 			}
 			t("✗ --publish refuses an unsealed body", ["--publish", "--pr", pr, "--body-file", join(dir, "bare.md")], /not sealed/, 1, io(""));
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	}
+
+	// Task profiles: a profile applies by surface or by a changed file, and the region must cover every item.
+	{
+		const dir = mkdtempSync(join(tmpdir(), "intent-profiles-"));
+		try {
+			const builtin = join(dir, "builtin"), repo = join(dir, "repo");
+			mkdirSync(builtin);
+			mkdirSync(repo);
+			writeFileSync(join(builtin, "ui-x.md"), "---\nsurfaces: ui\napplies-to: **/*.tsx\n---\n- `states` — renders states — proof: ui\n- `motion` — reduced motion — proof: ui\n");
+			writeFileSync(join(builtin, "api-x.md"), "---\nsurfaces: api\n---\n- `errors` — errors are typed — proof: test\n");
+			const P = { profileDirs: [builtin, repo] };
+			const body = (extra, rows = "- AC-1 [ui:/x]{x/**} X shows its states — proof: ui") => {
+				const f = join(dir, `b${Math.random().toString(36).slice(2)}.md`);
+				writeFileSync(f, `<!-- intent:v1 -->\nDone when: x.\n${rows}\n${extra}\n<!-- /intent -->\n`);
+				return ["--check", "--body-file", f];
+			};
+			t("✗ a ui criterion without Covers fails, naming every missing item", body(""), /^INTENT: invalid — profile ui-x applies \(AC-1 \[ui:\/x\]\); add criteria for states, motion/, 1, P);
+			t("a ui criterion whose region covers the profile passes and names it", body("Covers ui-x: states=AC-1; motion=n/a — no animation"), /^INTENT: ok — 1 criteria .*· profiles: ui-x$/, 0, P);
+			t("✗ n/a without a reason fails", body("Covers ui-x: states=AC-1; motion=n/a"), /motion=n\/a needs a reason/, 1, P);
+			t("✗ a Covers entry naming a criterion not in the region fails", body("Covers ui-x: states=AC-9; motion=n/a — none"), /states=AC-9 names no criterion/, 1, P);
+			t("✗ an unknown item fails", body("Covers ui-x: states=AC-1; motion=n/a — none; vibes=AC-1"), /unknown item "vibes"/, 1, P);
+			t("✗ Covers for a profile that does not exist fails", body("Covers ui-x: states=AC-1; motion=n/a — none\nCovers nope: a=AC-1"), /Covers nope: no such profile/, 1, P);
+			t("a whole profile is waived with one reasoned n/a", body("Covers ui-x: n/a — copy-only label fix"), /^INTENT: ok .*profiles: ui-x$/, 0, P);
+			t("✗ a whole-profile n/a without a reason fails", body("Covers ui-x: n/a"), /Covers ui-x: n\/a needs a reason/, 1, P);
+			t("a lib-only region needs no ui profile", body("", "- AC-1 [lib:x]{x/**} X works — proof: test `true`"), /^INTENT: ok — 1 criteria \(0 need a human; 0 need a runtime; unsealed\)$/, 0, P);
+			t("✗ a changed .tsx applies the ui profile to a lib-only region", [...body("", "- AC-1 [lib:x]{x/**} X works — proof: test `true`"), "--changed-file", "src/Button.tsx"], /profile ui-x applies \(src\/Button\.tsx changed\)/, 1, P);
+			writeFileSync(join(repo, "ui-x.md"), "---\nsurfaces: ui\n---\n- `states` — repo version — proof: ui\n");
+			t("a repo profile of a built-in's name replaces it", body("Covers ui-x: states=AC-1"), /^INTENT: ok .*profiles: ui-x$/, 0, P);
+			const shipped = loadProfiles([BUILTIN_PROFILES]);
+			const okShipped = shipped.length > 0 && shipped.every((p) => p.items.length && p.items.every((i) => i.proof.split("|").every((m) => PROOF_METHODS.includes(m))));
+			if (!okShipped) failed++;
+			console.log(`${okShipped ? "PASS" : "FAIL"}: every shipped profile has items with known proof methods (${shipped.map((p) => `${p.name}:${p.items.length}`).join(", ")})`);
+			// Append-only seal: the build may add criteria, never change sealed ones.
+			const sp = join(dir, "seal.md");
+			writeFileSync(sp, "<!-- intent:v1 -->\nDone when: x.\n- AC-1 [lib:x]{x/**} X works — proof: test `true`\n<!-- /intent -->\n");
+			run(["--seal", "--body-file", sp]);
+			const sealed = readFileSync(sp, "utf8");
+			writeFileSync(sp, sealed.replace("<!-- /intent -->", "- AC-2 [lib:y]{y/**} Y works — proof: test `true`\n<!-- /intent -->"));
+			t("a row appended after the seal is flagged as an addition", ["--check", "--body-file", sp], /AC-2 added after sealing; the sealed rows are intact, so --seal extends the seal/, 1);
+			t("--seal extends the seal over an appended row", ["--seal", "--body-file", sp], /^SEALED: /, 0);
+			t("the extended seal checks clean", ["--check", "--body-file", sp], /^INTENT: ok — 2 criteria .*sealed /, 0);
+			writeFileSync(sp, readFileSync(sp, "utf8").replace("X works", "X mostly works"));
+			t("✗ --seal refuses to reseal an edited sealed row", ["--seal", "--body-file", sp], /only new rows may be added/, 1);
+			t("--seal --reseal is a person's override", ["--seal", "--reseal", "--body-file", sp], /^SEALED: /, 0);
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}

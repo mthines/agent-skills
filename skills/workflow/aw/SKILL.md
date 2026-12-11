@@ -33,9 +33,10 @@ Run every step on every change; the intent region sizes the proof, not a tier.
 1. **Resume.** When the request is `continue`, `proceed`, `go`, or `execute` and `.agent/<branch>/intent.md` exists, start at the first step whose output is missing; never rewrite a sealed region and never open a second PR.
 2. **Lessons.** When LoreKit `memory.*` is connected: `memory.search { q: "<3–6 task keywords joined with OR>", scopes: ["repo::<owner>/<repo>", "global"], tags: ["loop::aw-lessons"], limit: 5 }`. Apply a lesson only when its **Applies when** line matches; otherwise skip silently.
 3. **Worktree.** Create one with `gw add <type>/<slug>` (the `git-worktree-workflows` skill explains `gw`) and work only there.
-4. **Intent.** Follow the intent skill's loop to a sealed `.agent/<branch>/intent.md`: `--check` prints `INTENT: ok`, then `--seal` prints `SEALED:`.
+4. **Intent.** Follow the intent skill's loop to a sealed `.agent/<branch>/intent.md`: read the `AGENTS.md` and `CLAUDE.md` files on the path, cover every task profile `--check --since origin/<base>` names, until it prints `INTENT: ok`, then `--seal` prints `SEALED:`.
    Ask one batched question only when a missing fact would change a criterion; under `--no-confirm`, stop with `Needs you: decide — <the question>` instead.
-5. **Build.** Edit until `node "$I" --run --head "$(git rev-parse HEAD)" --body-file .agent/<branch>/intent.md` prints `RUN:` with no `failing:` (commit first, so the head is real).
+5. **Build.** One criterion at a time: edit, then run its in-build check (the intent skill's § Build in small loops; for a `ui` criterion, render and look at a screenshot) before the next. Finish when `node "$I" --run --head "$(git rev-parse HEAD)" --body-file .agent/<branch>/intent.md` prints `RUN:` with no `failing:` (commit first, so the head is real).
+   Entering a new directory, read its guidance files; when one, or the code, names a checkable requirement the region misses, append a criterion and run `--seal` again (it accepts only appended rows).
 6. **Review.** `Skill("review-loop", "--cap 2")` in local mode: a reviewer that did not write the code reads the diff against the intent region. Skip only with `--defer-review-to-ready` and record `review-loop deferred to external Ready review` under `Degraded:`.
 7. **PR.** `Skill("create-pr", "--no-pre-review --no-post-review")` opens the draft (drop `--no-post-review` under `--pr-review`). Then:
 

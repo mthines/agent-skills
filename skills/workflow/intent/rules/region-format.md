@@ -14,6 +14,7 @@ tags: [intent, format, contract]
 <!-- intent:v1 -->
 Done when: <one sentence>
 Sealed: <hash>                    # written by --seal, never by hand
+Covers <profile>: <item>=AC-<n>[ AC-<m>]; <item>=n/a — <reason>   # one per profile that applies (rules/profiles.md)
 - AC-<n> [<kind>:<target>]{<glob>, <glob>} <statement> — proof: <method> [`<command>`]
 <!-- /intent -->
 ```
@@ -22,6 +23,7 @@ Sealed: <hash>                    # written by --seal, never by hand
 | --- | --- |
 | `Done when:` | exactly one, non-empty |
 | `Sealed:` | at most one; `--check` fails when it no longer matches the Done line and the rows |
+| `Covers <profile>:` | at most one per profile; every item of an applying profile names a criterion in the region or `n/a — <reason>`; `Covers <profile>: n/a — <reason>` waives a change with no behavior, layout, or style effect |
 | `AC-<n>` | unique in the region; an optional `[ ]` or `[x]` checkbox may precede it |
 | `<kind>` | one of `ui`, `api`, `worker`, `cli`, `lib`, `data`, `telemetry`, `docs`, `human` |
 | `<target>` | non-empty: a route, `METHOD path`, component, file, signal name, or role |
@@ -30,7 +32,7 @@ Sealed: <hash>                    # written by --seal, never by hand
 | `` `<command>` `` | only on `test`; required before `--seal` |
 
 The seal covers the Done line and every row's id, surface, globs, statement, method, and command.
-Prose in or around the region and a ticked checkbox do not change it.
+Prose in or around the region, a `Covers` line, and a ticked checkbox do not change it.
 A line that starts with an `AC-<n>` (bare, `*`, `+`, or numbered) and is not a `- ` row is an error.
 A body holds exactly one intent region; a marker counts only on a line of its own.
 

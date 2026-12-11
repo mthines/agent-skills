@@ -27,19 +27,20 @@ A script decides every question about it, never your judgment.
 
 ## The loop
 
-1. **Write** `.agent/<branch>/intent.md` holding the region ([Write the region](#write-the-region)).
-2. **Check** with `intent.mjs --check --body-file .agent/<branch>/intent.md`; fix every problem it prints.
-3. **Seal** with `intent.mjs --seal --body-file .agent/<branch>/intent.md` before the first source edit.
-4. **Build** until every `test` command exits 0.
-5. **Prove** each criterion by its method ([Prove by method](#prove-by-method)).
-6. **Publish** with `intent.mjs --publish --pr <url> --body-file .agent/<branch>/intent.md` once the PR exists; the verifier's report sits beside it.
+1. **Read** every `AGENTS.md` and `CLAUDE.md` from the directories you will touch up to the repo root; the most specific wins ([`rules/profiles.md`](./rules/profiles.md#read-the-guidance-files)).
+2. **Write** `.agent/<branch>/intent.md` holding the region ([Write the region](#write-the-region)).
+3. **Check** with `intent.mjs --check --body-file .agent/<branch>/intent.md --since <base>`; fix every problem it prints, including each task profile it says applies ([Task profiles](#task-profiles)).
+4. **Seal** with `intent.mjs --seal --body-file .agent/<branch>/intent.md` before the first source edit.
+5. **Build** one criterion at a time, checking each before the next ([Build in small loops](#build-in-small-loops)); append a criterion when a guidance file or the code reveals one, then `--seal` again.
+6. **Prove** each criterion by its method ([Prove by method](#prove-by-method)).
+7. **Publish** with `intent.mjs --publish --pr <url> --body-file .agent/<branch>/intent.md` once the PR exists; the verifier's report sits beside it.
 
 ```text
 ✗ edit src/ first, then write criteria that match what you built
 ✓ write → --check → --seal → edit src/
 ```
 
-A sealed criterion never changes during the run.
+A sealed criterion never changes during the run; Build may only append new ones, and `--seal` refuses anything else.
 When one turns out wrong, stop with `Needs you: decide — AC-<n> is wrong because <reason>`; only a person edits it and reseals.
 
 ## Write the region
@@ -64,6 +65,39 @@ Done when: a signed-in admin can enable SSO and the next login uses it.
 ```text
 ✗ - AC-1 [lib:auth] Add a checkAdmin() helper — proof: test `pnpm test`        # an implementation step
 ✓ - AC-1 [api:POST /sso/enable]{apps/api/sso/**} Returns 403 for non-admins — proof: test `pnpm vitest run apps/api/sso`
+```
+
+## Build in small loops
+
+Build criterion by criterion, never all of them and then the check.
+After the edit for one criterion, check it before starting the next:
+
+| Its proof | The in-build check |
+| --- | --- |
+| `test` | `intent.mjs --run --only AC-<n> --head <sha> --body-file <file>`, exit 0 |
+| `ui` | render the state it names (the story, or the page on the dev server), screenshot it, and look at the image against the criterion and the profile items it covers: layout, tokens, states, focus |
+| `api` | one request against the local server, status and body against the criterion |
+| `telemetry`, `human` | nothing during Build; the verifier proves it |
+
+A check that fails is fixed before the next criterion starts.
+An in-build check is the builder's feedback, never proof: the verifier still proves every criterion at the end, and only its result counts.
+
+```text
+✗ build the form, the dialog, and the list, then open the browser once at the end
+✓ AC-1 dialog opens → screenshot shows the dialog → AC-2 keyboard order → Tab through it → AC-3 states → render loading and error → next
+```
+
+## Task profiles
+
+A profile is the criteria every task of one kind needs: `ui-component` (primary task, states, keyboard, a11y, design tokens, consistency with existing components, motion) and `api-endpoint` (contract, validation, auth, errors, existing patterns, performance, telemetry).
+A repo adds or replaces one in `.agents/intent/profiles/<name>.md`.
+`--check` fails until the region covers each profile that applies, with one criterion per item or `n/a — <reason>`, listed on a `Covers <name>:` line.
+Format and rules: [`rules/profiles.md`](./rules/profiles.md).
+
+```text
+✗ - AC-2 [ui:/settings/team] The dialog looks good and is accessible — proof: ui
+✓ - AC-2 [ui:/settings/team]{apps/web/team/**} Tab reaches Email → Role → Send → Cancel, Escape returns focus to "Invite" (base: focus escapes) — proof: ui
+  Covers ui-component: primary-task=AC-1; keyboard=AC-2; …; motion=n/a — no animation
 ```
 
 ## Choose the proof method
@@ -100,16 +134,16 @@ A docs or copy change is one `test` row (`pnpm lint`, a `grep`, the build) and n
 
 ```bash
 I="${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/intent}/scripts/intent.mjs"
-node "$I" --check    --body-file <file> | --pr <url>
-node "$I" --seal     --body-file <file>
+node "$I" --check    --body-file <file> | --pr <url> [--since <base> | --changed-file <path>…]
+node "$I" --seal     --body-file <file> [--reseal]
 node "$I" --publish  --pr <url> --body-file <file>
 node "$I" --affected --since <proven head> [--head <sha>] [--failed <ids>] --body-file <file> | --pr <url> [--changed-file <path>…] [--shared <glob,…>]
 ```
 
 | Mode | Prints | Exit |
 | --- | --- | --- |
-| `--check` | `INTENT: ok — <n> criteria (<k> need a human[: ids]; <r> need a runtime[: ids]; sealed <hash>\|unsealed)` or `INTENT: invalid — <first problem>` | 0 / 1 |
-| `--seal` | `SEALED: <hash>` | 0 / 1 |
+| `--check` | `INTENT: ok — <n> criteria (<k> need a human[: ids]; <r> need a runtime[: ids]; sealed <hash>\|unsealed)[ · profiles: <names>]` or `INTENT: invalid — <first problem>` | 0 / 1 |
+| `--seal` | `SEALED: <hash>`; extends an existing seal only over appended rows (`--reseal` is a person's override) | 0 / 1 |
 | `--publish` | `PUBLISHED: <n> criteria (Sealed: <hash>)`; refuses an unsealed body or a PR holding other sealed criteria | 0 / 1 |
 | `--affected` | `AFFECTED: <ids\|all\|none> — <reason>` | 0 |
 
@@ -120,7 +154,8 @@ After a loop, prove again only what `--affected` lists, per [`rules/re-proof.md`
 
 - **Never skip intent.** Every autonomous PR carries at least one criterion and its proof.
 - **The script decides.** Valid, sealed, and affected come from `intent.mjs`; proven comes from the verifier.
-- **Never edit a sealed criterion.** `--check` fails on any change; stop and ask instead.
+- **Never edit a sealed criterion.** `--check` fails on any change; append a new one or stop and ask.
+- **Cover every profile that applies.** `n/a` needs a reason the task cannot have that item.
 - **Never write a verdict by hand.** Only the verifier that ran the proof, or a person's recorded word, writes one.
 - **Never narrow on doubt.** `AFFECTED: all` means prove all.
 - **One region, one place.** Never copy criteria into `plan.md`, a state comment, or a second file.
