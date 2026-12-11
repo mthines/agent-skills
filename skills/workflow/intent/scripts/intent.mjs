@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// intent.mjs — reads the shared intent contract (rules/region-format.md) and decides three questions:
-//   --check                      is the intent region well formed?
-//   --proven --head <sha>        does every criterion hold a verdict that counts on this head?
+// intent.mjs — reads the shared intent contract (rules/region-format.md) and decides two questions:
+//   --check                      is the intent region well formed, and which criteria need a person?
 //   --affected --since <sha>     which criteria must a loop prove again (rules/re-proof.md)?
+// Whether a criterion is proven is the verify report's job (aw-verify), never this script's.
 // Input: --body-file <path> (a PR body or .agent/<branch>/intent.md) or --pr <url> (read with gh).
 // Exit: 0 yes, 1 no, 2 usage or IO error. Stdlib only.
 
@@ -14,7 +14,6 @@ import { fileURLToPath } from "node:url";
 
 export const PROOF_METHODS = ["test", "ui", "api", "telemetry", "human"];
 export const SURFACE_KINDS = ["ui", "api", "worker", "cli", "lib", "data", "telemetry", "docs", "human"];
-export const VERDICTS = ["pass", "fail", "carried"];
 // Files every criterion can depend on without naming them: a change here re-proves everything.
 export const DEFAULT_SHARED = [
 	"**/package.json",
@@ -37,17 +36,16 @@ export const DEFAULT_SHARED = [
 
 const ROW = /^- (?:\[[ xX]\] )?(AC-\d+)\s+\[([a-z]+):([^\]]*)\](?:\{([^}]*)\})?\s+(.*?)\s+—\s+proof:\s*(\S+)\s*$/;
 const CRITERION_LIKE = /^(?:[*+]|\d+[.)])?\s*(?:\[[ xX]\]\s*)?AC-\d+\b/;
-const SHA = /^[0-9a-f]{7,40}$/;
-const REPORT_ROW = /^- (AC-\d+)\s+(\S+)\s+@([0-9a-f]{7,40})\s+—\s+evidence:\s*(.*?)\s+—\s+files:\s*(.*?)\s*$/;
 
-const region = (body, name) => {
-	const open = `<!-- ${name}:v1 -->`;
-	const start = body.indexOf(open);
-	if (start === -1) return { found: false };
-	if (body.indexOf(open, start + open.length) !== -1) return { found: true, error: `more than one ${name} region` };
-	const end = body.indexOf(`<!-- /${name} -->`, start);
-	if (end === -1) return { found: true, error: `the ${name} region has no closing <!-- /${name} --> marker` };
-	return { found: true, lines: body.slice(start + open.length, end).split("\n").map((l) => l.trim()).filter(Boolean) };
+// A marker counts only on a line of its own, so one quoted in prose or backticks never opens a region.
+const region = (body) => {
+	const lines = body.split("\n").map((l) => l.trim());
+	const opens = lines.flatMap((l, i) => (l === "<!-- intent:v1 -->" ? [i] : []));
+	if (!opens.length) return { found: false };
+	if (opens.length > 1) return { found: true, error: "more than one intent region" };
+	const end = lines.findIndex((l, i) => i > opens[0] && l === "<!-- /intent -->");
+	if (end === -1) return { found: true, error: "the intent region has no closing <!-- /intent --> marker" };
+	return { found: true, lines: lines.slice(opens[0] + 1, end).filter(Boolean) };
 };
 
 const list = (s) => (s ?? "").split(",").map((x) => x.trim()).filter((x) => x && x !== "none");
@@ -55,7 +53,7 @@ const list = (s) => (s ?? "").split(",").map((x) => x.trim()).filter((x) => x &&
 // Owned globs sit in braces, not parentheses: [kind:target](x) would render as a broken link on GitHub.
 // Parses the intent region. Returns { done, criteria, problems }; problems are in reading order.
 export function parseIntent(body) {
-	const r = region(body, "intent");
+	const r = region(body);
 	if (!r.found) return { problems: ["no intent region (<!-- intent:v1 -->)"], criteria: [] };
 	if (r.error) return { problems: [r.error], criteria: [] };
 	const problems = [];
@@ -91,28 +89,6 @@ export function parseIntent(body) {
 	return { done, criteria, problems };
 }
 
-// Parses the report region into a map of id → { verdict, sha, evidence, files }.
-export function parseReport(body) {
-	const r = region(body, "intent-report");
-	if (!r.found) return { found: false, verdicts: new Map(), problems: [] };
-	if (r.error) return { found: true, verdicts: new Map(), problems: [r.error] };
-	const verdicts = new Map();
-	const problems = [];
-	for (const line of r.lines) {
-		if (!line.startsWith("- ")) continue;
-		const m = line.match(REPORT_ROW);
-		if (!m) {
-			problems.push(`unparsable report row: ${line.slice(0, 80)}`);
-			continue;
-		}
-		const [, id, verdict, sha, evidence, files] = m;
-		if (!VERDICTS.includes(verdict)) problems.push(`${id}: unknown verdict "${verdict}"`);
-		if (verdicts.has(id)) problems.push(`duplicate report row for ${id}: replace the row, never append a second`);
-		verdicts.set(id, { verdict, sha, evidence: evidence.trim(), files: list(files) });
-	}
-	return { found: true, verdicts, problems };
-}
-
 // Minimal glob: ** spans directories, * and ? stay within one segment.
 export function globToRegExp(glob) {
 	let re = "";
@@ -132,48 +108,26 @@ export function globToRegExp(glob) {
 }
 const matches = (file, globs) => globs.some((g) => globToRegExp(g).test(file));
 
-// The files a criterion depends on: its owned globs plus the files its last proof exercised.
-const dependsOn = (c, verdicts) => [...c.owned, ...(verdicts.get(c.id)?.files ?? [])];
-
-// Decides which criteria to prove again after `changed` files moved. Uncertainty widens to all.
-export function affected({ criteria, verdicts, changed, shared = DEFAULT_SHARED }) {
+// Decides which criteria to prove again after `changed` files moved, plus every criterion the last verify
+// report failed (`failed`). Uncertainty widens to all.
+export function affected({ criteria, changed, failed = [], shared = DEFAULT_SHARED }) {
 	const all = criteria.map((c) => c.id);
 	const sharedHit = changed.find((f) => matches(f, shared));
 	if (sharedHit) return { ids: all, all: true, reason: `shared file ${sharedHit} changed` };
-	const blind = criteria.find((c) => !dependsOn(c, verdicts).length);
-	if (blind) return { ids: all, all: true, reason: `${blind.id} has no owned or recorded files` };
-	const orphan = changed.find((f) => !criteria.some((c) => matches(f, dependsOn(c, verdicts))));
+	const blind = criteria.find((c) => !c.owned.length);
+	if (blind) return { ids: all, all: true, reason: `${blind.id} has no owned files` };
+	const orphan = changed.find((f) => !criteria.some((c) => matches(f, c.owned)));
 	if (orphan) return { ids: all, all: true, reason: `${orphan} is owned by no criterion` };
 	const why = new Map();
 	for (const c of criteria) {
-		const v = verdicts.get(c.id);
-		if (!v) why.set(c.id, "no verdict");
-		else if (v.verdict === "fail") why.set(c.id, "failed");
+		if (failed.includes(c.id)) why.set(c.id, "failed");
 		else {
-			const hit = changed.find((f) => matches(f, dependsOn(c, verdicts)));
+			const hit = changed.find((f) => matches(f, c.owned));
 			if (hit) why.set(c.id, `${hit} changed`);
 		}
 	}
 	const ids = all.filter((id) => why.has(id));
 	return { ids, all: false, reason: ids.length ? ids.map((id) => `${id} ${why.get(id)}`).join("; ") : "no criterion's files changed" };
-}
-
-// Decides whether every criterion holds a verdict that counts on `head`.
-// changedSince(sha) returns the files changed between sha and head.
-export function proven({ criteria, verdicts, head, changedSince, shared = DEFAULT_SHARED }) {
-	const problems = [];
-	const short = (s) => s.slice(0, 7);
-	for (const c of criteria) {
-		const v = verdicts.get(c.id);
-		if (!v) problems.push(`${c.id} has no verdict`);
-		else if (v.verdict === "fail") problems.push(`${c.id} failed`);
-		else if (!v.evidence || v.evidence === "none") problems.push(`${c.id} has no evidence`);
-		else if (!head.startsWith(v.sha) && !v.sha.startsWith(head)) {
-			const a = affected({ criteria, verdicts, changed: changedSince(v.sha), shared });
-			if (a.ids.includes(c.id)) problems.push(`${c.id} carried from ${short(v.sha)} but ${a.all ? a.reason : a.reason.split("; ").find((r) => r.startsWith(`${c.id} `)).slice(c.id.length + 1)}`);
-		}
-	}
-	return problems;
 }
 
 // --no-renames lists a moved file under its old path too, so the criterion that owned it is re-proven.
@@ -196,8 +150,8 @@ function parseArgs(argv) {
 
 export function run(argv, { cwd = process.cwd(), readPr } = {}) {
 	const a = parseArgs(argv);
-	const modes = ["check", "proven", "affected"].filter((m) => a[m]);
-	if (modes.length !== 1) return { code: 2, err: "intent: pass exactly one of --check, --proven --head <sha>, --affected --since <sha>" };
+	const modes = ["check", "affected"].filter((m) => a[m]);
+	if (modes.length !== 1) return { code: 2, err: "intent: pass exactly one of --check, --affected --since <sha>" };
 	let body;
 	try {
 		if (typeof a["body-file"] === "string") body = readFileSync(a["body-file"], "utf8");
@@ -209,24 +163,19 @@ export function run(argv, { cwd = process.cwd(), readPr } = {}) {
 	const intent = parseIntent(body);
 	if (intent.problems.length) return { code: 1, out: `INTENT: invalid — ${intent.problems[0]}` };
 	if (a.check) {
-		const humans = intent.criteria.filter((c) => c.proof === "human").length;
-		return { code: 0, out: `INTENT: ok — ${intent.criteria.length} criteria (${humans} need a human)` };
+		const humans = intent.criteria.filter((c) => c.proof === "human").map((c) => c.id);
+		return { code: 0, out: `INTENT: ok — ${intent.criteria.length} criteria (${humans.length} need a human${humans.length ? `: ${humans.join(",")}` : ""})` };
 	}
-	const report = parseReport(body);
-	if (report.problems.length) return { code: 1, out: `INTENT: invalid — ${report.problems[0]}` };
+	if (typeof a.since !== "string" || !a.since.trim()) return { code: 2, err: "intent: --affected needs --since <sha>" };
+	if (typeof a.head === "string" && !a.head.trim()) return { code: 2, err: "intent: --head must not be empty" };
 	const shared = typeof a.shared === "string" ? [...DEFAULT_SHARED, ...list(a.shared)] : DEFAULT_SHARED;
 	const given = a["changed-file"].filter((f) => typeof f === "string");
-	const head = typeof a.head === "string" ? a.head : "HEAD";
+	const failed = typeof a.failed === "string" ? list(a.failed) : [];
+	const unknown = failed.find((id) => !intent.criteria.some((c) => c.id === id));
+	if (unknown) return { code: 2, err: `intent: --failed names ${unknown}, which is not in the intent region` };
 	try {
-		if (a.proven) {
-			if (typeof a.head !== "string" || !SHA.test(a.head)) return { code: 2, err: "intent: --proven needs --head <sha> (7–40 hex characters)" };
-			const problems = proven({ criteria: intent.criteria, verdicts: report.verdicts, head, shared, changedSince: (sha) => (given.length ? given : gitChanged(sha, head, cwd)) });
-			return problems.length ? { code: 1, out: `INTENT: unproven — ${problems.join("; ")}` } : { code: 0, out: "INTENT: proven" };
-		}
-		if (typeof a.since !== "string" || !a.since.trim()) return { code: 2, err: "intent: --affected needs --since <sha>" };
-		if (typeof a.head === "string" && !a.head.trim()) return { code: 2, err: "intent: --head must not be empty" };
-		const changed = given.length ? given : gitChanged(a.since, head, cwd);
-		const r = affected({ criteria: intent.criteria, verdicts: report.verdicts, changed, shared });
+		const changed = given.length ? given : gitChanged(a.since, typeof a.head === "string" ? a.head : "HEAD", cwd);
+		const r = affected({ criteria: intent.criteria, changed, failed, shared });
 		return { code: 0, out: `AFFECTED: ${r.all ? "all" : r.ids.length ? r.ids.join(",") : "none"} — ${r.reason}` };
 	} catch (e) {
 		return { code: 2, err: `intent: git diff failed: ${e.message.split("\n")[0]}` };
@@ -244,49 +193,38 @@ function selfTest() {
 		console.log(`${ok ? "PASS" : "FAIL"}: ${name}${ok ? "" : ` — got ${r.code} ${JSON.stringify(text)}`}`);
 	};
 	const f = (n) => join(fx, n);
-	const carried = ["--body-file", f("carried.md")];
+	const owned = ["--body-file", f("owned.md")];
 
-	t("valid body counts the human criterion", ["--check", "--body-file", f("valid.md")], "INTENT: ok — 3 criteria (1 need a human)", 0);
+	t("valid body names the human criterion", ["--check", "--body-file", f("valid.md")], "INTENT: ok — 3 criteria (1 need a human: AC-3)", 0);
 	t("duplicate id is invalid", ["--check", "--body-file", f("duplicate-id.md")], /^INTENT: invalid — duplicate id AC-2$/, 1);
 	t("unknown proof method is invalid", ["--check", "--body-file", f("bad-proof.md")], /unknown proof method "manual"/, 1);
 	t("missing Done line is invalid", ["--check", "--body-file", f("no-done.md")], "INTENT: invalid — missing Done when: line", 1);
 	t("no region is invalid", ["--check", "--body-file", f("no-region.md")], /no intent region/, 1);
 	t("unclosed region is invalid", ["--check", "--body-file", f("unclosed.md")], /no closing/, 1);
 	t("a row with no surface is unparsable", ["--check", "--body-file", f("no-surface.md")], /unparsable row: - AC-1 Admin/, 1);
-
-	t("carried verdict whose file changed is unproven", ["--proven", "--head", "bbbbbbb", ...carried, "--changed-file", "apps/web/settings/sso/Toggle.tsx"], /^INTENT: unproven — AC-1 carried from aaaaaaa but apps\/web\/settings\/sso\/Toggle\.tsx changed; AC-3 failed$/, 1);
-	t("carried verdict whose files did not change still fails on the failed criterion only", ["--proven", "--head", "bbbbbbb", ...carried, "--changed-file", "apps/api/sso/enable.ts"], /^INTENT: unproven — AC-2 carried from aaaaaaa but apps\/api\/sso\/enable\.ts changed; AC-3 failed$/, 1);
-	t("all pass on the head is proven", ["--proven", "--head", "aaaaaaa", "--body-file", f("all-pass.md")], "INTENT: proven", 0);
-	t("only the carried criterion whose file changed is unproven", ["--proven", "--head", "bbbbbbb", "--body-file", f("all-pass.md"), "--changed-file", "apps/api/sso/enable.ts"], "INTENT: unproven — AC-2 carried from aaaaaaa but apps/api/sso/enable.ts changed", 1);
-	t("one file owned by two criteria re-proves both", ["--proven", "--head", "bbbbbbb", "--body-file", f("all-pass.md"), "--changed-file", "apps/web/settings/sso/copy.ts"], /^INTENT: unproven — AC-1 carried .*; AC-4 carried /, 1);
-	t("carried verdicts count when the change was re-proven on the head", ["--proven", "--head", "bbbbbbb", "--body-file", f("mixed.md"), "--changed-file", "apps/api/sso/enable.ts"], "INTENT: proven", 0);
-	t("an evidence-less pass is unproven", ["--proven", "--head", "aaaaaaa", "--body-file", f("no-evidence.md")], /AC-1 has no evidence/, 1);
-	t("a missing verdict is unproven", ["--proven", "--head", "aaaaaaa", "--body-file", f("valid.md")], /AC-1 has no verdict/, 1);
-	t("an empty --head is a usage error, never a match", ["--proven", "--head", "", "--body-file", f("all-pass.md"), "--changed-file", "apps/api/sso/enable.ts"], /needs --head/, 2);
-	t("a one-character --head is a usage error", ["--proven", "--head", "a", "--body-file", f("all-pass.md")], /needs --head/, 2);
-	t("an empty --since is a usage error", ["--affected", "--since", "", ...carried], /needs --since/, 2);
-	t("a duplicate report row is invalid", ["--proven", "--head", "aaaaaaa", "--body-file", f("dup-report.md")], /^INTENT: invalid — duplicate report row for AC-1/, 1);
 	t("a criterion line that is not a - row is invalid", ["--check", "--body-file", f("star-row.md")], /^INTENT: invalid — unparsable row: \* AC-2/, 1);
 	t("two intent regions are invalid", ["--check", "--body-file", f("two-regions.md")], "INTENT: invalid — more than one intent region", 1);
 	t("two Done lines are invalid", ["--check", "--body-file", f("two-done.md")], "INTENT: invalid — more than one Done when: line", 1);
-	t("--proven without --head is a usage error", ["--proven", ...carried], /needs --head/, 2);
+	t("✗ a marker quoted in prose is not a second region", ["--check", "--body-file", f("quoted-marker.md")], "INTENT: ok — 1 criteria (0 need a human)", 0);
 
-	t("unowned changed file widens to all", ["--affected", "--since", "aaaaaaa", ...carried, "--changed-file", "docs/unrelated.md"], "AFFECTED: all — docs/unrelated.md is owned by no criterion", 0);
-	t("lockfile change widens to all", ["--affected", "--since", "aaaaaaa", ...carried, "--changed-file", "pnpm-lock.yaml"], "AFFECTED: all — shared file pnpm-lock.yaml changed", 0);
-	t("nested package.json widens to all", ["--affected", "--since", "aaaaaaa", ...carried, "--changed-file", "apps/api/package.json"], /^AFFECTED: all — shared file apps\/api\/package\.json/, 0);
-	t("--shared adds a glob", ["--affected", "--since", "aaaaaaa", ...carried, "--changed-file", "apps/api/sso/enable.ts", "--shared", "apps/api/**"], /^AFFECTED: all — shared/, 0);
-	t("owned change plus a failed criterion lists exactly both", ["--affected", "--since", "aaaaaaa", ...carried, "--changed-file", "apps/api/sso/enable.ts"], "AFFECTED: AC-2,AC-3 — AC-2 apps/api/sso/enable.ts changed; AC-3 failed", 0);
-	t("recorded files count like owned ones", ["--affected", "--since", "aaaaaaa", ...carried, "--changed-file", "apps/api/sso/events.ts"], "AFFECTED: AC-3 — AC-3 failed", 0);
-	t("a criterion with no owned or recorded files widens to all", ["--affected", "--since", "aaaaaaa", "--body-file", f("valid.md"), "--changed-file", "apps/api/sso/enable.ts"], /^AFFECTED: all — AC-\d has no owned or recorded files$/, 0);
-	t("a recorded file re-proves a passing criterion", ["--affected", "--since", "aaaaaaa", "--body-file", f("all-pass.md"), "--changed-file", "apps/api/sso/events.ts"], "AFFECTED: AC-3 — AC-3 apps/api/sso/events.ts changed", 0);
+	t("an empty --since is a usage error", ["--affected", "--since", "", ...owned], /needs --since/, 2);
+	t("unowned changed file widens to all", ["--affected", "--since", "aaaaaaa", ...owned, "--changed-file", "docs/unrelated.md"], "AFFECTED: all — docs/unrelated.md is owned by no criterion", 0);
+	t("lockfile change widens to all", ["--affected", "--since", "aaaaaaa", ...owned, "--changed-file", "pnpm-lock.yaml"], "AFFECTED: all — shared file pnpm-lock.yaml changed", 0);
+	t("nested package.json widens to all", ["--affected", "--since", "aaaaaaa", ...owned, "--changed-file", "apps/api/package.json"], /^AFFECTED: all — shared file apps\/api\/package\.json/, 0);
+	t("--shared adds a glob", ["--affected", "--since", "aaaaaaa", ...owned, "--changed-file", "apps/api/sso/enable.ts", "--shared", "apps/api/**"], /^AFFECTED: all — shared/, 0);
+	t("an owned change lists only its criterion", ["--affected", "--since", "aaaaaaa", ...owned, "--changed-file", "apps/api/sso/enable.ts"], "AFFECTED: AC-2 — AC-2 apps/api/sso/enable.ts changed", 0);
+	t("--failed adds a criterion whose files did not change", ["--affected", "--since", "aaaaaaa", ...owned, "--changed-file", "apps/api/sso/enable.ts", "--failed", "AC-3"], "AFFECTED: AC-2,AC-3 — AC-2 apps/api/sso/enable.ts changed; AC-3 failed", 0);
+	t("--failed naming an unknown id is a usage error", ["--affected", "--since", "aaaaaaa", ...owned, "--changed-file", "apps/api/sso/enable.ts", "--failed", "AC-9"], /AC-9, which is not in the intent region/, 2);
+	t("one file owned by two criteria re-proves both", ["--affected", "--since", "aaaaaaa", ...owned, "--changed-file", "apps/web/settings/sso/copy.ts"], /^AFFECTED: AC-1,AC-4 — /, 0);
+	t("a criterion with no owned files widens to all", ["--affected", "--since", "aaaaaaa", "--body-file", f("valid.md"), "--changed-file", "apps/api/sso/enable.ts"], /^AFFECTED: all — AC-\d has no owned files$/, 0);
 	{
-		const body = readFileSync(f("all-pass.md"), "utf8");
-		const r = affected({ criteria: parseIntent(body).criteria, verdicts: parseReport(body).verdicts, changed: [] });
+		const r = affected({ criteria: parseIntent(readFileSync(f("owned.md"), "utf8")).criteria, changed: [] });
 		const ok = !r.all && r.ids.length === 0 && r.reason === "no criterion's files changed";
 		if (!ok) failed++;
 		console.log(`${ok ? "PASS" : "FAIL"}: no change and no failure re-proves nothing`);
 	}
 	t("no mode is a usage error", ["--body-file", f("valid.md")], /exactly one/, 2);
+	t("--proven is gone: the verify report decides proof", ["--proven", "--head", "aaaaaaa", ...owned], /exactly one/, 2);
 	t("unreadable body is an IO error", ["--check", "--body-file", f("missing.md")], /cannot read the body/, 2);
 	t("--pr reads through gh", ["--check", "--pr", "https://github.com/a/b/pull/1"], /^INTENT: ok — 3/, 0, { readPr: () => readFileSync(f("valid.md"), "utf8") });
 
@@ -306,17 +244,17 @@ function selfTest() {
 		g("add", ".");
 		g("commit", "-qm", "change");
 		const head = g("rev-parse", "HEAD");
-		t("git diff supplies the changed files", ["--affected", "--since", base, "--head", head, ...carried], "AFFECTED: AC-2,AC-3 — AC-2 apps/api/sso/enable.ts changed; AC-3 failed", 0, { cwd: dir });
+		t("git diff supplies the changed files", ["--affected", "--since", base, "--head", head, ...owned], "AFFECTED: AC-2 — AC-2 apps/api/sso/enable.ts changed", 0, { cwd: dir });
 		// The file moves into another criterion's folder: without --no-renames only the new path is listed,
-		// so AC-1, which owned the old path, would silently keep its carried verdict.
+		// so AC-1, which owned the old path, would not be proven again.
 		const moveBody = join(dir, "move.md");
-		writeFileSync(moveBody, `<!-- intent:v1 -->\nDone when: x.\n- AC-1 [ui:/a]{apps/web/**} A — proof: ui\n- AC-2 [lib:b]{lib/**} B — proof: test\n<!-- /intent -->\n<!-- intent-report:v1 -->\n- AC-1 pass @${head.slice(0, 7)} — evidence: e — files: none\n- AC-2 pass @${head.slice(0, 7)} — evidence: e — files: none\n<!-- /intent-report -->\n`);
+		writeFileSync(moveBody, `<!-- intent:v1 -->\nDone when: x.\n- AC-1 [ui:/a]{apps/web/**} A — proof: ui\n- AC-2 [lib:b]{lib/**} B — proof: test\n<!-- /intent -->\n`);
 		execFileSync("mkdir", ["-p", join(dir, "lib")]);
 		g("mv", "apps/web/settings/sso/Toggle.tsx", "lib/Toggle.tsx");
 		g("commit", "-qm", "move");
 		const moved = g("rev-parse", "HEAD");
 		t("a moved file re-proves the criterion that owned its old path", ["--affected", "--since", head, "--head", moved, "--body-file", moveBody], "AFFECTED: AC-1,AC-2 — AC-1 apps/web/settings/sso/Toggle.tsx changed; AC-2 lib/Toggle.tsx changed", 0, { cwd: dir });
-		t("a bad sha is a git error", ["--affected", "--since", "deadbeef", ...carried], /git diff failed/, 2, { cwd: dir });
+		t("a bad sha is a git error", ["--affected", "--since", "deadbeef", ...owned], /git diff failed/, 2, { cwd: dir });
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

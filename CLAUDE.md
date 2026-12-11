@@ -42,7 +42,7 @@ All three stay model-invocable via `Skill()` when `disable-model-invocation: fal
 - `autonomous-workflow` (`/`) — phase machinery behind `aw`; `plan.md` is a six-heading brief gated on `run-checks.mjs` printing `CHECKS M/M PASS`, ending in a paste-ready `/goal`. `aw` (`auto`) is the sole entry and owns tiers. Design: [`CLAUDE.md`](./skills/workflow/autonomous-workflow/CLAUDE.md)
 - `aw-create-plan` (`Skill()`) — writes the `plan.md` brief and preserves its durable attempt budget, plus sealed `checks.yaml`. `aw-create-walkthrough` (`Skill()`) — writes `walkthrough.md`, led by a one-page review summary
 - `atelier` (`/`) — runs `aw` → `prepare` → gated merge, then checks `main` CI; deployment health is opt-in; guidance uses focused checks; `init` readies personal access, `setup` configures repo checks and human rules, `review <pr>` reviews and verifies
-- `intent` (`Skill()`) — shared acceptance-criteria contract: `intent:v1` PR-body region with proof methods; `intent.mjs` lints it, decides proven-on-head, and lists the criteria a loop re-proves, widening to all on doubt
+- `intent` (`Skill()`) — shared acceptance-criteria contract: `intent:v1` PR-body region with proof methods; `intent.mjs` lints it, names human-proof criteria, and lists the criteria a loop re-proves, widening to all on doubt
 - `improve` (`/`) — telemetry-driven improvement loop: `discover` writes hypotheses with a baseline to a LoreKit bus, a human approves, `atelier` ships, `verify` judges the deployed result. Five scores rank; a separate rule gates AUTO. Opt-in via `improve.yml`
 - `fix-bug` (`/`) — single-bug pipeline, phases 0–8
 - `implement-suggestion` (`/`) — apply reviewer suggestions across PRs; `--watch` loops one PR, `--resolve-all` closes non-fix threads. Never fixes CI

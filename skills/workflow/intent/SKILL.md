@@ -2,11 +2,11 @@
 name: intent
 description: >
   Defines the shared acceptance-criteria contract for autonomous runs: the intent:v1 region
-  (Done line plus AC rows with surface, owned files, and proof method) and the
-  intent-report:v1 verdicts in a PR description. intent.mjs lints the region,
-  decides whether every criterion is proven on a head, and lists which criteria a
-  loop must prove again. Read by any builder or verifier; owned by none.
-argument-hint: '--check | --proven --head <sha> | --affected --since <sha> (--body-file <path> | --pr <url>)'
+  in a PR description (Done line plus AC rows with surface, owned files, and proof
+  method). intent.mjs lints the region, names the criteria only a person can prove,
+  and lists which criteria a loop must prove again. The verify report decides proof.
+  Read by any builder or verifier; owned by none.
+argument-hint: '--check | --affected --since <sha> [--failed <ids>] (--body-file <path> | --pr <url>)'
 license: MIT
 disable-model-invocation: false
 metadata:
@@ -38,14 +38,13 @@ A script decides every question about it; never your judgment.
 | --- | --- |
 | Before a PR exists | `.agent/<branch>/intent.md`, holding the same region |
 | A PR exists | the PR description, between `<!-- intent:v1 -->` and `<!-- /intent -->` |
-| Verdicts, your own PR | the PR description, between `<!-- intent-report:v1 -->` and `<!-- /intent-report -->` |
-| Verdicts, someone else's PR | a PR comment holding the same report region |
+| Whether each criterion is proven | the verify report `aw-verify` writes, never this region |
 
 Never put criteria in an orchestrator's state comment; it is rewritten on every record and would drop a human's edit.
 
 ```text
 ✗ write the AC rows into the atelier state comment
-✓ write them in the PR description's intent region; the state comment shows "Intent: 3/4 proven"
+✓ write them in the PR description's intent region
 ```
 
 ## Write the region
@@ -83,42 +82,35 @@ Pick the first row that holds:
 ✓ AC-3 Toggle copy approved by design — proof: human    # a planned stop, known before Build
 ```
 
-A `human` criterion is a stop the run plans for; `--check` counts them so the orchestrator knows before Build starts.
+A `human` criterion is a stop the run plans for; `--check` names them so the orchestrator knows before Build starts.
 
 ## Decide with the script
 
 ```bash
 I="${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/intent}/scripts/intent.mjs"
-node "$I" --check   --body-file <file> | --pr <url>
-node "$I" --proven  --head <sha>  --body-file <file> | --pr <url> [--changed-file <path>…] [--shared <glob,…>]
-node "$I" --affected --since <sha> [--head <sha>] --body-file <file> | --pr <url> [--changed-file <path>…] [--shared <glob,…>]
+node "$I" --check    --body-file <file> | --pr <url>
+node "$I" --affected --since <proven head> [--head <sha>] [--failed <ids>] --body-file <file> | --pr <url> [--changed-file <path>…] [--shared <glob,…>]
 ```
 
 | Mode | Prints | Exit |
 | --- | --- | --- |
-| `--check` | `INTENT: ok — <n> criteria (<k> need a human)` or `INTENT: invalid — <first problem>` | 0 / 1 |
-| `--proven` | `INTENT: proven` or `INTENT: unproven — <id and why>; …` | 0 / 1 |
+| `--check` | `INTENT: ok — <n> criteria (<k> need a human[: <ids>])` or `INTENT: invalid — <first problem>` | 0 / 1 |
 | `--affected` | `AFFECTED: <ids\|all\|none> — <reason>` | 0 |
 
 Exit 2 is a usage, read, or `git diff` error: report its stderr, never treat it as a verdict.
-Without `--changed-file`, the script reads `git diff --name-only --no-renames <sha>..<head>` in the current directory, per verdict.
-Prefer that: one `--changed-file` list is applied to every verdict, so it must cover the oldest verdict's sha to the head.
-
-```text
-✗ --proven --head <new> --changed-file <files from the last commit only>   # an older carried verdict is judged on too short a range
-✓ --proven --head <new>                                                     # git diff per verdict, from its own sha
-```
+Without `--changed-file`, the script reads `git diff --name-only --no-renames <since>..<head>` in the current directory.
+Pass `--failed` with the criteria the last verify report failed, so they are proven again even when their files did not move.
 
 After a loop, prove again only what `--affected` lists, per [`rules/re-proof.md`](./rules/re-proof.md).
 
 ```text
 ✗ loop back to Build → re-run every browser and telemetry proof
-✓ loop back to Build → --affected --since <proven head> → AFFECTED: AC-2,AC-3 → prove those two
+✓ loop back to Build → --affected --since <proven head> --failed AC-3 → AFFECTED: AC-2,AC-3 → prove those two
 ```
 
 ## Hard rules
 
-- **The script decides.** Proven, affected, and valid come from `intent.mjs`, never your read of the diff.
-- **Never write a verdict by hand.** The verifier that ran the proof writes its report row.
+- **The script decides.** Affected and valid come from `intent.mjs`, never your read of the diff; proven comes from the verify report.
+- **Never write a verdict by hand.** The verifier that ran the proof writes the verify report.
 - **Never narrow on doubt.** When the script prints `AFFECTED: all`, prove all; do not pick a subset.
 - **Never edit a criterion to make it pass.** A wrong criterion is changed by a person, then re-proven.
