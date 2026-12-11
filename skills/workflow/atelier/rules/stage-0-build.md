@@ -8,19 +8,19 @@ tags: [atelier, build, aw, companions, sentinel, early-gate]
 
 ## Build adapters
 
-`node "$A/config.mjs" --adapters` names the builder: `adapters.build` in `.agents/aw/atelier.yml`, else the person's builder ([`profiles.md`](./profiles.md)), else `aw` when the aw skill is installed, else `session`.
+`node "$A/atelier.mjs" config --adapters` names the builder: `adapters.build` in `.agents/aw/atelier.yml`, else the person's builder ([`profiles.md`](./profiles.md)), else `aw` when the aw skill is installed, else `session`.
 The checklist below judges the builder's hand-back, never the builder: aw's own `AW RUN COMPLETE` block, or `.agent/<branch>/handback.json` from any other builder:
 
 | Builder | Build runs | Hand-back |
 | --- | --- | --- |
 | `aw` | `Skill("aw", "<request> <build suffix>")`, as [`stages.md`](./stages.md) says | aw's block saved as `aw.txt`, passed as `--aw-file aw.txt` below |
-| `session` | this session builds the change and opens the PR, following the build suffix | `node "$A/handback.mjs" --write --adapter session --pr <url> --head <sha> --tier <tier> --evidence <kind>=<ref> … --out .agent/<branch>/handback.json` |
+| `session` | this session builds the change and opens the PR, following the build suffix | `node "$A/atelier.mjs" handback --write --adapter session --pr <url> --head <sha> --tier <tier> --evidence <kind>=<ref> … --out .agent/<branch>/handback.json` |
 | `skill:<name>` | `Skill("<name>", "<request> <build suffix>")` | as `session`, with `--adapter skill:<name>` |
 | `command:<cmd>` | the command, in the branch's worktree | as `session`, with `--adapter command:<cmd>` |
 
 `--evidence` takes one `<kind>=<ref>` per companion that ran: `review` (review-loop), `pr` (create-pr), `quality` (quality pass, Lite and Full), `proof` (the verifier, Lite and Full).
 A ref is a file path, a check name, or a link a reader can open; a kind with no real ref is left out, so the companions check holds on it.
-For any builder but `aw`, first run `node "$A/handback.mjs" --check --file .agent/<branch>/handback.json --pr <url> --head <live head>`: `HANDBACK: invalid` (another PR, or a head the builder pushed past) → write it again on the live head before anything else.
+For any builder but `aw`, first run `node "$A/atelier.mjs" handback --check --file .agent/<branch>/handback.json --pr <url> --head <live head>`: `HANDBACK: invalid` (another PR, or a head the builder pushed past) → write it again on the live head before anything else.
 Then pass `--handback-file .agent/<branch>/handback.json` wherever the steps below say `--aw-file aw.txt`: `--companions`, `--checkpoint --step companions`, and the Build `--record`.
 `state.mjs` refuses a hand-back from any builder other than the configured one.
 
@@ -48,7 +48,7 @@ Right: AW exhausted 12/12 → read plan.md → hold needs-decision → ask for a
 Checkpoint each of steps 2–4 the moment it passes, so a run that dies here resumes at the next step instead of rebuilding (`--resume-step`, [Step 0](./step0.md) item 7):
 
 ```bash
-node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/state.mjs" --checkpoint --pr <pr-url> --step <companions|sentinel|early-gate> --head <sha> [--aw-file aw.txt]   # companions stores aw.txt
+node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/atelier.mjs" state --checkpoint --pr <pr-url> --step <companions|sentinel|early-gate> --head <sha> [--aw-file aw.txt]   # companions stores aw.txt
 ```
 
 ```text
@@ -68,8 +68,8 @@ node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/state.mjs" --che
    A fresh PR has no atelier comment yet: post the placeholder now, before step 2 starts, not at step 5's `--record` — the whole point of `--init` is that the comment exists the instant the PR does, never 900 messages into the checklist below:
 
    ```bash
-   node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/state.mjs" --init --pr <pr-url> > state.md
-   node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/state.mjs" --upsert --pr <pr-url> --body-file state.md
+   node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/atelier.mjs" state --init --pr <pr-url> > state.md
+   node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/atelier.mjs" state --upsert --pr <pr-url> --body-file state.md
    ```
 
    ```text
@@ -80,8 +80,8 @@ node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/state.mjs" --che
 
    ```bash
    A="${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts"
-   node "$A/merge-gate.mjs" --pr <pr-url> --early > gate.json; echo $? > gate.exit
-   node "$A/state.mjs" --companions --aw-file aw.txt [--accept-skip <the user's names>]
+   node "$A/atelier.mjs" gate --pr <pr-url> --early > gate.json; echo $? > gate.exit
+   node "$A/atelier.mjs" state --companions --aw-file aw.txt [--accept-skip <the user's names>]
    ```
 
    `COMPANIONS: proceed` → checkpoint `companions` (with `--aw-file aw.txt`) and continue; `COMPANIONS: hold — skipped: <names>` → Build `hold` with that reason, and `Needs you: run <names> on <pr-url>, or re-run /atelier <pr-url> --accept-skip <names>`.

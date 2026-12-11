@@ -1381,6 +1381,13 @@ const renderReport = (payload) => {
           `appendFileSync(${JSON.stringify(log)}, process.argv.slice(2).join(' ') + '\\n');`,
           "if (process.argv.includes('--init')) process.stdout.write('<!-- atelier:v1 --> stub placeholder\\n');",
         ].join("\n"), "utf8");
+        // The block may call it through the entry point (`atelier.mjs state …`); only that command reaches the stub.
+        writeFileSync(join(dir, "atelier.mjs"), [
+          "#!/usr/bin/env node",
+          "import { spawnSync } from 'node:child_process';",
+          "if (process.argv[2] !== 'state') process.exit(2);",
+          `process.exit(spawnSync(process.execPath, [${JSON.stringify(join(dir, "state.mjs"))}, ...process.argv.slice(3)], { stdio: 'inherit' }).status);`,
+        ].join("\n"), "utf8");
         const script = block.replaceAll("<pr-url>", "https://github.com/acme/widgets/pull/41").replaceAll("${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts", dir);
         const r = execSync(script, { shell: "/bin/bash", cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
         void r;

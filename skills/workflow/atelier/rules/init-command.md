@@ -27,7 +27,7 @@ Initialization itself runs no Build, preflight, outcome sweep, state record, com
 
 ## First-run gate
 
-Resolve `A` to this skill's actual `scripts/` directory as [Step 0](./step0.md) item 1 specifies, then run `node "$A/init.mjs" --check`.
+Resolve `A` to this skill's actual `scripts/` directory as [Step 0](./step0.md) item 1 specifies, then run `node "$A/atelier.mjs" init --check`.
 The record means onboarding decisions were reviewed, not that credentials still work or telemetry was verified.
 
 1. Sole `init` → run the full procedure below even with a record; preserve working exporters and explicit opt-outs.
@@ -155,7 +155,7 @@ After the checks and telemetry question finish, record `configured` when diagnos
 Smoke refusal or failure does not erase a configured choice or require another automatic smoke prompt.
 An interrupted or unattended interaction records nothing; missing access still gets reported and checked on later runs.
 
-Run `node "$A/init.mjs" --complete --telemetry <choice> [--builder <builder>]`.
+Run `node "$A/atelier.mjs" init --complete --telemetry <choice> [--builder <builder>]`.
 On local Claude, it writes only `v1:<choice>` to the owner-only `~/.config/atelier/init-state`, and the builder to `~/.config/atelier/profile.yml`, shared across checkouts on that machine, with no credentials.
 In Amp, it prints `INIT: persist-personal ATELIER_INIT_STATE=v1:<choice>` (and `ATELIER_BUILDER=<builder>`) and writes no home file; persist each printed setting the same way.
 Read `manage_amp` environment-variable help, ask once to remember the choice for future Amp runs, then set that non-secret value at **personal** scope, reload configuration, and confirm it with a personal-scope get.

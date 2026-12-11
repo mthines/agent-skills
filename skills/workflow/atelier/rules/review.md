@@ -14,7 +14,7 @@ Run Step 0 items 1–2 (paths, GitHub), preflight, and LoreKit; skip the ticket 
 1. **Criteria.** `Skill("aw-verify", "intent <pr-url>")`, and keep its `INTENT:` line.
    On someone else's PR aw-verify normally asks once before it posts; this invocation is that yes.
    `INTENT: diff only` → the rows it publishes carry the note `derived from the diff — author please confirm`, and the run continues, since the author confirms, not you.
-2. **Contract.** `node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/merge-gate.mjs" --pr <pr-url> --contract-only` (read-only).
+2. **Contract.** `node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/atelier.mjs" gate --pr <pr-url> --contract-only` (read-only).
    Exit 1 → keep its `MERGE_GATE:` line for the `Contract:` line and `Needs you:` below; exit 2 → `Contract: unknown — <stderr>`.
    It edits nothing: the author adds the contract.
 3. **Review.** One `pr-reviewer` dispatch, `Task(subagent_type="pr-reviewer", prompt="<pr-url>")`, what `/pr-review` does, with no other flag.

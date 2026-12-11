@@ -73,7 +73,7 @@ It initializes once when needed, then resumes these routes; sole `init` ends aft
 | --- | --- |
 | `init` | Only as the sole argument (`/atelier init a new API client` is a request). Before Step 0, follow [personal initialization](./rules/init-command.md): check companions, GitHub access, optional memory, and opt-in run telemetry, then emit `ATELIER INIT`. Runs no stage and does not configure the repo. |
 | `setup` | Only as the sole argument (`/atelier setup SSO for admins` is a request). Ready the repo for runs: write or extend `.agents/aw/atelier.yml` (`config.mjs --setup`), preflight, then each gap handed to the skill that fixes it, then a before/after table ([`rules/setup-command.md`](./rules/setup-command.md)). Runs no stage. |
-| `flow` | Only as the sole argument. Render the merged config (stages, adapters, loop edges, and each stage's stops for a person, typed decide, approve, fix-env, or review) as one self-contained HTML page to share: `node "$A/flow.mjs"` writes `.agent/atelier-flow.html` and prints its `FLOW:` line; open it or attach it. Runs no stage. |
+| `flow` | Only as the sole argument. Render the merged config (stages, adapters, loop edges, and each stage's stops for a person, typed decide, approve, fix-env, or review) as one self-contained HTML page to share: `node "$A/atelier.mjs" flow` writes `.agent/atelier-flow.html` and prints its `FLOW:` line; open it or attach it. Runs no stage. |
 | `review <pr-url\|#n>` | Only as the first argument. Reviews and verifies a PR someone else opened and never merges it: criteria, one `pr-reviewer` pass, `aw-verify run --no-fix`, then stop. Pushes nothing, edits no PR body, records no stage ([`rules/review.md`](./rules/review.md)). |
 | `<request>` | Free text: start at Build. |
 | `<pr-url\|#n>` | An existing PR: skip Build (`skipped`, reason `existing PR`), run [Intake](./rules/intake.md), and resume from its state comment. A PR someone else opened stops first ([`rules/step0.md`](./rules/step0.md) item 7). |
@@ -90,6 +90,9 @@ It initializes once when needed, then resumes these routes; sole `init` ends aft
 | `--accept-skip <name,…>` | The user accepts that these companions ([`rules/stage-0-build.md`](./rules/stage-0-build.md)) did not run (`review-loop`, `create-pr`, `quality-pass`, `aw-verify`), or that these `on_fail: human` repo checks failed ([`rules/repo-checks.md`](./rules/repo-checks.md)); only the user passes it, never an agent, and the decision event records it. |
 
 ## Running a request
+
+Every script runs through one entry point, `node "$A/atelier.mjs" <command> …`: `state`, `gate`, `prove`, `config`, `init`, `flow`, `handback`, `next`, and `loops`; `atelier.mjs help` prints one `COMMAND:` line each.
+Each command keeps its own one-line output and exit code.
 
 1. Run [Step 0](./rules/step0.md) at the top level of a session, never inside a dispatched sub-agent (its own first line explains why). It resolves script paths and the GitHub access path, decides the ticket, runs preflight, probes LoreKit, and — with an existing PR — runs the author guard and reads its state.
 2. `atelier.mjs next --head <sha> --body-file state.md` names the stage to run: `build`, `ready`, `merge`, or `stop`.

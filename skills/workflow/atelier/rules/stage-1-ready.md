@@ -29,10 +29,10 @@ Run it before the proof, never after: a fix it pushes after the verify report le
 
 ## Proof
 
-First, `node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/merge-gate.mjs" --pr <pr-url> --contract-only` (or read its JSON's `proof_required` from any gate run) tells you whether this repo has proof configured at all: `.agents/aw/environments.yml` exists (aw-verify is set up), `.agents/aw/atelier.yml` names a verifier other than `aw-verify` in `adapters.verify`, or it sets `stages.ready.proof: always` (legacy: `.agents/aw/merge.yml` `stage_requirements.proof`).
+First, `node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/atelier.mjs" gate --pr <pr-url> --contract-only` (or read its JSON's `proof_required` from any gate run) tells you whether this repo has proof configured at all: `.agents/aw/environments.yml` exists (aw-verify is set up), `.agents/aw/atelier.yml` names a verifier other than `aw-verify` in `adapters.verify`, or it sets `stages.ready.proof: always` (legacy: `.agents/aw/merge.yml` `stage_requirements.proof`).
 **Not configured** (`proof_required: false`) → skip this whole step: run no `aw-verify`, write no criteria, and record it in the report as not run, with that reason (never as `hold` or `failed` — nothing was required that the repo never asked for). Continue straight to [CI evidence](#ci-evidence).
 **Configured** → the rest of this section applies, unconditionally, with no shortcuts: we no longer read every line of an autonomous PR; we read what it claims and the proof that the claim holds.
-So a PR merges only when every acceptance criterion is proven on its head, none failed, by the repo's verifier (`node "$A/config.mjs" --adapters` names it; [`verification.md` § Who verifies](./verification.md#who-verifies)).
+So a PR merges only when every acceptance criterion is proven on its head, none failed, by the repo's verifier (`node "$A/atelier.mjs" config --adapters` names it; [`verification.md` § Who verifies](./verification.md#who-verifies)).
 One check judges every verifier, and the merge gate's proof half runs the same code:
 
 ```bash
@@ -49,7 +49,7 @@ node "$P" --check --pr <pr-url> --head "$SHA" [--ui] [--browser]   # --ui when t
 `PROOF: human — <ids>` means a person must verify those criteria: record Ready `hold`, reason = that line, and print under `Needs you:` what each one asks, then `node "$P" --human <AC-n> --by <who> --head <sha> --pr <pr-url>` once they confirm, then `/atelier <pr-url>`.
 Run `--human` only on the user's own word in this conversation, naming them in `--by`; never for a criterion you checked yourself.
 
-**Size the proof to the tier Build actually ran**, first: `node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/state.mjs" --build-tier --body-file state.md` prints `TIER: Micro|Lite|Full|unknown` — the tier aw's own hand-back named when Build recorded `proceed` ([`rules/state.md`](./state.md)).
+**Size the proof to the tier Build actually ran**, first: `node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/atelier.mjs" state --build-tier --body-file state.md` prints `TIER: Micro|Lite|Full|unknown` — the tier aw's own hand-back named when Build recorded `proceed` ([`rules/state.md`](./state.md)).
 `TIER: Micro` → the exit-1 run below is always `run checks <pr-url>`, never `run local` or `run preview`, whatever a repo's `verify:` path rule would otherwise route this diff to: a Micro change proves by recorded test runs, the same contract `verify-env.mjs --tier micro` already enforces when `aw` calls it during Build (aw-verify's `rules/config.md` § verify), so Ready never re-escalates a Micro PR into a local stack or a browser run it never needed.
 This is proof sized to risk, not proof skipped: Micro still needs its criteria proven, just by the cheapest proof that actually proves them.
 `TIER: Lite`, `TIER: Full`, or `TIER: unknown` (an older or backfilled run with no stored tier) → the rest of this section decides the run, exactly as before.

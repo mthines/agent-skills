@@ -13,17 +13,35 @@
 //        NEEDS_YOU: <decide|approve|fix-env|review> — <line>               exit 3; not a loop, nothing counted
 //        HOLD: <waiting kind> — <line>                                      exit 3; a wait, never a loop
 //   node atelier.mjs loops [--repo-dir <path>]                             the loop table
+//   node atelier.mjs <state|gate|prove|config|init|flow|handback> …       runs that script with the rest, same output and exit
+//   node atelier.mjs help                                                 one COMMAND: line per command
 //   node atelier.mjs --self-test
 //
 // Exit 0 go, 3 stop, 2 usage or IO error. --retry is the user's word: it clears each stopped edge's counter once.
 
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { loadLayered, loadSchema, resolveAdapters } from "./config.mjs";
 import { isMain, makeTester, needsYou, parseArgs } from "./lib.mjs";
 import { holdKindFromReason, parse, render, runNext, STAGES } from "./state.mjs";
 import { markLoop } from "./telemetry.mjs";
+
+// The one entry point: `atelier.mjs <command> …` runs the owning script with the rest of the arguments, unchanged,
+// and exits with its code, so every command keeps its own one-line output and exit contract.
+const HERE = dirname(fileURLToPath(import.meta.url));
+export const COMMANDS = {
+	state: ["state.mjs", "the sticky state comment: --init, --record, --upsert, --checkpoint, …"],
+	gate: ["merge-gate.mjs", "the merge gate: --pr <url> [--early|--contract-only]"],
+	prove: ["prove.mjs", "the proof judge: --check, --run, --human <AC> --by <who>"],
+	config: ["config.mjs", "the merged config: --adapters, --validate, --setup [--preset aw|none]"],
+	init: ["init.mjs", "this person's access: --check, --complete --telemetry <choice> [--builder <b>]"],
+	flow: ["flow.mjs", "renders the config with each stage's stops as one HTML page"],
+	handback: ["handback.mjs", "a builder's hand-back: --write, --check"],
+};
 
 // Each edge is one named gate failure, and where it always goes back to (rules/loops.md). A repo sets only max.
 export const DEFAULT_LOOPS = {
@@ -142,11 +160,29 @@ function selfTest() {
 	t("the fingerprint ignores shas, durations, and URLs", fingerprint("e", "x at abc1234 in 3s https://a/b") === fingerprint("e", "x at 9999999 in 40s https://c/d"));
 	t("the schema's loop edges are exactly EDGES", JSON.stringify(Object.keys(loadSchema().properties.loops.properties)) === JSON.stringify(EDGES));
 	t("a decision names its stop kind for telemetry", same.stop === "no-progress" && capped.stop === "max" && human.stop === "not-a-loop" && back.stop === null);
+	const me = fileURLToPath(import.meta.url);
+	const via = spawnSync(process.execPath, [me, "handback", "--check", "--file", join(HERE, "no-such-handback.json")], { encoding: "utf8" });
+	const direct = spawnSync(process.execPath, [join(HERE, "handback.mjs"), "--check", "--file", join(HERE, "no-such-handback.json")], { encoding: "utf8" });
+	t("a command runs its script with the same arguments, output, and exit code", via.status === direct.status && via.stdout === direct.stdout && via.status !== 0);
+	const help = spawnSync(process.execPath, [me, "help"], { encoding: "utf8" }).stdout;
+	t("help names every command", Object.keys(COMMANDS).every((c) => help.includes(`COMMAND: ${c} `)));
+	t("✗ an unknown command is a usage error", spawnSync(process.execPath, [me, "merge"], { encoding: "utf8" }).status === 2);
 	return done();
 }
 
 async function main() {
-	const a = parseArgs(process.argv.slice(2));
+	const argv = process.argv.slice(2);
+	if (argv[0] === "help") {
+		for (const [c, [f, what]] of Object.entries(COMMANDS)) console.log(`COMMAND: ${c} → ${f} — ${what}`);
+		console.log("COMMAND: next — which stage runs next, or loop/stop on a gate's failure line");
+		console.log("COMMAND: loops — the loop table");
+		return;
+	}
+	if (Object.hasOwn(COMMANDS, argv[0] ?? "")) {
+		const r = spawnSync(process.execPath, [join(HERE, COMMANDS[argv[0]][0]), ...argv.slice(1)], { stdio: "inherit" });
+		process.exit(r.status ?? 2);
+	}
+	const a = parseArgs(argv);
 	if (a["self-test"]) process.exit(selfTest());
 	const cmd = a._[0];
 	try {
@@ -156,7 +192,7 @@ async function main() {
 			for (const [e, r] of Object.entries(loopTable(config))) console.log(`LOOP: ${e} → ${r.to} max ${r.max}`);
 			return;
 		}
-		if (cmd !== "next") throw new Error("pass next, loops, or --self-test");
+		if (cmd !== "next") throw new Error(`unknown command ${JSON.stringify(cmd ?? "")}: run atelier.mjs help`);
 		const pr = typeof a.pr === "string" ? a.pr : null;
 		const head = typeof a.head === "string" ? a.head : null;
 		let state = parse(typeof a["body-file"] === "string" ? readFileSync(a["body-file"], "utf8") : "");

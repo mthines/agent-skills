@@ -31,4 +31,4 @@ builder: skill:my-flow        # aw, session, skill:<name>, or command:<cmd>
 ✓ repo leaves build unset, profile says session → the run builds in session
 ```
 
-`node "$A/config.mjs" --adapters` prints the builder and verifier with where each came from; read it before reporting which builder a run used.
+`node "$A/atelier.mjs" config --adapters` prints the builder and verifier with where each came from; read it before reporting which builder a run used.

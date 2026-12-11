@@ -23,7 +23,7 @@ It reads state each time, so a re-run repeats nothing that is done: it keeps no 
    Genuinely unclear which door or tier, from the diff and its description alone → Build `hold`, reason `intake: door unclear`, `Needs you: say whether <the change> is undone by a plain revert with nothing left over, is flag-contained, reaches outward, or is irreversible (rules/flag-policy.md), then re-run /atelier <pr-url>`.
    Never guess a looser tier to avoid the flag or approval path, and never skip this step because the contract check "would catch it anyway" — it catches a wrong guess, it does not replace an honest one.
    Write the decision into the PR description too, one line naming the tier and the deciding rule in your own words — `merge-gate.mjs --pr <n> --contract-only`'s JSON `door` field gives you the gate's exact reason once step 4 below has run once; quote it rather than re-deriving your own.
-4. **Contract.** `node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/merge-gate.mjs" --pr <pr-url> --contract-only`.
+4. **Contract.** `node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts/atelier.mjs" gate --pr <pr-url> --contract-only`.
    Exit 0 → continue.
    Exit 1 → the same one-time send-back as Build step 4 (`Skill("aw", "<pr-url>: make the merge gate pass — <MERGE_GATE line> <the gate's how-to lines>")`), then the gate again; a second exit 1 → Build `refuse`, reason = the `MERGE_GATE:` line.
    Exit 2 → Build `failed`, reason = its stderr.

@@ -23,7 +23,7 @@ On any failing gate line (the last line a gate script printed), run:
 ```bash
 A="${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts"
 node "$A/atelier.mjs" next --head <sha> --body-file state.md --failure-line "<the gate's line, verbatim>" --pr <pr-url> --out next.md
-node "$A/state.mjs" --upsert --pr <pr-url> --body-file next.md && mv next.md state.md   # always, whatever it printed
+node "$A/atelier.mjs" state --upsert --pr <pr-url> --body-file next.md && mv next.md state.md   # always, whatever it printed
 ```
 
 | It prints | Exit | Do |
