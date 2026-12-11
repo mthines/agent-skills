@@ -591,9 +591,15 @@ export const flagRemovableWarning = (flag) => `a human verified this change dire
 // `<!-- atelier:no-flag — <class>: <why> -->` (`already-flagged <flag>: <why>` names the flag): the author's word that
 // this change needs no rollout. Returns the parts; whether they are acceptable is noFlagProblem()'s call.
 export const NO_FLAG_RE = /<!--\s*atelier:no-flag\b\s*[—–-]*\s*([\s\S]*?)\s*-->/;
+// The sealed intent region's `Door:` line states the same decision, so it stands in for a missing marker:
+// `Door: two-way — <why>` reads as a no-flag marker of class two-way, `Door: one-way:<tier> — <why>` as a one-way one.
+const INTENT_DOOR = /<!-- intent:v1 -->[\s\S]*?^Door:\s*(two-way|one-way:([A-Za-z-]+))\s+[—–-]\s+(.+)$[\s\S]*?<!-- \/intent -->/m;
 export function parseNoFlag(body) {
 	const match = (body || "").match(NO_FLAG_RE);
-	if (!match) return null;
+	if (!match) {
+		const door = (body || "").match(INTENT_DOOR);
+		return door?.[1] === "two-way" ? { class: "two-way", flag: "", reason: door[3].trim() } : null;
+	}
 	const parts = match[1].trim().match(/^([A-Za-z][A-Za-z0-9-]*)(?:[ \t]+([^\s:]+))?[ \t]*(?::\s*([\s\S]*))?$/);
 	return parts ? { class: parts[1].toLowerCase(), flag: parts[2] || "", reason: (parts[3] || "").trim() } : { class: "", flag: "", reason: "" };
 }
@@ -630,10 +636,13 @@ export const ONE_WAY_TIERS = { "flag-contained": "one-way-flag-contained", outwa
 export const ONE_WAY_RE = /<!--\s*atelier:one-way(?::([A-Za-z-]+))?\s*[—–-]*\s*([\s\S]*?)\s*-->/;
 export function parseOneWay(body) {
 	let strongest = null;
-	for (const match of (body || "").matchAll(new RegExp(ONE_WAY_RE, "g"))) {
-		const suffix = match[1]?.toLowerCase() ?? null;
+	const door = (body || "").match(INTENT_DOOR);
+	const found = [...(body || "").matchAll(new RegExp(ONE_WAY_RE, "g"))].map((m) => [m[1], m[2]]);
+	if (door?.[2]) found.push([door[2], door[3]]);
+	for (const [rawSuffix, reason] of found) {
+		const suffix = rawSuffix?.toLowerCase() ?? null;
 		const tier = suffix ? (ONE_WAY_TIERS[suffix] ?? "invalid") : "one-way-outward";
-		const marker = { reason: match[2].trim(), tier, suffix };
+		const marker = { reason: reason.trim(), tier, suffix };
 		if (tier === "invalid") return marker;
 		if (!strongest || maxTier(strongest.tier, tier) === tier) strongest = marker;
 	}
@@ -1349,6 +1358,9 @@ async function selfTest() {
 	const mark = (text) => `x\n<!-- atelier:no-flag — ${text} -->`;
 	const small = stats({ [HDR]: ["MODIFIED", 3, 2] });
 	t("parseNoFlag: class, flag and reason", JSON.stringify(parseNoFlag(mark("already-flagged newHeader: behind the live flag"))) === JSON.stringify({ class: "already-flagged", flag: "newHeader", reason: "behind the live flag" }) && parseNoFlag(mark("copy: fix a typo")).reason === "fix a typo" && parseNoFlag("no marker") === null);
+	const sealedDoor = (d) => `<!-- intent:v1 -->\nDone when: x.\nDoor: ${d}\n- AC-1 [ui:/x] y — proof: ui\n<!-- /intent -->`;
+	t("a sealed Door: two-way line stands in for the no-flag marker", JSON.stringify(parseNoFlag(sealedDoor("two-way — a plain revert restores it"))) === JSON.stringify({ class: "two-way", flag: "", reason: "a plain revert restores it" }) && noFlagProblem(parseNoFlag(sealedDoor("two-way — a plain revert restores it"))) === null && parseNoFlag("Door: two-way — outside any region") === null);
+	t("a sealed Door: one-way line is a one-way declaration, and never a no-flag pass", parseOneWay(sealedDoor("one-way:irreversible — drops a column")).tier === "one-way-irreversible" && parseNoFlag(sealedDoor("one-way:outward — emails users")) === null);
 	t("parseNoFlag: a class with a digit (a11y) parses and passes its class check", parseNoFlag(mark("a11y: add an aria-label")).class === "a11y" && noFlagProblem(parseNoFlag(mark("a11y: add an aria-label"))) === null);
 	t("diffStats: takes the gh object form and the bare array alike", JSON.stringify(diffStats({ files: [{ path: "a.tsx", additions: 1, deletions: 0, changeType: "MODIFIED" }] })) === JSON.stringify(diffStats([{ path: "a.tsx", additions: 1, deletions: 0, changeType: "MODIFIED" }])));
 	t("noFlagProblem: an unlisted class is open by default (reversibility, not an enum), missing reason, and already-flagged with no flag", noFlagProblem(parseNoFlag(mark("tweak: x"))) === null && /no reason/.test(noFlagProblem(parseNoFlag(mark("copy")))) && /needs the flag key/.test(noFlagProblem(parseNoFlag(mark("already-flagged: x")))) && noFlagProblem(parseNoFlag(mark("bugfix: x"))) === null);

@@ -23,6 +23,8 @@
 //     [--to body [--seed <comment.md>]] [--notice-out <file> --comment-url <url>]
 //   node verify-comment.mjs --pr <n|url> --section intent --marks '{"AC-1":{"status":"✅"},"AC-2":{"prod":true}}'
 //     changes only the leading status / 🚀 of existing criteria lines (a JSON string or a file); never their text
+//   node verify-comment.mjs --pr <n|url> --section intent --from-intent <body-or-intent.md>
+//     renders the region from the sealed intent:v1 rows, every criterion ⬜, so no one renders the table by hand
 //   node verify-comment.mjs --pr <n|url> --check [--ui] [--proven]   (--proven, the merge's gate: also refuse a ❌ criterion or a ❌/⛔ verdict)
 //     [--browser]   also refuse a PR whose report is not a browser run on the preview at its head (a path rule's env: preview)
 //   the end-of-run gate: exit 1 lists what the PR report lacks (intent ticked, aggregate in the template shape, ui spec block)
@@ -259,6 +261,14 @@ function criterionOf(line, { local = false } = {}) {
 
 export function parseIntent(region, { local = false } = {}) {
   return (region || "").split("\n").map((l) => criterionOf(l, { local })).filter(Boolean);
+}
+
+// The `intent` region rendered from sealed intent:v1 rows ({ id, kind, target, statement, proof }), every criterion ⬜.
+export function intentTable(criteria) {
+  const cell = (s) => s.replace(/\|/g, "\\|");
+  const rows = criteria.map((c) => `| ⬜&nbsp;${c.id.replace("-", "\u2011")} | ${cell(c.statement)} | ${cell(`${c.kind}:${c.target}`)} · ${c.proof} |`);
+  return [`<details><summary>${summaryLine(criteria.map((c) => ({ id: c.id, kind: c.kind, status: "⬜" })))}</summary>`, "",
+    "| | Criterion | Proven by |", "| :-- | :-- | :-- |", ...rows, "", "</details>"].join("\n");
 }
 
 // The region with every status and 🚀 removed: what "the criteria text" means once the PR is merged.
@@ -747,7 +757,7 @@ export function checkReport(prBody, comments = [], { ui = false } = {}) {
   const intent = regions.get("intent");
   const problems = checkCompleteness(intent ? parseIntent(intent) : null, regions.get("aggregate") || null, {
     noIntent: /<!-- intent:v1 -->/.test(prBody || "")
-      ? "no intent region in the verify report: the sealed intent:v1 block is there, but its checklist copy is not; run `aw-verify intent <pr>` (rules/intent.md § Step 4)"
+      ? "no intent region in the verify report: the sealed intent:v1 block is there, but its checklist copy is not; run `verify-comment.mjs --pr <pr> --section intent --from-intent <body>`"
       : "no intent region: publish the criteria (rules/intent.md § Step 4)",
     noReport: "no aggregate region: post the report (report.md)",
     setMarks: "set them with --marks",
@@ -895,6 +905,8 @@ function selfTest() {
     assert(checkReport(sealedUi + full, [], { ui: true }).length === 0, "a sealed ui criterion stands in for the spec block");
     assert(checkReport(sealedUi.replace("[ui:/x]", "[lib:x]") + full, [], { ui: true }).some((p) => p.includes("ui-verify spec block")), "✗ a sealed region with no ui criterion does not");
     assert(checkReport(withBlock("t", splice("", "aggregate", aggOk))).some((p) => p.includes("no intent region")), "no intent region fails the gate");
+    const rendered = parseIntent(intentTable([{ id: "AC-1", kind: "ui", target: "/x", statement: "a | b", proof: "ui" }, { id: "AC-2", kind: "lib", target: "y", statement: "c", proof: "test" }]));
+    assert(rendered.length === 2 && rendered[0].text === "a | b" && rendered[0].kind === "ui" && rendered[0].target.startsWith("/x") && rendered.every((c) => c.status === "⬜"), "--from-intent renders rows the gate parses, every criterion unrun");
     assert(checkReport("<!-- intent:v1 -->\n" + withBlock("t", splice("", "aggregate", aggOk))).some((p) => p.includes("the sealed intent:v1 block is there")), "with a sealed region, the gate names the missing checklist copy, not the criteria");
     assert(checkReport(withBlock("t", splice(splice("", "intent", intentOk.replace("✅&nbsp;AC", "⬜&nbsp;AC")), "aggregate", aggOk))).some((p) => p.includes("still ⬜")), "a criterion left ⬜ fails the gate");
     assert(checkReport(withBlock("t", splice(splice("", "intent", intentOk), "aggregate", aggOk.replace("✅ Verified — does x", "Verdict: verified")))).some((p) => p.includes("must open with")), "a free-text verdict fails the gate");
@@ -1310,7 +1322,7 @@ function selfTest() {
 
 // Every flag the CLI reads; an unknown one exits 1, so a renamed flag fails loudly instead of being ignored.
 export const FLAGS = ["--pr", "--repo", "--section", "--file", "--replace-all", "--to", "--dry-run", "--existing", "--seed",
-  "--head", "--notice-out", "--comment-url", "--marks", "--print", "--self-test", "--check", "--ui", "--no-upload", "--local", "--proven", "--browser", "--fold-check", "--body-file", "--media-fresh", "--repo-dir", "--surface-json"];
+  "--head", "--notice-out", "--comment-url", "--marks", "--print", "--self-test", "--check", "--ui", "--no-upload", "--local", "--proven", "--browser", "--fold-check", "--body-file", "--media-fresh", "--repo-dir", "--surface-json", "--from-intent"];
 const args = process.argv.slice(2);
 const opt = (k) => { const i = args.indexOf(k); return i === -1 ? undefined : args[i + 1]; };
 const has = (k) => args.includes(k);
@@ -1417,8 +1429,15 @@ else if (isMain) {
     const file = opt("--file");
     const marksArg = opt("--marks");
     const marks = marksArg ? JSON.parse(marksArg.trim().startsWith("{") ? marksArg : readFileSync(marksArg, "utf8")) : null;
-    if (!section || (!file && !marks)) throw new Error("--section and --file (or --marks) are required");
-    let content = marks ? "" : readFileSync(file === "-" ? 0 : file, "utf8");
+    const fromIntent = opt("--from-intent");
+    if (!section || (!file && !marks && !fromIntent)) throw new Error("--section and --file (or --marks, or --from-intent) are required");
+    if (fromIntent && section !== "intent") throw new Error("--from-intent takes --section intent");
+    let content = marks ? "" : fromIntent ? await (async () => {
+      const { parseIntent: parseSealed } = await import(new URL("../../../workflow/intent/scripts/intent.mjs", import.meta.url));
+      const p = parseSealed(readFileSync(fromIntent, "utf8"));
+      if (p.problems.length || !p.criteria.length) throw new Error(`--from-intent: ${p.problems[0] ?? "no criteria"}`);
+      return intentTable(p.criteria);
+    })() : readFileSync(file === "-" ? 0 : file, "utf8");
     if (has("--print")) { process.stdout.write(content + "\n"); process.exit(0); }
     const replaceAll = has("--replace-all");
     const to = opt("--to") ?? "auto";

@@ -212,6 +212,8 @@ It works on every harness with no setup beyond the credentials file; an optional
    node "${AW_VERIFY_DIR:-$HOME/.claude/skills/aw-verify}/scripts/login-hook.mjs" --wait "$V" --timeout <auth.refresh.timeout_seconds + 60>
    ```
 
+   A real sign-in can take 90 s or more; when your shell tool returns before that, leave the command running and poll it for the `LOGIN:` line, never start a second `--wait`.
+
    | Last line | Do |
    | --- | --- |
    | `LOGIN: ok` | The `storage_state` file was rewritten by this login; confirm `authed_check` and continue |

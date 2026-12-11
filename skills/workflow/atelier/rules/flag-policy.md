@@ -25,7 +25,7 @@ A hosted repo (`release.yml` detects deploys) that also sets `stages.deliver.ver
 ## Two-way and one-way doors
 
 1. **Two-way:** limited rollout risk, fully undone by a plain revert (copy, style, a reorder, a same-output refactor).
-   Add `<!-- atelier:no-flag — <class>: <why> -->` to the PR body.
+   Add `<!-- atelier:no-flag — <class>: <why> -->` to the PR body, unless its sealed intent region already says `Door: two-way — <why>`, which the gate reads as that marker.
    The class is open (`bugfix`, `copy`, `style`, `a11y`, `refactor`, `internal`, `already-flagged <flag>` are examples); `flag_policy.classes` closes it.
 2. **One-way:** one of the [tiers](#the-one-way-tiers), decided from the file list, a migration's content, and the author's marker.
    A mechanical or declared hit always beats a no-flag class; the gate never reads the class then.
