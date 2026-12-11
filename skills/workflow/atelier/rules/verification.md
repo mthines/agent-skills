@@ -73,7 +73,7 @@ node "${AW_VERIFY_DIR:-$HOME/.claude/skills/aw-verify}/scripts/verify-env.mjs" -
 
 2. Act on the line: `local …` → `Skill("aw-verify", "run local <pr-url>")`; `preview …` → `Skill("aw-verify", "run preview <pr-url>")`, and add `--browser` to the check; `blocked …` → run `Skill("aw-verify", "setup")` in this session once, then route again; still `blocked` → hold `--kind blocked-env`.
    In review mode append `--no-fix`.
-3. `LOGIN: no-hook` or `LOGIN: failed` → hold, reason `proof: sign-in — <its line>`, `Needs you:` the `!` command it prints; never ask for credentials.
+3. `LOGIN: failed` → hold, reason `proof: sign-in — <its line>`, `Needs you:` the `!` command it prints; never ask for credentials.
 
 In review mode, run `Skill("aw-verify", "intent <pr-url>")` first; this call is the yes to posting on another author's PR, and `INTENT: derived` rows carry `derived — author please confirm`.
 

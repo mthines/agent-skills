@@ -3,7 +3,7 @@
 //
 // The agent asks for a session by writing a marker, `.agent/<branch>/verify/needs-login`:
 //   {"env":"preview","url":"https://shop-git-feat-x.vercel.app"}
-// This script, run by a Claude Code PostToolUse hook after every Bash or Write call, finds the marker and
+// This script, run by the agent's `--wait` (or sooner by an optional PostToolUse hook), finds the marker and
 // runs that environment's `auth.refresh.command` from the committed `.agents/aw/environments.yml`, with
 // the variables of the gitignored `.agents/aw/.env.test-user` (TESTING_USERNAME, TESTING_PASSWORD) and
 // PREVIEW_URL in the command's environment only. When that file is absent — a host (CI, a sandbox) that
@@ -24,7 +24,9 @@
 // must never block the agent's tool call; the outcome is in login-result.
 //   node login-hook.mjs
 // Agent side, after the call that wrote the marker (bounded; polls in Node, no shell sleep):
-//   node login-hook.mjs --wait .agent/<branch>/verify [--timeout <seconds>]   → last line LOGIN: ok|failed — …|no-hook
+//   node login-hook.mjs --wait .agent/<branch>/verify [--timeout <seconds>]   → last line LOGIN: ok|failed — …
+// With no hook installed, --wait signs in itself once the marker sits untouched past a short grace, so a
+// hook only starts the login sooner; the agent still never sees a credential, only the status line.
 // Manual run over one checkout: node login-hook.mjs --repo <dir>      Self-test: node login-hook.mjs --self-test
 //
 // The URL is checked before anything runs: a preview URL must be https and its host must match the
@@ -199,8 +201,8 @@ export function runHook(cwd, opts) {
   return findMarkers(root).map((dir) => handle(root, dir, opts)).filter(Boolean);
 }
 
-// The agent's bounded wait: the result, else `no-hook` when the marker sat untouched past a short grace.
-export async function waitFor(verifyDir, timeoutS = 360, graceMs = NO_HOOK_GRACE_MS) {
+// The agent's bounded wait: the result; a marker no hook took within the grace is handled here, in this process.
+export async function waitFor(verifyDir, timeoutS = 360, graceMs = NO_HOOK_GRACE_MS, root = gitRoot(verifyDir)) {
   const start = Date.now();
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   for (;;) {
@@ -211,8 +213,9 @@ export async function waitFor(verifyDir, timeoutS = 360, graceMs = NO_HOOK_GRACE
     }
     const elapsed = Date.now() - start;
     if (existsSync(join(verifyDir, MARKER)) && !existsSync(join(verifyDir, RUNNING)) && elapsed >= graceMs) {
-      rmSync(join(verifyDir, MARKER), { force: true });
-      return "LOGIN: no-hook — the marker was not picked up; use the ! command (auth.md)";
+      const r = handle(root, verifyDir);
+      if (r) return r.status === "ok" ? "LOGIN: ok" : `LOGIN: failed — ${r.reason}`;
+      continue; // a late hook took the marker: wait for its result
     }
     if (!existsSync(join(verifyDir, MARKER)) && !existsSync(join(verifyDir, RUNNING))) return "LOGIN: failed — no marker and no result";
     if (elapsed >= timeoutS * 1000) return `LOGIN: failed — no result after ${timeoutS}s`;
@@ -335,7 +338,11 @@ async function selfTest() {
     t("a refresh.command that fails on a missing Chromium names the install command", result().status === "failed" && /playwright install chromium/.test(result().reason) && /Chromium is not installed/.test(result().reason));
 
     mark({ env: "preview", url: "https://shop-git-feat-x.vercel.app" });
-    t("--wait with no hook installed: no-hook, marker removed", (await waitFor(vd, 2, 0)).startsWith("LOGIN: no-hook") && !existsSync(join(vd, MARKER)));
+    rmSync(join(dir, ".auth/preview.json"), { force: true });
+    t("--wait with no hook installed signs in itself", (await waitFor(vd, 30, 0, dir)) === "LOGIN: ok" && existsSync(join(dir, ".auth/preview.json")) && !existsSync(join(vd, MARKER)));
+    mark({ env: "preview", url: "https://evil.example.com" });
+    t("✗ --wait with no hook still refuses a URL off the environment's hosts", (await waitFor(vd, 30, 0, dir)).startsWith("LOGIN: failed — url refused"));
+    rmSync(join(vd, RESULT), { force: true });
     writeFileSync(join(vd, RUNNING), "{}");
     t("--wait while the hook runs: bounded by the timeout", (await waitFor(vd, 0.3)).includes("no result after"));
     rmSync(join(vd, RUNNING), { force: true });

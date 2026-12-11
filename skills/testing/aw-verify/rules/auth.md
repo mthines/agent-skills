@@ -156,7 +156,7 @@ No stable element → omit it; the run falls back to "URL is not the login page"
 ## The agent reads a session; it does not type the login
 
 The fixture test user's login is run by the [login hook](#the-login-hook-autonomous-sign-in), the user (`!` command), or a scheduler, never typed by the agent, unless the personal config sets `sign_in_host` for that environment ([below](#pre-authorized-sign-in)).
-A missing or expired state file, or `refresh.when: always` → ask the hook first; only when it prints `LOGIN: no-hook` or `LOGIN: failed — …` is the run `blocked (auth: <state_file> expired)` plus the command below; after the user runs it, check the file's modified time changed and `authed_check` is visible.
+A missing or expired state file, or `refresh.when: always` → [sign in through `login-hook.mjs`](#the-login-hook-autonomous-sign-in) first; only when it prints `LOGIN: failed — …` is the run `blocked (auth: <state_file> expired)` plus the command below; after the user runs it, check the file's modified time changed and `authed_check` is visible.
 
 ```text
 ! cd <repo> && AUTH_CREDENTIALS_PROVIDER=<provider> AUTH_CREDENTIALS_ITEM="<item>" AUTH_LOGIN_URL="<login_url>" AUTH_STORAGE_STATE=<state_file> AUTH_POST_LOGIN_URL_PATTERN='^(?!.*/sign-in)' node .agents/aw/scripts/auth/login-credentials.mjs
@@ -196,8 +196,8 @@ Available only under the same personal gate as [Pre-authorized sign-in](#pre-aut
 
 ## The login hook (autonomous sign-in)
 
-A run that needs a fresh session asks a hook to sign in, so no human waits and the agent never holds a credential.
-The hook, [`scripts/login-hook.mjs`](../scripts/login-hook.mjs), runs after every shell or file-write tool call (a Claude Code `PostToolUse` hook, or an Amp plugin's `tool.result` handler); it does nothing unless a marker exists.
+A run that needs a fresh session signs in through [`scripts/login-hook.mjs`](../scripts/login-hook.mjs), so no human waits and the agent never holds a credential: the script reads them in its own process and prints only a status line.
+It works on every harness with no setup beyond the credentials file; an optional hook only starts it a few seconds sooner.
 
 1. **Ask.** In one Bash call, clear the last result and write the marker with the environment and its resolved URL:
 
@@ -206,7 +206,7 @@ The hook, [`scripts/login-hook.mjs`](../scripts/login-hook.mjs), runs after ever
    printf '{"env":"preview","url":"%s"}\n' "$PREVIEW_URL" > "$V/needs-login"
    ```
 
-2. **Wait, bounded.** The hook runs synchronously when that call returns, so the next call reads its result; the wait covers a hook still running in another session:
+2. **Sign in, bounded.** `--wait` returns a hook's result, or signs in itself when no hook took the marker within 5 seconds:
 
    ```bash
    node "${AW_VERIFY_DIR:-$HOME/.claude/skills/aw-verify}/scripts/login-hook.mjs" --wait "$V" --timeout <auth.refresh.timeout_seconds + 60>
@@ -215,7 +215,6 @@ The hook, [`scripts/login-hook.mjs`](../scripts/login-hook.mjs), runs after ever
    | Last line | Do |
    | --- | --- |
    | `LOGIN: ok` | The `storage_state` file was rewritten by this login; confirm `authed_check` and continue |
-   | `LOGIN: no-hook — …` | No hook picked the marker up (it is removed): the `!` command below, as before |
    | `LOGIN: failed — <reason>` | `blocked (auth: <reason>)` plus the `!` command; a `url refused` reason means the URL is not this environment's (fix the URL, never the config) |
 
 3. **What the hook does.** It runs `environments.<env>.auth.refresh.command` from the committed config, from the checkout root, with the variables of `.agents/aw/.env.test-user` and `PREVIEW_URL` in that command's environment only.
@@ -231,7 +230,7 @@ Only the hook reads it. A run that needs its contents has the wrong design: writ
 ✓ write needs-login → login-hook.mjs --wait → LOGIN: ok
 ```
 
-### Install the hook (once per machine)
+### Provide the credentials (once per repo)
 
 The repo keeps the credentials in `.agents/aw/.env.test-user` (gitignored; add `.agents/aw/.env.test-user` to `.gitignore` first):
 
@@ -241,37 +240,10 @@ TESTING_PASSWORD=<the fixture test user's password>
 ```
 
 Reference them in `refresh.command`, e.g. `E2E_EMAIL="$TESTING_USERNAME" E2E_PASSWORD="$TESTING_PASSWORD" … node .agents/aw/scripts/auth/login-credentials.mjs`.
-A new worktree needs the file too: copy it with the repo's worktree setup (it copies ignored config), or set `AW_TEST_USER_ENV_FILE` in the hook command to an absolute path.
-Then paste into `~/.claude/settings.json` (all repos) or the repo's `.claude/settings.local.json`; `timeout` must exceed the longest `refresh.timeout_seconds`:
+A new worktree needs the file too: copy it with the repo's worktree setup (it copies ignored config), or export `AW_TEST_USER_ENV_FILE` as an absolute path.
+An installed hook is optional: a Claude Code `PostToolUse` hook (`"matcher": "Bash|Write"`, command `node "$HOME/.claude/skills/aw-verify/scripts/login-hook.mjs"`, `timeout` above the longest `refresh.timeout_seconds`) starts the login as soon as the marker is written.
 
-```json
-{
-  "hooks": {
-    "PostToolUse": [
-      {
-        "matcher": "Bash|Write",
-        "hooks": [
-          { "type": "command", "command": "node \"$HOME/.claude/skills/aw-verify/scripts/login-hook.mjs\"", "timeout": 600 }
-        ]
-      }
-    ]
-  }
-}
-```
-
-On Amp, a plugin does the same job: on `tool.result` for `shell_command`, `create_file`, or `edit_file`, it walks the tool's repository for `.agent/**/verify/needs-login` and, when one exists, starts `node <aw-verify>/scripts/login-hook.mjs` detached with `{"cwd": "<the tool's directory>"}` on stdin. The `--wait` step reads the result either way.
-
-```ts
-amp.on('tool.result', async (event) => {
-  if (event.status !== 'done' || !['shell_command', 'create_file', 'edit_file'].includes(event.tool)) return
-  // dir = event.input.workdir, or the dirname of event.input.path; root = its git root
-  if (!hasMarker(join(root, '.agent'))) return
-  const child = spawn('node', [loginHook], { cwd: root, detached: true, stdio: ['pipe', 'ignore', 'ignore'] })
-  child.stdin.end(JSON.stringify({ cwd: dir })); child.unref()
-})
-```
-
-The user installs it; an agent never edits its own hook settings.
+The user installs a hook; an agent never edits its own hook settings.
 Only a fixture or e2e test user goes in the file, never a real person's account.
 A host that already exports `TESTING_USERNAME`/`TESTING_PASSWORD` as real process env vars (CI, a sandbox that injects them directly) needs no file: the hook reads `process.env` instead, since `refresh.command` inherits it either way — `AW_TEST_USER_ENV_VARS` (comma-separated) names other vars for a repo whose convention differs.
 Only when **neither** the file **nor** every named var is present does the hook report `LOGIN: failed — no credentials: no .agents/aw/.env.test-user, and TESTING_USERNAME/TESTING_PASSWORD not set in the environment`: a specific, actionable reason, never read as "no sign-in configured" when credentials exist somewhere the hook has not been told to look, and never silently treated as a license to skip verification: a runtime criterion with no sign-in ends the run `⛔ blocked (auth: …)`.
