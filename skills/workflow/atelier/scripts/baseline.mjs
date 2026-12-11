@@ -13,6 +13,7 @@
 //        BASELINE: clean — no failing tests on the head                         exit 0
 //        BASELINE: pre-existing — <n> failing, all also failing on <sha7>: …     exit 0
 //        BASELINE: introduced — <n> new: …; <m> pre-existing: …                 exit 1
+//        BASELINE: unknown — the suite exited <n> but failure_pattern matched no failing test; …   exit 1 (--run only)
 //        BASELINE: missing — no baseline for <sha7>; run --record first          exit 3
 //        BASELINE: none — …                                                     exit 0
 //   node baseline.mjs --self-test
@@ -97,8 +98,10 @@ export function compare({ repoDir, base, cfg, output = null }) {
 	const sha = git(["rev-parse", "--verify", `${base}^{commit}`], repoDir);
 	const baseline = readRecord(storePath(repoDir, sha));
 	if (!baseline) return { exit: 3, line: `BASELINE: missing — no baseline for ${short(sha)}; run atelier.mjs baseline --record --base ${base} first` };
-	const text = output ?? sh(cfg.run, repoDir, (cfg.timeout_minutes ?? 30) * 60_000).output;
-	return compareLine(baseline, failuresFrom(text, cfg.failure_pattern));
+	const r = output === null ? sh(cfg.run, repoDir, (cfg.timeout_minutes ?? 30) * 60_000) : { status: null, output };
+	const failures = failuresFrom(r.output, cfg.failure_pattern);
+	if (r.status !== null && r.status !== 0 && !failures.length) return { exit: 1, line: `BASELINE: unknown — the suite exited ${r.status} but failure_pattern matched no failing test; check the pattern or the run` };
+	return compareLine(baseline, failures);
 }
 
 async function selfTest() {
@@ -127,6 +130,8 @@ async function selfTest() {
 		t("record: the same base SHA again is cached and runs nothing", /^BASELINE: cached [0-9a-f]{7} — 2 failing on the base/.test(again.line), again.line);
 		const cmp = compare({ repoDir: repo, base: "HEAD", cfg, output: "FAIL b\nFAIL c\n" });
 		t("compare: a saved head output is classified against the record", cmp.exit === 1 && cmp.line === "BASELINE: introduced — 1 new: c; 1 pre-existing: b", cmp.line);
+		const crashed = compare({ repoDir: repo, base: "HEAD", cfg: { ...cfg, run: "echo boom; exit 7" } });
+		t("✗ compare --run: a suite that exits non-zero with no matched failure is unknown, not clean", crashed.exit === 1 && crashed.line === "BASELINE: unknown — the suite exited 7 but failure_pattern matched no failing test; check the pattern or the run", crashed.line);
 		const other = mkdtempSync(join(tmpdir(), "atelier-baseline-other-"));
 		git(["init", "-q"], other);
 		git(["-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "base"], other);
