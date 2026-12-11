@@ -41,7 +41,7 @@ This check is different: a spec that passes while its own screen overlaps or ove
 ✓ layout: findings: [{kind: overlap, severity: high}] → aw-verify fix-loop fixes it, re-verifies, then merges
 ```
 
-`aw-verify`'s existing fix loop ([`fix-loop.md`](../../aw-verify/rules/fix-loop.md)) already fixes any open `high`/`critical` finding before it reports a final verdict, and `atelier`'s Proof step already refuses a `❌ Not verified` report at the merge gate ([`atelier`'s Ready § Proof](../../../workflow/atelier/rules/stage-1-ready.md#proof)).
+`aw-verify`'s existing fix loop ([`fix-loop.md`](../../aw-verify/rules/fix-loop.md)) already fixes any open `high`/`critical` finding before it reports a final verdict, and `atelier`'s Proof step already refuses a `❌ Not verified` report at the merge gate ([`atelier`'s Ready § Proof](../../../workflow/atelier/rules/ready.md#proof)).
 This check needs no separate loop of its own: it only has to report at the right severity, once, for the two existing gates to do the rest.
 
 ## Inputs

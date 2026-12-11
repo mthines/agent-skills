@@ -1,13 +1,12 @@
 ---
 name: atelier
 description: >
-  Takes one change from request to merged PR by sequencing existing skills —
-  a configured builder (aw by default) opens the draft PR, prepare gets it green, a deterministic gate allows
-  the squash-merge only when a user-visible diff that needs a rollout ships
-  behind a deployment-verify flag contract, or a reversible one carries a classed
-  no-flag marker — then reads the default-branch pipeline, fixes a red one once,
-  and optionally verifies deployed health when the repo explicitly enables it.
-  Resumable from a sticky PR comment; invoke with /atelier.
+  Takes one change from request to merged PR, autonomously by default: a configured
+  builder opens the PR, a configured verifier proves its acceptance criteria, prepare
+  gets it green, and a deterministic merge gate decides the squash-merge. Four counted
+  loops retry a failed gate; repo-configured conditions stop the run with one typed
+  request for a person. Then reads the default-branch pipeline and fixes or reverts a
+  red one. Resumable from a sticky PR comment; invoke with /atelier.
 argument-hint: 'init | setup | flow | review <pr-url|#n> | <request> | <pr-url|#n> [--ticket <id|url>] [--unattended] [--keep-draft] [--accept-gaps] [--accept-skip <name,…>] [--stop-before merge] [--merge] [--retry] [--no-deliver]'
 license: MIT
 disable-model-invocation: true
@@ -15,30 +14,38 @@ metadata:
   author: mthines
   version: '0.10.0'
   workflow_type: orchestrator
-  tags: [workflow, orchestrator, merge, gate, deployment-verify, lorekit, resumable, telemetry, orb-preview]
+  tags: [workflow, orchestrator, merge, gate, loops, lorekit, resumable, telemetry]
 ---
 
 # Atelier
 
 Sequences existing skills from a request to a merged PR, checks the default-branch pipeline it started, then stops.
 It owns no build, review, verify, or deploy logic: each stage is one delegation, and every decision between stages is a script — never your judgment.
-This file is a short driver: `scripts/atelier.mjs next` names the stage to run, or the loop a failure takes, and the linked rule file for that stage carries the actual procedure. **Why:** [`references/design.md`](./references/design.md). A real failure runs `/create-skill diagnose atelier` against [`rules/diagnostic-surface.md`](./rules/diagnostic-surface.md).
+Who builds and who verifies are adapters in `.agents/aw/atelier.yml`; this file never assumes one.
+`atelier.mjs next` names the stage to run, or the loop a failure takes, and that stage's rule file holds the procedure. **Why:** [`references/design.md`](./references/design.md).
 
-## Contents
+## Load on demand
 
-- [No shortcuts](#no-shortcuts)
-- [Arguments](#arguments)
-- [`init`: personal prerequisites and run telemetry](./rules/init-command.md)
-- [`setup`](./rules/setup-command.md)
-- [Repo config: checks and human rules](./rules/repo-checks.md) (`.agents/aw/atelier.yml`)
-- [Verification](./rules/verification.md) (who verifies: aw-verify, a command, or a person; focused checks for guidance)
-- [Step 0 — Setup](./rules/step0.md)
-- [Profiles](./rules/profiles.md) (a person picks the builder where the repo pins none; the repo owns the rest)
-- [Loops](./rules/loops.md) (a named gate failure loops back or stops, decided by `atelier.mjs next`)
-- [Stages](./rules/stages.md) ([Build](./rules/stage-0-build.md) · [Ready](./rules/stage-1-ready.md) · [Merge](./rules/stage-2-merge.md) · [Deliver](./rules/stage-3-deliver.md))
-- [Terminal contract](#terminal-contract) ([how each line is filled](./rules/terminal-contract.md))
-- [Hard rules](#hard-rules)
-- [Eval suite](./docs/evals.md)
+Read a file only when its row applies; never preload them.
+
+| When | Read |
+| --- | --- |
+| Every run, first | [`rules/step0.md`](./rules/step0.md), then [`rules/stages.md`](./rules/stages.md) |
+| Build | [`rules/build.md`](./rules/build.md) (who builds, after Build returns); the aw builder's prompt suffix: [`rules/build-suffix.md`](./rules/build-suffix.md) |
+| Ready | [`rules/ready.md`](./rules/ready.md); proof: [`rules/verification.md`](./rules/verification.md) |
+| Merge | [`rules/merge.md`](./rules/merge.md), [`rules/merge-gate.md`](./rules/merge-gate.md), [`rules/flag-policy.md`](./rules/flag-policy.md) |
+| Deliver | [`rules/deliver.md`](./rules/deliver.md); a red pipeline: [`rules/revert.md`](./rules/revert.md) |
+| A gate failed | [`rules/loops.md`](./rules/loops.md) |
+| Recording a decision or resuming | [`rules/state.md`](./rules/state.md), [`rules/decision-log.md`](./rules/decision-log.md) |
+| An existing PR | [`rules/intake.md`](./rules/intake.md) |
+| `.agents/aw/atelier.yml` checks and human rules | [`rules/repo-checks.md`](./rules/repo-checks.md) |
+| The repo opted into an orb preview | [`rules/orb-preview.md`](./rules/orb-preview.md) |
+| Ending a run | [`rules/terminal-contract.md`](./rules/terminal-contract.md) |
+| `init`, `setup`, `review` | [`rules/init.md`](./rules/init.md) and [`rules/init-telemetry.md`](./rules/init-telemetry.md), [`rules/setup.md`](./rules/setup.md), [`rules/review.md`](./rules/review.md) |
+| Run telemetry | [`rules/telemetry.md`](./rules/telemetry.md); queries: [`references/telemetry-queries.md`](./references/telemetry-queries.md); why: [`references/telemetry.md`](./references/telemetry.md) |
+| A run went wrong | `/create-skill diagnose atelier` with [`rules/diagnostic-surface.md`](./rules/diagnostic-surface.md); evals: [`docs/evals.md`](./docs/evals.md) |
+
+Config examples: [`atelier.example.yml`](./atelier.example.yml) (every key), [`atelier.aw.example.yml`](./atelier.aw.example.yml), [`atelier.session.example.yml`](./atelier.session.example.yml).
 
 ## No shortcuts
 
@@ -48,9 +55,9 @@ Every change goes through the same stages; [verification scope](./rules/verifica
 
 The scripts refuse the specific shortcuts seen in real runs, so you do not have to remember to avoid them — but know them, because a refusal reads as a script error unless you recognize it as the gate doing its job:
 
-- **Hand-building instead of delegating Build to the configured builder.** `state.mjs --record --stage build --decision proceed` is refused without `--aw-file` naming a real `AW RUN COMPLETE` hand-back, or a `--handback-file` from the builder `config.mjs --adapters` names ([`rules/stage-0-build.md`](./rules/stage-0-build.md)). When `aw` opened the PR but printed no block, resume it once with `Skill("aw", "continue")` in the branch's worktree; never finish Build by hand.
-- **Recording a PR you just built as `skipped — existing PR`.** `state.mjs` checks this run's own journal (`journal.mjs`) and the PR's real `createdAt`: a PR the journal says this run built is refused; a PR created after the journal started that is not the PR this invocation was handed is refused; a PR created after the journal started and handed in via `/atelier <pr-url>` is recorded with the reason suffix `(created after run start — user-supplied)` and a `**Flag:**` line on the sticky comment, and `Stages:` reports Build as `skipped (user-supplied)`; a post-start PR whose `aw` brief (`.agent/<branch>/plan.md`) is still on disk is refused instead and resumed with `Skill("aw", "continue")`, which ends in aw's hand-back whether or not aw had finished ([`references/design.md` § Existing PRs](./references/design.md#existing-prs)).
-- **Recording Ready `proceed` without live proof.** `state.mjs` fetches the PR's verify report itself and refuses the record until every criterion is proven — never from a flag or a file you could pass by habit ([`rules/stage-1-ready.md` § Proof](./rules/stage-1-ready.md#proof)).
+- **Hand-building instead of delegating Build to the configured builder.** `state.mjs --record --stage build --decision proceed` is refused without the builder's own hand-back: `--aw-file` with aw's `AW RUN COMPLETE` block, or `--handback-file` for any other builder ([`rules/build.md`](./rules/build.md)). When the builder opened the PR but handed nothing back, resume the builder once; never finish Build by hand.
+- **Recording a PR you just built as `skipped — existing PR`.** `state.mjs` checks this run's own journal (`journal.mjs`) and the PR's real `createdAt`: a PR the journal says this run built is refused; a PR created after the journal started that is not the PR this invocation was handed is refused; a PR created after the journal started and handed in via `/atelier <pr-url>` is recorded with the reason suffix `(created after run start — user-supplied)` and a `**Flag:**` line on the sticky comment, and `Stages:` reports Build as `skipped (user-supplied)`; a post-start PR whose builder brief (`.agent/<branch>/plan.md`) is still on disk is refused instead and the builder is resumed ([`references/design.md` § Existing PRs](./references/design.md#existing-prs)).
+- **Recording Ready `proceed` without live proof.** `state.mjs` judges the proof itself (`prove.mjs`) and refuses the record until every criterion is proven — never from a flag or a file you could pass by habit ([`rules/ready.md` § Proof](./rules/ready.md#proof)).
 - **Recording a stage before the one before it.** `state.mjs --record` refuses Ready before Build is done, and Merge before Ready is done, on the comment itself — not from your memory of having run the earlier stage.
 - **Letting the sticky comment go stale.** `state.mjs --init --pr <url>` posts the placeholder the instant a PR exists; every later `--record` rewrites the same comment before the next stage's first action, never batched at the end.
 - **Holding without saying what the run waits on.** `state.mjs --record --decision hold` is refused unless the reason is a script's own line or `--kind` names one of the nine hold kinds ([`rules/state.md` § Hold kinds](./rules/state.md#hold-kinds)).
@@ -66,28 +73,28 @@ A skip that was genuinely waived by the user still has to be named: the terminal
 
 ## Arguments
 
-Before routing any invocation, run the [personal first-run gate](./rules/init-command.md#first-run-gate).
+Before routing any invocation, run the [personal first-run gate](./rules/init.md#first-run-gate).
 It initializes once when needed, then resumes these routes; sole `init` ends after its initialization report.
 
 | Argument | Effect |
 | --- | --- |
-| `init` | Only as the sole argument (`/atelier init a new API client` is a request). Before Step 0, follow [personal initialization](./rules/init-command.md): check companions, GitHub access, optional memory, and opt-in run telemetry, then emit `ATELIER INIT`. Runs no stage and does not configure the repo. |
-| `setup` | Only as the sole argument (`/atelier setup SSO for admins` is a request). Ready the repo for runs: write or extend `.agents/aw/atelier.yml` (`config.mjs --setup`), preflight, then each gap handed to the skill that fixes it, then a before/after table ([`rules/setup-command.md`](./rules/setup-command.md)). Runs no stage. |
+| `init` | Only as the sole argument (`/atelier init a new API client` is a request). Before Step 0, follow [personal initialization](./rules/init.md): check companions, GitHub access, optional memory, and opt-in run telemetry, then emit `ATELIER INIT`. Runs no stage and does not configure the repo. |
+| `setup` | Only as the sole argument (`/atelier setup SSO for admins` is a request). Ready the repo for runs: write or extend `.agents/aw/atelier.yml` (`config.mjs --setup`), preflight, then each gap handed to the skill that fixes it, then a before/after table ([`rules/setup.md`](./rules/setup.md)). Runs no stage. |
 | `flow` | Only as the sole argument. Render the merged config (stages, adapters, loop edges, and each stage's stops for a person, typed decide, approve, fix-env, or review) as one self-contained HTML page to share: `node "$A/atelier.mjs" flow` writes `.agent/atelier-flow.html` and prints its `FLOW:` line; open it or attach it. Runs no stage. |
-| `review <pr-url\|#n>` | Only as the first argument. Reviews and verifies a PR someone else opened and never merges it: criteria, one `pr-reviewer` pass, `aw-verify run --no-fix`, then stop. Pushes nothing, edits no PR body, records no stage ([`rules/review.md`](./rules/review.md)). |
+| `review <pr-url\|#n>` | Only as the first argument. Reviews and verifies a PR someone else opened and never merges it: criteria, one `pr-reviewer` pass, the configured verifier without fixes, then stop. Pushes nothing, edits no PR body, records no stage ([`rules/review.md`](./rules/review.md)). |
 | `<request>` | Free text: start at Build. |
 | `<pr-url\|#n>` | An existing PR: skip Build (`skipped`, reason `existing PR`), run [Intake](./rules/intake.md), and resume from its state comment. A PR someone else opened stops first ([`rules/step0.md`](./rules/step0.md) item 7). |
 | `--ticket <id\|url>` | The ticket this work belongs to; [Step 0](./rules/step0.md) links it instead of asking. |
-| `--unattended` | No human is present: Build forwards `--no-confirm` to `aw` and tells it to run `interview` with `--non-interactive`, so a `blocking` question ends the run as `failed` instead of waiting. |
+| `--unattended` | No human is present: Build tells the builder not to ask (aw: `--no-confirm` and `interview --non-interactive`), so a `blocking` question ends the run as `failed` instead of waiting. |
 | `--keep-draft` | Ready leaves the PR a draft; when CI did not run on the draft (`ci-ran.mjs` prints `CI: not-run`), Ready records `hold` (reason `CI not run: draft — <its reason>`). |
-| `--max-wait <minutes>` | The longest one settle-check for CI or approval lasts before the run holds and lets a subscription wake it instead of polling (default 5, [`rules/stage-1-ready.md` § Waiting for CI](./rules/stage-1-ready.md#waiting-for-ci) and its [Wake on CI instead of polling](./rules/stage-1-ready.md#wake-on-ci-instead-of-polling), [`rules/stage-2-merge.md` § Waiting for approval](./rules/stage-2-merge.md#waiting-for-approval)). `0` never waits: pending CI or a pending approval records a `hold` at once. Raising it buys no speed over subscribing — it only spends more of the turn polling. |
+| `--max-wait <minutes>` | The longest one settle-check for CI or approval lasts before the run holds and lets a subscription wake it instead of polling (default 5, [`rules/ready.md` § Waiting for CI](./rules/ready.md#waiting-for-ci) and its [Wake on CI instead of polling](./rules/ready.md#wake-on-ci-instead-of-polling), [`rules/merge.md` § Waiting for approval](./rules/merge.md#waiting-for-approval)). `0` never waits: pending CI or a pending approval records a `hold` at once. Raising it buys no speed over subscribing — it only spends more of the turn polling. |
 | `--improve <id>` | The request ships an `improve` hypothesis: Build puts its `<!-- improve:v1 id=<id> -->` marker in the PR body (`improve/rules/hook.md`, § Ship). Set by `/improve ship`, never by hand. |
-| `--stop-before merge` | Run every stage up to the merge, then stop: Merge records `ask` ("ready to merge, waiting for your go"), never a hold. A standing "do not merge unless asked" instruction is this flag; a repo makes it the default with `autonomy: ask` ([`rules/stage-2-merge.md` § The go before a merge](./rules/stage-2-merge.md#the-go-before-a-merge)). |
+| `--stop-before merge` | Run every stage up to the merge, then stop: Merge records `ask` ("ready to merge, waiting for your go"), never a hold. A standing "do not merge unless asked" instruction is this flag; a repo makes it the default with `autonomy: ask` ([`rules/merge.md` § The go before a merge](./rules/merge.md#the-go-before-a-merge)). |
 | `--merge` | The user's go on a PR waiting at Merge `ask`: the gate runs again on the live head, then the merge. Only the user passes it. |
 | `--retry` | The user's word that the cause of an escalated hold or a stopped loop is gone: run `atelier.mjs next --retry --out next.md` once on resume and upsert it, so each stopped edge gets its rounds back once ([`rules/loops.md` § Retry](./rules/loops.md#retry)). Only the user passes it; their `--accept-skip` or `--merge` on the same invocation counts as it. |
-| `--no-deliver` | Stop at the merge: skip the Deliver step (the default-branch pipeline read, its one fix, the revert, and the deploy verify, [`rules/stage-3-deliver.md`](./rules/stage-3-deliver.md)). |
+| `--no-deliver` | Stop at the merge: skip the Deliver step (the default-branch pipeline read, its one fix, the revert, and the deploy verify, [`rules/deliver.md`](./rules/deliver.md)). |
 | `--accept-gaps` | The user accepts every preflight gap ([`rules/step0.md` § Preflight](./rules/step0.md#preflight)): Build runs even when a gap leaves a stated criterion unprovable; the gaps ride into `Degraded:`. |
-| `--accept-skip <name,…>` | The user accepts that these companions ([`rules/stage-0-build.md`](./rules/stage-0-build.md)) did not run (`review-loop`, `create-pr`, `quality-pass`, `aw-verify`), or that these `on_fail: human` repo checks failed ([`rules/repo-checks.md`](./rules/repo-checks.md)); only the user passes it, never an agent, and the decision event records it. |
+| `--accept-skip <name,…>` | The user accepts that these companions ([`rules/build.md`](./rules/build.md)) did not run (aw's are `review-loop`, `create-pr`, `quality-pass`, `aw-verify`), or that these `on_fail: human` repo checks failed ([`rules/repo-checks.md`](./rules/repo-checks.md)); only the user passes it, never an agent, and the decision event records it. |
 
 ## Running a request
 
@@ -97,15 +104,15 @@ Each command keeps its own one-line output and exit code.
 1. Run [Step 0](./rules/step0.md) at the top level of a session, never inside a dispatched sub-agent (its own first line explains why). It resolves script paths and the GitHub access path, decides the ticket, runs preflight, probes LoreKit, and — with an existing PR — runs the author guard and reads its state.
 2. `atelier.mjs next --head <sha> --body-file state.md` names the stage to run: `build`, `ready`, `merge`, or `stop`.
    `escalated` is not a stage: the same hold already ran twice on this head, so run nothing and end at the terminal contract, with the hold's reason and `/atelier <pr-url> --retry` under `Needs you:`.
-3. Run that stage from [`rules/stages.md`](./rules/stages.md)'s table, which links [`rules/stage-0-build.md`](./rules/stage-0-build.md), [`rules/stage-1-ready.md`](./rules/stage-1-ready.md), and [`rules/stage-2-merge.md`](./rules/stage-2-merge.md) for the full procedure behind each cell.
+3. Run that stage from [`rules/stages.md`](./rules/stages.md)'s table, which links [`rules/build.md`](./rules/build.md), [`rules/ready.md`](./rules/ready.md), and [`rules/merge.md`](./rules/merge.md) for the full procedure behind each cell.
 4. After every stage decision, record it and write the bus event, in that order — [`rules/stages.md`](./rules/stages.md) gives the exact commands; the record is part of the stage, not an afterword.
 5. A failing gate line first goes to [`atelier.mjs next --failure-line "<the line>"`](./rules/loops.md#ask-the-driver): `NEXT: loop …` runs the named stage now, `NEEDS_YOU:` or `HOLD:` records a hold.
    Otherwise a decision of `refuse`, `hold`, `failed`, or `ask` ends the run here, at the terminal contract below. A `proceed` (or a skipped Build) goes back to step 2.
-6. Once Merge records `proceed`, run [Deliver](./rules/stage-3-deliver.md) unless `--no-deliver`, then emit the terminal contract with its `Needs you:` line from [`rules/stage-3-deliver.md` § Needs you after the merge](./rules/stage-3-deliver.md#needs-you-after-the-merge).
+6. Once Merge records `proceed`, run [Deliver](./rules/deliver.md) unless `--no-deliver`, then emit the terminal contract with its `Needs you:` line from [`rules/deliver.md` § Needs you after the merge](./rules/deliver.md#needs-you-after-the-merge).
 
 ## Terminal contract
 
-`/atelier init` ends with `ATELIER INIT` ([`rules/init-command.md`](./rules/init-command.md)); `/atelier setup` ends with `ATELIER SETUP` ([`rules/setup-command.md`](./rules/setup-command.md)).
+`/atelier init` ends with `ATELIER INIT` ([`rules/init.md`](./rules/init.md)); `/atelier setup` ends with `ATELIER SETUP` ([`rules/setup.md`](./rules/setup.md)).
 `/atelier review` ends with its own `ATELIER REVIEW` block ([`rules/review.md`](./rules/review.md)).
 Every other run emits this block on every exit:
 
@@ -128,12 +135,12 @@ Fill every line from scripts, never from memory, as [`rules/terminal-contract.md
 - **Delegate, never re-implement.** A stage that needs build, fix, review, verify, or merge logic calls the owning skill.
 - **Scripts decide.** The next stage and every loop come from `atelier.mjs next`, the merge from `merge-gate.mjs`, outcomes from `outcomes.mjs`; never from your judgment.
 - **LoreKit is evidence, never a gate.** A failed write is one `Degraded:` line; the stage outcome stands.
-- **Deployment verification requires opt-in.** Follow [Deliver](./rules/stage-3-deliver.md#verify) only when `stages.deliver.verify: true`; `release.yml` or a PR contract alone never enables it. Direct `/deployment-verify` remains available on explicit request; disabling the integration never authorizes a flag flip or deployment.
+- **Deployment verification requires opt-in.** Follow [Deliver](./rules/deliver.md#verify) only when `stages.deliver.verify: true`; `release.yml` or a PR contract alone never enables it. Direct `/deployment-verify` remains available on explicit request; disabling the integration never authorizes a flag flip or deployment.
 - **Top level only.** Never dispatch `/atelier` or its Build into a sub-agent; a nested run drops companions.
 - **Telemetry never decides.** The trace records stages; no stage reads it, and a failed export is never a `Degraded:` item.
 - **Only the user waives.** A skipped companion or a blocking preflight gap is overridden only by the user's `--accept-skip` or `--accept-gaps`, never by your judgment ([No shortcuts](#no-shortcuts)); `--merge` and `--retry` are the user's words too.
 - **Human-verified is explicit, never inferred.** Record it with `state.mjs --human-verified` only when a person says by name that they tested the change themselves; a review approval, a quiet thread, or your own read of the diff is never this signal ([`rules/flag-policy.md`](./rules/flag-policy.md)).
 - **"Ship it" finishes stages, never skips them.** It never waives a stage, a companion, the merge gate, or Verify: run whatever stage is still open, in order, and merge only once `merge-gate.mjs` itself prints `pass` on the live head — never a manual stand-in, never `gh pr merge` ahead of it ([`rules/merge-gate.md`](./rules/merge-gate.md); mechanically backed by the `atelier-guard` plugin, which denies `gh pr merge` and the merge queue until a real gate call has passed in the session).
-- **A blocked stage is reported blocked, never routed around.** First try the owning skill's own `setup` (`aw-verify`, `deployment-verify`, `/atelier setup`); only once that fails does the run stop, recording `hold`/`failed` with the real reason under `Needs you:`, never merging.
+- **A blocked stage is reported blocked, never routed around.** First try the owning skill's own `setup` (the configured verifier's, `deployment-verify`, `/atelier setup`); only once that fails does the run stop, recording `hold`/`failed` with the real reason under `Needs you:`, never merging.
 - **A contract's fields are measured, or the stage stops.** `root_spans`, `service`, and `cohort.attribute` come only from drafted criteria, a plan, or real telemetry — never a guess at a plausible-sounding name (deployment-verify's `rules/contract.md` § Every value is real). No way to derive one → hold/fail naming the gap, never invent it.
-- **A requirement is enforced only where it is configured, and never invented.** Proof (acceptance criteria and a verify report, including visual tests) applies only when this repo has `.agents/aw/environments.yml`, names a verifier in `adapters.verify` other than `aw-verify`, or sets an explicit `stage_requirements.proof: always` (`merge-gate.mjs`'s `proofRequired`, [`rules/merge-gate.md`](./rules/merge-gate.md)); where it is configured, it can never be skipped, bypassed, or replaced with a manual check, and "ship it" never overrides it. Where it is not configured, never run a verifier anyway or invent criteria to satisfy an unconfigured gate — record it as `not run` and move on.
+- **A requirement is enforced only where it is configured, and never invented.** Proof applies only where [`rules/verification.md` § Is proof required](./rules/verification.md#is-proof-required) says it does; where it is configured, it can never be skipped, bypassed, or replaced with a manual check, and "ship it" never overrides it. Where it is not configured, never run a verifier anyway or invent criteria to satisfy an unconfigured gate — record it as `not run` and move on.

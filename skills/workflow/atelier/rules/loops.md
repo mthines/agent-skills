@@ -6,22 +6,14 @@ tags: [atelier, loops, retry, needs-you]
 
 # Loops
 
-A gate failure is never yours to route: pass the gate's own line to `atelier.mjs next`, and the script names the edge and decides whether the run loops back or stops for a person.
-**Why:** a loop judged by the agent either retries forever or gives up after one try; a counted edge does neither.
-
-## Contents
-
-- [Ask the driver](#ask-the-driver)
-- [The edges](#the-edges)
-- [Retry](#retry)
-- [What is not a loop](#what-is-not-a-loop)
+Load this file when a gate prints a failing line: pass that line to `atelier.mjs next`, which names the edge and decides whether the run loops back or stops for a person.
+**Why:** an agent-judged loop retries forever or gives up after one try; a counted edge does neither.
 
 ## Ask the driver
 
 On any failing gate line (the last line a gate script printed), run:
 
 ```bash
-A="${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/atelier}/scripts"
 node "$A/atelier.mjs" next --head <sha> --body-file state.md --failure-line "<the gate's line, verbatim>" --pr <pr-url> --out next.md
 node "$A/atelier.mjs" state --upsert --pr <pr-url> --body-file next.md && mv next.md state.md   # always, whatever it printed
 ```
@@ -69,4 +61,4 @@ A later `--retry` on a running edge changes nothing, so carrying the flag throug
 
 Waiting spends no round: `CI: pending`, `APPROVAL_WAIT: pending`, and a running pipeline stay holds that wake on a subscription.
 A contract refusal at the merge, an irreversible door, an outward flag flip, a repo `human:` rule, a `proof: human` criterion (`PROOF: human`), and a red pipeline after the merge always stop, and no config makes them loop.
-The builder's inner loop (aw's `checks.yaml` and its attempt budget) stays inside the builder; atelier counts only round trips through its own gates.
+The builder's inner loop (its own checks and attempt budget) stays inside the builder; atelier counts only round trips through its own gates.

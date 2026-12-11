@@ -36,7 +36,7 @@ A vague criterion here becomes a vague verdict later.
 
 | # | Source | How to tell | Use |
 | --- | --- | --- | --- |
-| 0 | A shared intent region | The PR body (or `.agent/{branch}/intent.md`) has a `<!-- intent:v1 -->` line and `intent.mjs --check` prints `INTENT: ok` | Use its criteria verbatim, IDs and proof methods included; after proving each one, write its verdict with `intent.mjs --mark` (the `intent` skill), never only in the verify report |
+| 0 | A shared intent region | The PR body (or `.agent/{branch}/intent.md`) has a `<!-- intent:v1 -->` line and `intent.mjs --check` prints `INTENT: ok` | Use its criteria verbatim, IDs and proof methods included; prove each one; the verify report holds the verdicts and atelier's `prove.mjs` judges them |
 | 1 | An `/aw` brief on this branch | `.agent/{branch}/plan.md` has `## Acceptance Criteria` with `AC-{n}` items | Copy every `AC-{n}` verbatim with its ID; take each surface from the AC's own `[kind:target]` tag, else from `## File Changes`. `/aw` may already have published the rows ([§ Step 6](#step-6--publish-the-criteria-on-the-pr)) |
 | 2 | The PR and its ticket | A PR exists for the branch | Derive criteria per Step 3 |
 | 3 | The diff alone | No PR | Derive criteria per Step 3 and write `intent source: diff only` in `intent.md` |

@@ -70,7 +70,7 @@
 //   node state.mjs --build-tier [--body-file <f>]           prints `TIER: Micro|Lite|Full|unknown`, the tier aw's hand-back
 //                                                          named when Build was recorded proceed (stored on the entry so a
 //                                                          later Ready, in the same run or a resumed one, can size its own
-//                                                          proof to it: verify-env.mjs --tier, rules/stage-1-ready.md § Proof)
+//                                                          proof to it: verify-env.mjs --tier, rules/ready.md § Proof)
 //   node state.mjs --fetch  --pr <url|n>                    prints the existing comment body via gh (empty when none)
 //   node state.mjs --upsert --pr <url|n> --body-file <f>    edits the sticky comment in place, or creates it (gh)
 // --fetch/--upsert take owner/repo from a PR URL; with a bare number they use cwd's `origin`,
@@ -333,7 +333,7 @@ export function record(state, { stage, decision, head, reason = "", pr = null, c
 	// on a PR created after the run started it means a session died inside Build, so either refuses.
 	const existingPrSkip = stage === "build" && decision === "skipped" && !backfill && /existing pr/i.test(reason);
 	if (existingPrSkip && awPlan && (provenance === "HANDED_IN_AFTER_START" || provenance === "CREATED_DURING_RUN")) {
-		throw new Error(`Build cannot be skipped as "existing PR": aw left a brief for this branch at ${awPlan}, so this PR came out of aw's Build, finished or not. Run Skill("aw", "continue") once in that worktree: with the PR open it resumes at the first unfinished step (none, when aw already finished) and prints its AW RUN COMPLETE block; record Build proceed from that hand-back (rules/stage-0-build.md § After Build returns step 1), never a skip.`);
+		throw new Error(`Build cannot be skipped as "existing PR": aw left a brief for this branch at ${awPlan}, so this PR came out of aw's Build, finished or not. Run Skill("aw", "continue") once in that worktree: with the PR open it resumes at the first unfinished step (none, when aw already finished) and prints its AW RUN COMPLETE block; record Build proceed from that hand-back (rules/build.md § After Build returns step 1), never a skip.`);
 	}
 	if (existingPrSkip && provenance === "BUILT_BY_THIS_RUN") {
 		throw new Error(`Build cannot be skipped as "existing PR": this run's own journal shows it built this exact PR — that is a completed Build, not a pre-existing one. Record Build proceed from aw's own hand-back (--aw-file), never skipped.`);
@@ -391,7 +391,7 @@ export function record(state, { stage, decision, head, reason = "", pr = null, c
 	const entry = { decision, at, sha: head || null, reason, ...(holdKind ? { kind: holdKind } : {}), ...(repeat > 1 ? { repeat } : {}), ...(backfill ? { backfilled: true } : {}), ...(userSupplied ? { flag: "user-supplied" } : {}) };
 	// Build's own hand-back already named its tier (aw's `- Tier: …` line); keep it on the entry so a later
 	// Ready — in this run or a resumed one, possibly a different session — can size its own proof to it
-	// instead of treating every PR as Full (rules/stage-1-ready.md § Proof, verify-env.mjs --tier).
+	// instead of treating every PR as Full (rules/ready.md § Proof, verify-env.mjs --tier).
 	if (stage === "build" && decision === "proceed" && aw) {
 		const tier = parseDegraded(aw).tier;
 		if (tier) entry.tier = tier;
@@ -1210,7 +1210,7 @@ async function main() {
 			// refused above instead of silently accepted.
 			if (a.stage === "build" && a.decision === "proceed" && !a.backfill && a.pr) markBuilt(journalPath(), a.pr);
 			process.stdout.write(`${render(s)}\n`);
-			// Deliver is display-only in the state; its telemetry is the bus event rules/stage-3-deliver.md names.
+			// Deliver is display-only in the state; its telemetry is the bus event rules/deliver.md names.
 			if (STAGES.includes(a.stage) && !a.backfill) {
 				const pr = typeof a.pr === "string" ? a.pr : s.pr;
 				// The PR author, else — only once it is merged and still unknown — the merge commit's author.

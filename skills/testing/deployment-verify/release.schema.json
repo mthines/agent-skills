@@ -93,7 +93,7 @@
       }
     },
     "pipeline": {
-      "description": "The default-branch workflow that builds and releases a merge. Only atelier's Deliver stage reads it (scripts/pipeline.mjs and rules/stage-3-deliver.md); deployment-verify itself ignores it. Missing: Deliver reads every run of the merge commit and requires no job by name, and atelier preflight reports MANUAL: pipeline.",
+      "description": "The default-branch workflow that builds and releases a merge. Only atelier's Deliver stage reads it (scripts/pipeline.mjs and rules/deliver.md); deployment-verify itself ignores it. Missing: Deliver reads every run of the merge commit and requires no job by name, and atelier preflight reports MANUAL: pipeline.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -127,7 +127,7 @@
           "default": 20
         },
         "on_red": {
-          "description": "What Deliver does first when the merged change turns the pipeline red. fix-first: open a fix PR, and revert only when that fix is red too. revert-first: revert at once, then fix forward. A revert follows the personal policies.rollback. Read by the agent from rules/stage-3-deliver.md, not by a script.",
+          "description": "What Deliver does first when the merged change turns the pipeline red. fix-first: open a fix PR, and revert only when that fix is red too. revert-first: revert at once, then fix forward. A revert follows the personal policies.rollback. Read by the agent from rules/deliver.md, not by a script.",
           "enum": [
             "fix-first",
             "revert-first"

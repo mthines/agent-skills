@@ -269,7 +269,7 @@ export function reasonBucket(reason) {
 	if (/^accepted skip/i.test(r)) return "accepted_skip";
 	if (/^skipped:/i.test(r)) return "companions_skipped";
 	if (/MERGE_GATE/.test(r)) return /no proof the criteria hold/.test(r) ? "gate_proof" : /contract|flag|deployment-verify/i.test(r) ? "gate_contract" : "gate_ci";
-	// Ready's own "proof: <first problem>" (rules/stage-1-ready.md § Proof): an entirely missing intent region or
+	// Ready's own "proof: <first problem>" (rules/ready.md § Proof): an entirely missing intent region or
 	// report stays proof_missing — nothing ran yet; every other problem (open or failed criteria, a bad
 	// verdict, a stale screenshot, a missing spec block) means a report exists but is not yet complete.
 	// Covers both producers of this text: verify-comment.mjs's PR-comment mode ("no intent region"/"no
@@ -282,7 +282,7 @@ export function reasonBucket(reason) {
 	// file or area to a human, not an ordinary unapproved review.
 	if (/(?:automerge|auto-merge|auto-approval|darkplane|merge-gate bot)[^.]*\bneutral\b|\bneutral\b[^.]*(?:automerge|auto-merge|auto-approval|darkplane|merge-gate bot)/i.test(r)) return "automerge_neutral";
 	if (/protected path/i.test(r) && /automerge|auto-merge|auto-approval|darkplane|merge-gate bot/i.test(r)) return "automerge_protected";
-	// A person explicitly asked atelier to hold a PR whose gate already passed (rules/stage-2-merge.md), never a
+	// A person explicitly asked atelier to hold a PR whose gate already passed (rules/merge.md), never a
 	// mechanical block: "withheld"/"standing instruction" is the tell, read before `approval_wait` below so
 	// a passing-gate hold is not read as a pending review.
 	if (/withheld|standing instruction|asked (?:not )?to (?:hold|merge)|holding for (?:a )?human/i.test(r)) return "human_hold";

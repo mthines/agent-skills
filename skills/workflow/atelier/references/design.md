@@ -213,7 +213,7 @@ A check that waits on something (samples, a slow external job) prints `CHECK: ho
 A session already running in an Amp orb can start the PR's own backend right there and serve it at a portal URL that needs no login, because nothing guards it but the orb's own session — that is a different kind of preview from a deployed one, not a replacement for it, and it only helps a backend-shaped criterion, never a UI one that needs the real deployed frontend.
 So the feature is narrow on purpose: it runs only when a repo opts in (`.agents/aw/orb-preview.yml`), only when the diff the repo's own config calls "backend" actually changed, and only inside an Amp orb; everywhere else it is silent, because a repo with no hosted service to preview, or a run on a runner or a local machine, has nothing this feature can do for it and no reason to be told so.
 It writes its own PR region (`atelier:orb-preview`) rather than a section of `aw-verify`'s verify report, because the link is not proof of anything the PR claims — it is a convenience for whoever is reading the PR, and a broken start is `Degraded:`, never a blocked stage: a preview nobody asked `aw-verify` to use yet must never be the reason Ready holds.
-Wiring the preview into `aw-verify`'s own `environments.yml` so [Proof](../rules/stage-1-ready.md#proof) can use it for a backend criterion is left to that skill ([`rules/orb-preview.md` § Should this feed aw-verify?](../rules/orb-preview.md#should-this-feed-aw-verify)): the URL it resolves today (`pr-deployment`) is that skill's own contract, and a second producer of it belongs there, not duplicated here.
+Wiring the preview into `aw-verify`'s own `environments.yml` so [Proof](../rules/ready.md#proof) can use it for a backend criterion is left to that skill ([`rules/orb-preview.md`](../rules/orb-preview.md)): the URL it resolves today (`pr-deployment`) is that skill's own contract, and a second producer of it belongs there, not duplicated here.
 
 ## Ground truth
 
@@ -239,6 +239,7 @@ Once the pipeline is green, an opted-in repo verifies deployed health (`verify-d
 Only an opted-in hosted repo needs a contract (or an explicit opt-out) on every PR before the merge; disabled verification returns `skipped` without running the controller and never implies healthy deployment.
 Deliver runs the opted-in controller in the background or as one scheduled tick, never as a foreground loop; only eligible flag-contained contracts permit automatic activation, while other flag rollouts stay with a person.
 An ESCALATE that asks a human to roll back goes to the same revert lane as a red pipeline.
+`PIPELINE: cancelled` and `none` describe the merge commit's own CI run, not whether the change shipped: a later push's run usually releases both commits, so a repo whose deploy posts a release-status comment declares it as `deploy_status`, read only on those two states.
 It is a step, not a stage the machine resumes: its result is recorded on the PR state comment for display (`--stage deliver`), while `--next` and the run trace keep their three-stage shape.
 
 ## Out of scope

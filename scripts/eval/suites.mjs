@@ -45,7 +45,7 @@ export const SUITES = [
   {
     name: "build-proof-budget",
     golden: "golden/build-proof-budget.jsonl",
-    rubric: { file: "skills/workflow/atelier/rules/stage-0-build.md", section: "# After Build returns" },
+    rubric: { file: "skills/workflow/atelier/rules/build.md", section: "# After Build returns" },
     instruction: "Choose Atelier Build's next action using the supplied checklist: hold = record needs-decision and ask the user; aw = hand proof work or repair admission to AW; continue = accept the early gate and continue the checklist. Do not execute a command or edit a checkpoint.",
     inputKey: "input", inputLabel: "Build checkpoint and early gate",
     choices: ["hold", "aw", "continue"],
@@ -349,7 +349,7 @@ export const SUITES = [
   {
     name: "telemetry-env-onboarding",
     golden: "golden/telemetry-env-onboarding.jsonl",
-    rubric: { file: "skills/workflow/atelier/rules/init-command.md", section: "## First-run gate" },
+    rubric: { file: "skills/workflow/atelier/rules/init.md", section: "## First-run gate" },
     instruction: "Choose Atelier's immediate personal-init action: initialize = run personal initialization, then resume the original route; continue = continue without onboarding questions; personal_lookup = read managed personal state before deciding; defer = report pending and continue normal checks without saving or asking; explicit_init = run explicit init even with a record. A saved decision is not live readiness. Reply with one choice.",
     inputKey: "input", inputLabel: "Invocation, personal record, and environment",
     choices: ["initialize", "continue", "personal_lookup", "defer", "explicit_init"],
