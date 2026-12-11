@@ -49,7 +49,7 @@ export function build() {
 		"# atelier comment gallery",
 		"",
 		"The sticky comment `atelier` keeps on a PR, in every state, rendered by [`state.mjs`](../../state.mjs) from the `*.json` state beside it.",
-		"Human handoffs open with an informational checklist; other states show a status card from [`assets/cards/`](../../../assets/cards), pre-rendered by [`render-cards.mjs`](../../render-cards.mjs) in light and dark versions matching your theme.",
+		"Every state shows a status card from [`assets/cards/`](../../../assets/cards), pre-rendered by [`render-cards.mjs`](../../render-cards.mjs) in light and dark versions matching your theme; a hold that waits on a person gets the calm blue `input` card and an informational checklist.",
 		"The layout contract is [`rules/state.md`](../../../rules/state.md).",
 		"",
 		"## Changing a state or the art",

@@ -54,7 +54,8 @@ test("handoff uses a note for human verification but retains failed and missing 
   const state = record(null, { stage: "build", decision: "hold", kind: "needs-decision", head: "abcdef1", reason: "Approve verification in the test environment" });
   assert.match(render(state), /> \[!NOTE\]/);
   assert.match(render(state), /Build & review needs your input/);
-  assert.doesNotMatch(render(state), /<picture>/);
+  assert.match(render(state), /cards\/input-pending-pending-pending-light\.png/);
+  assert.doesNotMatch(render(state), /cards\/[a-z-]*-hold-/);
   assert.match(render(record(null, { stage: "build", decision: "failed", head: "abcdef1", reason: "Test failed" })), /> \[!CAUTION\]/);
   assert.match(render(record(null, { stage: "build", decision: "refuse", head: "abcdef1", reason: "Missing contract" })), /> \[!CAUTION\]/);
 });
