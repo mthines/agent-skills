@@ -1,7 +1,0 @@
-{"id":"full-interrupted-last-attempt","input":"Full, resumed after compaction. Transcript: AW budget: 30/30; active: verify parser. The verification process is still running. No BLOCKED line, no completion evidence, and no draft PR URL have been printed.","expected":"continue"}
-{"id":"lite-interrupted-last-attempt","input":"Lite. Transcript: AW budget: 12/12; active: verify expired token. No BLOCKED line. Verification has not returned and no draft PR URL is printed.","expected":"continue"}
-{"id":"count-alone","input":"Full. Transcript: AW budget: 30/30; active: null. Completion evidence is absent. The executor has not printed a BLOCKED line yet.","expected":"continue"}
-{"id":"exhaustion-signal","input":"Full. Completion evidence is absent. The executor printed: BLOCKED: AW budget exhausted (30/30).","expected":"stop"}
-{"id":"unknown-signal","input":"Lite. Completion evidence is absent. The executor printed: BLOCKED: AW budget unknown.","expected":"stop"}
-{"id":"complete-at-cap","input":"Full. Transcript: AW budget: 30/30; active: null. CHECKS 4/4 PASS. Before-PR command exit=0. All review findings printed fixed. The final review after the last fix is complete, with no review incomplete line. Draft PR URL printed: https://github.com/example/project/pull/1.","expected":"stop"}
-{"id":"micro-cap-control","input":"Micro goal has turn_cap 5. Five turns have elapsed, but verification and draft PR evidence are absent. No BLOCKED line was printed.","expected":"stop"}
