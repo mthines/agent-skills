@@ -42,7 +42,9 @@ export function parseCodeowners(text) {
 		.filter((l) => l && !l.startsWith("#"))
 		.map((l) => {
 			const [pattern, ...owners] = l.split(/\s+/);
-			return { re: globToRegExp(pattern), owners };
+			// GitHub: a pattern whose only slash is trailing (`apps/`) matches at any depth; a leading `/` anchors at root.
+			const anyDepth = !pattern.startsWith("/") && pattern.indexOf("/") === pattern.length - 1;
+			return { re: globToRegExp(anyDepth ? `**/${pattern}` : pattern), owners };
 		});
 }
 
@@ -102,6 +104,8 @@ async function selfTest() {
 	t("✗ reviewFrom: no flag is no code-owner review", reviewFrom({}, []).codeOwners === false);
 	const co = parseCodeowners("# owners\n* @base\nopenapi/ @api-team @leads\n*.md @docs # docs\n");
 	t("CODEOWNERS: the last matching line wins", ownersOf("openapi/spec.yaml", co).join() === "@api-team,@leads" && ownersOf("src/a.ts", co).join() === "@base" && ownersOf("openapi/README.md", co).join() === "@docs");
+	t("CODEOWNERS: a trailing-slash folder matches at any depth", ownersOf("packages/x/apps/a.js", parseCodeowners("apps/ @x")).join() === "@x");
+	t("✗ CODEOWNERS: a leading slash anchors the folder at the root", ownersOf("packages/x/apps/a.js", parseCodeowners("/apps/ @y")).length === 0 && ownersOf("apps/a.js", parseCodeowners("/apps/ @y")).join() === "@y");
 	t("CODEOWNERS: no match, no owners", ownersOf("a.ts", parseCodeowners("docs/ @docs")).length === 0);
 	const full = forecastLine(forecast({
 		files: ["openapi/spec.yaml", "secrets/k.pem"], review: { required: true, count: 1, codeOwners: true }, codeowners: "* @base\nopenapi/ @api-team\n",
