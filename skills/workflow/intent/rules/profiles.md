@@ -20,6 +20,7 @@ A profile says what every task of its kind must also prove, so a UI component is
 ```markdown
 ---
 surfaces: ui                      # applies when any criterion has one of these surface kinds
+targets: ^api:(POST|PUT|PATCH|DELETE) , ^data:   # or when a criterion's <kind>:<target> matches one of these regexes
 applies-to: **/*.tsx, **/*.css    # or when a changed file matches (only with --since or --changed-file)
 ---
 - `states` — loading, empty, error, and overlong states render without clipping — proof: ui
@@ -27,6 +28,18 @@ applies-to: **/*.tsx, **/*.css    # or when a changed file matches (only with --
 
 Each item is one line: `` - `<id>` — <what the region must establish> — proof: <method>[|<method>] ``.
 Write a team's profile for a recurring kind of task the built-ins miss: a migration, a CLI command, a background job, an email template.
+[`profiles/examples/agent-tools.md`](../profiles/examples/agent-tools.md) is one to copy: every new write operation also ships the agent tool that performs it.
+
+## Choose the trigger
+
+| The kind of task shows up as | Trigger | Fires |
+| --- | --- | --- |
+| a surface kind every such task has (`ui`, `api`) | `surfaces:` | before Build, from the criteria |
+| a kind of operation, not a kind of surface (writes, CRUD, a queue consumer) | `targets:` regexes over `<kind>:<target>` | before Build, from the criteria |
+| files in known places (routes, migrations, templates) | `applies-to:` globs | after Build, from the diff |
+
+Pair a `targets:` trigger with `applies-to:` globs: the criteria catch a task described well, the diff catches one that was not.
+An empty file named after a built-in turns that built-in off for the repository, because a profile with no trigger never applies.
 
 ## Cover a profile
 

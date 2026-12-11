@@ -32,6 +32,7 @@ A script decides every question about it, never your judgment.
 3. **Check** with `intent.mjs --check --body-file .agent/<branch>/intent.md --since <base>`; fix every problem it prints, including each task profile it says applies ([Task profiles](#task-profiles)).
 4. **Seal** with `intent.mjs --seal --body-file .agent/<branch>/intent.md` before the first source edit.
 5. **Build** one criterion at a time, checking each before the next ([Build in small loops](#build-in-small-loops)); append a criterion when a guidance file or the code reveals one, then `--seal` again.
+   Before Prove, run `--check --since <base>` once more: the diff can apply a profile the criteria did not, and its criteria are appended the same way.
 6. **Prove** each criterion by its method ([Prove by method](#prove-by-method)).
 7. **Publish** with `intent.mjs --publish --pr <url> --body-file .agent/<branch>/intent.md` once the PR exists; the verifier's report sits beside it.
 

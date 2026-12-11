@@ -37,6 +37,7 @@ Run every step on every change; the intent region sizes the proof, not a tier.
    Ask one batched question only when a missing fact would change a criterion; under `--no-confirm`, stop with `Needs you: decide — <the question>` instead.
 5. **Build.** One criterion at a time: edit, then run its in-build check (the intent skill's § Build in small loops; for a `ui` criterion, render and look at a screenshot) before the next. Finish when `node "$I" --run --head "$(git rev-parse HEAD)" --body-file .agent/<branch>/intent.md` prints `RUN:` with no `failing:` (commit first, so the head is real).
    Entering a new directory, read its guidance files; when one, or the code, names a checkable requirement the region misses, append a criterion and run `--seal` again (it accepts only appended rows).
+   Before step 6, run `--check --since origin/<base>` again; a profile the diff now applies gets its criteria appended and built the same way.
 6. **Review.** `Skill("review-loop", "--cap 2")` in local mode: a reviewer that did not write the code reads the diff against the intent region. Skip only with `--defer-review-to-ready` and record `review-loop deferred to external Ready review` under `Degraded:`.
 7. **PR.** `Skill("create-pr", "--no-pre-review --no-post-review")` opens the draft (drop `--no-post-review` under `--pr-review`). Then:
 

@@ -12,6 +12,7 @@ Read the repo's design system first (tokens, primitives, the nearest existing co
 ## Items
 
 - `primary-task` — a user completes the component's main task with a pointer and with the keyboard alone, and the result is visible — proof: ui
+- `disclosure` — the first view shows only what the primary task needs, with one primary action; secondary and advanced options sit behind a disclosure (a menu, an Advanced section, a second step) — proof: ui
 - `states` — the loading, empty, error, disabled, and overlong-content states each render without clipping, overflow, or layout shift at 320 px and 1280 px wide — proof: ui
 - `keyboard` — every control is reached by Tab in visual order, operates with the keys its role expects (Enter, Space, Escape, arrows), and shows a visible focus ring — proof: ui
 - `a11y` — an axe scan of the page with the component rendered reports no serious or critical violations, and every control has an accessible name — proof: test|ui
@@ -28,9 +29,9 @@ Read the repo's design system first (tokens, primitives, the nearest existing co
 ✓ - AC-5 [lib:InviteDialog]{apps/web/team/**} Adds no raw hex, px, or rem value — proof: test `! git diff origin/main -- apps/web/team | grep -E '^\+.*(#[0-9a-fA-F]{3,8}\b|[0-9]+px|[0-9.]+rem)'`
 ```
 
-Mark an item `n/a` only when the component cannot have it, with the reason: `motion=n/a — no animation`, `states=n/a — static copy, no data`.
+Mark an item `n/a` only when the component cannot have it, with the reason: `motion=n/a — no animation`, `states=n/a — static copy, no data`, `disclosure=n/a — a single button`.
 A reason like "out of scope" or "later" is not one: write the criterion.
 
 ```text
-Covers ui-component: primary-task=AC-1; states=AC-2; keyboard=AC-4; a11y=AC-3; tokens=AC-5; consistency=AC-6; motion=n/a — no animation
+Covers ui-component: primary-task=AC-1; disclosure=AC-7; states=AC-2; keyboard=AC-4; a11y=AC-3; tokens=AC-5; consistency=AC-6; motion=n/a — no animation
 ```

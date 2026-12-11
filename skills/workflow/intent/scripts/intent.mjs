@@ -297,12 +297,12 @@ function repoRoot(cwd) {
 	}
 }
 
-// One profile file: frontmatter `surfaces:` and `applies-to:` (comma lists), then `- \`item\` — what — proof: methods` rows.
+// One profile file: frontmatter `surfaces:`, `targets:` (regexes over `<kind>:<target>`), and `applies-to:` (comma lists), then `- \`item\` — what — proof: methods` rows.
 export function parseProfile(text, name) {
 	const fm = text.match(/^---\n([\s\S]*?)\n---/);
 	const field = (k) => list(fm?.[1].match(new RegExp(`^${k}:\\s*(.*)$`, "m"))?.[1]);
 	const items = text.split("\n").map((l) => l.match(PROFILE_ITEM)).filter(Boolean).map(([, id, what, proof]) => ({ id, what, proof }));
-	return { name, surfaces: field("surfaces"), appliesTo: field("applies-to"), items };
+	return { name, surfaces: field("surfaces"), targets: field("targets"), appliesTo: field("applies-to"), items };
 }
 
 // Built-in profiles, then the repo's .agents/intent/profiles/; a repo file of a built-in's name replaces it.
@@ -318,12 +318,19 @@ export function loadProfiles(dirs) {
 	return [...byName.values()];
 }
 
-// A profile applies when a criterion has one of its surfaces, or a changed file matches its applies-to.
+// A profile applies when a criterion has one of its surfaces or matches one of its targets, or a changed file matches its applies-to.
 export function profileProblems({ criteria, covers = {} }, profiles, changed = []) {
 	const problems = [];
 	const applied = [];
 	for (const p of profiles) {
-		const bySurface = criteria.find((c) => p.surfaces.includes(c.kind));
+		let res;
+		try {
+			res = p.targets.map((t) => new RegExp(t));
+		} catch (e) {
+			problems.push(`profile ${p.name}: bad targets regex (${e.message.split("\n")[0]})`);
+			continue;
+		}
+		const bySurface = criteria.find((c) => p.surfaces.includes(c.kind) || res.some((r) => r.test(`${c.kind}:${c.target}`)));
 		const byFile = p.appliesTo.length ? changed.find((f) => matches(f, p.appliesTo)) : null;
 		if (!bySurface && !byFile) continue;
 		applied.push(p.name);
@@ -576,6 +583,7 @@ function selfTest() {
 			mkdirSync(repo);
 			writeFileSync(join(builtin, "ui-x.md"), "---\nsurfaces: ui\napplies-to: **/*.tsx\n---\n- `states` — renders states — proof: ui\n- `motion` — reduced motion — proof: ui\n");
 			writeFileSync(join(builtin, "api-x.md"), "---\nsurfaces: api\n---\n- `errors` — errors are typed — proof: test\n");
+			writeFileSync(join(repo, "tools.md"), "---\ntargets: ^api:(POST|PUT|PATCH|DELETE) , ^data:\n---\n- `tool` — the agent has a tool for it — proof: test\n");
 			const P = { profileDirs: [builtin, repo] };
 			const body = (extra, rows = "- AC-1 [ui:/x]{x/**} X shows its states — proof: ui") => {
 				const f = join(dir, `b${Math.random().toString(36).slice(2)}.md`);
@@ -590,6 +598,9 @@ function selfTest() {
 			t("✗ Covers for a profile that does not exist fails", body("Covers ui-x: states=AC-1; motion=n/a — none\nCovers nope: a=AC-1"), /Covers nope: no such profile/, 1, P);
 			t("a whole profile is waived with one reasoned n/a", body("Covers ui-x: n/a — copy-only label fix"), /^INTENT: ok .*profiles: ui-x$/, 0, P);
 			t("✗ a whole-profile n/a without a reason fails", body("Covers ui-x: n/a"), /Covers ui-x: n\/a needs a reason/, 1, P);
+			t("✗ a write endpoint applies a targets profile", body("", "- AC-1 [api:POST /views]{x/**} Creates a view — proof: test `true`"), /profile tools applies \(AC-1 \[api:POST \/views\]\); add criteria for tool/, 1, { profileDirs: [repo] });
+			t("a read endpoint does not apply it", body("", "- AC-1 [api:GET /views]{x/**} Lists views — proof: test `true`"), /^INTENT: ok/, 0, { profileDirs: [repo] });
+			t("✗ a data criterion applies it too", body("", "- AC-1 [data:views]{x/**} Views persist — proof: test `true`"), /profile tools applies \(AC-1 \[data:views\]\)/, 1, { profileDirs: [repo] });
 			t("a lib-only region needs no ui profile", body("", "- AC-1 [lib:x]{x/**} X works — proof: test `true`"), /^INTENT: ok — 1 criteria \(0 need a human; 0 need a runtime; unsealed\)$/, 0, P);
 			t("✗ a changed .tsx applies the ui profile to a lib-only region", [...body("", "- AC-1 [lib:x]{x/**} X works — proof: test `true`"), "--changed-file", "src/Button.tsx"], /profile ui-x applies \(src\/Button\.tsx changed\)/, 1, P);
 			writeFileSync(join(repo, "ui-x.md"), "---\nsurfaces: ui\n---\n- `states` — repo version — proof: ui\n");
