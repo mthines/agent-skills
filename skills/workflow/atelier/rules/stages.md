@@ -51,7 +51,7 @@ The merge gate never accepts a backfilled Ready, so a backfill is only for a mer
 
 ## A failing gate line
 
-Pass every failing gate line (`PROOF: fail`, `CI: red`, a `review: Stop reason:` line, a `MERGE_GATE: refuse` line) verbatim to `atelier.mjs next --failure-line "<the line>"` before applying the stage's Decide ([`loops.md`](./loops.md#ask-the-driver)).
+Pass every failing gate line (`PROOF: fail`, `CI: red`, a `review: Stop reason:` line, a `MERGE_GATE: refuse` line) verbatim to `atelier.mjs next --failure-line "<the line>" --out next.md` (the full call is in loops.md) before applying the stage's Decide ([`loops.md`](./loops.md#ask-the-driver)).
 `NEXT: loop …` → record the decision and run the stage it names now; `NEEDS_YOU:` or `HOLD:` → record the hold and end the run.
 A decision of `refuse`, `hold`, `failed`, or `ask` ends the run with the terminal contract.
 `--next` printing `escalated` ends it too, with nothing recorded ([`state.md` § Hold kinds](./state.md#hold-kinds)).

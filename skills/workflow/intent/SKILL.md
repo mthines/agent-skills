@@ -31,6 +31,7 @@ A script decides every question about it, never your judgment.
 2. **Write** `.agent/<branch>/intent.md` holding the region ([Write the region](#write-the-region)).
 3. **Check** with `intent.mjs --check --body-file .agent/<branch>/intent.md --since <base>`; fix every problem it prints, including each task profile it says applies ([Task profiles](#task-profiles)).
 4. **Seal** with `intent.mjs --seal --body-file .agent/<branch>/intent.md` before the first source edit; the first seal runs every test command and refuses one that already passes (a filter matching no test exits 0).
+   A `ui` row's `(base: …)` clause is a claim the seal freezes: observe it once on the unchanged code first (one screenshot or measurement); when it does not reproduce, write what you saw instead, or drop the clause and name it under `Not checked:`.
 5. **Build** one criterion at a time, checking each before the next ([Build in small loops](#build-in-small-loops)); append a criterion when a guidance file or the code reveals one, then `--seal` again.
    Before Prove, run `--check --since <base>` once more: the diff can apply a profile the criteria did not, and its criteria are appended the same way.
 6. **Prove** each criterion by its method ([Prove by method](#prove-by-method)).

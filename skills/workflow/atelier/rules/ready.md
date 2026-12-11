@@ -18,6 +18,7 @@ Pass every failing line to [`atelier.mjs next --failure-line`](./loops.md#ask-th
 | --- | --- | --- |
 | `prepare` green, review `all-threads-resolved` or `already-reviewed`, `CI: green`, `THREADS: clear`, `PROOF: ok` (or proof not required), `CHECKS: pass` | `proceed` with `--head "$SHA" --ci-file ci.json --threads-file threads.json` | — |
 | `CI: not-run — … no checks reported` in a repo with no CI | `proceed --no-ci` ([No CI](#no-ci)) | `no CI in this repo` |
+| `--keep-draft`, and `ready-reviews.mjs` exits 1 with `external review waits for a ready-for-review PR` | `hold` | `CI not run: draft — external review waits for a ready-for-review PR` |
 | any other `CI: not-run` | `hold` | its `CI not run …` text; under `--keep-draft` prefixed `CI not run: draft — ` |
 | `CI: pending` | [wait](#waiting-for-ci); `hold` only if still pending | the `CI_WAIT:` line |
 | `CI: red`, or `prepare` blocked | `failed` | that line |

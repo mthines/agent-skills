@@ -67,7 +67,7 @@ The batch changes the order of reads, never what a read decides: a missing or in
    A resumed PR keeps the ticket its body links; the script absent or exiting 1 → `TICKET=none` and `Degraded: ticket — <reason>`.
 4. **Preflight.** `node "$A/preflight.mjs" --model "<your model id>" --ticket "$TICKET" --task "<request title, ≤ 120 chars>" [--pr <pr-url>]` (drop `--ticket` when `TICKET=none`).
    Print its table and keep its last line, `PREFLIGHT: ok|limited — <n> gaps (…)`, for the first `--record --preflight "<line>"`.
-   A `telemetry: ok` row only means `telemetry.yml` names a backend: every run, call that tool once for a span of this repo's services in the last hour, in the named dataset, even if another step already used it; widen to 24 hours only when that finds none, and retry an error once with the 1-hour window.
+   A `telemetry: ok` row only means `telemetry.yml` names a backend: every run, call that tool once for a span of this repo's services in the last hour, in the named dataset, with a result limit of 1 (a full page can exceed the tool's text budget), even if another step already used it; widen to 24 hours only when that finds none, and retry an error once with the 1-hour window.
    No tool, an error on the retry, or no span in 24 hours → `telemetry` is a gap on the line (`this session's <name> server shows no <repo> telemetry`). **Why:** [`references/design.md` § Preflight](../references/design.md#preflight).
    Decide with the [preflight table](#preflight); [`telemetry.md`](./telemetry.md) lists what you add to the trace preflight starts.
    When the stage will be `build`, run [Before Build](#before-build) next.
