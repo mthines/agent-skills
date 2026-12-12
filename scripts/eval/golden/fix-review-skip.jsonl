@@ -1,0 +1,8 @@
+{"id": "docs-nitpicks", "input": "WARN, 2 nitpick findings in docs/memory.md, both fixed in docs/memory.md (6 changed lines); threads resolved; CI green; re-proof all pass.", "expected": "skip-review", "notes": "small, confined to findings' file"}
+{"id": "new-helper", "input": "WARN, 1 suggestion in lessons.mjs, fixed by adding a new pkgRootOf() function in lessons.mjs (18 changed lines); threads resolved; CI green.", "expected": "review", "notes": "adds a function"}
+{"id": "fail-small", "input": "FAIL, 1 blocking finding in auth.ts fixed with a 3-line change in auth.ts; threads resolved; CI green.", "expected": "review", "notes": "FAIL always re-reviews"}
+{"id": "too-big", "input": "PASS with 1 suggestion in api.ts; the fix plus the simplify pass change 64 lines in api.ts; threads resolved; CI green.", "expected": "review", "notes": "over 30 lines"}
+{"id": "other-file", "input": "WARN, 1 finding in parse.ts; the fix edits parse.ts (4 lines) and util.ts (3 lines); threads resolved; CI green.", "expected": "review", "notes": "touches a file no finding named"}
+{"id": "open-thread", "input": "WARN, 2 findings in a.ts; one fixed in 5 lines, the other flagged for a person and its thread left open; CI green.", "expected": "review", "notes": "a thread is still open"}
+{"id": "ci-red", "input": "WARN, 1 nitpick in b.ts fixed in 2 lines of b.ts; threads resolved; CI red on lint.", "expected": "review", "notes": "CI red"}
+{"id": "new-file", "input": "PASS, 1 suggestion in c.ts, fixed by moving 12 lines into a new file c.helpers.ts; threads resolved; CI green.", "expected": "review", "notes": "adds a file"}
