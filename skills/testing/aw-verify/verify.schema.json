@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/mthines/agent-skills/main/skills/testing/aw-verify/verify.schema.json",
   "title": "Custom verify witness (.agents/aw/verify/<name>/verify.yml)",
-  "description": "Defines one witness a repo adds to aw-verify: how a criterion whose proof is `custom <name>` is proven. One folder per witness, `.agents/aw/verify/<name>/verify.yml`, which may also hold `instructions.md` (the brief for a dispatched sub-agent), `profile.md` (the criteria checklist for this witness) and committed scripts; a simple witness may be the single file `.agents/aw/verify/<name>.yml`. The manifest says when the witness applies, the environment it needs (setup, ready check, teardown that always runs, preconditions, a lock), how it runs, and nothing about its output: every witness writes the same two files, `probes.jsonl` and `findings.jsonl` (aw-verify rules/custom-verify.md § Output contract), so the report renders them all one way. `ui` and `telemetry` are built-in drivers behind the same shape; `.agents/aw/ui.yml` and `.agents/aw/telemetry.yml` stay valid as their aliases. Written by hand or by `/aw-verify setup`; read by aw-verify's scripts/custom-verify.mjs and the intent skill's intent.mjs (which only checks that the file exists). Every key is optional unless it says required. The file is parsed with a YAML subset (deployment-verify's yaml-lite.mjs): block and flow maps and lists, quoted strings, numbers, booleans and comments. Do not use anchors, aliases, tags or multi-line strings.",
+  "description": "Defines one witness a repo adds to aw-verify: how a criterion whose proof is `custom <name>` is proven. One folder per witness, `.agents/aw/verify/<name>/verify.yml`, which may also hold `instructions.md` (the brief for a dispatched sub-agent), `profile.md` (the criteria checklist that replaces the `api-endpoint` and `ui-component` profiles for this witness's criteria) and committed scripts; a simple witness may be the single file `.agents/aw/verify/<name>.yml`. The manifest says when the witness applies, the environment it needs (setup, ready check, teardown that always runs, preconditions, a lock), how it runs, and nothing about its output: every witness writes the same two files, `probes.jsonl` and `findings.jsonl` (aw-verify rules/custom-verify.md § Output contract), so the report renders them all one way. `ui` and `telemetry` are built-in drivers behind the same shape; `.agents/aw/ui.yml` and `.agents/aw/telemetry.yml` stay valid as their aliases. Written by hand or by `/aw-verify setup`; read by aw-verify's scripts/custom-verify.mjs and the intent skill's intent.mjs (which only checks that the file exists). Every key is optional unless it says required. The file is parsed with a YAML subset (deployment-verify's yaml-lite.mjs): block and flow maps and lists, quoted strings, numbers, booleans and comments. Do not use anchors, aliases, tags or multi-line strings.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -51,12 +51,6 @@
     "run": {
       "description": "How the witness runs. Required for the `command` and `agent` drivers.",
       "$ref": "#/$defs/run"
-    },
-    "profile": {
-      "description": "Path, relative to this file's folder, of a criteria checklist for this witness (`profile.md`, the same item format as an intent profile). It replaces the `api-endpoint` profile for criteria of this witness.",
-      "type": "string",
-      "minLength": 1,
-      "default": "profile.md"
     },
     "config": {
       "description": "The built-in drivers' own settings: for `ui` the content of ui.yml (surface, driver, screenshots, recording, constraints, layout, verify), for `telemetry` the content of telemetry.yml. Validated against ui.schema.json and telemetry.schema.json. Never set on a `command` or `agent` witness.",

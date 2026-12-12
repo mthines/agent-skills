@@ -26,7 +26,7 @@ One folder per witness; a simple witness is the single file `verify/<name>.yml`.
 .agents/aw/verify/reaper/
   verify.yml        # the manifest — schema: ../../verify.schema.json
   instructions.md   # agent driver: the sub-agent's brief
-  profile.md        # criteria checklist that replaces `api-endpoint` for this witness's criteria
+  profile.md        # criteria checklist that replaces the built-in profiles for this witness's criteria
   probe.mjs         # command driver: the committed script
 ```
 
@@ -42,7 +42,7 @@ A witness name is lower-case letters, digits, and hyphens, and never a built-in 
 | `env` | An entry of `environments.yml` (`local`). URL, stack, auth, and fixtures stay there; the run card starts that environment's stack first, and the script gets `AW_VERIFY_URL` |
 | `environment` | `preconditions`, `setup`, `ready`, `teardown`, `lock` ([Lifecycle](#lifecycle)) |
 | `run` | `command` or `instructions` / `skill`, plus `allowed_tools`, `timeout_seconds`, `safety` |
-| `profile` | Default `profile.md`; its items replace the `api-endpoint` profile for criteria of this witness (the `intent` skill's `rules/profiles.md`) |
+| `profile.md` (a file, not a key) | The checklist for this witness's criteria, in the `intent` skill's profile item format. `intent.mjs --check` applies it as `custom-<name>` whenever a criterion has `proof: custom <name>`, asks for a `Covers custom-<name>:` line, and judges those criteria by it alone, never by the `api-endpoint` or `ui-component` profile their surface kind would trigger |
 | `finding_prefix` | Upper-case prefix of this witness's finding ids; default the name in upper case |
 
 ```yaml

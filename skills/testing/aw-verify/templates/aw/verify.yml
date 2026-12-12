@@ -21,4 +21,3 @@ run:
   timeout_seconds: 600
   safety:
     - Never touch the user's own session.
-profile: profile.md

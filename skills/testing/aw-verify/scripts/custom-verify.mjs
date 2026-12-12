@@ -23,7 +23,7 @@ import { parseYaml } from "./lib/yaml-lite.mjs";
 
 export const DRIVERS = ["command", "agent", "ui", "telemetry"];
 const BUILTIN_ALIAS = { ui: { driver: "ui", file: "ui.yml" }, telemetry: { driver: "telemetry", file: "telemetry.yml" } };
-const TOP_KEYS = ["version", "description", "driver", "finding_prefix", "applies", "env", "environment", "run", "profile", "config"];
+const TOP_KEYS = ["version", "description", "driver", "finding_prefix", "applies", "env", "environment", "run", "config"];
 const ENV_KEYS = ["preconditions", "setup", "ready", "teardown", "lock", "lock_wait_seconds"];
 const RUN_KEYS = ["command", "instructions", "skill", "allowed_tools", "timeout_seconds", "safety"];
 export const FINDING_KINDS = ["functional", "crash", "ungraceful", "ux", "a11y", "layout", "telemetry-error", "performance", "missing-signal", "unlinked", "spec-drift", "criterion-quality"];
@@ -144,7 +144,6 @@ export function validateManifest(w, root) {
     if (!existsSync(envFile)) out.push(`env: ${m.env} needs .agents/aw/environments.yml, which does not exist`);
     else if (!readYml(envFile).environments?.[m.env]) out.push(`env: ${m.env} is not an environment in environments.yml`);
   }
-  if (m.profile != null && w.folder && !existsSync(join(w.dir, m.profile))) out.push(`profile names ${m.profile}, which does not exist in verify/${name}/`);
   return out;
 }
 

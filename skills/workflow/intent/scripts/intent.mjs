@@ -346,12 +346,26 @@ export function loadProfiles(dirs) {
 	return [...byName.values()];
 }
 
+// A witness's own checklist, `.agents/aw/verify/<name>/profile.md` (same item format). It applies when a criterion's proof is
+// `custom <name>`, is covered as `Covers custom-<name>:`, and replaces every other profile for those criteria: the witness's
+// criteria are judged by its checklist, never by the api-endpoint or ui-component profile their surface kind would trigger.
+export function witnessProfiles(root, criteria) {
+	const out = [];
+	for (const name of new Set(criteria.filter((c) => c.proof === "custom" && c.witness).map((c) => c.witness))) {
+		const path = join(root, ".agents", "aw", "verify", name, "profile.md");
+		if (existsSync(path)) out.push({ ...parseProfile(readFileSync(path, "utf8"), `custom-${name}`), witness: name, path, repo: true });
+	}
+	return out;
+}
+
 // A profile applies when a criterion has one of its surfaces or matches one of its targets, or a changed file matches its applies-to.
 // A sealed region that already covers a profile is judged by what it sealed: items the profile gained since are notes.
 export function profileProblems({ criteria, covers = {}, sealed = null }, profiles, changed = []) {
 	const problems = [];
 	const applied = [];
 	const notes = [];
+	const replaced = new Set(profiles.filter((p) => p.witness).map((p) => p.witness));
+	const judged = criteria.filter((c) => !(c.proof === "custom" && replaced.has(c.witness)));
 	for (const p of profiles) {
 		let res;
 		try {
@@ -360,8 +374,8 @@ export function profileProblems({ criteria, covers = {}, sealed = null }, profil
 			problems.push(`profile ${p.name}: bad targets regex (${e.message.split("\n")[0]})`);
 			continue;
 		}
-		const bySurface = criteria.find((c) => p.surfaces.includes(c.kind) || res.some((r) => r.test(`${c.kind}:${c.target}`)));
-		const byFile = p.appliesTo.length ? changed.find((f) => matches(f, p.appliesTo)) : null;
+		const bySurface = p.witness ? criteria.find((c) => c.proof === "custom" && c.witness === p.witness) : judged.find((c) => p.surfaces.includes(c.kind) || res.some((r) => r.test(`${c.kind}:${c.target}`)));
+		const byFile = !p.witness && p.appliesTo.length ? changed.find((f) => matches(f, p.appliesTo)) : null;
 		if (!bySurface && !byFile) continue;
 		applied.push(p.repo ? `${p.name} (repo)` : p.name);
 		const why = bySurface ? `${bySurface.id} [${bySurface.kind}:${bySurface.target}]` : `${byFile} changed`;
@@ -516,7 +530,8 @@ export function run(argv, { cwd = process.cwd(), readPr, writePr, exec, profileD
 		}
 		const noWitness = witnessProblems(intent.criteria, typeof a["repo-dir"] === "string" ? a["repo-dir"] : repoRoot(cwd));
 		if (noWitness.length) return { code: 1, out: `INTENT: invalid — ${noWitness[0]}` };
-		const prof = profileProblems(intent, loadProfiles(profileDirs ?? [BUILTIN_PROFILES, join(repoRoot(cwd), ".agents", "intent", "profiles")]), changed);
+		const root = typeof a["repo-dir"] === "string" ? a["repo-dir"] : repoRoot(cwd);
+		const prof = profileProblems(intent, [...loadProfiles(profileDirs ?? [BUILTIN_PROFILES, join(root, ".agents", "intent", "profiles")]), ...witnessProfiles(root, intent.criteria)], changed);
 		if (prof.problems.length) return { code: 1, out: `INTENT: invalid — ${prof.problems[0]}` };
 		const humans = intent.criteria.filter((c) => c.proof === "human").map((c) => c.id);
 		const runtime = intent.criteria.filter((c) => RUNTIME_METHODS.includes(c.proof)).map((c) => c.id);
@@ -667,6 +682,17 @@ function selfTest() {
 			t("a custom row seals", ["--seal", "--body-file", sealed, "--repo-dir", dir], /^SEALED: /, 0, opt);
 			writeFileSync(sealed, readFileSync(sealed, "utf8").replace("custom reaper", "custom rig"));
 			t("✗ swapping the witness of a sealed row fails the seal", ["--check", "--body-file", sealed, "--repo-dir", dir], /criteria changed after sealing/, 1, opt);
+			// A witness's profile.md: its checklist replaces the api-endpoint profile for its criteria.
+			mkdirSync(join(dir, ".agents/aw/verify/pad"), { recursive: true });
+			writeFileSync(join(dir, ".agents/aw/verify/pad/verify.yml"), "version: 1\ndriver: command\n");
+			writeFileSync(join(dir, ".agents/aw/verify/pad/profile.md"), "- `render` — a render equals the live reading — proof: custom\n- `state` — the project is restored — proof: custom\n");
+			mkdirSync(join(dir, "bi"), { recursive: true });
+			writeFileSync(join(dir, "bi", "api.md"), "---\nsurfaces: api\n---\n- `auth` — 401 on no login — proof: test\n");
+			const opt2 = { profileDirs: [join(dir, "bi")] };
+			const apiRow = "- AC-1 [api:POST /x]{x/**} Writes x — proof: custom pad";
+			t("✗ a witness with a profile.md must cover its items", ["--check", "--body-file", put("k.md", apiRow), "--repo-dir", dir], /profile custom-pad applies \(AC-1 \[api:POST \/x\]\); add criteria for render, state and a "Covers custom-pad:" line/, 1, opt2);
+			t("the witness's checklist replaces the api profile its surface would trigger", ["--check", "--body-file", put("l.md", `${apiRow}\nCovers custom-pad: render=AC-1; state=n/a — the rig has no project`), "--repo-dir", dir], /^INTENT: ok — 1 criteria .* · profiles: custom-pad \(repo\)$/, 0, opt2);
+			t("a witness with no profile.md leaves the api profile in force for its criteria", ["--check", "--body-file", put("m.md", "- AC-1 [api:POST /x]{x/**} Writes x — proof: custom reaper"), "--repo-dir", dir], /profile api applies/, 1, opt2);
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}
