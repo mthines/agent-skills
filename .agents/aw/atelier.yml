@@ -4,4 +4,4 @@ stages:
     proof_exempt:
       - kind: skill-scripts
         paths: ["skills/**/scripts/*.mjs", "agents/**/scripts/*.mjs"]
-        why: L1 G114 runs every script's --self-test on every PR
+        why: "L1 G114 runs every script's --self-test on every PR, and a script with no --self-test is covered by review only, so add one when a script breaks"
