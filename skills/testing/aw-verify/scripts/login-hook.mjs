@@ -34,7 +34,7 @@
 // The marker is written by an agent that reads untrusted pages, so it never chooses where the
 // credentials are typed: the committed config does.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, mkdirSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -45,6 +45,7 @@ const RUNNING = "needs-login.running";
 const RESULT = "login-result";
 const LOG = "login-hook.log";
 export const ENV_FILE = ".agents/aw/.env.test-user";
+export const REUSE_MS = 30 * 60 * 1000;
 // Names `handle` checks in `process.env` when `ENV_FILE` (or `AW_TEST_USER_ENV_FILE`) does not exist,
 // so a host that already exports the fixture user's credentials as real env vars is not treated as
 // having none. Overridable (comma-separated) with `AW_TEST_USER_ENV_VARS`, for a repo whose convention
@@ -79,8 +80,8 @@ export function parseMarker(text) {
   if (s.startsWith("{")) return JSON.parse(s);
   const o = {};
   for (const l of s.split("\n")) {
-    const m = l.match(/^\s*(env|url)\s*[:=]\s*(.+?)\s*$/);
-    if (m) o[m[1]] = m[2];
+    const m = l.match(/^\s*(env|url|fresh)\s*[:=]\s*(.+?)\s*$/);
+    if (m) o[m[1]] = m[1] === "fresh" ? m[2] === "true" : m[2];
   }
   return o;
 }
@@ -182,6 +183,18 @@ export function handle(root, verifyDir, { envFile = process.env.AW_TEST_USER_ENV
   }
 
   const state = envCfg.auth?.storage_state ? join(root, envCfg.auth.storage_state) : null;
+  // A session is per host: keep a copy per host and reuse one under REUSE_MS old, so moving between a base and a
+  // head preview signs in once per host, not on every switch. `fresh: true` on the marker forces a real sign-in.
+  const host = (() => { try { return new URL(req.url).host; } catch { return null; } })();
+  // Only a gitignored copy is kept, so a session never lands in a commit. The copy is reused only when it differs
+  // from the session in use: an identical one is the session that just failed, and handing it back would loop.
+  const candidate = state && host ? state.replace(/(\.json)?$/, `@${host}$1`) : null;
+  const perHost = candidate && gitIgnored(root, relative(root, candidate)) ? candidate : null;
+  const same = () => existsSync(state) && readFileSync(state).equals(readFileSync(perHost));
+  if (perHost && !req.fresh && existsSync(perHost) && Date.now() - mtime(perHost) < REUSE_MS && !same()) {
+    copyFileSync(perHost, state);
+    return write("ok", `reused this host's session from ${Math.round((Date.now() - mtime(perHost)) / 60000)} min ago`, { env: req.env, storage_state: envCfg.auth.storage_state, reused: true });
+  }
   const before = state ? mtime(state) : 0;
   const timeout = (Number(refresh.timeout_seconds) || 300) * 1000;
   const run = spawnSync("sh", ["-c", String(refresh.command)], {
@@ -201,6 +214,7 @@ export function handle(root, verifyDir, { envFile = process.env.AW_TEST_USER_ENV
     return write("failed", reason, { env: req.env });
   }
   if (state && mtime(state) <= before) return write("failed", `${envCfg.auth.storage_state} was not refreshed`, { env: req.env });
+  if (perHost) copyFileSync(state, perHost);
   return write("ok", "signed in", { env: req.env, storage_state: envCfg.auth?.storage_state ?? null });
 }
 
@@ -260,7 +274,8 @@ async function selfTest() {
     writeFileSync(join(dir, ENV_FILE), "TESTING_USERNAME=e2e@x.dev\nTESTING_PASSWORD='s3cret pw'\n");
     const vd = join(dir, ".agent/feat/x/verify");
     mkdirSync(vd, { recursive: true });
-    const mark = (o) => { rmSync(join(vd, RESULT), { force: true }); writeFileSync(join(vd, MARKER), JSON.stringify(o)); };
+    // `fresh: true` by default, so a test about the sign-in itself never passes through a reused session.
+    const mark = (o) => { rmSync(join(vd, RESULT), { force: true }); writeFileSync(join(vd, MARKER), JSON.stringify({ fresh: true, ...o })); };
     const result = () => JSON.parse(readFileSync(join(vd, RESULT), "utf8"));
 
     t("no marker: the hook does nothing", runHook(dir).length === 0 && !existsSync(join(vd, RESULT)));
@@ -272,6 +287,22 @@ async function selfTest() {
     t("the log is redacted", !log.includes("s3cret pw") && !log.includes("e2e@x.dev") && log.includes("***"));
     t("the result holds no secret", !readFileSync(join(vd, RESULT), "utf8").includes("s3cret"));
     t("--wait reads ok", (await waitFor(vd, 2)) === "LOGIN: ok");
+
+    // One session per host: switching back to a host reuses its copy; the same host, or fresh: true, signs in again.
+    const statePath = join(dir, ".auth/preview.json");
+    const hostX = "https://shop-git-feat-x.vercel.app", hostA = "https://shop-git-a.vercel.app";
+    mark({ env: "preview", url: hostA }); runHook(dir);
+    const sessionA = readFileSync(statePath, "utf8");
+    mark({ env: "preview", url: hostX, fresh: false }); runHook(dir);
+    t("switching to a host signed in earlier reuses its session", result().reused === true && readFileSync(statePath, "utf8") === readFileSync(join(dir, ".auth/preview@shop-git-feat-x.vercel.app.json"), "utf8") && readFileSync(statePath, "utf8") !== sessionA);
+    mark({ env: "preview", url: hostX, fresh: false }); runHook(dir);
+    t("asking again for the host whose session is in use signs in for real (that session just failed)", result().status === "ok" && !result().reused);
+    mark({ env: "preview", url: hostA, fresh: true }); runHook(dir);
+    t("fresh: true signs in even when another session is cached", result().status === "ok" && !result().reused);
+    writeFileSync(join(dir, ".gitignore"), ".agent/\n.agents/aw/.env.test-user\n.auth/preview.json\n.auth/local.json\n");
+    mark({ env: "preview", url: "https://shop-git-b.vercel.app" }); runHook(dir);
+    t("a per-host copy is never written where git would not ignore it", result().status === "ok" && !existsSync(join(dir, ".auth/preview@shop-git-b.vercel.app.json")));
+    writeFileSync(join(dir, ".gitignore"), ".agent/\n.agents/aw/.env.test-user\n.auth/\n");
 
     mark({ env: "preview", url: "https://evil.example.com/login" });
     const before = statSync(join(dir, ".auth/preview.json")).mtimeMs;

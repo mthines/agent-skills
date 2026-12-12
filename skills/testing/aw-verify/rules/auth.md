@@ -212,6 +212,7 @@ It works on every harness with no setup beyond the credentials file; an optional
    node "${AW_VERIFY_DIR:-$HOME/.claude/skills/aw-verify}/scripts/login-hook.mjs" --wait "$V" --timeout <auth.refresh.timeout_seconds + 60>
    ```
 
+   A session is per host: the hook keeps a gitignored copy per preview host and reuses one under 30 minutes old when you switch back to that host (`LOGIN: ok` says `reused`); add `fresh: true` to the marker to force a real sign-in.
    A real sign-in can take 90 s or more; when your shell tool returns before that, leave the command running and poll it for the `LOGIN:` line, never start a second `--wait`.
 
    | Last line | Do |
