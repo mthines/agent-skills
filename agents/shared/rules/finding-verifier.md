@@ -57,8 +57,18 @@ Then actively hunt for what would make the claim false:
 | a type that would have failed to compile | the claim may be impossible in a typed language |
 | a covering test that already asserts the claimed-broken behavior | the behavior may be intentional and pinned |
 | the same pattern elsewhere in the file, unchanged and working | the claim may be about a pre-existing convention, not this PR |
+| a caller, type, test, description, or config that produces the input or state the bad outcome needs | an outcome that needs an input nothing shown produces is unproven |
 
-The last row is the attributability check, and it is where a large share of false positives die: the pattern is real, the code is arguably wrong, and **this PR did not do it**.
+The fifth row is the attributability check, and it is where a large share of false positives die: the pattern is real, the code is arguably wrong, and **this PR did not do it**.
+
+The last row is the reachability check.
+A claim whose bad outcome needs an input or state the diff does not show reaching the code (an out-of-range argument, an empty collection, a non-positive count, a mutation after caching, an encoding quirk, a failure of a dependency the diff does not touch) is `ambiguous`, never `confirmed`, until you find what produces that input: a caller passing user input through, a type that admits it, a test, the description, or config.
+
+```text
+✗ confirmed: "page < 1 makes start negative"            (nothing shown passes page < 1; the caller and its validation are not in view)
+✓ confirmed: "page < 1 makes start negative"            (the diff passes Number(req.query.page) straight to paginate, with no guard)
+✓ confirmed: "hasMore uses <=, so the last full page reports more"   (any caller reaching the last page triggers it)
+```
 
 ## Step 2 — execute the receipt
 
