@@ -67,6 +67,10 @@ Repo files (`AGENTS.md`, `.agents/review/lenses/`, `.agents/intent/profiles/`, `
 
 Tag `loop::lessons` plus `lessons::<prefix>`, key `<prefix>::<sig>` (`reviewer::<finder>:<class>@<dir>/**`, `aw-verify::<profile>:<item>@<dir>/**`, `ci::<job>:<error-code>`), `kind: lesson`, `host` = the writing skill, scope `repo::{owner}/{repo}`, `ttl_days: 60` on every write, JSON value ≤ 400 bytes with a lesson ≤ 200 chars.
 
+A path-keyed glob (`<dir>/**`) folds to the **package root**: the nearest directory holding `package.json`, `project.json`, `go.mod`, `Cargo.toml`, or `pyproject.toml` (the repo root's own manifest does not count), else the file's immediate directory. Sibling directories of one package therefore share one key and one `seen_count`.
+A `ci::` key carries `@<dir>/**` only when `write` gets `--path`; promotion then targets that package's `AGENTS.md`.
+A path-keyed read (`reviewer`, `aw-verify`) sends the changed files as `memory_search` `paths` (past 1000, their parent directories); the server filters by key glob before `limit` and ranks by specificity, so a live result is taken as returned. A `ci` read stays a text query over job ids, saved as a second `--result` file.
+
 [`agents/shared/scripts/lessons.mjs`](../scripts/lessons.mjs) owns the key, the value, the filter, and the arms; never build a call by hand.
 Agents run it as `$AGENT_SUPPORT/shared/scripts/lessons.mjs`; skills set `L="$(cd -P "${CLAUDE_SKILL_DIR}/../../.." && pwd)/agents/shared/scripts/lessons.mjs"`.
 

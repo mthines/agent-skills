@@ -38,7 +38,7 @@ A key is proven when either holds; every other key is unproven, and promotion ne
 | `reviewer::` `suppress` | `<glob dir>/.review.yaml` | append `  - <finder>:<class>` under `filters:`, after a `# Promoted from the fast lane: <key> (#<prs>)` comment |
 | `reviewer::` `amplify` | `.agents/review/lenses/lesson-<finder>-<class>.md` | a lens: frontmatter `applies-to: "<glob>"`, then `## Trigger` naming the key and `## Checklist` with the lesson as one `- [ ]` line |
 | `aw-verify::` | `.agents/intent/profiles/lesson-<profile>-<item>.md` | a profile, never named after a built-in: the built-in's `surfaces:`, `applies-to: <glob>`, and one item ``- `<item>` — <the lesson> — proof: <the built-in item's method>`` |
-| `ci::` | `AGENTS.md` at the repo root, `## CI lessons` | one bullet: the job, its command, the error signature from the key (`MD040`), and the rule |
+| `ci::` | the package's `AGENTS.md` (`<glob dir>/AGENTS.md`) when the key ends in `@<dir>/**`, else `AGENTS.md` at the repo root; `## CI lessons` in it | one bullet: the job, its command, the error signature from the key (`MD040`), and the rule |
 
 ## Grooming
 
@@ -49,7 +49,7 @@ Pick one action per lesson record, by the first row that holds:
 | 1 | `protected: true`, or an open promotion PR names its key | `keep` |
 | 2 | `in_repo_file: true`: its lesson already lives in a repo file | `archive` |
 | 3 | proven ([Proven](#proven)) | `promote` |
-| 4 | `near_duplicate_of` names a live key: the same key after normalising (a file folded to its directory glob, `/*` to `/**`, a rule id's letter case, whitespace), or a glob under the live key's glob | `merge`: fold its `prs` into the live key with `edit: true`, then archive it |
+| 4 | `near_duplicate_of` names a live key: the same key after normalising (a file folded to its package-root glob, `/*` to `/**`, a rule id's letter case, whitespace), or a glob under the live key's glob | `merge`: fold its `prs` into the live key with `edit: true`, then archive it |
 | 5 | the grooming policy matches: `age_days ≥ 30`, `opened_count` 0, and `seen_count ≤ 1`; `read_count` and the glob's width do not count | `archive` |
 | 6 | `ttl_days_left` is null: written without an expiry | `ttl`: rewrite it with `ttl_days: 60` and `edit: true` |
 | 7 | anything else, including a near-expiry live key | `keep`: its 60-day TTL, refreshed on each sighting, retires it |
