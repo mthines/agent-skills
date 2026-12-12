@@ -1141,7 +1141,7 @@ async function main(argv) {
 			if (!reportTelemetry({ dir: runDir }, console.log)) process.exitCode = 1;
 		} else if (verb === "finish") {
 			const dir = activeRunDir({ runDir });
-			if (!dir) return warn("finish: no open run");
+			if (!dir) return warn("finish: no open run — a recorded hold, refuse, failed, or ask decision already closed and exported it; finish is only for a run that recorded no stage");
 			let out;
 			if (typeof a.stage === "string" && typeof a.decision === "string") {
 				appendRecord(dir, { t: "decision", stage: a.stage, decision: a.decision, reason: typeof a.reason === "string" ? a.reason : "", pr: typeof a.pr === "string" ? a.pr : null });

@@ -12,7 +12,7 @@
 // No `verify:` block → `VERIFY_ENV: none`. `env: checks` means the sealed test commands prove the change.
 // A `verify:` block whose rules match nothing and that has no `default` → `none` as well.
 //
-// INPUTS: --files "a,b" | --pr <n|url> (gh pr diff) | --base <ref> [--head <ref>] | stdin (newline list);
+// INPUTS: --changed-file <path> (repeat; intent.mjs's spelling) | --files "a,b" | --pr <n|url> (gh pr diff) | --base <ref> [--head <ref>] | stdin (newline list);
 //         an unknown flag is an error, never ignored, so a typo cannot answer for an empty diff;
 //         --ui-yml <path> (default .agents/aw/ui.yml) or --verify-json '<json of the verify block>'.
 //         --runtime <yes|no> [--environments-yml <path>, default .agents/aw/environments.yml]
@@ -93,7 +93,7 @@ export function chooseRun({ env, when }, { runtime, hasEnvironments }) {
 
 export const runLine = (r) => `VERIFY_RUN: ${r.run} ${r.when}`;
 
-const FLAGS = ["files", "pr", "base", "head", "ui-yml", "verify-json", "runtime", "environments-yml", "self-test"];
+const FLAGS = ["files", "changed-file", "pr", "base", "head", "ui-yml", "verify-json", "runtime", "environments-yml", "self-test"];
 
 function parseArgs(argv) {
   const a = {};
@@ -102,12 +102,15 @@ function parseArgs(argv) {
     if (!t.startsWith("--")) continue;
     const next = argv[i + 1];
     if (next === undefined || next.startsWith("--")) a[t.slice(2)] = true;
+    // --changed-file repeats, as intent.mjs's does, so both scripts take the same changed-file arguments.
+    else if (t === "--changed-file") { (a["changed-file"] ??= []).push(next); i++; }
     else { a[t.slice(2)] = next; i++; }
   }
   return a;
 }
 
 export function resolveFiles(a) {
+  if (Array.isArray(a["changed-file"])) return a["changed-file"];
   if (typeof a.files === "string") return a.files.split(/[,\n]/);
   if (typeof a.pr === "string") return execFileSync("gh", ["pr", "diff", a.pr, "--name-only"], { encoding: "utf8" }).split("\n");
   if (typeof a.base === "string") {
@@ -152,6 +155,7 @@ function selfTest() {
   t("rules with no match and no default → none", line(chooseEnv(["x.go"], { rules: [{ paths: ["web/**"], env: "preview" }] })) === "VERIFY_ENV: none");
   t("a leading ./ is ignored", chooseEnv(["./apps/web/a.tsx"], V).source === "rule 1");
   t("preview with no when runs after the PR", line(chooseEnv(["x.go"], { default: "preview" })) === "VERIFY_ENV: preview after-pr");
+  t("--changed-file repeats and reads like --files", JSON.stringify(resolveFiles(parseArgs(["--changed-file", "a.tsx", "--changed-file", "b.ts"]))) === JSON.stringify(["a.tsx", "b.ts"]));
   t("an unknown env is an error", throws(() => chooseEnv(["a"], { default: { env: "staging" } })));
   t("an unknown when is an error", throws(() => chooseEnv(["a"], { rules: [{ paths: ["a"], env: "local", when: "later" }] })));
   t("a rule without paths is an error", throws(() => chooseEnv(["a"], { rules: [{ env: "local" }] })));
