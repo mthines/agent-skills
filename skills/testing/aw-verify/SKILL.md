@@ -1,7 +1,7 @@
 ---
 name: aw-verify
 description: >
-  Proves the intent criteria a running app decides (ui, api, telemetry), locally or on the
+  Proves the intent criteria a running app decides (ui, api, telemetry, or a repo's own custom witness), locally or on the
   PR preview: reads the sealed intent region, routes each runtime criterion to one witness
   (the aw-tester browser worker, a request probe, or telemetry-verify), fixes what it finds on a local stack one
   commit per finding, and reports with real screenshots. `setup` writes the committed `.agents/aw/` config every
