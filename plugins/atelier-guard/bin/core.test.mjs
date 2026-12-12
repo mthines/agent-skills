@@ -23,6 +23,7 @@ import {
 	extractOutputText,
 	gateVerdict,
 	isAtelierPrompt,
+	isAtelierScript,
 	isAtelierSkill,
 	isAwSkill,
 	isGhPrCreate,
@@ -67,6 +68,13 @@ t("classify: a Ready proceed record", classify(`node state.mjs --record --stage 
 t("classify: a Merge proceed record is not blocked (written after the merge)", classify(`node state.mjs --record --stage merge --decision proceed --head abc --pr ${U}`) === null);
 t("classify: a Ready hold record is not blocked", classify(`node state.mjs --record --stage ready --decision hold --head abc`) === null);
 t("classify: gh pr view is not a merge", classify(`gh pr view ${U}`) === null);
+t("✗ classify: a commit with hooks bypassed", classify("git -c core.hooksPath=/dev/null commit -m x") === "hook-bypass" && classify("git push --no-verify") === "hook-bypass");
+t("✓ classify: a plain commit is allowed", classify("git commit -m x") === null);
+t("✗ classify: an agent-run reseal", classify("node intent.mjs --seal --reseal --after-build --body-file i.md") === "reseal");
+t("✓ classify: an appending --seal is allowed", classify("node intent.mjs --seal --body-file i.md") === null);
+t("a hook bypass is denied with the fix-env route", /fix-env/.test(bashDecision({ command: "git commit --no-verify -m x", threads: null })?.reason ?? ""));
+t("a reseal is denied, naming the person", /only a person reseals/.test(bashDecision({ command: "node intent.mjs --seal --reseal --body-file i.md", threads: null })?.reason ?? ""));
+t("isAtelierScript: atelier's scripts yes, intent.mjs no", isAtelierScript("node \"$A/atelier.mjs\" state --next") && isAtelierScript("node ~/.claude/skills/atelier/scripts/state.mjs --record") && !isAtelierScript("node intent.mjs --run"));
 t("prFrom: REST path → pull URL", prFrom("gh api -X PUT repos/acme/web/pulls/41/merge") === U);
 t("stageOf: a Build record names build", stageOf(`node state.mjs --record --stage build --decision proceed --head a1`) === "build");
 t("stageOf: a quoted stage still parses", stageOf(`node state.mjs --record --stage "ready" --decision proceed`) === "ready");
@@ -82,6 +90,7 @@ t("isGhPrCreate: gh api GET on pulls (listing, no body fields) is never a create
 t("isGhPrCreate: gh api on a specific PR's own path (merge, or just viewing it) is never a create", !isGhPrCreate(`gh api -X PUT repos/acme/web/pulls/41/merge`) && !isGhPrCreate(`gh api repos/acme/web/pulls/41`));
 t("isGhPrCreate: an explicit -X GET on pulls with -f fields present is still never a create", !isGhPrCreate(`gh api -X GET repos/acme/web/pulls -f per_page=100`));
 t("isAtelierPrompt: /atelier <pr> yes, /atelier setup no, other text no", isAtelierPrompt(`/atelier ${U}`) && !isAtelierPrompt("/atelier setup") && !isAtelierPrompt("fix the bug"));
+t("isAtelierPrompt: /atelier mid-sentence starts a session", isAtelierPrompt("Implement this change in 1 pr using /atelier") && !isAtelierPrompt("see docs/atelier/README.md"));
 t("isAtelierSkill: atelier and ns:atelier yes, aw no", isAtelierSkill("atelier") && isAtelierSkill("agent-skills:atelier") && !isAtelierSkill("aw"));
 t("isAwSkill: aw and ns:aw yes, atelier and autonomous-workflow no", isAwSkill("aw") && isAwSkill("agent-skills:aw") && !isAwSkill("atelier") && !isAwSkill("autonomous-workflow"));
 

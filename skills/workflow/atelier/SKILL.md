@@ -63,12 +63,18 @@ The scripts refuse the specific shortcuts seen in real runs, so you do not have 
 - **Letting the sticky comment go stale.** `state.mjs --init --pr <url>` posts the placeholder the instant a PR exists; every later `--record` rewrites the same comment before the next stage's first action, never batched at the end.
 - **Holding without saying what the run waits on.** `state.mjs --record --decision hold` is refused unless the reason is a script's own line or `--kind` names one of the nine hold kinds ([`rules/state.md` § Hold kinds](./rules/state.md#hold-kinds)).
 - **Re-running a hold that already ran twice.** `state.mjs --next` prints `escalated`, never the stage, once the same hold was recorded twice on one head; only a new commit or the user's `--retry` returns the stage.
-- **Merging ahead of a passing gate, or treating "ship it" as a waiver.** The `atelier-guard` plugin denies `gh pr merge` and the merge queue until a real `merge-gate.mjs --pr <pr>` call has printed `MERGE_GATE: pass` for that exact PR in this session.
+- **Merging ahead of a passing gate, or treating "ship it" as a waiver.** The `atelier-guard` plugin (Claude Code and Amp) denies `gh pr merge` until `merge-gate.mjs --pr <pr>` has printed `MERGE_GATE: pass` for that PR, and denies bypassed git hooks and an agent-run `--reseal`; without the plugin nothing stops them, so never run them yourself. A user's "merge" during a run means the Merge stage: run the gate, and when it refuses, report its line and let the user merge by hand.
 
 ```text
 ✗ "this is a lighter version of this workflow" / "disproportionate for one line" / "wouldn't fit in one turn"   # never a reason to skip a stage
 ✓ run the stage the way this file and its rules describe it, whatever the size of the change
 ```
+
+Three more shortcuts no script can see, so they are on you:
+
+- `Skill("<name>", "<args>")` means loading that skill with those arguments (in Amp, the skill tool's `name` and `arguments`) and running every step it lists. A step done by hand, such as `gh pr create` in place of `Skill("create-pr")`, is a skipped step: list it under `Degraded:` as `<skill> skipped (done by hand)`, and the companions check holds Build.
+- Run the script and record the line it printed, verbatim; never record a reason, a result, or a skip from what you expect it to print ("the gate would refuse anyway").
+- Only an instruction that names the action waives a rule: "existing errors can be ignored" does not authorize a reseal, a bypassed hook, or a raised `--max-wait`.
 
 A skip that was genuinely waived by the user still has to be named: the terminal contract's `Degraded:` line lists every companion or stage that did not run and why, and a skip with no waiver there is not a clean run — it is a run that owes the user an explanation.
 

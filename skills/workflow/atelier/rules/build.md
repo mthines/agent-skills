@@ -24,7 +24,7 @@ The profile holds only `builder:` (`aw`, `session`, `skill:<name>`, or `command:
 
 | Builder | Build runs | Hand-back |
 | --- | --- | --- |
-| `aw` | `Skill("aw", "<request>\n\n<build suffix>")`, always adding `--defer-review-to-ready` (Ready runs `review-loop`) and, under `--unattended`, `--no-confirm` | aw's `AW RUN COMPLETE` block, saved as `aw.txt` |
+| `aw` | `Skill("aw", "<request>\n\n<build suffix>")` (in Amp: the skill tool with `name: aw` and those `arguments`), always adding `--defer-review-to-ready` (Ready runs `review-loop`) and, under `--unattended`, `--no-confirm` | aw's `AW RUN COMPLETE` block, saved as `aw.txt` |
 | `session` | this session builds the change and opens the PR | `node "$A/atelier.mjs" handback --write --adapter session --pr <url> --head <sha> --evidence <kind>=<ref> … --out .agent/<branch>/handback.json` |
 | `skill:<name>`, `command:<cmd>` | `Skill("<name>", "<request> <build suffix>")`, or the command in the branch's worktree | as `session`, with `--adapter <builder>` |
 
@@ -43,6 +43,7 @@ node "$A/atelier.mjs" state --checkpoint --pr <pr-url> --step <companions|sentin
 ```
 
 1. **Hand-back.** Take the PR URL from aw's `AW RUN COMPLETE` block: its `Delivered:` line.
+   aw runs in this session, so you print that block at aw's step 8 and save exactly that text as `aw.txt`; it is aw's block only when you ran aw's steps 1–8 through their own `Skill()` calls, and any you did by hand are listed under `Degraded:` as `<skill> skipped (done by hand)`.
    No block, but `.agent/<branch>/intent.md` and an open PR exist → resume once in that worktree with a bare `Skill("aw", "continue")` (no suffix, no `--no-confirm`); never write the block or skip Build as `existing PR`.
    Still no block, no PR URL, or nothing to resume → Build `failed`, reason = its `Needs you:` line, `no AW RUN COMPLETE block after resume`, or `aw left no intent.md or PR to resume`.
    Bind `PR` and its head, then post the state comment before step 2:
@@ -72,9 +73,10 @@ node "$A/atelier.mjs" state --checkpoint --pr <pr-url> --step <companions|sentin
    ```bash
    node "${INTENT_DIR:-$HOME/.claude/skills/intent}/scripts/intent.mjs" --run --pr <pr-url> --head <sha>   # last line: RUN: …
    ```
+   Run it from the repo root of the PR's worktree, the directory the sealed commands expect.
    | Line | Do |
    | --- | --- |
-   | `RUN: AC-1 pass · …`, or `RUN: nothing to run …` | checkpoint `sentinel` |
+   | `RUN: AC-1 pass · …`, or `RUN: nothing to run …` | checkpoint `sentinel` with `--result "<that RUN: line>"`; the script refuses a line with `failing:` |
    | `RUN: … — failing: <ids>` (exit 1) | Build `failed`, reason = that line |
    | stderr (exit 2) | Build `failed`, reason = stderr |
 

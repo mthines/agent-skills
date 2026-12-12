@@ -32,6 +32,7 @@ import {
 	driftDecision,
 	extractOutputText,
 	isAtelierPrompt,
+	isAtelierScript,
 	isGhPrCreate,
 	isRealGateCall,
 	lookupCi,
@@ -72,7 +73,7 @@ export default function (amp: PluginAPI) {
 		if (!sh) return { action: 'allow' }
 		const id = event.thread.id
 		const dir = markerDir()
-		let marker = readMarker(dir, id)
+		let marker = readMarker(dir, id) ?? (isAtelierScript(sh.command) ? startSession(dir, id, null) : null)
 		if (!marker) return { action: 'allow' }
 		marker = noteBashCall(marker, sh.command)
 		writeMarker(dir, id, marker)
