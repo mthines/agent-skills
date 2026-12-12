@@ -13,7 +13,7 @@ metadata:
   author: mthines
   version: '5.0.0'
   workflow_type: orchestrator
-  tags: [verify, e2e-verification, ui-verify, telemetry-verify, intent, stack-drivers, fix-loop, setup]
+  tags: [verify, e2e-verification, ui-verify, telemetry-verify, custom-verify, intent, stack-drivers, fix-loop, setup]
 ---
 
 # aw-verify
@@ -26,7 +26,7 @@ Who owns what and the anti-patterns: [`rules/delegation.md`](./rules/delegation.
 ## Modes and flags
 
 `run [local|preview] [<pr>|<ticket>]` is the default (no reference → the branch's PR).
-It proves only the criteria whose method is `ui`, `api`, or `telemetry`: a `test` criterion carries a sealed command that `intent.mjs --run --write` already proved, and its `intent-report:v1` row is its evidence in this report.
+It proves only the criteria whose method is `ui`, `api`, `telemetry`, or `custom <name>` (a witness the repo defines in `.agents/aw/verify/`, [`rules/custom-verify.md`](./rules/custom-verify.md)): a `test` criterion carries a sealed command that `intent.mjs --run --write` already proved, and its `intent-report:v1` row is its evidence in this report.
 When `intent.mjs --check` names no criterion that needs a runtime, there is nothing to run: print `aw-verify: not needed — every criterion is a sealed test` and stop.
 Which environment a caller runs comes from `ui.yml` → `verify:` when the repo has one: `scripts/verify-env.mjs --runtime yes|no` prints the run to take, `VERIFY_RUN: <none|local|preview|blocked> <before-pr|after-pr>` ([`rules/config.md § verify`](./rules/config.md#verify--path-scoped-environments)).
 `intent [<pr>]` publishes the acceptance criteria and stops: it runs the Run card's steps 0 and 1 (config, then `intent.md` and its [Step 4](./rules/intent.md#step-4--publish-the-criteria-on-the-pr) publish), starts no stack, browser, or probe, and prints `INTENT: <sealed|derived> — <n> criteria` ([`rules/intent.md` § Step 1](./rules/intent.md#step-1--read-the-sealed-region)). A later `run` reuses the same `intent.md` and the published `AC-n` IDs.
@@ -58,6 +58,7 @@ Everything this run writes goes under `.agent/{branch}/verify/`, never `/tmp`, w
    A criterion that needs a feature flag in a given state sets, proves, and restores it per [`rules/flags.md`](./rules/flags.md); it never asks the user to edit an env file.
    Before the stack starts, restore any flag an earlier run left set ([`flags.md` step 0](./rules/flags.md#protocol)); a `shared: true` flag is restored on every exit, and any flag that could not be restored is a `Degraded: flag <key> not restored …` line.
 3. **Probe in windows** ([`rules/browser-verification.md`](./rules/browser-verification.md)). Per batch, append to `probes.jsonl`: `window_start`, run it, then `window_end` and each log's byte `log_offsets`.
+   `custom <name>` criteria: run the repo's witness per [`rules/custom-verify.md § Run card`](./rules/custom-verify.md#run-card) (`scripts/custom-verify.mjs --resolve`, then `--run`, or `--up`, the dispatch, `--down`); it merges its rows into `probes.jsonl` and `findings.jsonl`, and only `OUTPUT: pass` is a `✅`.
    `ui` criteria: write `ui.md` and the target file, dispatch the `aw-tester` worker once for all of them, and grade its layout sample; a layout finding fails the criterion it was measured for. Then `api` and `worker` probes, each with a read of its side effect.
    A defect that blocks the path (a 500, a build error, a crash) → record it, then route around it without changing code (another dev-server mode, a direct request, seeded state) and keep probing; one defect must not hide the next.
 4. **Telemetry, once** ([The two witnesses](#the-two-witnesses)), only when a criterion is `api`, `worker`, or `telemetry`, or `is-ui-diff.mjs` says the diff is not UI-only: after the last window closes, dispatch `telemetry-verify` over all of them and save its block to `telemetry.md`. Otherwise its line reads `not read (no criterion has a backend effect)`.

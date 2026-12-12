@@ -9,6 +9,7 @@ export const CONFIG_SCHEMAS = {
   ".agents/aw/preflight.yml": "skills/workflow/atelier/preflight.schema.json",
   ".agents/aw/orb-preview.yml": "skills/workflow/atelier/orb-preview.schema.json",
   ".agents/aw/environments.yml": "skills/testing/aw-verify/environments.schema.json",
+  ".agents/aw/verify/<name>/verify.yml": "skills/testing/aw-verify/verify.schema.json",
   ".agents/aw/ui.yml": "skills/testing/aw-verify/ui.schema.json",
   ".agents/aw/telemetry.yml": "skills/testing/aw-verify/telemetry.schema.json",
   "~/.agents/aw/config.yml": "skills/testing/aw-verify/config.schema.json",

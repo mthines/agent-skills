@@ -8,6 +8,7 @@
 //   --affected --since <sha>     which criteria must a loop prove again (rules/re-proof.md)?
 // Whether a criterion is proven is the configured verifier's job (atelier's prove.mjs judges it), never this script's.
 // Input: --body-file <path> (a PR body or .agent/<branch>/intent.md) or --pr <url> (read with gh).
+//   `proof: custom <name>` needs .agents/aw/verify/<name>/verify.yml (or verify/<name>.yml) in the repo (--repo-dir <path>, default the git root).
 // Exit: 0 yes, 1 no, 2 usage or IO error. Stdlib only.
 
 import { createHash } from "node:crypto";
@@ -17,7 +18,11 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const PROOF_METHODS = ["test", "ui", "api", "telemetry", "human"];
+export const PROOF_METHODS = ["test", "ui", "api", "telemetry", "human", "custom"];
+// `proof: custom <name>`: a witness the repo defines in .agents/aw/verify/<name>/verify.yml (aw-verify's rules/custom-verify.md).
+// A name a built-in method already owns is refused, so `custom ui` can never mean the browser worker.
+export const WITNESS_NAME = /^[a-z0-9][a-z0-9-]*$/;
+export const RESERVED_WITNESS_NAMES = ["test", "ui", "api", "telemetry", "human", "custom"];
 export const SURFACE_KINDS = ["ui", "api", "worker", "cli", "lib", "data", "telemetry", "docs", "human"];
 // Files every criterion can depend on without naming them: a change here re-proves everything.
 export const DEFAULT_SHARED = [
@@ -40,9 +45,9 @@ export const DEFAULT_SHARED = [
 ];
 
 // Methods a running app decides: the verifier needs a stack, a browser, or telemetry for them.
-export const RUNTIME_METHODS = ["ui", "api", "telemetry"];
+export const RUNTIME_METHODS = ["ui", "api", "telemetry", "custom"];
 
-const ROW = /^- (?:\[[ xX]\] )?(AC-\d+)\s+\[([a-z]+):([^\]]*)\](?:\{([^}]*)\})?\s+(.*?)\s+—\s+proof:\s*(\S+)(?:\s+`([^`]+)`)?\s*$/;
+const ROW = /^- (?:\[[ xX]\] )?(AC-\d+)\s+\[([a-z]+):([^\]]*)\](?:\{([^}]*)\})?\s+(.*?)\s+—\s+proof:\s*(\S+)(?:\s+([^`\s]+))?(?:\s+`([^`]+)`)?\s*$/;
 const CRITERION_LIKE = /^(?:[*+]|\d+[.)])?\s*(?:\[[ xX]\]\s*)?AC-\d+\b/;
 const SEAL = /^Sealed:\s*(\S*)$/i;
 // The door decision, made from the request before Build: it decides flag, contract, or a person's approval.
@@ -64,7 +69,7 @@ const region = (body) => {
 
 // The seal covers what a criterion means: the Done line and each row without its checkbox. Prose does not count.
 export function sealOf({ done, criteria }) {
-	const text = [done, ...criteria.map((c) => `${c.id} [${c.kind}:${c.target}]{${c.owned.join(",")}} ${c.statement} — ${c.proof}${c.command ? ` ${c.command}` : ""}`)].join("\n");
+	const text = [done, ...criteria.map((c) => `${c.id} [${c.kind}:${c.target}]{${c.owned.join(",")}} ${c.statement} — ${c.proof}${c.witness ? ` ${c.witness}` : ""}${c.command ? ` ${c.command}` : ""}`)].join("\n");
 	return createHash("sha256").update(text).digest("hex").slice(0, 12);
 }
 
@@ -132,14 +137,20 @@ export function parseIntent(body) {
 			problems.push(`unparsable row: ${line.slice(0, 80)}`);
 			continue;
 		}
-		const [, id, kind, target, owned, statement, proof, command] = m;
+		const [, id, kind, target, owned, statement, proof, witness, command] = m;
 		if (criteria.some((c) => c.id === id)) problems.push(`duplicate id ${id}`);
 		if (!SURFACE_KINDS.includes(kind)) problems.push(`${id}: unknown surface kind "${kind}" (${SURFACE_KINDS.join("|")})`);
 		if (!target.trim()) problems.push(`${id}: empty surface target`);
 		if (!PROOF_METHODS.includes(proof)) problems.push(`${id}: unknown proof method "${proof}" (${PROOF_METHODS.join("|")})`);
 		if (!statement.trim()) problems.push(`${id}: empty statement`);
+		if (witness && proof !== "custom") problems.push(`${id}: only a custom proof takes a witness name`);
+		if (proof === "custom") {
+			if (!witness) problems.push(`${id}: a custom proof names its witness (proof: custom <name>)`);
+			else if (!WITNESS_NAME.test(witness)) problems.push(`${id}: witness name "${witness}" must be lower-case letters, digits, and hyphens`);
+			else if (RESERVED_WITNESS_NAMES.includes(witness)) problems.push(`${id}: "${witness}" is a built-in method, not a custom witness; write proof: ${witness}`);
+		}
 		if (command && proof !== "test") problems.push(`${id}: only a test proof takes a command`);
-		criteria.push({ id, kind, target: target.trim(), owned: list(owned), statement, proof, ...(command ? { command: command.trim() } : {}) });
+		criteria.push({ id, kind, target: target.trim(), owned: list(owned), statement, proof, ...(proof === "custom" && witness ? { witness } : {}), ...(command ? { command: command.trim() } : {}) });
 	}
 	if (done === null) problems.unshift("missing Done when: line");
 	else if (!done) problems.unshift("empty Done when: line");
@@ -179,9 +190,11 @@ function regionText(body) {
 }
 
 // An existing seal may only be extended: every sealed row intact, new rows after them. Anything else is a person's --reseal.
-function seal(body, { reseal = false } = {}) {
+function seal(body, { reseal = false, root = null } = {}) {
 	const intent = parseIntent(body.replace(/^\s*Sealed:.*$/gim, ""));
 	if (intent.problems.length) return { problem: intent.problems[0] };
+	const noWitness = root ? witnessProblems(intent.criteria, root) : [];
+	if (noWitness.length) return { problem: noWitness[0] };
 	const old = body.split("\n").map((l) => l.trim().match(SEAL)).find(Boolean)?.[1];
 	if (old && !reseal) {
 		const n = intent.criteria.length;
@@ -305,6 +318,13 @@ function repoRoot(cwd) {
 	}
 }
 
+// A `custom <name>` proof needs the repo's witness config: .agents/aw/verify/<name>/verify.yml, or the single file verify/<name>.yml.
+export const witnessConfigPaths = (root, name) => [join(root, ".agents", "aw", "verify", name, "verify.yml"), join(root, ".agents", "aw", "verify", `${name}.yml`)];
+export function witnessProblems(criteria, root) {
+	return criteria.filter((c) => c.proof === "custom" && c.witness && WITNESS_NAME.test(c.witness) && !RESERVED_WITNESS_NAMES.includes(c.witness) && !witnessConfigPaths(root, c.witness).some(existsSync))
+		.map((c) => `${c.id}: no custom witness "${c.witness}"; add .agents/aw/verify/${c.witness}/verify.yml (or verify/${c.witness}.yml) before using proof: custom ${c.witness}`);
+}
+
 // One profile file: frontmatter `surfaces:`, `targets:` (regexes over `<kind>:<target>`), and `applies-to:` (comma lists), then `- \`item\` — what — proof: methods` rows.
 export function parseProfile(text, name) {
 	const fm = text.match(/^---\n([\s\S]*?)\n---/);
@@ -402,7 +422,7 @@ export function run(argv, { cwd = process.cwd(), readPr, writePr, exec, profileD
 		} catch (e) {
 			return { code: 2, err: `intent: cannot read the body: ${e.message.split("\n")[0]}` };
 		}
-		const s = seal(text, { reseal: !!a.reseal });
+		const s = seal(text, { reseal: !!a.reseal, root: typeof a["repo-dir"] === "string" ? a["repo-dir"] : repoRoot(cwd) });
 		if (s.problem) return { code: 1, out: `INTENT: invalid — ${s.problem}` };
 		// The first seal comes before the first source edit, so every test command must fail now: one that passes
 		// already proves nothing (a test filter that matches no test exits 0). --after-build: the change is already in.
@@ -494,6 +514,8 @@ export function run(argv, { cwd = process.cwd(), readPr, writePr, exec, profileD
 				return { code: 2, err: `intent: git diff failed: ${e.message.split("\n")[0]}` };
 			}
 		}
+		const noWitness = witnessProblems(intent.criteria, typeof a["repo-dir"] === "string" ? a["repo-dir"] : repoRoot(cwd));
+		if (noWitness.length) return { code: 1, out: `INTENT: invalid — ${noWitness[0]}` };
 		const prof = profileProblems(intent, loadProfiles(profileDirs ?? [BUILTIN_PROFILES, join(repoRoot(cwd), ".agents", "intent", "profiles")]), changed);
 		if (prof.problems.length) return { code: 1, out: `INTENT: invalid — ${prof.problems[0]}` };
 		const humans = intent.criteria.filter((c) => c.proof === "human").map((c) => c.id);
@@ -615,6 +637,36 @@ function selfTest() {
 				console.log(`${ok2 ? "PASS" : "FAIL"}: a re-run replaces the row, never appends`);
 			}
 			t("✗ --publish refuses an unsealed body", ["--publish", "--pr", pr, "--body-file", join(dir, "bare.md")], /not sealed/, 1, io(""));
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	}
+
+	// Custom witnesses: `proof: custom <name>` is a sixth method that needs the repo's own witness config.
+	{
+		const dir = mkdtempSync(join(tmpdir(), "intent-custom-"));
+		try {
+			const body = (rows) => `<!-- intent:v1 -->\nDone when: x.\nDoor: two-way — x\n${rows}\n<!-- /intent -->\n`;
+			const put = (name, rows) => { const f = join(dir, name); writeFileSync(f, body(rows)); return f; };
+			const row = "- AC-1 [cli:reaper]{src/**} Render equals live — proof: custom reaper";
+			const opt = { }; // --repo-dir is explicit, so the git root of the cwd never matters
+			t("✗ a custom proof whose witness has no config is refused", ["--check", "--body-file", put("a.md", row), "--repo-dir", dir], /^INTENT: invalid — AC-1: no custom witness "reaper"; add \.agents\/aw\/verify\/reaper\/verify\.yml/, 1, opt);
+			t("✗ --seal refuses it too, before any source edit", ["--seal", "--body-file", put("b.md", row), "--repo-dir", dir], /no custom witness "reaper"/, 1, opt);
+			mkdirSync(join(dir, ".agents/aw/verify/reaper"), { recursive: true });
+			writeFileSync(join(dir, ".agents/aw/verify/reaper/verify.yml"), "version: 1\ndriver: command\n");
+			t("a folder witness satisfies it and counts as a runtime criterion", ["--check", "--body-file", put("c.md", row), "--repo-dir", dir], /^INTENT: ok — 1 criteria \(0 need a human; 1 need a runtime: AC-1; unsealed\) · door: two-way$/, 0, opt);
+			writeFileSync(join(dir, ".agents/aw/verify/rig.yml"), "version: 1\ndriver: command\n");
+			t("a single-file witness verify/<name>.yml satisfies it", ["--check", "--body-file", put("d.md", "- AC-1 [cli:rig]{rig/**} Rig reads 5 V — proof: custom rig"), "--repo-dir", dir], /^INTENT: ok — 1 criteria/, 0, opt);
+			t("✗ a custom proof must name its witness", ["--check", "--body-file", put("e.md", "- AC-1 [cli:x]{x/**} X — proof: custom"), "--repo-dir", dir], /a custom proof names its witness/, 1, opt);
+			t("✗ a built-in method name is not a custom witness", ["--check", "--body-file", put("f.md", "- AC-1 [ui:/x]{x/**} X — proof: custom ui"), "--repo-dir", dir], /"ui" is a built-in method, not a custom witness; write proof: ui/, 1, opt);
+			t("✗ a witness name takes lower-case, digits, hyphens", ["--check", "--body-file", put("g.md", "- AC-1 [cli:x]{x/**} X — proof: custom Reaper_1"), "--repo-dir", dir], /must be lower-case letters, digits, and hyphens/, 1, opt);
+			t("✗ only a custom proof takes a witness name", ["--check", "--body-file", put("h.md", "- AC-1 [ui:/x]{x/**} X — proof: ui reaper"), "--repo-dir", dir], /only a custom proof takes a witness name/, 1, opt);
+			t("a test row with a command still parses beside a custom row", ["--check", "--body-file", put("i.md", `${row}\n- AC-2 [lib:x]{x/**} X works — proof: test \`true\``), "--repo-dir", dir], /^INTENT: ok — 2 criteria \(0 need a human; 1 need a runtime: AC-1; unsealed\)/, 0, opt);
+			// The seal covers the witness: another witness on a sealed row is a changed criterion.
+			const sealed = put("j.md", row);
+			t("a custom row seals", ["--seal", "--body-file", sealed, "--repo-dir", dir], /^SEALED: /, 0, opt);
+			writeFileSync(sealed, readFileSync(sealed, "utf8").replace("custom reaper", "custom rig"));
+			t("✗ swapping the witness of a sealed row fails the seal", ["--check", "--body-file", sealed, "--repo-dir", dir], /criteria changed after sealing/, 1, opt);
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}

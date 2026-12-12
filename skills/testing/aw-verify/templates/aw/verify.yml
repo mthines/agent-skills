@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mthines/agent-skills/main/skills/testing/aw-verify/verify.schema.json
+# .agents/aw/verify/<name>/verify.yml — one custom witness (rules/custom-verify.md). Committed; no secrets.
+# A criterion `proof: custom <name>` is proven here. The witness writes probes.jsonl and findings.jsonl, nothing else is fixed.
+version: 1
+description: Proves <what> on <what>
+driver: command                  # command | agent | ui | telemetry
+applies:
+  paths: ['src/engine/**']       # a diff touching these should carry `proof: custom <name>` criteria
+env: local                       # optional: an entry of environments.yml (url, stack, auth, fixtures)
+environment:
+  preconditions:
+    - { name: tool installed, run: 'command -v mytool', why: install mytool first }
+  setup:
+    - mytool start --name verify
+  ready: { run: 'mytool status --name verify', timeout_seconds: 60 }
+  teardown:
+    - mytool stop --name verify  # always runs, even when setup failed
+  lock: mytool                   # one run at a time on this machine
+run:
+  command: node .agents/aw/verify/<name>/probe.mjs
+  timeout_seconds: 600
+  safety:
+    - Never touch the user's own session.
+profile: profile.md

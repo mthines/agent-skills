@@ -45,8 +45,9 @@ The grep must hit; a miss stops the run with `blocked — checkout does not cont
 | `ui` | The `aw-tester` browser worker | The row itself, verbatim, in `ui.md` ([`browser-verification.md § Step 1`](./browser-verification.md#step-1--write-the-criteria-and-target-files)) |
 | `api` | A request probe against the stack ([`browser-verification.md § Step 4`](./browser-verification.md#step-4--api-and-worker-probes)) | The request and the expected response, from the criterion |
 | `telemetry` | `telemetry-verify` over the probe windows | The criterion itself, passed as `--brief` |
+| `custom <name>` | The repo's witness `.agents/aw/verify/<name>/` ([`custom-verify.md`](./custom-verify.md)) | The row verbatim, in the witness's `criteria.json` |
 
-Write `intent.md` with each runtime criterion verbatim, tagged `[ui:…]`, `[api:…]`, `[worker:…]`, or `[telemetry:…]`, then its witness.
+Write `intent.md` with each runtime criterion verbatim, tagged `[ui:…]`, `[api:…]`, `[worker:…]`, `[telemetry:…]`, or any surface kind with `proof: custom <name>`, then its witness.
 An edge case is proven only when it is a criterion: the `ui-component` and `api-endpoint` profiles seal repeat, interrupt, retry, invalid input, idempotency, and layout, so they arrive here as rows like any other.
 
 ```text

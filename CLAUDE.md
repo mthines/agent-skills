@@ -73,7 +73,7 @@ All three stay model-invocable via `Skill()` when `disable-model-invocation: fal
 
 - `e2e-testing` (`/`) — spec-first Playwright Test Agents loop
 - `e2e-testing-mobile` (`/`) — Maestro YAML flows for Expo / React Native
-- `aw-verify` (`/`) — proves a feature works on `local` or `preview`: probes specs, concurrency, and guardrail faults, reads telemetry once via `telemetry-verify`, fixes locally, posts proof and media to the PR's verify report (your own PR's description, else a comment). `setup` writes `.agents/aw/`
+- `aw-verify` (`/`) — proves a feature on `local` or `preview`: probes, guardrail faults, telemetry once via `telemetry-verify`, local fixes, proof and media in the PR's verify report; a repo adds its own witness (`proof: custom <name>`, `.agents/aw/verify/`). `setup` writes `.agents/aw/`
 - `ui-verify` (`Skill()` + `/`) — browser worker for sealed `ui` criteria: `aw-tester` explores to each outcome on Playwright MCP, a probe script, or Chrome, and returns evidence, a cropped screenshot, a layout sample, and a recording; `/ui-verify <pr>` runs `aw-verify --only ui`
 - `telemetry-verify` (`Skill()`) — telemetry witness: reads one traffic window's web events, traces, and logs; follows each criterion from web event to API to database; grades the brief's `telemetry:` criteria; run alone, posts its `telemetry` region
 - `deployment-verify` (`/`) — after the merge: steps the flag 1 → 100 % (no flag: before/after probes, or a recorded smoke replay when traffic is thin), `decide.mjs` returns PASS / HOLD / ROLLBACK, rolls back, notifies; resumable ticks; `hold_after` waits for a human. `setup` writes `release.yml`
