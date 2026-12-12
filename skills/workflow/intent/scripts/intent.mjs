@@ -3,7 +3,8 @@
 //   --check [--since <sha>]      is the region well formed, still as sealed, and does it cover every task profile that applies?
 //   --seal                       seal the criteria in --body-file, so a later edit fails --check
 //   --publish --pr <url>         put --body-file's region into the PR description, refusing to change sealed criteria
-//   --run --head <sha> [--write] run every sealed test command; --write records the rows in <!-- intent-report:v1 -->
+//   --run --head <sha> [--write] [--results-out <f> [--built-with atelier]] run every sealed test command; --write records the rows in <!-- intent-report:v1 -->;
+//                                 --results-out writes the results.json verify-comment.mjs --results renders
 //   --affected --since <sha>     which criteria must a loop prove again (rules/re-proof.md)?
 // Whether a criterion is proven is the configured verifier's job (atelier's prove.mjs judges it), never this script's.
 // Input: --body-file <path> (a PR body or .agent/<branch>/intent.md) or --pr <url> (read with gh).
@@ -463,6 +464,24 @@ export function run(argv, { cwd = process.cwd(), readPr, writePr, exec, profileD
 			}
 		}
 		const fails = [...set].filter(([, r]) => r.verdict === "fail").map(([id]) => id);
+		// --results-out: the same run as aw-verify's results.json, so verify-comment.mjs renders the PR's proof view
+		// on a PR no runtime witness checks. A criterion with no command stays out and renders ⬜.
+		if (typeof a["results-out"] === "string") {
+			const results = {
+				headline: intent.done,
+				summary: fails.length ? `${fails.length} of ${set.size} sealed test commands fail on this commit.` : `All ${set.size} sealed test commands pass on this commit.`,
+				approach: "The sealed test commands, run on the head commit; no criterion needs a running app.",
+				env: "local",
+				head: a.head,
+				criteria: Object.fromEntries([...set].map(([id, r]) => [id, { status: r.verdict === "pass" ? "✅" : "❌", how: `\`${r.evidence.replace(/^run: /, "")}\`` }])),
+				...(a["built-with"] === "atelier" ? { built_with: "atelier" } : {}),
+			};
+			try {
+				writeFileSync(a["results-out"], JSON.stringify(results, null, 2) + "\n");
+			} catch (e) {
+				return { code: 2, err: `intent: cannot write the results: ${e.message.split("\n")[0]}` };
+			}
+		}
 		return { code: fails.length ? 1 : 0, out: `RUN: ${[...set].map(([id, r]) => `${id} ${r.verdict}`).join(" · ")}${fails.length ? ` — failing: ${fails.join(",")}` : ""}` };
 	}
 	if (a.check) {
@@ -581,6 +600,14 @@ function selfTest() {
 				const ok = unchanged && /<!-- \/intent -->\n\n<!-- intent-report:v1 -->\n- AC-1 pass @abc1234 — run: grep -q x README\.md exit 0\n<!-- \/intent-report -->/.test(after) && parseIntent(after).problems.length === 0;
 				if (!ok) failed++;
 				console.log(`${ok ? "PASS" : "FAIL"}: the written row matches what prove.mjs judges, and the seal still holds`);
+				{
+					const rp = join(dirname(p), "results.json");
+					t("--run --results-out writes a results.json", ["--run", "--head", "abc1234", "--body-file", p, "--results-out", rp, "--built-with", "atelier"], "RUN: AC-1 pass", 0, ex(0));
+					const r = JSON.parse(readFileSync(rp, "utf8"));
+					const good = r.criteria["AC-1"].status === "✅" && r.head === "abc1234" && r.built_with === "atelier" && !!r.headline;
+					if (!good) failed++;
+					console.log(`${good ? "PASS" : "FAIL"}: the results carry the verdict, head, and credit verify-comment.mjs renders`);
+				}
 				t("--run --write again replaces the row", ["--run", "--write", "--head", "def5678", "--body-file", p], "RUN: AC-1 fail — failing: AC-1", 1, ex(1));
 				const rows = parseReport(readFileSync(p, "utf8")).rows;
 				const ok2 = rows.size === 1 && rows.get("AC-1").verdict === "fail" && rows.get("AC-1").sha === "def5678";

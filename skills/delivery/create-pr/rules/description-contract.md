@@ -51,6 +51,7 @@ The body reads top to bottom as what, why, and then the proof; nothing is stated
 
 - Put the ticket in the metadata table as a `Ticket` row, `Part of [AI-123](<url>)` (or `Closes …`), never as a loose line; the words stay, because the tracker reads them.
 - Deep-link the preview row to the page the change touches, `[Open /<route>](<preview>/<route>)`, the route of the first `ui:` criterion.
+- A note added after the PR opens goes in the narrative, above part 3; never between a `<details>` tag and a script-owned region, where it hides inside the fold.
 - Never write a door, verify, or not-covered paragraph: the door lives in the sealed region, the verify steps and what was not checked in the report.
 
 ```markdown

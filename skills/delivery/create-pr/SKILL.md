@@ -55,7 +55,7 @@ Before any GitHub step, resolve which path you have — `gh` CLI, `mcp__github__
 
 ## Steps 1–5: Write the title and body (shared contract)
 
-Follow **[`rules/description-contract.md`](./rules/description-contract.md)** (gather information → understand the narrative → choose output format → write the title → length self-check); `review-loop` uses the same contract.
+Read and follow **[`rules/description-contract.md`](./rules/description-contract.md)** before writing any body, every run; a body written without reading it is a skipped step (gather information → understand the narrative → choose output format → write the title → length self-check); `review-loop` uses the same contract.
 If its Step 5 length self-check says the PR is too big, offer `/create-pr --split` instead of expanding the body.
 If you can't infer the *why* / *what* from the diff, ask the user — never pad with guesses.
 Worked examples: [`rules/description-examples.md`](./rules/description-examples.md).
