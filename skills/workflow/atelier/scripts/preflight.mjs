@@ -352,9 +352,12 @@ export function compareTable(before, after, { was: wasFiles = null, now: nowFile
 const scalar = (v) => String(v ?? "").replace(/\s+#.*$/, "").trim().replace(/^(['"])(.*)\1$/, "$2");
 
 // The keys preflight needs, read line by line from valid YAML the subset parser rejects (escaped strings,
-// block scalars): top-level `backend:` / `mcp_server:`, and `environments.<env>.auth.strategy`.
+// block scalars): top-level `backend:` / `mcp_server:` (and the same two under `config:` of a verify/<name>/verify.yml
+// manifest, returned as `config`), and `environments.<env>.auth.strategy`.
 export function scanYaml(text) {
 	const out = {};
+	let inConfig = false;
+	let configIndent = -1;
 	let envIndent = -1;
 	let inEnvs = false;
 	let env = null;
@@ -371,8 +374,15 @@ export function scanYaml(text) {
 		const [, key, rest] = m;
 		if (indent === 0) {
 			inEnvs = key === "environments";
+			inConfig = key === "config";
+			configIndent = -1;
 			env = null;
 			if (key === "backend" || key === "mcp_server") out[key] = scalar(rest);
+			continue;
+		}
+		if (inConfig) {
+			if (configIndent < 0) configIndent = indent;
+			if (indent === configIndent && (key === "backend" || key === "mcp_server")) (out.config ??= {})[key] = scalar(rest);
 			continue;
 		}
 		if (!inEnvs) continue;
@@ -516,6 +526,13 @@ async function selfTest() {
 		t("gather: a telemetry witness in verify/telemetry/verify.yml is read like telemetry.yml", moved.telemetry.ok && /logs/.test(moved.telemetry.value), JSON.stringify(moved.telemetry));
 		writeFileSync(join(tmp, ".agents", "aw", "telemetry.yml"), "backend: none\n");
 		t("gather: the verify/ file wins over a legacy telemetry.yml", (await gather(tmp)).find((c) => c.name === "telemetry").value === moved.telemetry.value);
+		// A manifest yaml-lite rejects is scanned for config.backend, so `backend: none` is a gap there as it is in the legacy file.
+		const rejected = (backend) => `version: 1\ndriver: telemetry\nconfig:\n  backend: ${backend}\n  event_patterns:\n    - "track\\\\(\\\\s*['\\"]([^'\\"]+)"\n`;
+		writeFileSync(join(tmp, ".agents", "aw", "verify", "telemetry", "verify.yml"), rejected("none"));
+		const scannedNone = (await gather(tmp)).find((c) => c.name === "telemetry");
+		t("gather: backend: none in a manifest yaml-lite rejects is a gap, not unknown", !scannedNone.ok && scannedNone.backend === "none", JSON.stringify(scannedNone));
+		writeFileSync(join(tmp, ".agents", "aw", "verify", "telemetry", "verify.yml"), rejected("dash0-mcp"));
+		t("gather: a rejected manifest with a backend reads ok", (await gather(tmp)).find((c) => c.name === "telemetry").ok);
 	} finally {
 		rmSync(tmp, { recursive: true, force: true });
 	}
