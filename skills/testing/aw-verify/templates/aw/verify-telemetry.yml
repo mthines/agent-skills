@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mthines/agent-skills/main/skills/testing/aw-verify/verify.schema.json
+# .agents/aw/verify/telemetry/verify.yml — the built-in telemetry witness in the witness shape (rules/custom-verify.md).
+# Optional: `.agents/aw/telemetry.yml` stays valid and means the same. When both exist, this file wins.
+# `config` takes the keys of telemetry.yml (telemetry.schema.json).
+version: 1
+driver: telemetry
+config:
+  backend: logs                 # dash0-mcp | logs | none
+  ingest_wait_seconds: 45
+  loops: 3

@@ -21,10 +21,13 @@
 // OUTPUT: a JSON object, then `VERIFY_ENV: <env|none> [<when>]`; with --runtime, a last line
 //         `VERIFY_RUN: <none|local|preview|blocked> <before-pr|after-pr>`. Exit 0 with an answer, 2 on an error
 //         (bad args, an unknown env or when, git failure). Read the last line, never the exit code.
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { parseYaml } from "./lib/yaml-lite.mjs";
+import { effectiveConfig } from "./custom-verify.mjs";
 
 export const ENVS = ["preview", "local", "checks"];
 export const WHENS = ["before-pr", "after-pr"];
@@ -121,11 +124,11 @@ export function resolveFiles(a) {
   return [];
 }
 
-export function resolveVerify(a) {
+// --ui-yml names the file outright; otherwise the ui witness's settings: verify/ui/verify.yml `config`, else .agents/aw/ui.yml.
+export function resolveVerify(a, root = ".") {
   if (typeof a["verify-json"] === "string") return JSON.parse(a["verify-json"]);
-  const path = typeof a["ui-yml"] === "string" ? a["ui-yml"] : ".agents/aw/ui.yml";
-  if (!existsSync(path)) return null;
-  return parseYaml(readFileSync(path, "utf8"))?.verify ?? null;
+  if (typeof a["ui-yml"] === "string") return existsSync(a["ui-yml"]) ? parseYaml(readFileSync(a["ui-yml"], "utf8"))?.verify ?? null : null;
+  return effectiveConfig(root, "ui")?.verify ?? null;
 }
 
 function selfTest() {
@@ -173,6 +176,25 @@ function selfTest() {
   t("✗ runtime with no environments.yml is blocked, never downgraded", R("local", null, true, false) === "VERIFY_RUN: blocked before-pr");
   t("--runtime is required", throws(() => R("local", null, undefined)));
 
+  {
+    // The same `verify:` block answers the same from ui.yml and from the ui witness's manifest; the manifest wins.
+    const dir = mkdtempSync(join(tmpdir(), "verify-env-"));
+    try {
+      const put = (rel, text) => { const f = join(dir, rel); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, text); };
+      const block = "  verify:\n    rules:\n      - { paths: ['apps/web/**'], env: preview }\n    default: { env: local }\n";
+      put(".agents/aw/ui.yml", `version: 1\n${block.replace(/^  /gm, "")}`);
+      const viaAlias = line(chooseEnv(["apps/web/a.tsx"], resolveVerify({}, dir)));
+      rmSync(join(dir, ".agents/aw/ui.yml"));
+      put(".agents/aw/verify/ui/verify.yml", `version: 1\ndriver: ui\nconfig:\n${block}`);
+      const viaManifest = line(chooseEnv(["apps/web/a.tsx"], resolveVerify({}, dir)));
+      t("ui.yml and verify/ui/verify.yml route a diff the same way", viaAlias === "VERIFY_ENV: preview after-pr" && viaManifest === viaAlias, `${viaAlias} / ${viaManifest}`);
+      put(".agents/aw/ui.yml", "version: 1\nverify:\n  default: { env: checks }\n");
+      t("the manifest wins when both exist", line(chooseEnv(["x.go"], resolveVerify({}, dir))) === "VERIFY_ENV: local before-pr");
+      t("--ui-yml still names the file outright", resolveVerify({ "ui-yml": join(dir, ".agents/aw/ui.yml") }, dir).default.env === "checks");
+      rmSync(join(dir, ".agents/aw/verify"), { recursive: true, force: true });
+      t("no ui config at all is no verify block", resolveVerify({}, mkdtempSync(join(tmpdir(), "verify-env-empty-"))) === null);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }
   console.log(`verify-env self-test: ${pass} passed, ${fail} failed`);
   return fail === 0 ? 0 : 1;
 }

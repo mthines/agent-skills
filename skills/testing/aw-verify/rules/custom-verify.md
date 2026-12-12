@@ -150,10 +150,19 @@ A criterion of a witness whose `applies.paths` do not cover the diff is still pr
 
 ## Built-in drivers and aliases
 
-`ui` is the browser worker, `telemetry` is `telemetry-verify`; both take the same file shape.
-`verify/ui/verify.yml` holds `driver: ui` and, under `config`, what `ui.yml` holds; `verify/telemetry/verify.yml` does the same for `telemetry.yml`.
-`ui.yml`, `telemetry.yml`, and `environments.yml` stay valid: with no `verify/ui` the runner reads `ui.yml` as the alias of that manifest (`WITNESS: ui — … · alias ui.yml`).
-A repo never has to move them.
+`ui` is the browser worker, `telemetry` is `telemetry-verify`; both take the same file shape, and the witness named `ui` can only use the `ui` driver, `telemetry` the `telemetry` driver.
+`verify/ui/verify.yml` holds `driver: ui` and, under `config`, what `ui.yml` holds; `verify/telemetry/verify.yml` does the same for `telemetry.yml` ([`verify-ui.yml`](../templates/aw/verify-ui.yml), [`verify-telemetry.yml`](../templates/aw/verify-telemetry.yml)).
+`ui.yml`, `telemetry.yml`, and `environments.yml` stay valid and are never rewritten: with no `verify/ui`, the runner reads `ui.yml` as the alias of that manifest (`WITNESS: ui — … · alias ui.yml`).
+A repo never has to move them, and a repo that does moves nothing else.
+
+| Reader | Resolves the ui settings as |
+| --- | --- |
+| `verify-env.mjs`, atelier's `merge-gate.mjs` (`surface`), `ui-verify`, `aw-tester` | `verify/ui/verify.yml` `config`, else `ui.yml`; the `verify/` file wins when both exist |
+| atelier's `preflight.mjs`, `telemetry-verify` | `verify/telemetry/verify.yml` `config`, else `telemetry.yml`, the same way |
+| every reader of `environments.yml` | `environments.yml`, unchanged; a witness's `env:` only names one of its entries |
+
+The personal overlay (`~/.agents/aw/config.yml` → `repos.<slug>.ui` or `.telemetry`) merges over either source, as [`config.md § Resolve`](./config.md#resolve-the-config-every-skill-before-any-other-step) says.
+A `config` key the built-in's schema does not know is refused (`--validate ui`); an alias file is never validated by this script, so what read fine before reads fine now.
 
 ## Rules
 

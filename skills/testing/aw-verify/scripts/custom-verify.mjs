@@ -69,6 +69,24 @@ export function loadWitness(root, name) {
   return null;
 }
 
+// The built-in witnesses' settings: `config` of verify/<name>/verify.yml, else the whole alias file (ui.yml, telemetry.yml).
+// The verify/ file wins when both exist; null when the repo has neither. Readers of ui.yml and telemetry.yml go through this.
+export function effectiveConfig(root, name) {
+  if (!BUILTIN_ALIAS[name]) throw new Error(`${name} is not a built-in witness (${Object.keys(BUILTIN_ALIAS).join(", ")})`);
+  const w = loadWitness(root, name);
+  return w ? (w.manifest?.config ?? {}) : null;
+}
+
+// Keys of a built-in's `config` that its own schema does not know; only for a verify/ file, so an alias file reads as it always did.
+function builtinConfigProblems(w) {
+  const alias = BUILTIN_ALIAS[w.name];
+  if (!alias || w.source.startsWith("alias") || !w.manifest.config || typeof w.manifest.config !== "object") return [];
+  try {
+    const schema = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", `${w.name}.schema.json`), "utf8"));
+    return Object.keys(w.manifest.config).filter((k) => !(k in schema.properties)).map((k) => `config: ${k} is not a ${alias.file} key (${Object.keys(schema.properties).join(", ")})`);
+  } catch { return []; }
+}
+
 // ─────────────── Validation: what the schema cannot say (a driver needs its own block) ───────────────
 
 const stepProblems = (where, list, out) => {
@@ -147,6 +165,7 @@ export function validateManifest(w, root) {
     if (!existsSync(envFile)) out.push(`env: ${m.env} needs .agents/aw/environments.yml, which does not exist`);
     else if (!readYml(envFile).environments?.[m.env]) out.push(`env: ${m.env} is not an environment in environments.yml`);
   }
+  out.push(...builtinConfigProblems(w));
   return out;
 }
 
@@ -608,6 +627,22 @@ if (process.env.RIG_FINDING) appendFileSync(out + "/findings.jsonl", JSON.string
     put(".agents/aw/ui.yml", "version: 1\ndriver: auto\n");
     const alias = loadWitness(tmp, "ui");
     t("ui.yml is the alias of the built-in ui witness", alias.source === "alias ui.yml" && alias.manifest.driver === "ui" && alias.manifest.config.driver === "auto" && validateManifest(alias, tmp).length === 0);
+
+    t("effectiveConfig reads the alias file whole", effectiveConfig(tmp, "ui").driver === "auto");
+    put(".agents/aw/verify/ui/verify.yml", "version: 1\ndriver: ui\nconfig:\n  driver: chrome\n  screenshots: false\n");
+    t("a verify/ui manifest wins over ui.yml, and its config is the settings", effectiveConfig(tmp, "ui").driver === "chrome" && loadWitness(tmp, "ui").source === "verify/ui/verify.yml" && validateManifest(loadWitness(tmp, "ui"), tmp).length === 0);
+    put(".agents/aw/verify/ui/verify.yml", "version: 1\ndriver: ui\nconfig:\n  colour: red\n");
+    t("✗ a verify/ui config key the ui schema does not know is refused", validateManifest(loadWitness(tmp, "ui"), tmp).some((p) => p.includes("colour is not a ui.yml key")));
+    t("✗ effectiveConfig refuses a name that is not built in", (() => { try { effectiveConfig(tmp, "rig"); return false; } catch { return true; } })());
+    t("a repo with neither has no ui config", effectiveConfig(mkdtempSync(join(tmpdir(), "cv-empty-")), "ui") === null);
+    rmSync(join(tmp, ".agents/aw/verify/ui"), { recursive: true, force: true });
+
+    for (const n of ["ui", "telemetry"]) {
+      put(`.agents/aw/verify/${n}/verify.yml`, readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "templates", "aw", `verify-${n}.yml`), "utf8"));
+      const pr = validateManifest(loadWitness(tmp, n), tmp);
+      t(`the shipped verify-${n}.yml template is a valid ${n} witness`, pr.length === 0, JSON.stringify(pr));
+      rmSync(join(tmp, `.agents/aw/verify/${n}`), { recursive: true, force: true });
+    }
 
     // Routing
     const r = route({ criteria, root: tmp, changed: ["rig/a.c"] });

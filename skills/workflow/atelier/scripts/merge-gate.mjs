@@ -140,11 +140,15 @@ function deploymentVerifyModule(file) {
 }
 
 // The repo's learned UI surface, as is-ui-diff takes it; ui.yml is parsed with deployment-verify's YAML reader.
+// `surface` lives in ui.yml, or in `config` of verify/ui/verify.yml once the repo moved it there; the verify/ file wins.
 export async function repoSurface(repoDir) {
-	const path = join(repoDir, ".agents", "aw", "ui.yml");
+	const aw = join(repoDir, ".agents", "aw");
+	const moved = [join(aw, "verify", "ui", "verify.yml"), join(aw, "verify", "ui.yml")].find(existsSync);
+	const path = moved ?? join(aw, "ui.yml");
 	if (!existsSync(path)) return null;
 	const { parseYaml } = await deploymentVerifyModule("yaml-lite.mjs");
-	const surface = parseYaml(readFileSync(path, "utf8"))?.surface;
+	const doc = parseYaml(readFileSync(path, "utf8"));
+	const surface = (moved ? doc?.config : doc)?.surface;
 	return surface ? JSON.stringify(surface) : null;
 }
 
@@ -1131,6 +1135,17 @@ async function selfTest() {
 	writeFileSync(join(withSurface, ".agents", "aw", "ui.yml"), "surface:\n  extensions: [\".ts\"]\n");
 	r = await gate({ files: ["server/x.ts"], body: "", repoDir: withSurface });
 	t("the repo's ui.yml surface is read when no surface flag is given", r.user_visible && r.decision === "refuse", JSON.stringify(r));
+	{
+		// The same surface moved into the ui witness's manifest answers the same, and the manifest wins when both exist.
+		const moved = mkdtempSync(join(tmpdir(), "atelier-gate-"));
+		mkdirSync(join(moved, ".agents", "aw", "verify", "ui"), { recursive: true });
+		writeFileSync(join(moved, ".agents", "aw", "verify", "ui", "verify.yml"), "version: 1\ndriver: ui\nconfig:\n  surface:\n    extensions: [\".ts\"]\n");
+		r = await gate({ files: ["server/x.ts"], body: "", repoDir: moved });
+		t("a surface in verify/ui/verify.yml config is read like ui.yml's", r.user_visible && r.decision === "refuse", JSON.stringify(r));
+		writeFileSync(join(moved, ".agents", "aw", "ui.yml"), "surface:\n  mode: replace\n  include: [\"nowhere/**\"]\n");
+		t("the verify/ui manifest wins over ui.yml", (await repoSurface(moved)) === '{"extensions":[".ts"]}', await repoSurface(moved));
+		rmSync(moved, { recursive: true, force: true });
+	}
 	writeFileSync(join(withSurface, ".agents", "aw", "release.yml"), "environments:\n  staging:\n    url: x\n");
 	r = await gate({ files: ["src/components/Header.tsx"], body: FLAG_BODY, repoDir: withSurface });
 	t("a release.yml that lacks the contract's environment refuses", r.decision === "refuse" && /production/.test(r.reason), r.reason);

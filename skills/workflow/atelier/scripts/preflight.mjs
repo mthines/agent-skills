@@ -413,6 +413,17 @@ async function readYaml(path) {
 	}
 }
 
+// A built-in witness's settings: `telemetry.yml`, or `config` of verify/telemetry/verify.yml once the repo moved it there
+// (aw-verify's rules/custom-verify.md § Built-in drivers and aliases). The verify/ file wins when both exist.
+async function readWitnessConfig(aw, name) {
+	for (const p of [join(aw, "verify", name, "verify.yml"), join(aw, "verify", `${name}.yml`)]) {
+		if (!existsSync(p)) continue;
+		const doc = await readYaml(p);
+		return doc?.unknown ? doc : (doc?.config ?? {});
+	}
+	return readYaml(join(aw, `${name}.yml`));
+}
+
 export async function gather(repo) {
 	const aw = join(repo, ".agents", "aw");
 	const present = existsSync(join(aw, "release.yml")) || existsSync(join(aw, "release.json"));
@@ -428,7 +439,7 @@ export async function gather(repo) {
 	const workflows = readWorkflows(repo);
 	// A repo without feature flags (stages.merge.flags: false) has no flag provider to miss.
 	const flags = await flagsEnabled(repo).catch(() => true);
-	return [...(flags ? [flagCheck(flag)] : []), telemetryCheck(await readYaml(join(aw, "telemetry.yml"))), signInCheck(await readYaml(join(aw, "environments.yml"))), ciDraftCheck(workflows), ciCheck(workflows), mergeProtectionCheck(await readYaml(join(aw, "merge.yml")))];
+	return [...(flags ? [flagCheck(flag)] : []), telemetryCheck(await readWitnessConfig(aw, "telemetry")), signInCheck(await readYaml(join(aw, "environments.yml"))), ciDraftCheck(workflows), ciCheck(workflows), mergeProtectionCheck(await readYaml(join(aw, "merge.yml")))];
 }
 
 // `.agents/aw/atelier.yml` `preflight.accept` when that file exists, else the legacy preflight.yml.
