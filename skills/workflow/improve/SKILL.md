@@ -57,7 +57,7 @@ Why it is shaped this way: [`references/design.md`](./references/design.md).
    ```
 
 3. Resolve `<owner/name>` from `--repo`, else `gh repo view --json nameWithOwner`. Probe the bus with `bus.mjs --list --repo <slug>`; a `Degraded:` line stops every mode except `status` and `setup`, because nothing is recorded without it.
-4. Telemetry comes from the `.agents/aw/telemetry.yml` backend, read the way `telemetry-verify` reads it (the Dash0 MCP server chosen by capability, never by name).
+4. Telemetry comes from the `.agents/aw/verify/telemetry/verify.yml` backend, read the way `telemetry-verify` reads it (the Dash0 MCP server chosen by capability, never by name).
 
 ## Modes
 

@@ -450,7 +450,7 @@ Re-stamping a report onto a new head (a rebase, a fix loop that re-probed only o
 **The gate.** `verify-comment.mjs --pr <pr-url> --check --media-fresh [--repo-dir <path>] [--surface-json <json>]` (atelier's merge gate runs it as part of the proof half, alongside `--proven` and `--browser`) reads the PR's live head and, for every item whose own `<sha>` is older:
 
 1. A `crit:<hash>` that no longer matches the named criterion's current text → always fails, with no override (rewording a criterion is a decision about the spec, not the diff; only a fresh capture answers it).
-2. Otherwise, diffs `<sha>..<head>` and classifies the changed files with `ui-verify`'s `is-ui-diff.mjs` (`--surface-json` forwards a repo's learned UI surface, as the merge gate's `--surface-json`/`.agents/aw/ui.yml` already does):
+2. Otherwise, diffs `<sha>..<head>` and classifies the changed files with `ui-verify`'s `is-ui-diff.mjs` (`--surface-json` forwards a repo's learned UI surface, as the merge gate's `--surface-json`/`.agents/aw/verify/ui/verify.yml` already does):
    - No UI file touched → the old item still proves the criterion; nothing to do.
    - A UI file touched → fails unless the PR body names that exact sha in a justification (below).
 3. With no checkout to diff against (`--repo-dir` missing or not a repo), a stale item fails too — "cannot tell" is never proof.

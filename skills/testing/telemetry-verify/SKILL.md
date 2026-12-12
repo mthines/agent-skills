@@ -49,7 +49,7 @@ Use `general` as the sub-agent type on OpenCode and Dash0 Agent0.
 
 ## Step 0 — Resolve config and skip honestly
 
-Resolve `.agents/aw/telemetry.yml` and `environments.yml` plus the personal overlay (`~/.agents/aw/config.yml` → `repos.<owner>/<name>`), as the `aw-verify` skill's `rules/config.md` defines.
+Resolve `.agents/aw/verify/telemetry/verify.yml` and `environments.yml` plus the personal overlay (`~/.agents/aw/config.yml` → `repos.<owner>/<name>`), as the `aw-verify` skill's `rules/config.md` defines.
 Take the first row that applies; each prints its line and returns `verdict: null`, except the row that falls back to the `logs` backend:
 
 | Condition | `pipe:` line |
@@ -58,7 +58,7 @@ Take the first row that applies; each prints its line and returns `verdict: null
 | `backend: none` | `skipped (telemetry.backend: none)` |
 | `backend: dash0-mcp`, no connected tool ends in `getSpans` or `getWebEvents`, and the brief has no `telemetry:` criterion | `skipped (no Dash0 MCP server connected)` |
 | The same, and the brief has a `telemetry:` criterion | Do not skip: [fall back to the `logs` backend](#a-telemetry-criterion-is-checked-not-skipped) |
-| The window holds only browser traffic and the app ships no web SDK (no `telemetry.yml` → `web` block, no `@dash0/sdk-web` dependency) | `skipped (no web SDK in this app)` |
+| The window holds only browser traffic and the app ships no web SDK (no `verify/telemetry/verify.yml` → `web` block, no `@dash0/sdk-web` dependency) | `skipped (no web SDK in this app)` |
 
 ## Step 1 — Wait for ingest
 

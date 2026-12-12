@@ -17,16 +17,16 @@ It is committed, so a teammate who clones the repo runs `/aw-verify` with no set
 
 ## Contents
 
-[Files](#files) · [Resolve](#resolve-the-config-every-skill-before-any-other-step) · [Personal keys](#personal-keys) · [`environments.yml`](#environmentsyml) · [`flags`](#flags) · [`ui.yml`](#uiyml) · [`verify`](#verify--path-scoped-environments) · [`telemetry.yml`](#telemetryyml) · [Rules](#rules)
+[Files](#files) · [Resolve](#resolve-the-config-every-skill-before-any-other-step) · [Personal keys](#personal-keys) · [`environments.yml`](#environmentsyml) · [`flags`](#flags) · [ui settings](#the-ui-witness-verifyuiverifyyml) · [`verify`](#verify--path-scoped-environments) · [telemetry settings](#the-telemetry-witness-verifytelemetryverifyyml) · [Rules](#rules)
 
 ## Files
 
 | Path | Committed | Read by | Holds | Schema |
 | --- | --- | --- | --- | --- |
 | `.agents/aw/environments.yml` | yes | every skill in the suite | Per environment (`local`, `preview`): URL, stack, login, fixtures | [`environments.schema.json`](../environments.schema.json) |
-| `.agents/aw/ui.yml` | yes | `ui-verify`, `aw-tester` | What counts as a UI change, driver, screenshots, recording, the layout check | [`ui.schema.json`](../ui.schema.json) |
-| `.agents/aw/telemetry.yml` | yes | `telemetry-verify` | Backend, dataset and service per environment, web SDK events, thresholds | [`telemetry.schema.json`](../telemetry.schema.json) |
-| `.agents/aw/verify/<name>/verify.yml` | yes | `aw-verify` (`scripts/custom-verify.mjs`), `intent` (existence only) | A repo-defined witness: when it applies, its environment lifecycle, how it runs, its profile. `ui.yml` and `telemetry.yml` are the aliases of the built-in `ui` and `telemetry` witnesses | [`verify.schema.json`](../verify.schema.json), [`custom-verify.md`](./custom-verify.md) |
+| `.agents/aw/verify/ui/verify.yml` | yes | `ui-verify`, `aw-tester`, `verify-env.mjs`, atelier's `merge-gate.mjs` | The ui witness: what counts as a UI change, driver, screenshots, recording, the layout check, which environment proves a diff. Its keys sit under `config:` | [`verify.schema.json`](../verify.schema.json) for the manifest, [`ui.schema.json`](../ui.schema.json) for `config` |
+| `.agents/aw/verify/telemetry/verify.yml` | yes | `telemetry-verify`, atelier's `preflight.mjs` | The telemetry witness: backend, dataset and service per environment, web SDK events, thresholds. Its keys sit under `config:` | [`verify.schema.json`](../verify.schema.json) for the manifest, [`telemetry.schema.json`](../telemetry.schema.json) for `config` |
+| `.agents/aw/verify/<name>/verify.yml` | yes | `aw-verify` (`scripts/custom-verify.mjs`), `intent` (existence only) | A repo-defined witness: when it applies, its environment lifecycle, how it runs, its profile | [`verify.schema.json`](../verify.schema.json), [`custom-verify.md`](./custom-verify.md) |
 | `.agents/aw/notes.md` | yes | every skill in the suite | Repo facts: login quirks, test commands, commit format, which telemetry server is right | — |
 | `.agents/aw/ux.md` | yes | `ux` (via `aw`'s quality pass) | The house UX rubric: `when <situation>, we <do X>, not <Y>` lines; format in the `ux` skill's `rules/house-rubric.md` | — |
 | `.agents/aw/release.yml` | yes | `deployment-verify` | Deploy detection, flag providers, rollback commands, rollout steps, thresholds per environment, and the `pipeline:` block `atelier`'s Deliver stage reads | `deployment-verify/release.schema.json` |
@@ -42,6 +42,9 @@ gw's `autoCopyFiles` does not expand globs, so a repo lists `.agents/aw/.env` ex
 
 Templates: [`templates/aw/`](../templates/aw/).
 A missing file means its defaults; a missing `environments.yml` means the suite is not set up — run `/aw-verify setup`.
+
+Docs name a ui or telemetry key without its `config:` prefix.
+A repo written before this layout may still have `.agents/aw/ui.yml` and `.agents/aw/telemetry.yml`: they stay valid, hold the same keys at the top level, and `custom-verify.mjs --migrate ui|telemetry` moves them ([`custom-verify.md`](./custom-verify.md#built-in-drivers-and-aliases)).
 
 ## Resolve the config (every skill, before any other step)
 
@@ -159,9 +162,9 @@ The protocol is [`flags.md`](./flags.md).
 A repo ships the commands as a script under `.agents/aw/scripts/flags/` so a run never composes a file edit itself.
 A value that is a secret, or a file that holds one, never appears in a command, in `flags.json`, or in the report.
 
-## `ui.yml`
+## The ui witness (`verify/ui/verify.yml`)
 
-Schema: [`ui.schema.json`](../ui.schema.json) — every key, its type and its default.
+`config:` takes the keys of [`ui.schema.json`](../ui.schema.json): every key, its type and its default. The block below shows them at the top level, as a legacy `ui.yml` holds them; in `verify/ui/verify.yml` they sit two spaces in, under `driver: ui` and `config:` (see [`templates/aw/verify/ui/verify.yml`](../templates/aw/verify/ui/verify.yml)).
 
 ```yaml
 version: 1
@@ -216,9 +219,9 @@ rules: [{ paths: ['**'], env: checks }]
 default: { env: checks }
 ```
 
-## `telemetry.yml`
+## The telemetry witness (`verify/telemetry/verify.yml`)
 
-Schema: [`telemetry.schema.json`](../telemetry.schema.json) — every key, its type and its default.
+`config:` takes the keys of [`telemetry.schema.json`](../telemetry.schema.json), shown at the top level here as a legacy `telemetry.yml` holds them; in `verify/telemetry/verify.yml` they sit under `driver: telemetry` and `config:` (see [`templates/aw/verify/telemetry/verify.yml`](../templates/aw/verify/telemetry/verify.yml)).
 
 ```yaml
 version: 1
@@ -242,7 +245,7 @@ loops: 3                             # fix iterations; 3 is also the cap
 - **No repo value in a skill's `rules/`:** ports, commands, datasets, and component names live here.
 
 ```yaml
-# ✗ Wrong — committed .agents/aw/telemetry.yml
+# ✗ Wrong — committed .agents/aw/verify/telemetry/verify.yml
 environments: { local: { dataset: alice-local } }
 # ✓ Right — ~/.agents/aw/config.yml
 repos: { acme/shop: { telemetry: { environments: { local: { dataset: alice-local } } } } }

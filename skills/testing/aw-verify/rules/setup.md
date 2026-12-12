@@ -61,7 +61,7 @@ Read recent PRs' deployments and bot comments (`gh api repos/{owner}/{repo}/depl
 
 ### A6 — UI surface
 
-Propose `ui.yml` `surface` only when `ui-verify`'s `is-ui-diff.mjs` defaults would be wrong:
+Propose the ui witness's `surface` (`config.surface` in `verify/ui/verify.yml`) only when `ui-verify`'s `is-ui-diff.mjs` defaults would be wrong:
 plain `.ts`/`.js` are UI in a frontend-only repo; only some monorepo packages are UI; components live in a non-default directory.
 In a monorepo whose packages are proven differently (a web app on the preview, a service on the local stack, docs by checks), propose a `verify:` block ([`config.md § verify`](./config.md#verify--path-scoped-environments)); one environment for everything needs none.
 
@@ -132,9 +132,9 @@ Per `storage-state` environment and per identity, when the login hook is install
 
 ## Phase D — Write
 
-1. Render the committed files from [`templates/aw/`](../templates/aw/) with only keys that differ from the template defaults: `.agents/aw/environments.yml` (with `flags` and its scripts under `.agents/aw/scripts/flags/` when A8 found a mechanism), `ui.yml`, `telemetry.yml`, and `notes.md`.
+1. Render the committed files from [`templates/aw/`](../templates/aw/) with only keys that differ from the template defaults: `.agents/aw/environments.yml` (with `flags` and its scripts under `.agents/aw/scripts/flags/` when A8 found a mechanism), `.agents/aw/verify/ui/verify.yml`, `.agents/aw/verify/telemetry/verify.yml` (the settings go under `config:`; a repo that still has `ui.yml` or `telemetry.yml` is moved with `custom-verify.mjs --migrate`, never rewritten by hand), and `notes.md`.
    `environments.yml` starts with the template's first line, `# yaml-language-server: $schema=https://raw.githubusercontent.com/mthines/agent-skills/main/skills/testing/aw-verify/environments.schema.json`, and writes every command on one line (no `|` or `>` block strings).
-   `ui.yml` and `telemetry.yml` also start with their template's first line: `# yaml-language-server: $schema=https://raw.githubusercontent.com/mthines/agent-skills/main/skills/testing/aw-verify/ui.schema.json` and `…/telemetry.schema.json`.
+   The two witness files start with their template's first line, `# yaml-language-server: $schema=https://raw.githubusercontent.com/mthines/agent-skills/main/skills/testing/aw-verify/verify.schema.json`.
 2. Copy the chosen login script from [`templates/scripts/`](../templates/scripts/) to `.agents/aw/scripts/auth/`.
 3. Personal values (a dataset only you export to, the MCP server key, the credential provider, policies) → `~/.agents/aw/config.yml` under `repos.<slug>` and `policies`; merge, never drop another repo's block. A new file starts with [`templates/aw/config.yml`](../templates/aw/config.yml)'s first line, `# yaml-language-server: $schema=https://raw.githubusercontent.com/mthines/agent-skills/main/skills/testing/aw-verify/config.schema.json`; an existing file without it gets it added.
 4. Gitignore the state directory: `grep -qx '.auth/' .gitignore || echo '.auth/' >> .gitignore` (or the reused convention's directory).

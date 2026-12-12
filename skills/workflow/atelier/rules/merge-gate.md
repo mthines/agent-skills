@@ -53,7 +53,7 @@ Record Ready `failed` with that line, so the next run's Ready proof step runs th
 
 The diff, the PR body, and the repo decide it; reversibility, not user-visibility, decides the door ([flag policy](./flag-policy.md)).
 
-- **User-visible:** `ui-verify`'s `is-ui-diff.mjs` by path, with `.agents/aw/ui.yml`'s surface (run from the repo root or pass `--repo-dir`).
+- **User-visible:** `ui-verify`'s `is-ui-diff.mjs` by path, with `.agents/aw/verify/ui/verify.yml`'s surface (run from the repo root or pass `--repo-dir`).
 - **Triggers** run on every diff from the file list and migration content, with globs from `stages.merge.flag_policy` in `.agents/aw/atelier.yml`; tiers `flag-contained`, `outward`, `irreversible` ([the doors](./flag-policy.md#the-one-way-tiers)).
 - **Hosted:** `.agents/aw/release.yml` has a `production` environment whose `deploy.detect` is set and not `manual`, and `stages.deliver.verify: true`; otherwise use the not-hosted rows.
 - **Valid flag contract:** a `deployment-verify:v1` block that `deployment-verify`'s `validateContract()` accepts and names a `flag`; when `release.yml` lists `providers`, `flag.provider` must be one of them.

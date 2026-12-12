@@ -9,7 +9,7 @@ tags: [deployment-verify, config, release-yml, deploy-detection, flags]
 Repo values live in `.agents/aw/release.yml`, beside the rest of the `aw` suite config; template: [`templates/release.yml`](../templates/release.yml).
 Schema: [`release.schema.json`](../release.schema.json) — every key, its type and its default.
 Resolve it like every suite file: the committed file, then `~/.agents/aw/config.yml` → `repos.<owner>/<name>.release` deep-merged over it.
-The telemetry MCP server comes from `.agents/aw/telemetry.yml` (`mcp_server`, else the one connected server exposing `sql`).
+The telemetry MCP server comes from `.agents/aw/verify/telemetry/verify.yml` (`mcp_server`, else the one connected server exposing `sql`).
 
 `release.yml` is read by the controller with a built-in YAML subset parser: block and flow maps and lists, quoted strings, numbers, booleans, comments.
 Anchors, tags, and multi-line strings fail with the line number; a `release.json` beside it wins when present.

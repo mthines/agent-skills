@@ -150,19 +150,22 @@ A criterion of a witness whose `applies.paths` do not cover the diff is still pr
 
 ## Built-in drivers and aliases
 
-`ui` is the browser worker, `telemetry` is `telemetry-verify`; both take the same file shape, and the witness named `ui` can only use the `ui` driver, `telemetry` the `telemetry` driver.
-`verify/ui/verify.yml` holds `driver: ui` and, under `config`, what `ui.yml` holds; `verify/telemetry/verify.yml` does the same for `telemetry.yml` ([`verify-ui.yml`](../templates/aw/verify-ui.yml), [`verify-telemetry.yml`](../templates/aw/verify-telemetry.yml)).
-`ui.yml`, `telemetry.yml`, and `environments.yml` stay valid and are never rewritten: with no `verify/ui`, the runner reads `ui.yml` as the alias of that manifest (`WITNESS: ui — … · alias ui.yml`).
-A repo never has to move them, and a repo that does moves nothing else.
+`ui` is the browser worker, `telemetry` is `telemetry-verify`; both are witnesses in the same shape, and the witness named `ui` can only use the `ui` driver, `telemetry` the `telemetry` driver.
+Their settings live where every witness's do: `verify/ui/verify.yml` holds `driver: ui`, and `verify/telemetry/verify.yml` holds `driver: telemetry`, each with its keys under `config:` (the keys of [`ui.schema.json`](../ui.schema.json) and [`telemetry.schema.json`](../telemetry.schema.json); other docs name a key without the `config:` prefix).
+Templates: [`templates/aw/verify/ui/verify.yml`](../templates/aw/verify/ui/verify.yml), [`templates/aw/verify/telemetry/verify.yml`](../templates/aw/verify/telemetry/verify.yml); `/aw-verify setup` writes them.
+`environments.yml` stays one shared file, never a witness: a witness's `env:` names one of its entries, and `deployment-verify` reads it too.
+
+**Legacy files.** A repo written before this format has `.agents/aw/ui.yml` and `.agents/aw/telemetry.yml`.
+They stay valid: with no `verify/<name>`, every reader takes the whole legacy file as that witness's `config` (`WITNESS: ui — … · alias ui.yml`), and a `verify/` file wins when both exist.
+`node "$CV" --migrate ui` and `--migrate telemetry` move one into the directory format (`--dry-run` first): the keys become `config:`, comments stay, and it refuses unless the new file reads back as the old one did.
 
 | Reader | Resolves the ui settings as |
 | --- | --- |
-| `verify-env.mjs`, atelier's `merge-gate.mjs` (`surface`), `ui-verify`, `aw-tester` | `verify/ui/verify.yml` `config`, else `ui.yml`; the `verify/` file wins when both exist |
-| atelier's `preflight.mjs`, `telemetry-verify` | `verify/telemetry/verify.yml` `config`, else `telemetry.yml`, the same way |
-| every reader of `environments.yml` | `environments.yml`, unchanged; a witness's `env:` only names one of its entries |
+| `verify-env.mjs`, atelier's `merge-gate.mjs` (`surface`), `ui-verify`, `aw-tester` | `verify/ui/verify.yml` `config`, else legacy `ui.yml` |
+| atelier's `preflight.mjs`, `telemetry-verify` | `verify/telemetry/verify.yml` `config`, else legacy `telemetry.yml` |
 
 The personal overlay (`~/.agents/aw/config.yml` → `repos.<slug>.ui` or `.telemetry`) merges over either source, as [`config.md § Resolve`](./config.md#resolve-the-config-every-skill-before-any-other-step) says.
-A `config` key the built-in's schema does not know is refused (`--validate ui`); an alias file is never validated by this script, so what read fine before reads fine now.
+A `config` key the built-in's schema does not know is refused (`--validate ui`); a legacy file is never validated by this script, so what read fine before reads fine now.
 
 ## Rules
 

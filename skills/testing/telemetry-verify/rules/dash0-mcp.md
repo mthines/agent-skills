@@ -13,11 +13,11 @@ tags:
 
 Match servers by capability (a tool ending in `getSpans` or `getWebEvents`), never by a fixed prefix: one server may be named `mcp__Dash0__…`, `mcp__dash0-dev__…`, or anything else.
 
-1. `mcp_server` is set (personal overlay, else `telemetry.yml`) → use only `mcp__<mcp_server>__*`; absent → `pipe: skipped (Dash0 MCP server '<name>' not connected)`.
+1. `mcp_server` is set (personal overlay, else `verify/telemetry/verify.yml`) → use only `mcp__<mcp_server>__*`; absent → `pipe: skipped (Dash0 MCP server '<name>' not connected)`.
 2. Else exactly one server exposes the tools → use it.
 3. Else use the one whose name contains `dev`; none or several → `pipe: inconclusive (several Dash0 MCP servers — set mcp_server in ~/.agents/aw/config.yml)`.
 
-The dataset is `telemetry.yml` → `environments.<env>.dataset`, else `default`.
+The dataset is `verify/telemetry/verify.yml` → `environments.<env>.dataset`, else `default`.
 The server's `listDatasets` must contain it: another org's or region's server holds none of this traffic, and its empty answer proves nothing.
 
 ## Scope the records to this run

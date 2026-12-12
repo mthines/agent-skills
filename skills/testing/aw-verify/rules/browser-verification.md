@@ -18,7 +18,7 @@ Phase 3 checks every runtime criterion against the environment's `url` with evid
 The sealed criteria are the only list of checks: never write a spec file, and never a spec block in the PR body.
 
 1. `.agent/{branch}/verify/ui.md`: every `ui` row of the sealed region, verbatim; under a row, add one indented `hints:` line when you know a locator or a navigation quirk from the code ([`criterion-run.md` § 1](../../ui-verify/rules/criterion-run.md#1-input)).
-2. `.agent/{branch}/verify/target.<env>.yml` (`target.<env>.<role>.yml` under `--as`): `name: <env>`, `base_url` (the stack's `url` on `local`, the URL [`preview-url-resolution.md`](../../ui-verify/rules/preview-url-resolution.md) resolved on `preview`, no trailing slash), then `environments.<env>.auth` with `identities` dropped and `.fixtures` verbatim, and `ui.yml`'s `constraints`, `layout`, and `adversarial.allowed_origins`.
+2. `.agent/{branch}/verify/target.<env>.yml` (`target.<env>.<role>.yml` under `--as`): `name: <env>`, `base_url` (the stack's `url` on `local`, the URL [`preview-url-resolution.md`](../../ui-verify/rules/preview-url-resolution.md) resolved on `preview`, no trailing slash), then `environments.<env>.auth` with `identities` dropped and `.fixtures` verbatim, and `verify/ui/verify.yml`'s `constraints`, `layout`, and `adversarial.allowed_origins`.
 
 ```text
 ✗ .agent/feat-x/specs.md with "## Spec 1: AC-4 …", Steps, and Expected restating the row
@@ -32,8 +32,8 @@ Record `window_start` (UTC ISO-8601) before and `window_end` after the dispatch 
 ```text
 Agent(subagent_type="aw-tester", prompt="""Criteria file: .agent/<branch>/verify/ui.md
 Target file: .agent/<branch>/verify/target.<env>.yml
-Driver: <--driver, else ui.yml driver, else auto>
-Recording: <off under --no-recording or ui.yml recording: false, else on>""")
+Driver: <--driver, else ui witness driver, else auto>
+Recording: <off under --no-recording or ui witness recording: false, else on>""")
 ```
 
 - On a Dash0 Agent0 host, dispatch a `general` sub-agent with the same lines, after `ui-verify`'s on-demand browser install ([`ui-verify` agent0-runtime.md](../../ui-verify/rules/agent0-runtime.md)).
@@ -58,7 +58,7 @@ Agent(subagent_type="general-purpose",
 - One dispatch per run: a sub-agent's setup costs about as much as its reads, so per-window dispatches multiply cost without adding evidence.
 - A fix loop dispatches once more, over the windows it re-probed.
 - Store the block in `.agent/{branch}/verify/telemetry.md`; the report takes the `AC-n` journey lines from it.
-- `telemetry.yml` `backend: none` or `telemetry-verify` not installed → one line `telemetry: skipped (<reason>)`; never a pass.
+- `verify/telemetry/verify.yml` `backend: none` or `telemetry-verify` not installed → one line `telemetry: skipped (<reason>)`; never a pass.
 - `aw-verify` owns the PR comment, so `telemetry-verify` runs with `--no-comment` ([`pr-comment.md § When to post`](./pr-comment.md#when-to-post)).
 
 ## Step 4 — API and worker probes

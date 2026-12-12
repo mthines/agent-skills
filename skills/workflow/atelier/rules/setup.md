@@ -43,7 +43,7 @@ The setup skills ask the user questions: under `--unattended`, print `Needs you:
 | --- | --- |
 | `sign-in`, `telemetry` | `SETUP: Skill("<verifier>", "setup") — fixes <gaps>`, one call for both |
 | `flag-provider`, or `release.yml` without `pipeline:` | `SETUP: Skill("deployment-verify", "setup") — fixes <what is missing>`, one call for both |
-| no `.agents/aw/observability-profile.md` | `SETUP: Skill("measurable", "setup") — …`; with `telemetry.yml` `backend: logs` or `none`, `DECIDED: observability-profile — …` instead |
+| no `.agents/aw/observability-profile.md` | `SETUP: Skill("measurable", "setup") — …`; with `verify/telemetry/verify.yml` `backend: logs` or `none`, `DECIDED: observability-profile — …` instead |
 | no `.agents/aw/tracker.yml` | `SETUP: Skill("ticket", "setup") — fixes tracker (…)` |
 | `ci-on-draft` | `MANUAL: ci-on-draft — <workflows that skip drafts> — <fix>` |
 | `release.yml` `providers: []` | `DECIDED: flag-provider — …` |
@@ -56,7 +56,7 @@ A `DECIDED:` line is the repo's answer: print it, never delegate it, never list 
 ```text
 ✗ release.yml declares providers: [] → Skill("deployment-verify", "setup") again   # it cannot invent a provider
 ✓ release.yml declares providers: [] → DECIDED: flag-provider — …
-✗ telemetry gap → write .agents/aw/telemetry.yml yourself                         # skips the setup skill's own validation
+✗ telemetry gap → write .agents/aw/verify/telemetry/verify.yml yourself                         # skips the setup skill's own validation
 ✓ telemetry gap → run the printed SETUP: Skill(…) line
 ```
 
