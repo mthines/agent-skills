@@ -49,10 +49,11 @@ Without a LoreKit connection, nothing changes.
 Every skill here has to earn its place in the context window.
 Each one runs with and without itself on hard, real-usage cases; skills that changed nothing were deleted or folded into the skill that calls them.
 
-- **`aw` beats a plain Claude Code run.** On three real tickets, each pair blind-judged by two reviewers, `aw` won 10 of 12 judgements. Every win came from a defect its review caught that the plain run shipped. It costs about 1.5–2× a plain run. Method and runs: [PR #241](https://github.com/mthines/agent-skills/pull/241).
-- **Over 400 KB less prompt.** Seven skills and three agents cut, and the reviewer's prompt went from 202 KB to 60 KB. [PR #241](https://github.com/mthines/agent-skills/pull/241).
-- **The core got smaller around one contract.** The review flow lost 27k lines, specs and a second browser agent were deleted, and the criteria-grading eval scores 18 of 18 on Claude Sonnet 5.5. [PR #450](https://github.com/mthines/agent-skills/pull/450).
-- **`/polish simplify` went from 0.73 to 1.00** on planted-defect evals, and the rewritten `ux` ranked first on 3 of 3 real audits against the old skill and no skill. [PR #241](https://github.com/mthines/agent-skills/pull/241).
+- **One contract instead of many specs.** #450 rebuilt the workflow around sealed criteria: 74.6k lines deleted, 8.2k added, and 55 skills down to 49.
+- **Criteria are graded correctly.** The criteria-grading eval scores 18 of 18 on Claude Sonnet 5.5.
+- **The reviewer finds real bugs without much noise.** Over four runs on labelled bugs, recall held at 71–75 % and false positives at 16–22 %, against gates of 70 % and 20 %.
+
+Method and runs: [PR #450](https://github.com/mthines/agent-skills/pull/450).
 
 ## atelier <sup>experimental</sup>
 
