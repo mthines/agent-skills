@@ -358,6 +358,45 @@ export function witnessProfiles(root, criteria) {
 	return out;
 }
 
+// A witness manifest's `applies:` block, read without a YAML parser (this script is stdlib only): `paths` as a flow or block
+// list, `required` as a boolean, in the block form or inline (`applies: { paths: [a/**], required: true }`).
+export function appliesOf(text) {
+	const lines = String(text).replace(/\r/g, "").split("\n").map((l) => l.replace(/(^|\s)#.*$/, "").replace(/\s+$/, ""));
+	const at = lines.findIndex((l) => /^applies:/.test(l));
+	if (at === -1) return { paths: [], required: false };
+	const inline = lines[at].replace(/^applies:\s*/, "");
+	let body = inline;
+	if (!inline) {
+		const block = [];
+		for (const l of lines.slice(at + 1)) { if (l && !/^\s/.test(l)) break; block.push(l); }
+		body = block.join("\n");
+	}
+	const unq = (x) => x.trim().replace(/^(["'])(.*)\1$/, "$2");
+	const flow = body.match(/paths:\s*\[([^\]]*)\]/);
+	const paths = flow ? flow[1].split(",").map(unq).filter(Boolean) : [...body.matchAll(/^\s*-\s+(.+)$/gm)].map((m) => unq(m[1])).filter(Boolean);
+	return { paths, required: /required:\s*true\b/.test(body) };
+}
+
+// The witnesses in .agents/aw/verify/ whose applies.paths cover a changed file while no criterion names them. Advisory by
+// default (a note); `applies.required: true` makes it a problem, the repo's own rule that such a diff is proven by its witness.
+export function witnessNudges(criteria, root, changed) {
+	const out = { notes: [], problems: [] };
+	const dir = join(root, ".agents", "aw", "verify");
+	if (!changed.length || !existsSync(dir)) return out;
+	for (const e of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+		const name = e.isDirectory() ? e.name : e.name.replace(/\.ya?ml$/, "");
+		const file = e.isDirectory() ? join(dir, e.name, "verify.yml") : /\.ya?ml$/.test(e.name) ? join(dir, e.name) : null;
+		if (!file || !WITNESS_NAME.test(name) || RESERVED_WITNESS_NAMES.includes(name) || !existsSync(file)) continue;
+		if (criteria.some((c) => c.proof === "custom" && c.witness === name)) continue;
+		const ap = appliesOf(readFileSync(file, "utf8"));
+		const hit = ap.paths.length ? changed.find((f) => matches(f, ap.paths)) : null;
+		if (!hit) continue;
+		if (ap.required) out.problems.push(`witness ${name} applies to ${hit} (its applies.required is true); add a criterion with proof: custom ${name}`);
+		else out.notes.push(`witness ${name} applies to ${hit}, no criterion has proof: custom ${name}`);
+	}
+	return out;
+}
+
 // A profile applies when a criterion has one of its surfaces or matches one of its targets, or a changed file matches its applies-to.
 // A sealed region that already covers a profile is judged by what it sealed: items the profile gained since are notes.
 export function profileProblems({ criteria, covers = {}, sealed = null }, profiles, changed = []) {
@@ -533,6 +572,9 @@ export function run(argv, { cwd = process.cwd(), readPr, writePr, exec, profileD
 		const root = typeof a["repo-dir"] === "string" ? a["repo-dir"] : repoRoot(cwd);
 		const prof = profileProblems(intent, [...loadProfiles(profileDirs ?? [BUILTIN_PROFILES, join(root, ".agents", "intent", "profiles")]), ...witnessProfiles(root, intent.criteria)], changed);
 		if (prof.problems.length) return { code: 1, out: `INTENT: invalid — ${prof.problems[0]}` };
+		const nudge = witnessNudges(intent.criteria, root, changed);
+		if (nudge.problems.length) return { code: 1, out: `INTENT: invalid — ${nudge.problems[0]}` };
+		prof.notes.push(...nudge.notes);
 		const humans = intent.criteria.filter((c) => c.proof === "human").map((c) => c.id);
 		const runtime = intent.criteria.filter((c) => RUNTIME_METHODS.includes(c.proof)).map((c) => c.id);
 		const seal = intent.sealed === null ? "unsealed" : `sealed ${intent.sealed}`;
@@ -682,6 +724,22 @@ function selfTest() {
 			t("a custom row seals", ["--seal", "--body-file", sealed, "--repo-dir", dir], /^SEALED: /, 0, opt);
 			writeFileSync(sealed, readFileSync(sealed, "utf8").replace("custom reaper", "custom rig"));
 			t("✗ swapping the witness of a sealed row fails the seal", ["--check", "--body-file", sealed, "--repo-dir", dir], /criteria changed after sealing/, 1, opt);
+			// applies.paths: a diff that a witness covers and no criterion names is a note, or a refusal with applies.required.
+			mkdirSync(join(dir, ".agents/aw/verify/cover"), { recursive: true });
+			writeFileSync(join(dir, ".agents/aw/verify/cover/verify.yml"), "version: 1\ndriver: command\napplies:\n  paths: ['cover/**', \"also/*.c\"]  # a comment\n");
+			const plain = join(dir, "plain.md");
+			writeFileSync(plain, body("- AC-1 [lib:x]{x/**} X works — proof: test `true`"));
+			t("a witness whose applies.paths cover a changed file, with no criterion naming it, is a note", ["--check", "--body-file", plain, "--repo-dir", dir, "--changed-file", "cover/a.c"], /· note: witness cover applies to cover\/a\.c, no criterion has proof: custom cover$/, 0, opt);
+			t("a changed file outside applies.paths adds no note", ["--check", "--body-file", plain, "--repo-dir", dir, "--changed-file", "other/a.c"], /unsealed\) · door: two-way$/, 0, opt);
+			t("a quoted glob after a comma in the flow list is read too", ["--check", "--body-file", plain, "--repo-dir", dir, "--changed-file", "also/x.c"], /witness cover applies to also\/x\.c/, 0, opt);
+			t("with no changed files the nudge stays silent", ["--check", "--body-file", plain, "--repo-dir", dir], /unsealed\) · door: two-way$/, 0, opt);
+			writeFileSync(join(dir, ".agents/aw/verify/cover/verify.yml"), "version: 1\ndriver: command\napplies:\n  required: true\n  paths:\n    - 'cover/**'\n");
+			t("✗ applies.required turns the note into a refusal (block list, block keys)", ["--check", "--body-file", plain, "--repo-dir", dir, "--changed-file", "cover/a.c"], /^INTENT: invalid — witness cover applies to cover\/a\.c \(its applies\.required is true\); add a criterion with proof: custom cover$/, 1, opt);
+			writeFileSync(join(dir, "named.md"), body("- AC-1 [cli:x]{cover/**} X — proof: custom cover"));
+			t("a criterion naming the witness satisfies applies.required", ["--check", "--body-file", join(dir, "named.md"), "--repo-dir", dir, "--changed-file", "cover/a.c"], /^INTENT: ok — 1 criteria/, 0, opt);
+			writeFileSync(join(dir, ".agents/aw/verify/cover/verify.yml"), "version: 1\ndriver: command\napplies: { paths: ['cover/**'], required: true }\n");
+			t("✗ the inline form of applies reads required too", ["--check", "--body-file", plain, "--repo-dir", dir, "--changed-file", "cover/a.c"], /applies\.required is true/, 1, opt);
+			rmSync(join(dir, ".agents/aw/verify/cover"), { recursive: true, force: true });
 			// A witness's profile.md: its checklist replaces the api-endpoint profile for its criteria.
 			mkdirSync(join(dir, ".agents/aw/verify/pad"), { recursive: true });
 			writeFileSync(join(dir, ".agents/aw/verify/pad/verify.yml"), "version: 1\ndriver: command\n");

@@ -38,7 +38,8 @@ A witness name is lower-case letters, digits, and hyphens, and never a built-in 
 | Key | Meaning |
 | --- | --- |
 | `driver` | `command` (a committed script writes the output), `agent` (a sub-agent reads `run.instructions` or `run.skill`), `ui`, `telemetry` ([built-ins](#built-in-drivers-and-aliases)) |
-| `applies.paths` | Globs. A diff touching one should carry `proof: custom <name>` criteria; `--resolve` prints `SUGGEST:` when it does not. A criterion whose proof is `custom <name>` always routes here |
+| `applies.paths` | Globs. A diff touching one should carry `proof: custom <name>` criteria. `intent.mjs --check --since <base>` prints `· note: witness <name> applies to <file>, no criterion has proof: custom <name>` when it does not, and `--resolve` prints `SUGGEST:`. A criterion whose proof is `custom <name>` always routes here |
+| `applies.required` | Default `false`. `true` turns that note into `INTENT: invalid`: the repo's rule that a change to `applies.paths` is proven by this witness |
 | `env` | An entry of `environments.yml` (`local`). URL, stack, auth, and fixtures stay there; the run card starts that environment's stack first, and the script gets `AW_VERIFY_URL` |
 | `environment` | `preconditions`, `setup`, `ready`, `teardown`, `lock` ([Lifecycle](#lifecycle)) |
 | `run` | `command` or `instructions` / `skill`, plus `allowed_tools`, `timeout_seconds`, `safety` |
@@ -146,7 +147,7 @@ Step 3 of the aw-verify run card, for criteria whose proof is `custom <name>`:
 5. Grade by `OUTPUT:`: `pass` writes `✅`, `fail` writes `❌` with its findings, `partial` writes `✅` only for the `pass` ids and `⏭️ not verified on target (skipped: <reason>)` for the rest, `inconclusive` writes `⏭️ not verified on target (<problem>)`, and `blocked` the same with the reason.
    Never write `✅` for an id the witness did not report `pass`.
 
-A criterion of a witness whose `applies.paths` do not cover the diff is still proven: the criterion decides, the paths only suggest.
+A criterion of a witness whose `applies.paths` do not cover the diff is still proven: the criterion decides, the paths only suggest (or, with `applies.required`, demand a criterion when they do cover the diff).
 
 ## Built-in drivers and aliases
 
