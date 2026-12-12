@@ -587,8 +587,11 @@ for (const id of ids) appendFileSync(out + "/probes.jsonl", JSON.stringify({ id,
 if (process.env.RIG_FINDING) appendFileSync(out + "/findings.jsonl", JSON.stringify({ id: process.env.AW_VERIFY_FINDING_PREFIX + "-1", kind: "functional", severity: "high", source: ids[0], surface: "cli:rig", observed: "5.1 V", expected: "5.0 V", evidence: [out + "/measure.txt"], in_scope: true, status: "open" }) + "\\n");
 `);
     const intent = put("intent.md", "<!-- intent:v1 -->\nDone when: x.\nDoor: two-way — x\n- AC-1 [cli:rig]{rig/**} Rig reads 5 V — proof: custom rig\n- AC-2 [ui:/x]{x/**} X shows — proof: ui\n<!-- /intent -->\n");
-    const { parseIntent } = await findIntent();
+    const { parseIntent, RESERVED_WITNESS_NAMES } = await findIntent();
     const criteria = parseIntent(readFileSync(intent, "utf8")).criteria;
+
+    // The two lists must not drift: every name intent reserves is a refused witness name or a built-in alias here, and nothing else is.
+    t("the reserved names here and in intent.mjs are the same set", [...RESERVED_NAMES, ...Object.keys(BUILTIN_ALIAS)].sort().join() === [...RESERVED_WITNESS_NAMES].sort().join(), `${RESERVED_NAMES} + ${Object.keys(BUILTIN_ALIAS)} vs ${RESERVED_WITNESS_NAMES}`);
 
     // Loading and validation
     t("a folder witness loads", loadWitness(tmp, "rig")?.source === "verify/rig/verify.yml");
