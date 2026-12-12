@@ -359,9 +359,37 @@ export function witnessProfiles(root, criteria) {
 }
 
 // A witness manifest's `applies:` block, read without a YAML parser (this script is stdlib only): `paths` as a flow or block
-// list, `required` as a boolean, in the block form or inline (`applies: { paths: [a/**], required: true }`).
+// list, `required` as a boolean, in the block form or inline (`applies: { paths: [a/**], required: true }`). Quotes and
+// brackets are tracked, so a quoted `a,b/**`, `app/[id]/**`, or ` #` inside a path is part of the path, not a delimiter.
+// A quote opens only at the start of a token (after whitespace or `[{,:`), so an apostrophe inside a word is plain text.
+const opensQuote = (prev) => prev === undefined || /[\s[{,:]/.test(prev);
+function stripComment(line) {
+	let q = null;
+	for (let i = 0; i < line.length; i++) {
+		const c = line[i];
+		if (q) { if (c === q) q = null; }
+		else if ((c === "'" || c === '"') && opensQuote(line[i - 1])) q = c;
+		else if (c === "#" && (i === 0 || /\s/.test(line[i - 1]))) return line.slice(0, i).replace(/\s+$/, "");
+	}
+	return line.replace(/\s+$/, "");
+}
+// The items of the flow list that starts right after `[`: split on commas at bracket depth 0, end at the matching `]`.
+function flowItems(text, from) {
+	const items = [];
+	let q = null, depth = 0, cur = "";
+	for (let i = from; i < text.length; i++) {
+		const c = text[i];
+		if (q) { if (c === q) q = null; cur += c; continue; }
+		if ((c === "'" || c === '"') && opensQuote(text[i - 1])) q = c;
+		else if (c === "[") depth++;
+		else if (c === "]") { if (!depth) return [...items, cur]; depth--; }
+		else if (c === "," && !depth) { items.push(cur); cur = ""; continue; }
+		cur += c;
+	}
+	return [...items, cur];
+}
 export function appliesOf(text) {
-	const lines = String(text).replace(/\r/g, "").split("\n").map((l) => l.replace(/(^|\s)#.*$/, "").replace(/\s+$/, ""));
+	const lines = String(text).replace(/\r/g, "").split("\n").map(stripComment);
 	const at = lines.findIndex((l) => /^applies:/.test(l));
 	if (at === -1) return { paths: [], required: false };
 	const inline = lines[at].replace(/^applies:\s*/, "");
@@ -372,8 +400,8 @@ export function appliesOf(text) {
 		body = block.join("\n");
 	}
 	const unq = (x) => x.trim().replace(/^(["'])(.*)\1$/, "$2");
-	const flow = body.match(/paths:\s*\[([^\]]*)\]/);
-	const paths = flow ? flow[1].split(",").map(unq).filter(Boolean) : [...body.matchAll(/^\s*-\s+(.+)$/gm)].map((m) => unq(m[1])).filter(Boolean);
+	const flow = body.match(/paths:\s*\[/);
+	const paths = flow ? flowItems(body, flow.index + flow[0].length).map(unq).filter(Boolean) : [...body.matchAll(/^\s*-\s+(.+)$/gm)].map((m) => unq(m[1])).filter(Boolean);
 	return { paths, required: /required:\s*true\b/.test(body) };
 }
 
@@ -739,6 +767,16 @@ function selfTest() {
 			t("a criterion naming the witness satisfies applies.required", ["--check", "--body-file", join(dir, "named.md"), "--repo-dir", dir, "--changed-file", "cover/a.c"], /^INTENT: ok — 1 criteria/, 0, opt);
 			writeFileSync(join(dir, ".agents/aw/verify/cover/verify.yml"), "version: 1\ndriver: command\napplies: { paths: ['cover/**'], required: true }\n");
 			t("✗ the inline form of applies reads required too", ["--check", "--body-file", plain, "--repo-dir", dir, "--changed-file", "cover/a.c"], /applies\.required is true/, 1, opt);
+			// Quoted items: a `]`, a comma, or ` #` inside quotes is part of the path; CRLF files read the same.
+			const appliesCase = (name, yml, changed, want, code) => {
+				writeFileSync(join(dir, ".agents/aw/verify/cover/verify.yml"), yml);
+				t(name, ["--check", "--body-file", plain, "--repo-dir", dir, "--changed-file", changed], want, code, opt);
+			};
+			appliesCase("✗ a quoted glob holding [id] is one path (flow list)", "version: 1\napplies: { required: true, paths: ['app/[id]/**'] }\n", "app/[id]/page.tsx", /applies\.required is true/, 1);
+			appliesCase("✗ a quoted glob with a comma is one path", "version: 1\napplies: { required: true, paths: ['a,b/**', 'z/**'] }\n", "a,b/x.c", /applies\.required is true/, 1);
+			appliesCase("a quoted glob with a comma is not split in two", "version: 1\napplies: { paths: ['a,b/**'] }\n", "a/x.c", /unsealed\) · door: two-way$/, 0);
+			appliesCase("✗ a quoted item with ' #' in it does not truncate the line", "version: 1\napplies: { required: true, paths: ['x', 'y #z/**'] }  # trailing\n", "y #z/q.c", /applies\.required is true/, 1);
+			appliesCase("✗ the CRLF form reads the same", "version: 1\r\napplies:\r\n  required: true\r\n  paths: [\"app/[id]/**\"]\r\n", "app/[id]/page.tsx", /applies\.required is true/, 1);
 			rmSync(join(dir, ".agents/aw/verify/cover"), { recursive: true, force: true });
 			// A witness's profile.md: its checklist replaces the api-endpoint profile for its criteria.
 			mkdirSync(join(dir, ".agents/aw/verify/pad"), { recursive: true });
