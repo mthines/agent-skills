@@ -17,7 +17,7 @@ The skills read the store through `agents/shared/scripts/lessons.mjs` (its file 
 
 ## Pending: does a package-wide suppress lesson pay for itself?
 
-Open question from PR #456: folding a `suppress` lesson's glob to the package root widens what one decline silences. The `memory-monorepo-suppress-{off,package,directory}` cases measure both sides on one diff in `packages/billing/src/tax`: a declined unguarded read (noise) and a real swallowed-error bug of the same class (cost).
+Open question: folding a `suppress` lesson's glob to the package root widens what one decline silences. The `memory-monorepo-suppress-{off,package,directory}` cases measure both sides on one diff in `packages/billing/src/tax`: a declined unguarded read (noise) and a real swallowed-error bug of the same class (cost).
 Not yet run (paid). Run before deciding to keep or narrow suppress folding:
 
 ```bash
