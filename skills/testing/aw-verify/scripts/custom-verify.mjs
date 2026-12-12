@@ -13,6 +13,7 @@
 //                                                the output contract: probes.jsonl and findings.jsonl
 //
 // Output of the decision modes ends in one machine line: `WITNESS: …`, `CUSTOM: …`, `RUN: …`, `OUTPUT: …`.
+// With --json, --resolve prints one JSON object and no machine line; its `custom` key carries what the CUSTOM line says.
 // Exit: 0 ok, 1 a refusal or a failed witness, 2 usage or IO error. Stdlib only.
 import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, utimesSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -484,9 +485,12 @@ async function main() {
         : `WITNESS: ${n} — missing · ${ids.join(",")} · no config for it`);
     }
     for (const s of r.suggest) lines.push(`SUGGEST: ${s.name} applies to this diff (${s.file}) but no criterion has proof: custom ${s.name}`);
-    if (a.json) say(JSON.stringify({ witnesses: Object.fromEntries(r.witnesses), suggest: r.suggest }));
-    else lines.forEach(say);
-    say(`CUSTOM: ${[...r.witnesses].filter(([n]) => !BUILTIN_ALIAS[n]).map(([n, ids]) => `${n}(${ids.join(",")})`).join(" ") || "none"}`);
+    const custom = [...r.witnesses].filter(([n]) => !BUILTIN_ALIAS[n]);
+    if (a.json) say(JSON.stringify({ witnesses: Object.fromEntries(r.witnesses), suggest: r.suggest, custom: Object.fromEntries(custom) }));
+    else {
+      lines.forEach(say);
+      say(`CUSTOM: ${custom.map(([n, ids]) => `${n}(${ids.join(",")})`).join(" ") || "none"}`);
+    }
     return;
   }
   if (!name || name === true) fail(2, "pass one of --list, --validate <name>, --resolve, --up/--down/--run/--check-output <name>");
@@ -710,6 +714,8 @@ if (process.env.RIG_FINDING) appendFileSync(out + "/findings.jsonl", JSON.string
     t("a run over its budget is inconclusive, never a pass", slow.status === 1 && /^RUN: inconclusive — the run hit its 1 s budget$/m.test(slow.stdout), slow.stdout);
     const res = cli(["--resolve", "--intent", intent, "--changed-file", "rig/a.c"]);
     t("--resolve prints the routing and the custom line", /^WITNESS: rig — driver command · AC-1 · verify\/rig\/verify\.yml$/m.test(res.stdout) && /^WITNESS: ui — driver ui · AC-2 · alias ui\.yml$/m.test(res.stdout) && /^CUSTOM: rig\(AC-1\)$/m.test(res.stdout), res.stdout + res.stderr);
+    const asJson = cli(["--resolve", "--intent", intent, "--changed-file", "rig/a.c", "--json"]);
+    t("✗ --resolve --json prints one JSON object and nothing else", (() => { try { const j = JSON.parse(asJson.stdout); return j.custom.rig.join() === "AC-1" && j.witnesses.ui.join() === "AC-2"; } catch { return false; } })(), asJson.stdout);
     t("--validate says ok or invalid on one line", /^WITNESS: ok — rig/.test(cli(["--validate", "rig"]).stdout) && /^WITNESS: missing/.test(cli(["--validate", "nope"]).stdout));
   } finally {
     rmSync(tmp, { recursive: true, force: true });
