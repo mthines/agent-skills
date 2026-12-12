@@ -613,7 +613,7 @@ if (process.env.RIG_FINDING) appendFileSync(out + "/findings.jsonl", JSON.string
     const now = "2026-01-02T03:04:05Z";
     writeFileSync(join(o, "e.txt"), "x");
     const row = (x) => JSON.stringify({ id: "AC-1", result: "pass", window_start: now, window_end: now, evidence: [join(o, "e.txt")], ...x });
-    const chk = (probes, findings) => { writeFileSync(join(o, "probes.jsonl"), probes); rmSync(join(o, "findings.jsonl"), { force: true }); if (findings) writeFileSync(join(o, "findings.jsonl"), findings); return checkOutput({ out: o, ids: ["AC-1"], prefix: "RIG", root: tmp }); };
+    const chk = (probes, findings, ids = ["AC-1"]) => { writeFileSync(join(o, "probes.jsonl"), probes); rmSync(join(o, "findings.jsonl"), { force: true }); if (findings) writeFileSync(join(o, "findings.jsonl"), findings); return checkOutput({ out: o, ids, prefix: "RIG", root: tmp }); };
     t("a good probe row passes the contract", verdict(chk(`${row()}\n`)) === "pass");
     t("✗ a criterion with no row is inconclusive", verdict(chk("")) === "inconclusive" && chk("").problems[0].includes("no probe row"));
     t("✗ a pass with no evidence file is refused", chk(`${row({ evidence: [] })}\n`).problems[0].includes("cites what it measured"));
@@ -641,7 +641,7 @@ if (process.env.RIG_FINDING) appendFileSync(out + "/findings.jsonl", JSON.string
     t("a re-run replaces this witness's rows and findings, never duplicates", readFileSync(join(run, "probes.jsonl"), "utf8").trim().split("\n").length === 1 && readFileSync(join(run, "findings.jsonl"), "utf8").trim().split("\n").length === 1);
     let clash = false; try { mergeInto(run, { name: "other", rows: merged.rows, findings: merged.findings }); } catch { clash = true; }
     t("✗ a finding id another witness already holds is refused", clash);
-    t("a skipped row beside a pass is partial, not pass", verdict(chk(`${row()}\n${row({ id: "AC-2", result: "skipped", evidence: [], reason: "no device" })}\n`.replace("AC-2", "AC-1")).problems.length ? { problems: [], rows: new Map([["a", { result: "pass" }], ["b", { result: "skipped" }]]), findings: [] } : { problems: [], rows: new Map(), findings: [] }) === "partial");
+    t("a skipped row beside a pass is partial, not pass", verdict(chk(`${row()}\n${row({ id: "AC-2", result: "skipped", evidence: [], reason: "no device" })}\n`, null, ["AC-1", "AC-2"])) === "partial");
     t("✗ an empty evidence file is refused", (() => { writeFileSync(join(o, "empty.txt"), ""); return chk(`${row({ evidence: [join(o, "empty.txt")] })}\n`).problems[0].includes("is empty"); })());
     t("✗ real-date check: window_end before window_start by Date.parse", chk(`${row({ window_start: "2026-01-02T03:04:05.500Z", window_end: "2026-01-02T03:04:05Z" })}\n`).problems.some((x) => x.includes("window_end is before")));
     t("a later fractional second is not flagged as before", chk(`${row({ window_start: "2026-01-02T03:04:05Z", window_end: "2026-01-02T03:04:05.500Z" })}\n`).problems.length === 0);
@@ -704,11 +704,11 @@ if (process.env.RIG_FINDING) appendFileSync(out + "/findings.jsonl", JSON.string
     const o4 = join(tmp, "o4");
     const pre = cli(["--run", "rig", "--intent", intent, "--out", o4]);
     t("a failed precondition blocks the run and starts nothing", pre.status === 1 && /^RUN: blocked — precondition "tool" failed: install the tool$/m.test(pre.stdout) && !existsSync(join(o4, "probes.jsonl")), pre.stdout);
-    put(".agents/aw/verify/rig/verify.yml", manifest("run2: 1\n").replace("run2: 1\n", "") + "environment:\n  setup: ['exit 1']\n  teardown: ['touch {out}/torn']\n");
+    put(".agents/aw/verify/rig/verify.yml", manifest() + "environment:\n  setup: ['exit 1']\n  teardown: ['touch {out}/torn']\n");
     const o5 = join(tmp, "o5");
     const su = cli(["--run", "rig", "--intent", intent, "--out", o5]);
     t("a failed setup still runs teardown", su.status === 1 && /RUN: blocked — setup/.test(su.stdout) && existsSync(join(o5, "torn")), su.stdout);
-    put(".agents/aw/verify/rig/verify.yml", manifest("  timeout_seconds: 1\n").replace("probe.mjs\n", "probe.mjs\n") );
+    put(".agents/aw/verify/rig/verify.yml", manifest("  timeout_seconds: 1\n"));
     put(".agents/aw/verify/rig/probe.mjs", "await new Promise((r) => setTimeout(r, 4000));\n");
     const slow = cli(["--run", "rig", "--intent", intent, "--out", join(tmp, "o6")]);
     t("a run over its budget is inconclusive, never a pass", slow.status === 1 && /^RUN: inconclusive — the run hit its 1 s budget$/m.test(slow.stdout), slow.stdout);
