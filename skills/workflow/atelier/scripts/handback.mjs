@@ -18,7 +18,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
-import { companionDecision, isMain, makeTester, parseArgs, parseDegraded, requiredCompanions } from "./lib.mjs";
+import { companionDecision, isMain, makeTester, parseArgs, parseDegraded, requiredCompanions, settleCompanions } from "./lib.mjs";
 
 export const EVIDENCE_KINDS = ["review", "pr", "proof"];
 // Each evidence kind stands for one companion the aw adapter already requires; the names stay aw's so a
@@ -36,7 +36,7 @@ export function fromAw(text, { pr, head }) {
 	if (!String(text ?? "").includes("AW RUN COMPLETE")) throw new Error("no AW RUN COMPLETE block in the aw file");
 	if (!d.found) throw new Error("aw's block has no Degraded: line, so it cannot say what ran");
 	const skipped = new Set(d.skipped.map((c) => KIND_OF[c]));
-	const evidence = requiredEvidence().filter((k) => !skipped.has(k)).map((kind) => ({ kind, ref: "aw: AW RUN COMPLETE" }));
+	const evidence = EVIDENCE_KINDS.filter((k) => !skipped.has(k)).map((kind) => ({ kind, ref: "aw: AW RUN COMPLETE" }));
 	return { v: 1, adapter: "aw", pr, head, evidence, degraded: d.items, aw: text.slice(text.lastIndexOf("AW RUN COMPLETE")).trim() };
 }
 
@@ -74,14 +74,10 @@ export function shapeProblems(h, { pr = null, head = null } = {}) {
 export function decide(h, { accept = [], pr = null, head = null } = {}) {
 	const problems = shapeProblems(h, { pr, head });
 	if (problems.length) return { decision: "invalid", reason: problems[0], missing: [], accepted: [] };
-	if (h.adapter === "aw") return companionDecision(h.aw, { accept });
+	if (h.adapter === "aw") return companionDecision(h.aw, { accept, pr: h.pr });
 	const have = new Set(h.evidence.map((e) => e.kind));
 	const companion = (kind) => Object.keys(KIND_OF).find((c) => KIND_OF[c] === kind);
-	const missing = requiredEvidence().filter((k) => !have.has(k)).map(companion);
-	const accepted = missing.filter((n) => accept.includes(n));
-	const open = missing.filter((n) => !accept.includes(n));
-	if (open.length) return { decision: "hold", reason: `skipped: ${open.join(", ")}`, missing: open, accepted };
-	return { decision: "proceed", reason: accepted.length ? `accepted skip: ${accepted.join(", ")} (user)` : "", missing: [], accepted };
+	return settleCompanions(requiredEvidence().filter((k) => !have.has(k)).map(companion), { accept, pr: h.pr });
 }
 
 function selfTest() {
@@ -95,14 +91,17 @@ function selfTest() {
 	t("aw adapter: the shape is valid and keeps aw's block", shapeProblems(aw).length === 0 && aw.aw.startsWith("AW RUN COMPLETE"));
 	const awSkip = fromAw(block("review-loop skipped (context budget)"), { pr: PR, head: H });
 	t("aw adapter: a skipped review-loop drops review evidence", !awSkip.evidence.some((e) => e.kind === "review"));
-	t("aw adapter: decide matches companionDecision verbatim", decide(awSkip).reason === companionDecision(block("review-loop skipped (context budget)")).reason && decide(awSkip).decision === "hold");
-	t("aw adapter: a user --accept-skip proceeds", decide(awSkip, { accept: ["review-loop"] }).decision === "proceed");
+	const awProof = fromAw(block("aw-verify skipped (no stack)"), { pr: PR, head: H });
+	t("aw adapter: decide matches companionDecision verbatim", decide(awProof).reason === companionDecision(block("aw-verify skipped (no stack)")).reason && decide(awProof).decision === "hold");
+	t("aw adapter: a user --accept-skip proceeds", decide(awProof, { accept: ["aw-verify"] }).decision === "proceed");
 	t("✗ aw adapter: a bare marker is refused", (() => { try { fromAw("AW RUN COMPLETE", { pr: PR, head: H }); return false; } catch (e) { return /no Degraded/.test(e.message); } })());
 
 	const full = fromSession({ adapter: "session", pr: PR, head: H, evidence: ["review=branch-reviewer findings.jsonl", "pr=create-pr", "proof=verify report"] });
 	t("session adapter: full evidence proceeds", decide(full).decision === "proceed");
 	const thin = fromSession({ adapter: "session", pr: PR, head: H, evidence: ["pr=gh pr create"] });
-	t("✗ session adapter: missing review and proof holds naming each companion", decide(thin).reason === "skipped: review-loop, aw-verify", decide(thin).reason);
+	t("✗ session adapter: missing proof holds; Ready owns the review", decide(thin).reason === "skipped: aw-verify", decide(thin).reason);
+	const handOpened = decide(fromSession({ adapter: "session", pr: PR, head: H, evidence: ["proof=verify report"] }));
+	t("session adapter: a PR not opened by create-pr is repaired on that PR", handOpened.decision === "repair" && handOpened.reason === `repair: create-pr --existing ${PR}`, handOpened.reason);
 	const micro = fromSession({ adapter: "skill:my-flow", pr: PR, head: H, evidence: ["review=x", "pr=y"] });
 	t("✗ skill adapter: no size waives proof", decide(micro).decision === "hold" && decide(micro).reason === "skipped: aw-verify", decide(micro).reason);
 	t("✗ a hand-back for another PR is invalid", decide(full, { pr: "https://github.com/o/r/pull/8" }).decision === "invalid");

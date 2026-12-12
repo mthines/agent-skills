@@ -26,7 +26,7 @@ Top-level fields, kept by every later record: the preflight line (first `--recor
 
 ```text
 ✗ --record --stage build --decision proceed --reason "Degraded: review-loop skipped"
-✓ COMPANIONS: hold — skipped: review-loop → record Build hold with that reason
+✓ COMPANIONS: hold — skipped: aw-verify → record Build hold with that reason
 ✗ --record --stage ready --decision proceed --reason "16 checks skipped on draft"
 ✓ ci-ran.mjs → CI: not-run → record Ready hold
 ```

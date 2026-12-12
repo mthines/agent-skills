@@ -72,7 +72,7 @@ The scripts refuse the specific shortcuts seen in real runs, so you do not have 
 
 Three more shortcuts no script can see, so they are on you:
 
-- `Skill("<name>", "<args>")` means loading that skill with those arguments (in Amp, the skill tool's `name` and `arguments`) and running every step it lists. A step done by hand, such as `gh pr create` in place of `Skill("create-pr")`, is a skipped step: list it under `Degraded:` as `<skill> skipped (done by hand)`, and the companions check holds Build.
+- `Skill("<name>", "<args>")` means loading that skill with those arguments (in Amp, the skill tool's `name` and `arguments`) and running every step it lists. A step done by hand, such as `gh pr create` in place of `Skill("create-pr")`, is a skipped step: list it under `Degraded:` as `<skill> skipped (done by hand)`; the companions check repairs a hand-opened PR with `create-pr --existing` and holds Build on any other required skip.
 - Run the script and record the line it printed, verbatim; never record a reason, a result, or a skip from what you expect it to print ("the gate would refuse anyway").
 - Only an instruction that names the action waives a rule: "existing errors can be ignored" does not authorize a reseal, a bypassed hook, or a raised `--max-wait`.
 
@@ -101,7 +101,7 @@ It initializes once when needed, then resumes these routes; sole `init` ends aft
 | `--retry` | The user's word that the cause of an escalated hold or a stopped loop is gone: run `atelier.mjs next --retry --out next.md` once on resume and upsert it, so each stopped edge gets its rounds back once ([`rules/loops.md` § Retry](./rules/loops.md#retry)). Only the user passes it; their `--accept-skip` or `--merge` on the same invocation counts as it. |
 | `--no-deliver` | Stop at the merge: skip the Deliver step (the default-branch pipeline read, its one fix, the revert, and the deploy verify, [`rules/deliver.md`](./rules/deliver.md)). |
 | `--accept-gaps` | The user accepts every preflight gap ([`rules/step0.md` § Preflight](./rules/step0.md#preflight)): Build runs even when a gap leaves a stated criterion unprovable; the gaps ride into `Degraded:`. |
-| `--accept-skip <name,…>` | The user accepts that these companions ([`rules/build.md`](./rules/build.md)) did not run (`review-loop`, `create-pr`, `aw-verify`), or that these `on_fail: human` repo checks failed ([`rules/repo-checks.md`](./rules/repo-checks.md)); only the user passes it, never an agent, and the decision event records it. |
+| `--accept-skip <name,…>` | The user accepts that these companions ([`rules/build.md`](./rules/build.md)) did not run (`create-pr`, `aw-verify`), or that these `on_fail: human` repo checks failed ([`rules/repo-checks.md`](./rules/repo-checks.md)); only the user passes it, never an agent, and the decision event records it. |
 
 ## Running a request
 

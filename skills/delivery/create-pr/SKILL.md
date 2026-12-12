@@ -6,7 +6,7 @@ description: >
   (2–4 dependency-ordered draft PRs), --quick, --no-review, --no-simplify, --no-quality,
   --no-post-review, --no-media, --merge (squash-merge on a clean review-loop convergence); invoke with /create-pr.
 disable-model-invocation: false
-argument-hint: '[--split] [--quick] [--no-post-review] [--no-review] [--no-simplify] [--no-quality] [--attach <file>] [--no-media] [--merge]'
+argument-hint: '[--split] [--quick] [--no-post-review] [--no-review] [--no-simplify] [--no-quality] [--attach <file>] [--no-media] [--merge] [--existing <pr-url>]'
 license: MIT
 metadata:
   author: mthines
@@ -27,7 +27,7 @@ Write a short, narrative PR description that tells reviewers *why* the change ex
 - [Step 6.2: Attach media](#step-62-attach-screenshots-and-recordings-delegated-to-attach-media)
 - [Step 6.5: Post-draft quality loop](#step-65-post-draft-quality-loop-delegated-to-review-loop)
 - [Step 7: Wait for CI](#step-7-wait-for-ci-to-settle) · [Step 8: Red CI](#step-8-hand-red-ci-to-ci-auto-fix) · [Step 10: Report](#step-10-report)
-- [Split Mode](#split-mode---split) · [Anti-patterns](#anti-patterns-to-avoid)
+- [Existing PR](#existing-pr---existing) · [Split Mode](#split-mode---split) · [Anti-patterns](#anti-patterns-to-avoid)
 
 ## Modes
 
@@ -43,6 +43,7 @@ Parse `$ARGUMENTS`. `--split` selects an alternate workflow; the other flags sca
 | `no-quality` | `--no-quality` anywhere | Skip Step 6.5 entirely. Wins over every other quality flag. |
 | `no-post-review` | `--no-post-review` anywhere | Skip Step 6.5 only; the PR gets no posted review. `aw` passes it because its own local review already ran. |
 | `merge` | `--merge` | Step 6.5 runs `Skill("review-loop", "<pr-url> --no-ci --merge")`, so a clean convergence squash-merges. Needs the default review loop (row 4); see [Step 6.5](#step-65-post-draft-quality-loop-delegated-to-review-loop). |
+| `existing` | `--existing <pr-url>` | Repair a PR opened without this skill: see [Existing PR](#existing-pr---existing). |
 | `attach` / `no-media` | `--attach <file>` (repeatable) / `--no-media` | `--attach` adds a local file to Step 6.2 ahead of the branch's captures; `--no-media` skips Step 6.2. |
 
 `rules/legacy-flags.md` — read when `$ARGUMENTS` carries `--review`, `--simplify`, `--pre-review`, `--no-pre-review`, `--no-ui-verify`, `--no-feedback`, or `--no-preview-spec`.
@@ -198,6 +199,19 @@ Head commit: <sha — the head CI was last verified on>
 
 **The `Review loop` stop reason is mandatory on every run**, including every skip: a named skip says the review exists and why it did not run.
 Why the slot exists: [`references/design-rationale.md`](./references/design-rationale.md).
+
+## Existing PR (`--existing`)
+
+Run with `--existing <pr-url>` when the PR is already open and its body was not written by this skill; atelier's companions check runs it on a hand-opened PR.
+Run Step 0, Steps 1–5, and Step 6.2 on that PR, then report; never open a PR, run Step 6.5, or watch CI, because atelier's Ready owns review and CI.
+Read the current body first and write a new narrative to the contract above the first `<!-- name -->` marker.
+Carry every script-owned region forward verbatim, markers included: `<!-- intent:v1 -->` … `<!-- /intent -->`, `<!-- intent-report:v1 -->` … `<!-- /intent-report -->`, `<!-- verify:report -->` … `<!-- /verify:report -->`, and `<!-- attach-media:v1 -->` … `<!-- /attach-media:v1 -->`; dropping the proof region makes the merge gate refuse.
+Apply it with `gh pr edit <n> --title "<title>" --body-file <file>`.
+
+```text
+✗ /create-pr --existing <pr-url> → gh pr create                 # a second PR for one branch
+✓ /create-pr --existing <pr-url> → gh pr edit, regions kept, media attached, report
+```
 
 ## Split Mode (`--split`)
 
