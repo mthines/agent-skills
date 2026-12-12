@@ -53,7 +53,7 @@ Name the source in the report: `repo-config-comment` or `repo-config-template`.
 ## The access-path precondition (check this before step 1)
 
 Every step below reads the GitHub deployments API, and **no `mcp__github__*` tool exposes deployments**.
-So the resolution steps are reachable only on the `gh` access path ([`SKILL.md` Step 0](../SKILL.md#step-0-resolve-your-github-access-path)).
+So the resolution steps are reachable only on the `gh` access path (`gh auth status` succeeds).
 
 | Resolved access path | `--url` passed? | What to do |
 | --- | --- | --- |
@@ -66,7 +66,7 @@ That string asserts a fact about the deployment — that a lookup ran and found 
 The two outcomes have different remedies, which is the whole reason they are different strings: the first is fixed by passing a URL, the second by waiting for a build.
 
 This decision lands here rather than in `SKILL.md` Step 0 because its condition is *`run` invoked without an explicit `--url`*, and Step 0 resolves the access path before it knows the invocation's arguments.
-[`runner.md § Step 2`](./runner.md) declares any `inconclusive: …` outcome from this file terminal, so this is the one place the branch has to exist for a run to honour it.
+`aw-verify` treats any `inconclusive: …` outcome from this file as terminal, so this is the one place the branch has to exist for a run to honour it.
 
 ## Resolution steps
 
@@ -111,7 +111,7 @@ Reached only on the `gh` path, per the precondition above.
 
    - First `success` entry (newest-first): take `environment_url`, else fall back
      to `target_url` — **but never a `target_url` whose host is `github.com`**
-     (a GitHub Actions run/job page, not an app; a spec against it is a false red).
+     (a GitHub Actions run/job page, not an app; a run against it is a false red).
      Treat "no usable URL" as no success for this candidate.
    - A usable URL → this candidate yields it (feed it to 2a's alias check first,
      else hold it as the 2c per-commit fallback). Otherwise record

@@ -33,7 +33,7 @@ An app can be gated by two independent walls; clear whichever are present.
 | `bypass-header` | Outer wall only | `bypass_header: { name, env }` |
 | `storage-state` | Inner wall (add `bypass_header` for both walls) | `storage_state`, `authed_check`, `refresh: { when, env, command, timeout_seconds }`, `identity` |
 | `sso-click-through` | Inner wall is Google SSO (Clerk, Auth.js, or custom), and the test account's Google session already lives in a persistent browser profile on this machine (add `bypass_header` for both walls) | `storage_state`, `authed_check`, `sso_profile`, `sso_account`, `refresh: { when, env, command, timeout_seconds }` — see [§ Google SSO click-through](#google-sso-click-through-zero-credentials) |
-| `manual` | Hardware MFA, mandatory CAPTCHA, SSO with no test mode | — ; `aw-tester` marks authed specs `skipped (auth.strategy: manual)` |
+| `manual` | Hardware MFA, mandatory CAPTCHA, SSO with no test mode | — ; `aw-tester` marks authed criteria `skipped (auth.strategy: manual)` |
 | `bearer` | An API called with a token, under `identities.<role>` only (a `deployment-verify` probe) | `token: { env }` or `token: { command, ttl_seconds }`, `header` (default `Authorization`), `check` — specified by the `deployment-verify` skill's `rules/probes.md` |
 
 ```yaml
@@ -65,7 +65,7 @@ A second login location drifts from the one the repo maintains. Probe in order; 
    Use it only when `git check-ignore -q <file>` exits 0 (gitignored); a tracked credentials file is a finding, never a login source.
    Reference it in `refresh.command`, which passes its fields to the login script as `E2E_EMAIL` and `E2E_PASSWORD` in that command's environment only; never print, log, echo, or copy the file or a value from it.
    Such a `refresh.command` is run by the user or a scheduler; the agent, `ui-verify`'s runner, and `aw-tester` run it only under [Pre-authorized sign-in](#pre-authorized-sign-in), host rule included.
-   Otherwise the agent and the runner stop at `blocked (auth: <state_file> expired)`, and `aw-tester` marks each authed spec `skipped` with reason `auth-refresh-not-authorized`.
+   Otherwise the agent and the runner stop at `blocked (auth: <state_file> expired)`, and `aw-tester` marks each authed criterion `skipped` with reason `auth-refresh-not-authorized`.
 
 Scaffold only when nothing is found.
 
@@ -138,11 +138,11 @@ environments:
 ## Confirm a session — `authed_check`
 
 A state file existing does not prove a valid session: a stale one renders the login page on a `200`.
-`authed_check` is a locator present only when signed in (account menu, avatar, sign-out), in the spec locator grammar.
+`authed_check` is a locator present only when signed in (account menu, avatar, sign-out), as a single-braces locator (`{role: "button", name: "Account"}`).
 
 1. **Setup** runs `refresh.command` once and waits for `authed_check` before declaring the environment `ok`.
 2. **The login script** waits for it after submitting.
-3. **`aw-tester`** checks it before authed specs; absent → run `refresh.command`, retry once.
+3. **`aw-tester`** checks it before authed criteria; absent → run `refresh.command`, retry once.
 
 No stable element → omit it; the run falls back to "URL is not the login page".
 

@@ -3,11 +3,11 @@ name: aw-verify
 description: >
   Proves the intent criteria a running app decides (ui, api, telemetry), locally or on the
   PR preview: reads the sealed intent region, routes each runtime criterion to one witness
-  (ui-verify in the browser, a request probe, or telemetry-verify), fixes what it finds on a local stack one
+  (the aw-tester browser worker, a request probe, or telemetry-verify), fixes what it finds on a local stack one
   commit per finding, and reports with real screenshots. `setup` writes the committed `.agents/aw/` config every
   suite skill reads. Triggers on "/aw-verify".
 disable-model-invocation: false
-argument-hint: '[run [local|preview]|intent|setup|report] [<pr-url>|<pr-number>|<ticket-id>] [--no-fix] [--no-push] [--no-comment] [--loops <n>] [--as <role>] [--keep-stack] [--foreign-stack teardown|ask|abort] [--built-with atelier]'
+argument-hint: '[run [local|preview]|intent|setup|report] [<pr-url>|<pr-number>|<ticket-id>] [--no-fix] [--no-push] [--no-comment] [--loops <n>] [--as <role>] [--keep-stack] [--foreign-stack teardown|ask|abort] [--only ui] [--driver auto|mcp|playwright|chrome] [--no-recording] [--built-with atelier]'
 license: MIT
 metadata:
   author: mthines
@@ -21,7 +21,7 @@ metadata:
 Prove the sealed runtime criteria on a real environment, read what the services recorded while you did, and report it in one shape.
 Edge cases are proven only as sealed criteria (the profiles' repeat, interrupt, retry, invalid-input, idempotency, and layout items); this skill never invents its own.
 Repo values come from `.agents/aw/` ([`rules/config.md`](./rules/config.md)); repo facts from `.agents/aw/notes.md`.
-Who owns what, the spec contract, and the anti-patterns: [`rules/delegation.md`](./rules/delegation.md); why it is shaped this way: [`references/design.md`](./references/design.md).
+Who owns what and the anti-patterns: [`rules/delegation.md`](./rules/delegation.md); why it is shaped this way: [`references/design.md`](./references/design.md).
 
 ## Modes and flags
 
@@ -42,8 +42,10 @@ Every run with a PR ends by rendering its proof and, on trusted PRs, posting it 
 | `--as <role>` | Run as `auth.identities.<role>` instead of the default identity ([`rules/auth.md § Several identities`](./rules/auth.md#several-identities)) |
 | `--keep-stack` | Never tear the local stack down |
 | `--foreign-stack <teardown\|ask\|abort>` | Overrides `policies.foreign_stack`; `aw` passes `abort` |
+| `--only ui` | Prove only the `ui` criteria; what `/ui-verify <pr>` runs |
+| `--driver` / `--no-recording` | Forwarded to the browser worker ([`browser-verification.md § Step 2`](./rules/browser-verification.md#step-2--run-the-browser-worker)) |
 
-Someone else's PR is never fixed, on `local` or `preview`: its blocking findings are posted as review threads (`ui-verify --post-findings`) for the next `review-loop` run.
+Someone else's PR is never fixed, on `local` or `preview`: its blocking findings are posted as review threads ([`ui-verify`'s `post-findings.md`](../ui-verify/rules/post-findings.md)) for the next `review-loop` run.
 
 ## Run card
 
@@ -56,29 +58,28 @@ Everything this run writes goes under `.agent/{branch}/verify/`, never `/tmp`, w
    A criterion that needs a feature flag in a given state sets, proves, and restores it per [`rules/flags.md`](./rules/flags.md); it never asks the user to edit an env file.
    Before the stack starts, restore any flag an earlier run left set ([`flags.md` step 0](./rules/flags.md#protocol)); a `shared: true` flag is restored on every exit, and any flag that could not be restored is a `Degraded: flag <key> not restored …` line.
 3. **Probe in windows** ([`rules/browser-verification.md`](./rules/browser-verification.md)). Per batch, append to `probes.jsonl`: `window_start`, run it, then `window_end` and each log's byte `log_offsets`.
-   `ui` criteria, 3 or fewer and none about motion: write one Playwright script against the URL that, per criterion, does what it says and saves `shots/AC-<n>.png` cropped to the element the criterion names (`page.screenshot({ path, clip })` with that element's box plus 24 px each side; the viewport only for a criterion about the whole page at a width), then at 320, 768, and 1280 px injects ui-verify's `scripts/layout-check-probe.js` (`page.evaluate` its source, then `window.__layoutCheckProbe.collect({})`) and appends `{id: "AC-<n>", viewport, width, ...result}` to `layout.jsonl`; grade it with ui-verify's `node scripts/grade-layout.mjs layout.jsonl`. A layout finding fails the criterion it was measured for.
-   More than 3 `ui` criteria, or one about motion: `Skill("ui-verify", …)` over `specs.md` ([The two witnesses](#the-two-witnesses)). Then `api` and `worker` probes, each with a read of its side effect.
+   `ui` criteria: write `ui.md` and the target file, dispatch the `aw-tester` worker once for all of them, and grade its layout sample; a layout finding fails the criterion it was measured for. Then `api` and `worker` probes, each with a read of its side effect.
    A defect that blocks the path (a 500, a build error, a crash) → record it, then route around it without changing code (another dev-server mode, a direct request, seeded state) and keep probing; one defect must not hide the next.
 4. **Telemetry, once** ([The two witnesses](#the-two-witnesses)), only when a criterion is `api`, `worker`, or `telemetry`, or `is-ui-diff.mjs` says the diff is not UI-only: after the last window closes, dispatch `telemetry-verify` over all of them and save its block to `telemetry.md`. Otherwise its line reads `not read (no criterion has a backend effect)`.
 5. **Findings** ([`rules/findings.md`](./rules/findings.md)): one JSON line per defect in `findings.jsonl`, with its probe and evidence.
 6. **Fix** (your own PR or no PR yet, `local` or `preview`; never someone else's PR; unless `--no-fix`: [`rules/fix-loop.md`](./rules/fix-loop.md)), then **report**: write `results.json` and publish both regions in one call, `node "${CLAUDE_SKILL_DIR}/scripts/verify-comment.mjs" --pr <pr-url> --results .agent/<branch>/verify/results.json --from-intent .agent/<branch>/intent.md` ([`rules/report.md § Results file`](./rules/report.md#results-file)); then **cleanup** ([`rules/local-stack.md § Cleanup`](./rules/local-stack.md#cleanup)). After a fix, re-run the probe that found it and publish again; stop at `✅ verified` or at `--loops`, and report a finding open at the cap under `open`.
 7. **Gate** (every run, after every re-post). With a PR: `node "${CLAUDE_SKILL_DIR}/scripts/verify-comment.mjs" --pr <pr-url> --check [--ui] --media-fresh --repo-dir .`, with `--ui` on a UI diff. It exits `1` and names what the PR lacks: the `intent` region, a criterion still `⬜`, an `aggregate` not in the shape the `--results` call writes, a UI diff with no sealed `ui` criterion, or a screenshot older than the head whose diff since its own capture touches a UI file with no `media:unchanged-since` justification ([`rules/pr-comment.md § Media provenance`](./rules/pr-comment.md#media-provenance)). Fix each line and re-run until it prints `report complete`; never end the run, print `AW RUN COMPLETE`, or say the PR is verified before it does. A PR you may not write to prints `gate: not run (<reason>)`.
    With no PR yet: first mark every AC in `intent.md` from the final results with `node "${CLAUDE_SKILL_DIR}/scripts/verify-comment.mjs" --local .agent/<branch>/verify --marks '<json>'`, then run `node "${CLAUDE_SKILL_DIR}/scripts/verify-comment.mjs" --check --local .agent/<branch>/verify [--ui]`. It applies the same rules to `intent.md` and `report.md`, counts an AC with no mark as not run, and names every AC line it cannot parse, such as one with no `[kind:target]` tag; re-run until it prints `local report complete`, and never hand back to the caller before it does.
-8. **Smoke compile** (`run preview` only, after Gate, on a verdict of `✅ verified`): [`rules/smoke-compile.md`](./rules/smoke-compile.md). Picks the `[smoke]`-tagged spec (default: Spec 1's first `[must-follow]` step), compiles its already-passing route-cache entry into a committed Playwright script `deployment-verify` replays after the deploy, and drafts (never commits) its `probes.yml` wiring. Gated on the spec's route being mechanically read-only (`# mutations: none`) and on the repo having opted a production identity into `environments.yml`; absent either, it reports which and compiles nothing — never a reason to hold the run.
+8. **Smoke compile** (`run preview` only, after Gate, on a verdict of `✅ verified`): [`rules/smoke-compile.md`](./rules/smoke-compile.md). Picks the first passing `ui` criterion whose worker `route` performed no mutation, compiles that route into a committed Playwright script `deployment-verify` replays after the deploy, and drafts (never commits) its `probes.yml` wiring. Gated on the repo having opted a production identity into `environments.yml`; absent that, or with no read-only route, it reports which and compiles nothing, never a reason to hold the run.
 
 The verdict is the most severe row of [`rules/report.md § Verdict`](./rules/report.md#verdict) whose condition holds, in the order `⛔`, `❌`, `⚠️`, `✅`: an AC that fails or a guardrail that does not hold is `❌ not verified`; an AC verified on a stand-in, not on its own target, caps the run at `⚠️` ([`rules/report.md § Substitution`](./rules/report.md#substitution)); a defect outside the ACs is reported but does not flip it.
 
 ## The two witnesses
 
 ```text
-Skill("ui-verify", "run .agent/<branch>/specs.md --env <env> --url <url> --no-telemetry --no-comment")
+Agent(subagent_type="aw-tester", prompt="Criteria file: … Target file: … Driver: … Recording: …")   # browser-verification.md § Step 2
 Agent(subagent_type="general-purpose",
       prompt='Run Skill("telemetry-verify", "--env <env> --windows .agent/<branch>/verify/probes.jsonl [--host <preview host>] [--driver <driver>] --brief .agent/<branch>/intent.md --out .agent/<branch>/verify/findings.jsonl --no-comment") and return only its TELEMETRY block')
 ```
 
 - Backend `dash0-mcp` → first check that `mcp__<telemetry.yml mcp_server>__getSpans` exists. Absent → `telemetry: skipped (Dash0 MCP server '<name>' not connected)`, no dispatch; never query another Dash0 server, whose empty answer proves nothing.
 - One dispatch per run, after the last window: the sub-agent pays its setup once, and its ingest wait starts from the last window. A fix loop dispatches once more for the windows it re-probed.
-- `ui-verify` always gets `--no-telemetry`, so no window is read twice; both witnesses always get `--no-comment`, so the PR holds one aggregate ([`rules/pr-comment.md`](./rules/pr-comment.md)).
+- The worker reads no telemetry and posts nothing; `telemetry-verify` always gets `--no-comment`, so the PR holds one aggregate ([`rules/pr-comment.md`](./rules/pr-comment.md)).
 - A path that emits no web event, span, or log (a client-side fill, a local-state apply) cannot be `confirms`: report it as `no regression observed (path emits no signal)` and say the browser run is its only proof.
 - The block has `pipe:`, one `AC-n <verdict>` line per AC, `signals:`, `findings:`, and `[receipt] verdict: confirms|contradicts|ambiguous|null`; its findings join `findings.jsonl` as `T-<n>`.
 - On Dash0 Agent0 the sub-agent type is `general`; with no dispatch tool, run it here and say `telemetry: same-context (reduced independence)`.
@@ -95,7 +96,7 @@ Agent(subagent_type="general-purpose",
 
 - [ ] `verify-comment.mjs --check [--ui]` printed `report complete` after the last post, or, with no PR, `--check --local` printed `local report complete`: it is the proof of the next four items on the PR, so a run that skipped any of them cannot pass it.
 - [ ] The `intent` region on the PR, written by the `--results` call, its statuses (`⬜ ✅ ❌ ⏭️`) and Proven by cells matching the final results; a `test` row shows its `intent-report:v1` run as its proof.
-- [ ] `intent.md`, `probes.jsonl`, `findings.jsonl`, and `results.json` under `.agent/{branch}/verify/`; `shots/` and `layout.jsonl` (or `specs.md`) for a UI change.
+- [ ] `intent.md`, `probes.jsonl`, `findings.jsonl`, and `results.json` under `.agent/{branch}/verify/`; `ui.md`, `shots/`, and `layout.jsonl` for a UI change.
 - [ ] Every AC and guardrail: `pass`, `fixed → pass`, `fail`, or `⏭️ not verified on target (<what ran instead>)`, with evidence; every changed surface in the Coverage table.
 - [ ] A `TELEMETRY` block covering every window, or the `not read (no criterion has a backend effect)` line step 4 allows; a connected Dash0 MCP server is never a reason to skip a run step 4 requires.
 - [ ] Each fix its own commit, pushed per policy; stack left per policy.

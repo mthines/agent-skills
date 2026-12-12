@@ -24,7 +24,7 @@ Runs on your own PR (`local` or `preview`) and on a branch with no PR yet ([Own 
 
 ## Per finding
 
-1. **Reproduce** with the probe that found it (spec, curl, or trace). Cannot reproduce → re-run once; still no → `wont-fix (not reproducible)` with both attempts as evidence.
+1. **Reproduce** with the probe that found it (the worker, curl, or a trace). Cannot reproduce → re-run once; still no → `wont-fix (not reproducible)` with both attempts as evidence.
 2. **Root-cause.** Start at the deepest failing span or the component that rendered the bad state; read the code path end to end. Fix the cause, never the symptom:
 
    ```ts
@@ -43,7 +43,7 @@ Runs on your own PR (`local` or `preview`) and on a branch with no PR yet ([Own 
 4. **Guard it.** Add or extend the nearest test (unit, component, or table test) so the failure is caught without a stack. Skip only when no test harness covers that layer, and say so.
 5. **Rebuild** per [`local-stack.md § Step 4`](./local-stack.md#step-4--rebuild-after-a-fix).
 6. **Re-verify** the original probe, then have `telemetry-verify` re-read its new window. A probe that needs a feature flag runs with the flag still set; restore it after the last re-verify ([`flags.md § Protocol`](./flags.md#protocol), step 6). Fail → back to step 2, max 3 attempts, then `escalated`.
-7. **Check for collateral.** Run the affected package's fast tests and re-run the AC specs that share the changed file.
+7. **Check for collateral.** Run the affected package's fast tests and re-run the criteria that share the changed file.
    Test command, first that applies: `.agents/aw/notes.md` → the repo's `CLAUDE.md` / `AGENTS.md` / `CONTRIBUTING.md` → the manifest (`package.json` `test` script, `go test ./<pkg>/...`, `pytest <dir>`, `cargo test -p <crate>`).
 8. **Commit** only the files of this fix, in the repo's commit format, first that applies:
    a `commit` skill in the repo (`.agents/skills/commit/SKILL.md`, `.claude/skills/commit/SKILL.md`) → `.agents/aw/notes.md` → `CONTRIBUTING.md` → the style of the last 20 commits (`git log --format=%s -20`) → Conventional Commits.
@@ -75,7 +75,7 @@ One iteration on `preview`:
 
 1. Work in a checkout of the PR's head branch (`gw checkout <head-ref>` when this one is not on it); never fix in a detached copy.
 2. Fix and commit each finding per § Per finding, guard tests included, then push (own PR: `policies.push: never` or `--no-push` ends the loop with `fixes committed, not pushed`).
-3. Wait for the preview of the new head SHA (ui-verify's `--wait-preview`), then re-run the specs and probes that failed, plus every AC spec, and re-read their telemetry window.
+3. Wait for the preview of the new head SHA: resolve it per `ui-verify`'s `preview-url-resolution.md` every 60 s while it reports `building` or `not deployed`, for at most 15 minutes. Then re-run the criteria and probes that failed, plus every `ui` criterion, and re-read their telemetry window.
 4. `✅ verified` → stop. Otherwise the next iteration takes the findings still open.
 
 At the cap, post the report with the open findings as `open` and their attempts as evidence; never loop a 4th time.
@@ -97,10 +97,10 @@ After the last fix, once all touched tests pass:
 | `own-prs` | Push when the PR is yours ([Own PR](#own-pr-fix-until-verified) names the check); with no PR yet, leave commits local and say so. Someone else's PR has no fix commits to push |
 | `never` / `--no-push` | Leave commits local |
 
-Never force-push. A rejected push (the branch moved) → `git pull --rebase`, re-run the AC specs, then push.
+Never force-push. A rejected push (the branch moved) → `git pull --rebase`, re-run the `ui` criteria, then push.
 
 ## Common mistakes
 
 - One commit for all fixes. **Fix:** one finding, one commit; a reviewer must be able to revert one.
 - Marking fixed after the unit test passes. **Fix:** fixed means the original browser or API probe now passes and its telemetry window is clean.
-- Fixing a finding by loosening the spec. **Fix:** a spec changes only when the ticket proves the spec wrong; that is `spec-drift`, reported.
+- Fixing a finding by loosening the criterion. **Fix:** a sealed criterion changes only when a person reseals it; a PR that disagrees with its ticket is `spec-drift`, reported.

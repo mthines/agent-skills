@@ -200,8 +200,7 @@ It never flips a flag or deploys: after the merge it tells you how to roll the c
 | [`/github-actions-author`](./skills/delivery/github-actions-author/SKILL.md) | Writes and reviews fast, cheap GitHub Actions workflows. |
 | **`testing/`** | *UI verification and end-to-end tests* |
 | [`/aw-verify`](./skills/testing/aw-verify/SKILL.md) | Proves a feature works on your local stack or the preview — browser and telemetry — fixes what fails, and posts the proof with screenshots and recordings to one PR comment. `setup` writes the shared `.agents/aw/` config. |
-| [`/ui-verify`](./skills/testing/ui-verify/SKILL.md) | Puts a plain-language UI spec in the PR, runs it, tries to break it, and posts the evidence to the PR. |
-| [`aw-tester-chrome`](./skills/testing/aw-tester-chrome/SKILL.md) | Runs the same UI specs in your already-logged-in Chrome, through the claude-in-chrome extension. |
+| [`/ui-verify`](./skills/testing/ui-verify/SKILL.md) | The browser worker: runs a PR's sealed UI acceptance criteria on its preview with Playwright MCP, a headless script, or your own Chrome, and returns evidence, cropped screenshots, a layout check, and recordings. |
 | [`telemetry-verify`](./skills/testing/telemetry-verify/SKILL.md) | Reads back what the services recorded during a run and checks each journey from web event to database. |
 | [`/deployment-verify`](./skills/testing/deployment-verify/SKILL.md) | After the merge, rolls the change's feature flag out step by step on the real deployment, compares flag-on and flag-off traffic from telemetry, and turns the flag back off with proof of recovery when it hurts. |
 | [`/e2e-testing`](./skills/testing/e2e-testing/SKILL.md) | Plans, writes, and heals Playwright end-to-end tests. |

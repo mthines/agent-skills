@@ -24,7 +24,7 @@
 //     AUTH_POST_LOGIN_URL_PATTERN='/dashboard' \
 //     node .agents/aw/scripts/auth/login-headful.mjs
 //
-//   # In aw-target.yml:
+//   # In the target file (.agent/<branch>/verify/target.<env>.yml):
 //   #   auth.refresh.command: AUTH_LOGIN_URL=http://localhost:3000/login \
 //   #     AUTH_STORAGE_STATE=./.auth/local.json node .agents/aw/scripts/auth/login-headful.mjs
 

@@ -23,7 +23,7 @@ tags:
 
 `--to body` or `--to comment` overrides the choice; the default is `--to auto`.
 Each marker counts only on a line of its own, so a description that quotes them inline holds no report; a report a fork author planted in their description is never adopted, the same trust rule the comment path applies.
-In the body, the script replaces only its region and keeps every character outside it, so the author's text, the ui-verify spec, and the media region stay.
+In the body, the script replaces only its region and keeps every character outside it, so the author's text and the media region stay.
 An own PR that already has a verify comment moves it once: the comment's regions and history seed the body, and the comment becomes a one-line pointer, first line `<!-- verify:moved -->`.
 The comment takes the report instead when the body would pass GitHub's 65,536-character limit, or when the body edit is refused (HTTP 403 or 404); it starts from the body's report, and past the limit the body drops its copy. Any other GitHub failure exits `2`.
 
@@ -92,7 +92,7 @@ Take the first row that applies.
 | `aw-verify`'s `aggregate` region, a PR resolves, and [the PR is trusted](#whose-pr-posts-automatically) | Post automatically, without asking. `pr_comment` does not apply; `--no-comment` only defers it to the caller's `report <pr-url>` (`comment: deferred (--no-comment)`) |
 | `aw-verify`'s `aggregate` region, a PR resolves, the PR is not trusted (an unknown viewer trusts only `trusted_bots`), and `--no-comment` was not passed | Do not post. Write `report.md`, print `comment: not posted (not your PR — ask)`, and ask the user once whether to post; on a yes, run the same `verify-comment.mjs` command (§ Write the region) |
 | `--no-comment` was passed | `comment: not posted (--no-comment)` |
-| No PR resolves (a local `specs-path`, no PR for the branch) | `comment: not posted (no PR)` |
+| No PR resolves (no PR for the branch) | `comment: not posted (no PR)` |
 | `policies.pr_comment: never` | `comment: not posted (pr_comment: never)` |
 | `policies.pr_comment: own-prs` and the viewer is unknown (`gh api graphql -f query='{ viewer { login } }' --jq .data.viewer.login` fails or is empty) | `comment: not posted (pr_comment: own-prs, identity unknown)` |
 | `policies.pr_comment: own-prs` and [the PR is not trusted](#whose-pr-posts-automatically) (the author differs from the viewer after the same normalization, and is not in `trusted_bots`) | `comment: not posted (pr_comment: own-prs, not your PR)` |
@@ -112,12 +112,12 @@ This holds when the run was driven by hand (a Chrome session, a single probe, a 
 Never `gh pr comment` or `gh pr edit` a hand-written body, and never use `attach-media --to comment` for proof; upload the screenshot, put its URL in the media strip, and let the script write the comment.
 When a hand-written comment already exists, post the real one first, then delete the hand-written one, but only when it does not start with `<!-- verify:report -->` and its URL differs from the one the script printed: the script edits a marked comment in place, so a marked one may now be the real comment.
 
-**A parent never lets a child post.** `aw-verify` passes `--no-comment` to every `ui-verify` and `telemetry-verify` call, `ui-verify` passes it to every `telemetry-verify` call, and so does every other skill or agent that calls `telemetry-verify` for its own receipt (`verify-behavior`, `measurable`, `pr-reviewer`); the parent posts the child's proof inside its own region.
+**A parent never lets a child post.** `aw-verify` passes `--no-comment` to every `telemetry-verify` call, and so does every other skill or agent that calls `telemetry-verify` for its own receipt (`verify-behavior`, `measurable`, `pr-reviewer`); the parent posts the child's proof inside its own region.
 
 ```text
 ✗ the same call without --no-comment
-  # ui-verify posts its own region, then aw-verify's aggregate replaces it — two writes, one wasted
-✓ Skill("ui-verify", "run .agent/<branch>/specs.md --env local --url <url> --no-telemetry --no-comment")
+  # telemetry-verify posts its own region, then aw-verify's aggregate replaces it — two writes, one wasted
+✓ Skill("telemetry-verify", "--env local --windows … --no-comment")
 ```
 
 ## Layout: verdict, criteria, media, then Details
@@ -397,10 +397,10 @@ None → the line `No impact map on this PR (/impact-map <pr> --body draws one).
 
 ## Media
 
-1. **Collect** every screenshot and recording the run produced: finding evidence first, by severity, then acceptance specs, then edge and adversarial probes.
+1. **Collect** every screenshot and recording the run produced: finding evidence first, by severity, then the criteria, in row order.
    Cap at 12 images and 4 recordings; past the cap, keep the findings' media and say `+<k> more not attached (cap)`.
 2. **Recordings are `.mp4`.** Both runners record through `screencast`; a `.gif` (the Chrome runner's fallback) is converted before upload: `ffmpeg -i x.gif -movflags +faststart -vf "scale=1280:-2,format=yuv420p" -c:v libx264 -crf 28 -an x.mp4`.
-   Open each video's `<id>.sheet.png` first and drop a video whose frames do not show the spec.
+   Open each video's `<id>.sheet.png` first and drop a video whose frames do not show the criterion.
 3. **Upload.** `verify-comment.mjs` uploads any local path left in the region when it writes, so a report that embeds `shots/a.png` as a markdown image is never posted with a path. Look at every file first (no secrets). To choose captions and get the cap and re-encode handling, upload in one call before writing:
 
    ```text

@@ -61,7 +61,7 @@ Each run first strips `DEPS` paths from an inherited `LD_LIBRARY_PATH` (the on-d
 
 ## Why the consent is the invocation itself
 
-`run`/`verify` reaching the Agent0 section of `ui-verify` — including `review-loop` Step 1.6's `ui-verify run --unattended` — **is** the consent for the on-demand install, the same shape as `review-loop`'s existing browser-skip consent (`agents/shared/rules/agent0-host.md § No user to ask`).
-There is no user present to ask, and an automation that invokes `ui-verify run`/`verify` has already decided it wants a verdict, which needs a browser.
+Dispatching the browser worker on an Agent0 host **is** the consent for the on-demand install (`agents/shared/rules/agent0-host.md § No user to ask`).
+There is no user present to ask, and an automation that runs `aw-verify` on a `ui` criterion has already decided it wants a verdict, which needs a browser.
 The sentinel (`/tmp/workspace/.agent-skills-install/playwright.attempted`) exists so that decision costs at most one multi-minute attempt per sandbox: a repeat run inside the same sandbox reads the recorded reason instead of re-attempting a download that already failed.
-Because Step 1.6 is report-only, a slow or failed top-up never affects `review-loop`'s convergence — it only changes whether that one report line reads `not run` or a real verdict.
+A failed top-up makes the `ui` criteria `NOT RUN`, never `red`.

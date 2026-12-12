@@ -58,7 +58,6 @@ All three stay model-invocable via `Skill()` when `disable-model-invocation: fal
 - `impact-map` (`auto`) — impact-first PR view: What/Risk/Ask rows, one badged diagram of every interface, a "Where it shows up" table, ≤ 3 linked decisions, a one-screen migration figure when the diff has a migration; `--stack`; `--comment` / `--body` post PNGs
 - `tdd` (`auto`) — strict RED-GREEN-REFACTOR; `provenance` mode checks a test exercises the production code (static + mutation)
 - `verify-behavior` (`Skill()`) — cheapest-first three-tier verification ladder; emits an evidence receipt, never a score
-- `jev-assert` (`Skill()` + `/`) — semantic UI assertion via TypeSafe Jev; backs the `THEN semantic:` spec form
 
 ### `delivery/` — Git, PR, CI
 
@@ -75,8 +74,7 @@ All three stay model-invocable via `Skill()` when `disable-model-invocation: fal
 - `e2e-testing` (`/`) — spec-first Playwright Test Agents loop
 - `e2e-testing-mobile` (`/`) — Maestro YAML flows for Expo / React Native
 - `aw-verify` (`/`) — proves a feature works on `local` or `preview`: probes specs, concurrency, and guardrail faults, reads telemetry once via `telemetry-verify`, fixes locally, posts proof and media to the PR's verify report (your own PR's description, else a comment). `setup` writes `.agents/aw/`
-- `ui-verify` (`Skill()` + `/`) — browser witness: runs the sealed `ui` criteria on a preview or local stack with evidence, tries to break them, runs the layout check, profiles motion, and posts its `ui` region of the PR's verify report
-- `aw-tester-chrome` (`Skill()`) — in-session Chrome runner for `ui-verify` specs: same spec-run contract and verdict as `aw-tester`; returns `inconclusive` with `fallback: playwright` when the extension is absent
+- `ui-verify` (`Skill()` + `/`) — browser worker for sealed `ui` criteria: `aw-tester` explores to each outcome on Playwright MCP, a probe script, or Chrome, and returns evidence, a cropped screenshot, a layout sample, and a recording; `/ui-verify <pr>` runs `aw-verify --only ui`
 - `telemetry-verify` (`Skill()`) — telemetry witness: reads one traffic window's web events, traces, and logs; follows each criterion from web event to API to database; grades the brief's `telemetry:` criteria; run alone, posts its `telemetry` region
 - `deployment-verify` (`/`) — after the merge: steps the flag 1 → 100 % (no flag: before/after probes, or a recorded smoke replay when traffic is thin), `decide.mjs` returns PASS / HOLD / ROLLBACK, rolls back, notifies; resumable ticks; `hold_after` waits for a human. `setup` writes `release.yml`
 
@@ -97,7 +95,7 @@ All three stay model-invocable via `Skill()` when `disable-model-invocation: fal
 - `playwright-trace-analyzer` (`/`) — analyze `trace.zip`; names the race behind a flake
 - `profile-optimizer` (`/`) — React DevTools / Chrome Performance trace analysis
 - `rum-tracking` (`auto`) — product analytics and RUM event tracking
-- `screencast` (`auto` + `Skill()`) — browser video engine: overlay (cursor, click ring, step captions), `finish.mjs` → mp4 + per-step `timings.json` + contact sheet with frozen waits cut, `capture.mjs` for a Chrome tab over DevTools; shared by `ui-verify` and both `aw-tester` runners
+- `screencast` (`auto` + `Skill()`) — browser video engine: overlay (cursor, click ring, step captions), `finish.mjs` → mp4 + per-step `timings.json` + contact sheet with frozen waits cut, `capture.mjs` for a Chrome tab over DevTools; shared by `aw-tester`
 - `video-analyser` (`auto`) — analyze screen recordings for bugs
 - `youtube-transcript` (`auto`) — stdlib-only YouTube transcript fetch that works from cloud IPs where `youtube-transcript-api` and `yt-dlp` are bot-blocked
 
@@ -115,7 +113,7 @@ The agents below are dispatched by skills; each lives as `agents/*.md` unless a 
 
 - `pr-reviewer` — PR reviewer for self and cross relations; read-only; one sticky report comment plus append-only inline findings
 - `branch-reviewer` — PR-less reviewer for `review-loop` local mode; writes `.agent/{branch}/findings.jsonl`, zero GitHub calls
-- `aw-tester` — Playwright spec runner for `ui-verify` and `aw-verify`. Source: [`aw-tester.agent.md`](./skills/testing/ui-verify/agents/aw-tester.agent.md)
+- `aw-tester` — browser worker for sealed `ui` criteria, dispatched by `aw-verify`. Source: [`aw-tester.agent.md`](./skills/testing/ui-verify/agents/aw-tester.agent.md)
 
 ## Commands and gotchas
 
@@ -156,7 +154,8 @@ These triggers are exhaustive:
 | the body of a section a suite reads (`SUITES[].rubric.file` + `section`) | run that suite (`node scripts/eval/l2.mjs --suite <name>`) and report the accuracy; re-label or add goldens if the boundary moved, otherwise say no label changed |
 | a section heading a suite reads | update `rubric.section` (or its `rubric.sections` entry) in `suites.mjs`; `extractSection` throws and L1 `G21g` fails |
 | the file a suite reads (moved, renamed, deleted) | repoint `rubric.file`, or delete the suite entry and its `golden/*.jsonl` together; never leave a suite whose extraction throws |
-| a harness file (`HARNESS_FILES`: `l2.mjs`, `lib.mjs`, `suites.mjs`, `select-suites.mjs`) | run every suite plus `bug-detection`; `telemetry.mjs` is not a harness file |
+| a harness file (`HARNESS_FILES`: `l2.mjs`, `backends.mjs`, `lib.mjs`) | run every suite plus `bug-detection`; `telemetry.mjs` is not a harness file |
+| a `SUITES` entry in `suites.mjs` (instruction, choices, rubric pointer) | run that suite by name; adding or deleting an entry runs nothing else |
 | a `choices` list (tier, bug class, severity, verdict) | add a golden case per new choice and re-label renamed ones; L1 `G21j` enforces both directions |
 | added a new enumerable decision (routing table, tier ladder, taxonomy) | add `golden/<name>.jsonl` plus a `SUITES` entry; selection is derived, no CI wiring |
 | deleted a skill, agent, or rule file | grep `suites.mjs` for its path first; a suite reading a deleted file fails L1 |

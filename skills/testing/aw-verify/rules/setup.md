@@ -124,7 +124,7 @@ Ask only what Phase A did not settle; pre-fill the detected value as the first o
 6. **Credential source** (personal; skip when `~/.agents/aw/config.yml` has `credentials.provider`) — where the fixture test user's login comes from: `bitwarden`, `1password`, or `env` (`E2E_EMAIL` / `E2E_PASSWORD`). For a manager, also ask the item name, shared in `auth.credentials.item`. Never ask for the password itself.
 7. **Your policies** — foreign stack (`teardown` / `ask` / `abort`), cleanup (`leave` / `teardown`), push (`own-prs` / `always` / `never`), and PR comment (`always` / `own-prs` / `never`; default `always`). Skip when `~/.agents/aw/config.yml` has them.
 
-`manual` login → warn: `Authed specs will be skipped (auth.strategy: manual). Add a test-mode login and re-run /aw-verify setup to enable them.`
+`manual` login → warn: `Authed criteria will be skipped (auth.strategy: manual). Add a test-mode login and re-run /aw-verify setup to enable them.`
 
 ## Phase C — Probe the login
 
@@ -145,19 +145,10 @@ Per `storage-state` environment and per identity, when the login hook is install
 
 ## Phase E — Smoke and validate
 
-Write `.agent/{branch}/aw-target.local.yml` per [`config.md § environments.yml`](./config.md#environmentsyml) and dispatch `aw-tester` with one spec:
+Write `.agent/{branch}/verify/target.local.yml` per [`browser-verification.md § Step 1`](./browser-verification.md#step-1--write-the-criteria-and-target-files) and `.agent/{branch}/verify/ui.md` with one criterion, then dispatch `aw-tester`:
 
-```text
-# Specs: Smoke
-Target: local
-## Spec 1: Home loads as the test user
-url: /
-preconditions:
-  - User is logged in as {auth.identity.email}
-flow:
-  - WHEN page loads
-    THEN page title is not "Error" and not "404"
-    AND page does not contain {text: "Sign in"}
+```markdown
+- AC-1 [ui:/] Signed in as the test user, the home page loads with no error page and no "Sign in" prompt — proof: ui
 ```
 
 `green` → `ok`; `red` → show diagnostics and return to Phase B; `inconclusive` is expected for `manual`.

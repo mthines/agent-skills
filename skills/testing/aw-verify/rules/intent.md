@@ -10,7 +10,7 @@ tags:
 
 aw-verify proves sealed criteria; it never invents them.
 The `intent` operation stops after Step 4 and prints `INTENT: <sealed|derived> — <n> criteria`.
-Phase 1 writes two files: `.agent/{branch}/verify/intent.md` (the runtime criteria, tagged) and `.agent/{branch}/specs.md` (one browser spec per `ui` criterion).
+Phase 1 writes `.agent/{branch}/verify/intent.md`: the runtime criteria, tagged.
 
 ## Step 1 — Read the sealed region
 
@@ -40,9 +40,9 @@ The grep must hit; a miss stops the run with `blocked — checkout does not cont
 
 ## Step 3 — Route each runtime criterion to its witness
 
-| Proof method | Witness | Spec |
+| Proof method | Witness | Input |
 | --- | --- | --- |
-| `ui` | `ui-verify run`, through `aw-tester` | One `## Spec N: AC-<n> …` in `specs.md`, built per `ui-verify`'s `rules/spec-sources.md` § Source 0 |
+| `ui` | The `aw-tester` browser worker | The row itself, verbatim, in `ui.md` ([`browser-verification.md § Step 1`](./browser-verification.md#step-1--write-the-criteria-and-target-files)) |
 | `api` | A request probe against the stack ([`browser-verification.md § Step 4`](./browser-verification.md#step-4--api-and-worker-probes)) | The request and the expected response, from the criterion |
 | `telemetry` | `telemetry-verify` over the probe windows | The criterion itself, passed as `--brief` |
 
@@ -51,7 +51,7 @@ An edge case is proven only when it is a criterion: the `ui-component` and `api-
 
 ```text
 ✗ invent EC-1..EC-9 edge probes the region never sealed, and report them beside the criteria
-✓ - AC-9 [ui:/settings/team] pressing Send twice fast sends one invite (base: two) — witness: ui-verify, Spec 9
+✓ - AC-9 [ui:/settings/team] pressing Send twice fast sends one invite (base: two) — witness: aw-tester
 ```
 
 ## Step 4 — Publish the criteria on the PR
@@ -106,7 +106,7 @@ Every list item whose first word is an `AC-n` is counted, and one that does not 
 ✓ node "$VC" --pr <pr-url> --section intent --marks '{"AC-2":{"status":"✅"}}'
 ```
 
-The UI spec stays in `.agent/{branch}/specs.md`, joined to its criterion by the `AC-n` in the spec title; the `intent` region holds what must be true, the spec holds how the browser checks it.
+The `intent` region holds what must be true; the worker's verdict holds how the browser checked it, joined by the `AC-n`.
 
 ## Common mistakes
 

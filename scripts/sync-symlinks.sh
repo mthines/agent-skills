@@ -69,7 +69,6 @@ AW_SKILLS=(
   aw
   intent
   aw-verify
-  aw-tester-chrome
   ui-verify
   telemetry-verify
   confidence

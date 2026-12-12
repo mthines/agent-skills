@@ -3,7 +3,7 @@ title: Witnesses — each runtime criterion in the browser or as a request, each
 impact: HIGH
 tags:
   - ui-verify
-  - intent-spec
+  - aw-tester
   - playwright
   - telemetry-verify
 ---
@@ -11,40 +11,40 @@ tags:
 # Witnesses
 
 Phase 3 checks every runtime criterion against the environment's `url` with evidence, and has `telemetry-verify` read back every window.
-`ui-verify` owns the spec format, the runners, screenshots, recordings, and the layout check; `telemetry-verify` owns the telemetry read; this rule decides what to feed them and when.
+`ui-verify`'s [`aw-tester`](../../ui-verify/agents/aw-tester.agent.md) worker runs the `ui` criteria and takes the screenshots, recordings, and layout sample; `telemetry-verify` owns the telemetry read; this rule decides what to feed them and when.
 
-## Step 1 — Keep the specs local
+## Step 1 — Write the criteria and target files
 
-`.agent/{branch}/specs.md` is derived from the sealed `ui` rows, so the sealed `intent:v1` region already publishes what the browser checks; never author a `ui-verify` block into the PR body beside it.
-Only a PR with no sealed region (someone else's, `INTENT: derived`) gets `Skill("ui-verify", "author <pr-url>")`, and only when the push policy allows writing to it.
+The sealed criteria are the only list of checks: never write a spec file, and never a spec block in the PR body.
 
-```text
-✗ intent:v1 + a spec block in the PR body + the report: three lists of the same checks
-✓ intent:v1 (what must hold) + the report (what held, with media); specs.md stays in .agent/
-```
-
-## Step 2 — Run the browser witness
-
-Record `window_start` (UTC ISO-8601) before and `window_end` after each invocation, in `.agent/{branch}/verify/probes.jsonl`.
-Under the `command` stack driver, also record each process log's byte size before and after as `log_offsets` ([`stack/command.md § Logs`](./stack/command.md#logs-for-the-logs-telemetry-backend)); `telemetry-verify`'s `logs` backend reads that byte range.
+1. `.agent/{branch}/verify/ui.md`: every `ui` row of the sealed region, verbatim; under a row, add one indented `hints:` line when you know a locator or a navigation quirk from the code ([`criterion-run.md` § 1](../../ui-verify/rules/criterion-run.md#1-input)).
+2. `.agent/{branch}/verify/target.<env>.yml` (`target.<env>.<role>.yml` under `--as`): `name: <env>`, `base_url` (the stack's `url` on `local`, the URL [`preview-url-resolution.md`](../../ui-verify/rules/preview-url-resolution.md) resolved on `preview`, no trailing slash), then `environments.<env>.auth` with `identities` dropped and `.fixtures` verbatim, and `ui.yml`'s `constraints`, `layout`, and `adversarial.allowed_origins`.
 
 ```text
-Skill("ui-verify", "run .agent/<branch>/specs.md --env <env> [--as <role>] --url <url> --no-telemetry --no-comment")
+✗ .agent/feat-x/specs.md with "## Spec 1: AC-4 …", Steps, and Expected restating the row
+✓ .agent/feat-x/verify/ui.md holding the AC-4 row verbatim and one hints: line
 ```
 
-- Always pass `--url`: on `local` it is the stack's `url`, so `ui-verify` never falls through to the deployed preview; on `preview` it is the URL Phase 2 resolved.
-- `--as <role>` is forwarded unchanged when the run has it; without it `ui-verify` signs in as the default identity.
-- `--env` picks the login and fixtures from `.agents/aw/environments.yml` via `.agent/{branch}/aw-target.<env>.yml` (`aw-target.<env>.<role>.yml` under `--as`).
+## Step 2 — Run the browser worker
+
+Record `window_start` (UTC ISO-8601) before and `window_end` after the dispatch in `probes.jsonl`; under the `command` stack driver, also each process log's byte size before and after as `log_offsets` ([`stack/command.md § Logs`](./stack/command.md#logs-for-the-logs-telemetry-backend)).
+
+```text
+Agent(subagent_type="aw-tester", prompt="""Criteria file: .agent/<branch>/verify/ui.md
+Target file: .agent/<branch>/verify/target.<env>.yml
+Driver: <--driver, else ui.yml driver, else auto>
+Recording: <off under --no-recording or ui.yml recording: false, else on>""")
+```
+
+- On a Dash0 Agent0 host, dispatch a `general` sub-agent with the same lines, after `ui-verify`'s on-demand browser install ([`ui-verify` agent0-runtime.md](../../ui-verify/rules/agent0-runtime.md)).
+- No sub-agent dispatch at all → follow `aw-tester.agent.md` in this context; the verdict is the same block.
 - Login fails → run `/aw-verify setup` once and retry; never hand-roll a login. `.agents/aw/notes.md` names any repo-specific login step.
-- Wait for a page-specific element, never `networkidle`: RUM beacons and background refetches keep the network busy. An `ERR_ABORTED` on a superseded request is not a defect.
 
-One `probes.jsonl` line per spec, joined to its criterion by the `AC-n` in the spec title:
+Then, from its verdict:
 
-```json
-{"id": "AC-9", "title": "Save while the API fails", "result": "fail", "window_start": "2026-10-07T09:12:03Z", "window_end": "2026-10-07T09:12:41Z", "screenshots": [".agent/feat-x/.ui-verify/captures/ac-9.png"], "recordings": [".agent/feat-x/.aw-tester/recordings/spec-3.mp4"]}
-```
-
-`screenshots` and `recordings` list every image and video path `ui-verify` reported for that spec, relative to the checkout root; Phase 5 uploads them into the PR comment.
+1. One `probes.jsonl` line per criterion: `{"id": "AC-4", "result": "pass", "window_start": …, "window_end": …, "screenshots": [".agent/feat-x/verify/shots/AC-4.png"], "recordings": [".agent/feat-x/verify/recordings/AC-4.mp4"]}`; Phase 5 uploads every path listed.
+2. Grade the layout sample: `node "$UI_VERIFY_DIR/scripts/grade-layout.mjs" .agent/<branch>/verify/layout.jsonl`; a finding fails its criterion ([`layout-check.md`](../../ui-verify/rules/layout-check.md)).
+3. When `is-motion-diff.mjs` reports motion files, run the motion profile on the passing criteria's routes ([`motion-profile.md`](../../ui-verify/rules/motion-profile.md)); it never changes the verdict.
 
 ## Step 3 — Read all windows with `telemetry-verify`, once
 
@@ -59,18 +59,7 @@ Agent(subagent_type="general-purpose",
 - A fix loop dispatches once more, over the windows it re-probed.
 - Store the block in `.agent/{branch}/verify/telemetry.md`; the report takes the `AC-n` journey lines from it.
 - `telemetry.yml` `backend: none` or `telemetry-verify` not installed → one line `telemetry: skipped (<reason>)`; never a pass.
-- `aw-verify` owns the telemetry read, so both runs pass `--no-telemetry`; a window is never read twice.
-- `aw-verify` owns the PR comment, so every `ui-verify` and `telemetry-verify` call passes `--no-comment` ([`pr-comment.md § When to post`](./pr-comment.md#when-to-post)).
-
-**`ui-verify` or the browser MCP unavailable** (not installed, or it answers 403): load the `playwright-cli` skill, or run the repo's own Playwright from the package that depends on it (the root may resolve another version), and execute the same spec files step by step, capturing one screenshot per `**Expected:**` item into `.agent/{branch}/verify/captures/`, cropped to the element that item names (its box plus 24 px each side), or the viewport when the item is about the whole page.
-
-```js
-// ✗ a 1400 px window, unreadable at half width in the PR
-await page.screenshot({ path });
-// ✓ the tooltip the criterion is about
-const b = await page.getByRole("tooltip").boundingBox();
-await page.screenshot({ path, clip: { x: b.x - 24, y: b.y - 24, width: b.width + 48, height: b.height + 48 } });
-```
+- `aw-verify` owns the PR comment, so `telemetry-verify` runs with `--no-comment` ([`pr-comment.md § When to post`](./pr-comment.md#when-to-post)).
 
 ## Step 4 — API and worker probes
 
@@ -97,15 +86,15 @@ Append to `findings.jsonl` per [`findings.md`](./findings.md):
 
 | Observation | Kind |
 | --- | --- |
-| A failed `**Expected:**` item | `functional`, or `ungraceful` when the criterion is a profile edge item (repeat, interrupt, retry, invalid input, idempotency), or `crash` for a crash or 5xx |
+| A failed outcome (`O<n> not observed`) | `functional`, or `ungraceful` when the criterion is a profile edge item (repeat, interrupt, retry, invalid input, idempotency), or `crash` for a crash or 5xx |
 | A failed side-effect read | `ungraceful` for a rejected request that still wrote, `functional` for a duplicate effect |
-| An uncaught console error or failed request during a passing spec | `crash` or `telemetry-error` |
-| A `ui-verify` layout finding (overlap, clipped text, overflow) | `layout`, `severity: high` as already graded by `grade-layout.mjs` — never re-judge its severity down; keep its viewport screenshot as evidence |
+| An uncaught console error or failed request during a passing criterion | `crash` or `telemetry-error` |
+| A layout finding (overlap, clipped text, overflow) | `layout`, `severity: high` as already graded by `grade-layout.mjs` — never re-judge its severity down; keep its viewport screenshot as evidence |
 | A `TELEMETRY` finding | Already written by `telemetry-verify` as `T-<n>`; do not duplicate it |
 | A confusing but working flow | `ux`, after `Skill("ux", "<component path> — <what felt wrong>")` confirms it |
 
 ## Common mistakes
 
 - Probing an `api:` criterion with an ad-hoc call and no side-effect read. **Fix:** every probe checks the response and what it wrote.
-- Rewriting a spec to make it pass. **Fix:** a spec changes only when the criterion proves it wrong; that is `spec-drift`, reported.
+- Rewriting a criterion to make it pass. **Fix:** a sealed criterion is proven as written; a wrong one is a `criterion-quality` finding, reported.
 - Calling an edge criterion passed because nothing crashed. **Fix:** check every outcome it names, including the message and preserved state.

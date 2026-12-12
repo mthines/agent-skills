@@ -98,37 +98,38 @@
       ]
     },
     "driver": {
-      "description": "Which browser runner ui-verify uses. auto: the Chrome extension when it is connected, else Playwright. chrome: the aw-tester-chrome skill in your own browser, never Playwright. playwright: the headless aw-tester sub-agent (CI, remote hosts, no extension). The `--driver` flag wins over this key.",
+      "description": "Which driver the aw-tester browser worker uses. auto: Playwright MCP when its tools are present and the target has no bypass header, else the Playwright probe script. mcp: Playwright MCP. playwright: the probe script (Agent0, CI). chrome: the Chrome extension in your own browser. The `--driver` flag wins over this key.",
       "enum": [
         "auto",
-        "chrome",
-        "playwright"
+        "mcp",
+        "playwright",
+        "chrome"
       ],
       "default": "auto"
     },
     "screenshots": {
-      "description": "Whether ui-verify asks the runner for full-page screenshots of every spec. `--no-screenshots` wins over this key.",
+      "description": "Whether the worker saves a screenshot of every criterion, cropped to its target.",
       "type": "boolean",
       "default": true
     },
     "recording": {
-      "description": "Whether ui-verify asks the runner to record a video of every spec. `--no-recording` wins over this key.",
+      "description": "Whether the worker records a video of every criterion. `--no-recording` wins over this key.",
       "type": "boolean",
       "default": true
     },
     "constraints": {
-      "description": "Run limits copied into aw-tester's target file (.agent/<branch>/aw-target.<env>.yml) and read by aw-tester.",
+      "description": "Run limits copied into aw-tester's target file (.agent/<branch>/verify/target.<env>.yml) and read by aw-tester.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "parallelism": {
-          "description": "How many specs aw-tester runs at the same time.",
+          "description": "How many criteria aw-tester runs at the same time.",
           "type": "integer",
           "minimum": 1,
           "default": 1
         },
         "reset_between_specs": {
-          "description": "true: every spec starts in a new browser context, and a spec that uses `continues-from` is skipped. false: one browser context for the batch.",
+          "description": "true: every criterion starts in a new browser context. false: one browser session for the run.",
           "type": "boolean",
           "default": false
         }
@@ -154,7 +155,7 @@
           "minLength": 1
         },
         "viewports": {
-          "description": "The widths the check measures each spec at. Missing: mobile 375, tablet 768, desktop 1440.",
+          "description": "The widths the check measures each criterion at. Missing: mobile 375, tablet 768, desktop 1440.",
           "type": "array",
           "minItems": 1,
           "default": [
@@ -198,12 +199,6 @@
               }
             }
           }
-        },
-        "max_specs": {
-          "description": "Most passing specs the check measures per run (most recently changed route first); each is measured at every viewport.",
-          "type": "integer",
-          "minimum": 1,
-          "default": 6
         },
         "min_intersection_ratio": {
           "description": "Share of the smaller element's area two boxes must overlap before the overlap counts, from 0 to 1.",

@@ -128,12 +128,12 @@ token: { env: EXAMPLE_PROBE_TOKEN }
 
 A no-flag deploy with little or no real traffic has nothing to pool or compare, so an ordinary probe window ends `INCONCLUSIVE` (too few requests) long before it ever regresses. A smoke probe closes that gap with a single recorded replay of the path `aw-verify` already proved against the preview, so the deploy still gets tagged, judged traffic on the changed route.
 
-**Compiled once, at PR time.** `aw-verify` picks the `[smoke]`-tagged spec (`ui-verify`'s `rules/spec-format.md` § Smoke path), compiles its already-passing route into a plain Playwright script, and commits it with the PR (`aw-verify`'s `rules/smoke-compile.md`). This file never writes or generates that script; it only replays it.
+**Compiled once, at PR time.** `aw-verify` picks a passing, read-only `ui` criterion, compiles its already-passing route into a plain Playwright script, and commits it with the PR (`aw-verify`'s `rules/smoke-compile.md`). This file never writes or generates that script; it only replays it.
 
 ```yaml
 probes:
   smoke:
-    covers: [dashboards.open]                       # the contract's root_spans this spec exercises
+    covers: [dashboards.open]                       # the contract's root_spans this criterion exercises
     identity: smoke                                 # environments.yml → auth.identities.smoke (below)
     requests:
       - name: open-dashboard

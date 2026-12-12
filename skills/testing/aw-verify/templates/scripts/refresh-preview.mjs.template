@@ -57,7 +57,7 @@ try {
   await page.getByRole("textbox", { name: /password/i }).fill(PASSWORD);
   await page.getByRole("button", { name: /continue|sign in|log in/i }).click();
   // Wait for a POST-LOGIN signal that is TRUE only when authenticated. Prefer the
-  // element behind your aw-target `auth.authed_check` (the same locator that proves
+  // element behind your target file's `auth.authed_check` (the same locator that proves
   // a session is valid at run time) — it is a stronger, page-shape signal than a
   // URL. Match the two so "signed in" means the same thing at capture and at run.
   // Never a fixed sleep. Example — replace with your authed_check element:

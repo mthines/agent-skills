@@ -49,6 +49,6 @@ The table maps each changed surface to a criterion or to a stated reason, so a p
 
 ## Alternatives rejected
 
-- **A required `**Before:**` field on every spec.** The intent-spec grammar is owned by `ui-verify`'s `templates/intent-spec.md.template`, and a new field changes every runner that parses it. The `(base: …)` ending on `**Changed:**` carries the same information in an existing field.
+- **A separate `Before:` field.** The row's `(base: …)` clause carries the same information, and the browser worker reads the row directly.
 - **Running the criterion on the base build.** It is the strongest check, and most targets have no base to run against. The author states base behavior from the diff instead, and a run with a base available may confirm it.
 - **Capping every run at `⚠️` when telemetry is `null`.** Sandboxes that cannot export telemetry would never reach `✅`. The cap applies to a `telemetry:` AC that no receipt confirmed, which is the claim that went unchecked.

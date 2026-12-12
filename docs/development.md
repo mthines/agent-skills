@@ -68,7 +68,7 @@ When a file is symlinked verbatim into `~/.claude/agents/` or `~/.claude/rules/`
 - `<name>.rule.md` for a rule (e.g. `routing.rule.md`).
 
 These are definitions, not fill-in templates — no substitution happens — and the `<name>.agent.md` form lets a repo search for the agent name land directly on the file.
-Reserve `*.template.md` and plain `templates/*.md` for boilerplate a skill emits or fills in at runtime (e.g. `ui-verify`'s `templates/specs.md.template`).
+Reserve `*.template.md` and plain `templates/*.md` for boilerplate a skill emits or fills in at runtime (e.g. `aw-verify`'s `templates/report.md.template`).
 
 ## Edit an existing skill
 

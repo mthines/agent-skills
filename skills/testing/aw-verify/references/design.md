@@ -15,10 +15,10 @@ A config file and a setup command per tool drift apart and make every new repo a
 It sits under `.agents/` rather than `.claude/` because every agent tool reads it, not only Claude Code.
 Personal values (a dataset only you export to, the MCP server key, your policies) stay in `~/.agents/aw/config.yml`, so the committed files never fork per developer.
 
-## One spec contract
+## One list of criteria
 
-`/aw`, `ui-verify`, and `aw-verify` all read `.agent/{branch}/specs.md` in the intent format, the only one that can say "the route may vary, the outcome may not" — what lets one file run on localhost during development and on the preview after the PR opens.
-`aw-verify` reuses the sealed intent region instead of deriving its own, so the acceptance criteria, specs, and report share `AC-{n}` IDs.
+The browser worker reads the sealed `ui` rows themselves: a row already says the route, the target, the outcome, and the base behavior, and the worker explores rather than following fixed steps, so "the route may vary, the outcome may not" needs no spec file.
+The criteria, the verdict, and the report share `AC-{n}` IDs, and nothing restates a row.
 
 ## No repo presets
 

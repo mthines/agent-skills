@@ -15,7 +15,8 @@
 //
 // Selection rules, first match wins per changed path:
 //   1. a harness file (SUITES.HARNESS_FILES) → EVERY suite; a change to the runner,
-//      the rubric extractor, or the table itself can alter any suite's behaviour.
+//      the backend, or the rubric extractor can alter any suite's answer. An edit to
+//      suites.mjs selects nothing here: run the suites whose entries changed by name.
 //   2. a suite's `rubric.file`  → that suite (a shared rubric file selects both).
 //   3. a suite's golden JSONL   → that suite.
 //   4. anything else            → no suite.

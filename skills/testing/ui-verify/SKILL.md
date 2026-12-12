@@ -1,18 +1,18 @@
 ---
 name: ui-verify
 description: >
-  Browser witness for a UI PR: turns the sealed `ui` criteria into specs, runs
-  them on the preview (or a local stack with `--env local`) with evidence, tries
-  to break them, runs the layout check and telemetry-verify, and posts the proof
-  with screenshots and recordings to the PR's verify report. Web only; triggers
-  on "verify this PR's preview", "try to break this PR's preview", "/ui-verify".
+  Browser worker for sealed `ui` acceptance criteria: the aw-tester agent explores a live app to
+  each outcome the criterion names and grades it with evidence, a cropped screenshot, a layout
+  sample at three widths, and a recording. aw-verify dispatches it; `/ui-verify <pr>` runs
+  `aw-verify run preview` on a PR's ui criteria. Web only; triggers on "verify this PR's preview",
+  "/ui-verify".
 disable-model-invocation: false
-argument-hint: '[run] [pr-url|pr-number|specs-path] [--env preview|local] [--as <role>] [--url <url>] [--driver auto|chrome|playwright] [--no-screenshots] [--no-recording] [--no-telemetry] [--no-motion] [--post-findings] [--no-comment] [--wait-preview <min>] [--unattended]'
+argument-hint: '<pr-url|pr-number> [--env preview|local] [--url <url>] [--driver auto|mcp|playwright|chrome] [--no-recording]'
 license: MIT
 allowed-tools: Bash(gh *) Bash(git *) Bash(jq *) Bash(node *) Read Edit Write Grep Glob Skill Task Agent AskUserQuestion mcp__github__pull_request_read mcp__github__update_pull_request mcp__github__pull_request_review_write mcp__github__add_comment_to_pending_review mcp__github__issue_read mcp__github__add_issue_comment mcp__github__update_issue_comment mcp__Dash0__getWebEvents mcp__Dash0__getAttributeKeys mcp__Dash0__generateDash0Url
 metadata:
   author: mthines
-  version: '2.3.0'
+  version: '3.0.0'
   workflow_type: slash-command
   tags:
     - playwright
@@ -27,59 +27,40 @@ metadata:
 
 # UI Verify
 
-Run a pull request's sealed `ui` criteria against the live preview deployment.
-The runner may take a different route than the written steps — it records each deviation — but it passes a spec only when every expected outcome was observed, with evidence, on the component the PR changed.
+The browser half of `aw-verify`: one worker, [`aw-tester`](./agents/aw-tester.agent.md), that runs sealed `ui` criteria against a live app.
+The criteria are the only list of checks: no spec file, no PR-body block.
+`aw-verify` owns everything around the run: the environment, the login, the preview URL, the layout grade, the report ([`browser-verification.md`](../aw-verify/rules/browser-verification.md)).
 
-## Contents
+## Run it
 
-- [Files](#files)
-- [Operations](#operations)
-- [On a Dash0 Agent0 host](#on-a-dash0-agent0-host)
-- [Step 0: Resolve your GitHub access path](#step-0-resolve-your-github-access-path)
-- [Operation `run`](#operation-run)
-- [Hard rules](#hard-rules)
+```text
+/ui-verify https://github.com/dash0hq/dash0/pull/23560
+```
+
+That is `Skill("aw-verify", "run preview <pr> --only ui")`: it proves the PR's sealed `ui` criteria on its preview, report-only on someone else's PR.
+Pass `--env local --url <url>` for a running local stack, `--driver` to force a driver, and `--no-recording` to skip video.
+A PR with no sealed region gets criteria written from the PR and its diff by `aw-verify`, published as `derived — author please confirm`.
 
 ## Files
 
-This skill's own rules are linked where they apply below. It reuses these and never forks them:
-
-| Concern | Owner |
+| Concern | File |
 | --- | --- |
-| Spec formats: intent (`Format: intent`) and grammar (`WHEN/THEN/AND`, locators, `url:`, `network:`, `semantic:` via [`jev-assert`](../../quality/jev-assert/SKILL.md)) | [`intent-spec.md.template`](./templates/intent-spec.md.template) and [`specs.md.template`](./templates/specs.md.template); why intent specs: [`references/intent-specs-rationale.md`](./references/intent-specs-rationale.md) |
-| Spec-run contract (locators, auth, verdict, intent grading — § 6, `--record-video`) | [`spec-run-contract.md`](./rules/spec-run-contract.md); `aw-tester`'s own rules: [`aw-tester-auth.md`](./rules/aw-tester-auth.md), [`aw-tester-captures.md`](./rules/aw-tester-captures.md), and [`aw-tester-intent-probe.md`](./rules/aw-tester-intent-probe.md) |
-| Config: environments, login, fixtures, UI surface, layout settings | `.agents/aw/environments.yml` and `.agents/aw/ui.yml` — the `aw-verify` skill's `rules/config.md`; written by `/aw-verify setup` |
-| The PR comment: one per PR, this skill owns its `ui` region | the `aw-verify` skill's `rules/pr-comment.md` and `scripts/verify-comment.mjs` |
-| Telemetry of the run | `telemetry-verify`, dispatched per window with `--no-comment` ([`rules/runner.md § Step 4c`](./rules/runner.md#step-4c-telemetry--telemetry-verify-on-each-window)) |
-| Layout check: overlap, clipped text, overflow at several viewport widths — the one pass that caps the verdict | [`rules/layout-check.md`](./rules/layout-check.md), [`runner.md § Step 4f`](./rules/runner.md#step-4f-layout-check--overlap-clipped-text-overflow) |
-
-Why `SKILL.md` is shaped this way: [`references/skill-design.md`](./references/skill-design.md).
-
-## Operations
-
-There is one operation, `run`; `verify`, or no operation token, means `run`.
-Setup is `/aw-verify setup`; this skill has none.
-This skill never writes specs into the PR body: the sealed `intent:v1` region is the only published list of checks.
-
-```text
-/ui-verify https://github.com/dash0hq/dash0/pull/23560       # run the sealed ui criteria on the preview
-/ui-verify run .agent/my-branch/specs.md --url http://localhost:3000 --env local
-```
-
-`run` takes screenshots by default (`--no-screenshots` opts out) and picks a driver with `--driver`:
-
-| `--driver` | Runner |
-| --- | --- |
-| `auto` (default) | Chrome if the extension is connected; otherwise Playwright, announced with a one-line notice — never a question |
-| `chrome` | [`aw-tester-chrome`](../aw-tester-chrome/SKILL.md) in-session; never falls back to Playwright |
-| `playwright` | [`aw-tester`](./agents/aw-tester.agent.md) sub-agent — CI, remote envs, no browser extension |
-
-`--unattended` (for loops, CI, and Agent0): read [`rules/unattended.md`](./rules/unattended.md) when the flag is passed or the host is Agent0.
+| The worker: inputs, driver choice, run loop, verdict | [`agents/aw-tester.agent.md`](./agents/aw-tester.agent.md) |
+| What a run proves: parsing a row, exploring, evidence, unreachable causes, grading, the verdict block | [`rules/criterion-run.md`](./rules/criterion-run.md) |
+| How the Playwright script driver explores | [`rules/probe.md`](./rules/probe.md) |
+| Login: bypass header, storage state, env credentials | [`rules/aw-tester-auth.md`](./rules/aw-tester-auth.md) |
+| Screenshots, layout sample, recordings | [`rules/captures.md`](./rules/captures.md) |
+| Layout grade: overlap, clipped text, overflow; caps the verdict | [`rules/layout-check.md`](./rules/layout-check.md), [`scripts/grade-layout.mjs`](./scripts/grade-layout.mjs) |
+| Motion profile, when the diff adds motion | [`rules/motion-profile.md`](./rules/motion-profile.md) |
+| Preview URL lookup | [`rules/preview-url-resolution.md`](./rules/preview-url-resolution.md) |
+| Which changed files count as UI | [`rules/surface.md`](./rules/surface.md), [`scripts/is-ui-diff.mjs`](./scripts/is-ui-diff.mjs) |
+| Review threads for someone else's PR | [`rules/post-findings.md`](./rules/post-findings.md) |
+| Why `SKILL.md` is shaped this way | [`references/skill-design.md`](./references/skill-design.md) |
 
 ## On a Dash0 Agent0 host
 
-**In a Dash0 Agent0 Automation sandbox** (`/tmp/workspace/agent-skills/env.sh` exists), read [`rules/agent0-runtime.md`](./rules/agent0-runtime.md) before Step 0.
+**In a Dash0 Agent0 Automation sandbox** (`/tmp/workspace/agent-skills/env.sh` exists), read [`rules/agent0-runtime.md`](./rules/agent0-runtime.md) before dispatching the worker.
 It works from a checkout of the PR head, resolves `auto` straight to Playwright (no user is present, and Playwright is the only driver on an Agent0 host — installed by the automation's setup script or by the [on-demand install below](#on-demand-browser-install--run-and-verify)), checks the browser the setup installed, and dispatches `aw-tester` as a `general` sub-agent that reads its definition file — the host cannot dispatch the custom type.
-Agent0 mode implies [`--unattended`](./rules/unattended.md) whether or not the caller passed it.
 
 **Read linked files from the install, never from the imported folder.**
 An Agent0 import can hold this `SKILL.md` alone, with no `rules/` or `scripts/` beside it.
@@ -87,13 +68,13 @@ Whenever `/tmp/workspace/agent-skills/env.sh` exists, source it (`. /tmp/workspa
 When `$AGENT_SKILLS_ROOT/skills/ui-verify/SKILL.md` differs from the copy you are running, or you cannot compare them, follow the installed copy: **the installed copy at `$AGENT_SKILLS_COMMIT` wins**, because the rules it links come from that commit, and an import is a snapshot that goes stale.
 
 **An unprepared Agent0 host** has no `env.sh` but has `/tmp/workspace`, `/tmp/.opencode/skills/`, or `/tmp/.opencode/agents/general.md`.
-`run` installs the Playwright browser themselves on this host — see [On-demand browser install — run and verify](#on-demand-browser-install--run-and-verify) below — and report `NOT RUN (Agent0 sandbox not prepared: …)` only when that install itself fails, never a question and never a `red`.
-Check for this host first, before Step 0 and before running any script this skill links.
+The [on-demand install](#on-demand-browser-install--run-and-verify) installs the Playwright browser on this host and the run reports `NOT RUN (Agent0 sandbox not prepared: …)` only when that install itself fails, never a question and never a `red`.
+Check for this host first, before running any script this skill links.
 
 #### On-demand browser install — run and verify
 
 This block is owned here, not in a linked file, because a `SKILL.md`-only import must still reach it.
-It runs only for `run`, never under `--driver chrome`, which needs no Playwright browser.
+It runs before `aw-verify` dispatches the worker on the `playwright` driver, never for `mcp` or `chrome`.
 Why each line here is shaped the way it is: [`references/agent0-browser-install.md`](./references/agent0-browser-install.md).
 Run it with the Bash tool's `timeout: 600000` — the worst case sits close to it.
 
@@ -188,43 +169,11 @@ Read the outcome from the last line:
 | `BROWSER: not prepared — <reason>` | Stop with `NOT RUN (Agent0 sandbox not prepared: on-demand install failed: <reason>)`. |
 | `BROWSER: not run (not an Agent0 host)` | Not Agent0 — continue the local, non-sandbox path unchanged. |
 
-## Step 0: Resolve your GitHub access path
-
-Resolve which path you have — `gh` CLI, `mcp__github__*` tools, or neither — per [`agents/shared/rules/github-access.md`](../../../agents/shared/rules/github-access.md).
-Resolve once, state the path, and use it for the whole run.
-The commands in this skill are the `gh`-path form; on the `mcp` path use these equivalents:
-
-| `gh`-path command | `mcp`-path equivalent |
-| --- | --- |
-| `gh pr view <pr> --json body` | `mcp__github__pull_request_read` with `method: "get"` |
-| `gh pr edit <pr> --body <body>` | `mcp__github__update_pull_request` with `body` |
-| `gh api repos/<owner>/<repo>/pulls/<n>/comments … -f subject_type=file` (`--post-findings` threads) | `mcp__github__pull_request_review_write` (`create`, then `submit_pending`) around `mcp__github__add_comment_to_pending_review` with `subjectType: "FILE"` |
-| `node …/verify-comment.mjs --pr <pr> --section ui …` (the verify report's `ui` region) | Own PR, or a trusted author's PR whose description already holds the report: `mcp__github__pull_request_read` (`get`), the script with `--dry-run --to body --existing <PR body>`, then `mcp__github__update_pull_request`. Any other PR: `mcp__github__issue_read` (`get_comments`), the script with `--dry-run --existing <comment body>`, then `mcp__github__update_issue_comment`, or `mcp__github__add_issue_comment` when none exists |
-| `gh api repos/<owner>/<repo>/deployments?sha=…` | **none — see below** |
-
-**`run`'s URL resolution has no `mcp` path.**
-No `mcp__github__*` tool exposes deployments, so on the `mcp` path `run` must take an explicit `--url <preview-url>`.
-Without one, report `inconclusive: no access path for deployment lookup (pass --url)` and stop — never report `inconclusive: preview not deployed`, which claims a fact about the deployment that was never checked.
-[`rules/preview-url-resolution.md § The access-path precondition`](./rules/preview-url-resolution.md#the-access-path-precondition-check-this-before-step-1) enforces this branch, and [`rules/runner.md § Step 2`](./rules/runner.md) treats it as terminal.
-
-## Operation `run`
-
-Follow [`rules/runner.md`](./rules/runner.md). In outline:
-
-1. **Get the specs** per [`rules/spec-sources.md`](./rules/spec-sources.md): one spec per sealed `ui` criterion, else a local `specs.md`, else a legacy block on an older PR. `run <specs-path>` reads that file instead. None → report `no spec` and stop.
-2. **Resolve the preview URL** per [`rules/preview-url-resolution.md`](./rules/preview-url-resolution.md); `--url` overrides it and is required with a local `specs-path` or on the `mcp` path. Any `inconclusive: …` from that file is terminal.
-3. **Materialize** `.agent/{branch}/.ui-verify/specs.md` and `aw-tester`'s target (`.agent/{branch}/aw-target.<env>.yml`, or `aw-target.<env>.<role>.yml` under `--as`) from `.agents/aw/environments.yml` and `ui.yml` ([`runner.md § Step 3`](./rules/runner.md#step-3-materialize-the-ephemeral-files)).
-4. **Run** with the selected driver, mode `--all` ([`runner.md § Step 4`](./rules/runner.md#step-4-select-the-driver-and-run)). Then the layout check against every passing spec at several viewport widths ([`rules/layout-check.md`](./rules/layout-check.md); no flag skips it — [opt-out is config-only](./rules/layout-check.md#opt-out)) and `telemetry-verify` on the spec window ([`runner.md § Step 4c`](./rules/runner.md#step-4c-telemetry--telemetry-verify-on-each-window); `--no-telemetry` skips). When `is-motion-diff.mjs` finds motion in the diff, a motion profile follows ([`rules/motion-profile.md`](./rules/motion-profile.md); `--no-motion` skips). The telemetry and motion passes never change the verdict; **the layout check does** — an overlap, a clipped label, or horizontal overflow is folded into `findings.jsonl` at `severity: high` ([`rules/layout-check.md § The check caps the verdict`](./rules/layout-check.md#the-check-caps-the-verdict)), so it caps the report at `❌ not verified` until it is fixed. Every spec is recorded as an `.mp4` through `screencast` ([`rules/recording.md`](./rules/recording.md); `--no-recording` skips).
-5. **Report** per [`runner.md § Step 5`](./rules/runner.md#step-5-report-the-verdict): per-spec verdict, intent-spec routes, evidence and deviations, screenshots, recordings, then the layout, telemetry, and motion lines and findings. Then **post** the `ui` region of the PR's verify comment, with every screenshot and recording uploaded ([`runner.md § Step 5a`](./rules/runner.md#step-5a-post-the-ui-region)); `--no-comment` skips it, and a parent that posts its own report always passes it. `--post-findings` also writes blocking results as review threads ([`rules/post-findings.md`](./rules/post-findings.md)). `--attach-media`, from older callers, is accepted and changes nothing.
-
 ## Hard rules
 
-- **Never fork either spec format.** Both are `aw-tester`'s: the grammar in `specs.md.template`, the intent format in `intent-spec.md.template`. If a behavior cannot be expressed in them, say so — never invent syntax or fields.
-- **A route may change; an outcome may not.** An intent spec passes only when every `**Expected:**` item was observed with an evidence line, every `[must-follow]` step was performed as written, and the `**Changed:**` target was exercised — the contract's grading table decides. Deviations on plain steps are reported, never failed.
-- **Never weaken a spec to make it pass, and never fix code.** A red verdict is a finding; the runner reports.
-- **Never store a secret in the spec, or the target file.** Credentials live in the environment, named by `.agents/aw/environments.yml`; the spec is public.
-- **On Agent0, `aw-tester` is still a dispatched sub-agent** — a `general` sub-agent pointed at its definition file ([`rules/agent0-runtime.md`](./rules/agent0-runtime.md)). A missing sandbox browser is `NOT RUN (…)`, never `red`.
-- **`--unattended` never asks** ([`rules/unattended.md`](./rules/unattended.md)): no `AskUserQuestion` on any path, and a run with no driver is `inconclusive`, never a hang or `red`.
-- **Telemetry never changes the verdict, and this skill never queries it** — `telemetry-verify` reads each window ([`rules/runner.md § Step 4c`](./rules/runner.md#step-4c-telemetry--telemetry-verify-on-each-window)).
-- **Only `--post-findings` writes review threads, and only blocking results**: a failing spec, a layout finding, or a `critical`/`high` telemetry finding, deduped by fingerprint ([`rules/post-findings.md`](./rules/post-findings.md)).
-- **Overlapping content is broken, and the layout check is the one pass that says so to the verdict.** Text on a tag or icon, a clipped label with no fallback, horizontal overflow, or a layout that breaks at a configured width is `severity: high` and caps the report at `❌ not verified` until fixed — never waved through as a low-severity note or an "open item" ([`rules/layout-check.md`](./rules/layout-check.md)). The only way off is a documented `.agents/aw/ui.yml` opt-out with a `reason`; there is no per-run flag.
+- **The sealed criteria are the checks.** Never write a spec file or a PR-body block beside them; a criterion too vague to grade is a `criterion-quality` finding, never a rewrite.
+- **A route may change; an outcome may not.** A criterion passes only when every outcome was observed with evidence on the target the change touched ([`criterion-run.md` § 5](./rules/criterion-run.md#5-grading)).
+- **Never fix code here, and never weaken a criterion to pass it.**
+- **Never store a secret** in the criteria file or the target file; credentials live in the environment, named by `.agents/aw/environments.yml`.
+- **Never ask a question.** No usable driver is `inconclusive`, never a hang or `red`; a missing sandbox browser is `NOT RUN (…)`.
+- **Overlapping content is broken.** A layout finding is `severity: high` and fails the criterion it was measured for ([`layout-check.md`](./rules/layout-check.md#the-check-caps-the-verdict)).

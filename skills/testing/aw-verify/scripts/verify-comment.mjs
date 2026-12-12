@@ -31,7 +31,7 @@
 //     [--browser]   also refuse a PR whose report is not a browser run on the preview at its head (a path rule's env: preview)
 //   the end-of-run gate: exit 1 lists what the PR report lacks (intent ticked, aggregate in the template shape, ui spec block)
 //   node verify-comment.mjs --check --local <run-dir> [--ui]   the same gate before a PR exists, over <run-dir>/intent.md
-//     and report.md (with --ui, ../specs.md too); exit 1 lists every unmarked or untagged AC and report problem
+//     and report.md (with --ui, ui.md too); exit 1 lists every unmarked or untagged AC and report problem
 //   node verify-comment.mjs --local <run-dir> --marks '{"AC-1":{"status":"✅"}}'   marks intent.md's AC lines in place
 //   node verify-comment.mjs --fold-check --pr <n|url> [--repo <owner/name>]
 //     node verify-comment.mjs --fold-check --body-file <body.md|->
@@ -874,9 +874,9 @@ export function checkReport(prBody, comments = [], { ui = false } = {}) {
     noReport: "no aggregate region: post the report (report.md)",
     setMarks: "set them with --marks",
   });
-  // The browser checks are published either as a sealed intent region with a ui criterion (specs.md derives from it) or as a spec block.
+  // The browser checks are published as a sealed intent region with a ui criterion (a legacy spec block still counts).
   const uiPublished = /<!-- (?:ui-verify:v2|ui-verify:v1|preview-spec:v1) -->/.test(prBody || "") || /<!-- intent:v1 -->[\s\S]*?\[ui:[\s\S]*?<!-- \/intent -->/.test(prBody || "");
-  if (ui && !uiPublished) problems.push("no ui criterion in the PR's intent region and no ui-verify spec block (publish the sealed criteria, or ui-verify author)");
+  if (ui && !uiPublished) problems.push("no ui criterion in the PR's intent region and no ui-verify spec block (publish the sealed criteria)");
   return problems;
 }
 
@@ -982,9 +982,8 @@ function checkCompleteness(rows, report, { noIntent, noReport, setMarks, unmarke
 }
 
 // The gate for a run with no PR yet, over its run directory (`.agent/<branch>/verify/`): `intent.md` (its AC lines in
-// the LOCAL_CRITERION grammar, marked with --marks --local), `report.md`, and with `ui` the brief's `specs.md` one
-// level up. Every line LOCAL_AC finds is counted: one with no [kind:target] tag is a problem, never skipped.
-export function checkLocal({ intent = null, report = null, specs = false } = {}, { ui = false } = {}) {
+// the LOCAL_CRITERION grammar, marked with --marks --local), `report.md`, and with `ui` the browser worker's `ui.md`. Every line LOCAL_AC finds is counted: one with no [kind:target] tag is a problem, never skipped.
+export function checkLocal({ intent = null, report = null, uiRows = false } = {}, { ui = false } = {}) {
   const rows = intent === null ? null : parseIntent(intent, { local: true });
   const problems = checkCompleteness(rows, report, {
     noIntent: "no intent.md in the run directory: write it first (intent.md)",
@@ -998,7 +997,7 @@ export function checkLocal({ intent = null, report = null, specs = false } = {},
     if (untagged.length) problems.push(`criteria without a [kind:target] tag, or not in the \`- <mark> AC-n [kind:target] text\` form, in intent.md: ${untagged.join(", ")} (intent.md § Step 3)`);
     if (!rows.some((c) => c.id.startsWith("AC-")) && !untagged.length) problems.push("intent.md lists no criterion (`- AC-n [kind:target] text`)");
   }
-  if (ui && !specs) problems.push("no specs.md beside the run directory for a UI diff: write .agent/<branch>/specs.md in aw-verify's Intent step (intent.md § Step 4), or keep the one /aw wrote");
+  if (ui && !uiRows) problems.push("no ui.md in the run directory for a UI diff: write it in browser-verification.md § Step 1 before dispatching the worker");
   return problems;
 }
 
@@ -1348,7 +1347,7 @@ function selfTest() {
     assert(checkLocal({ intent: null, report }).some((p) => p.includes("no intent.md")), "local gate: a missing intent.md fails");
     assert(checkLocal({ intent: intent + "- ✅ AC-3 checked by hand, no tag\n", report }).some((p) => p.includes("AC-3") && p.includes("tag")), "local gate: an untagged AC is named, never skipped");
     assert(checkLocal({ intent: intent + "- ✅ AC-3 telemetry: checkout.submit span has attribute plan\n", report }).some((p) => p.includes("AC-3") && p.includes("tag")) && !checkLocal({ intent: intent + "- ✅ AC-3 [telemetry:checkout.submit] span has attribute plan\n", report }).some((p) => p.includes("AC-3")), "local gate: an untagged telemetry: AC fails; tagged [telemetry:<span>] passes");
-    assert(checkLocal({ intent, report }, { ui: true }).some((p) => p.includes("specs.md")) && checkLocal({ intent, report, specs: true }, { ui: true }).length === 0, "local gate: a UI diff needs specs.md");
+    assert(checkLocal({ intent, report }, { ui: true }).some((p) => p.includes("ui.md")) && checkLocal({ intent, report, uiRows: true }, { ui: true }).length === 0, "local gate: a UI diff needs ui.md");
     const uiSkip = intent.replace("- ✅ AC-1", "- ⏭️ AC-1");
     assert(checkLocal({ intent: uiSkip, report }).some((p) => p.includes("AC-1") && p.includes("caps the run")), "local gate: a ui: AC ⏭️ under ✅ fails");
     assert(checkLocal({ intent: uiSkip, report: report.replace("## ✅ Verified", "## ⚠️ Verified with open items") }).length === 0, "local gate: a ui: AC ⏭️ under ⚠️ passes");
@@ -1384,7 +1383,7 @@ function selfTest() {
     assert(checkLocal({ intent: intent + "- ⏭ AC-3 [ui:/y] text\n", report }).some((p) => p.includes("AC-3") && p.includes("caps the run")), "local gate: a ⏭ (no U+FE0F) ui: AC is counted, never skipped");
     const covered = applyMarks("- [ ] AC-1 (covers: R1) [ui:/x] — text\n- [x] ⏭ AC-2 [api:GET /y] text", { "AC-1": { status: "✅" }, "AC-2": { status: "❌" } }, { local: true });
     assert(covered === "- [ ] ✅ AC-1 (covers: R1) [ui:/x] — text\n- [x] ❌ AC-2 [api:GET /y] text", "local gate: --marks --local sets only the leading mark on the (covers: …) and checkbox forms");
-    assert(checkLocal({ intent, report }, { ui: true }).some((p) => p.includes("Intent step") && !p.includes("ui-verify author")), "local gate: a missing specs.md points at the step that writes it");
+    assert(checkLocal({ intent, report }, { ui: true }).some((p) => p.includes("browser-verification.md § Step 1")), "local gate: a missing ui.md points at the step that writes it");
     assert(checkLocal({ intent: intent + "  - ✅ AC-3 checked by hand, no tag\n", report }).some((p) => p.includes("AC-3") && p.includes("tag")) && applyMarks("  - AC-1 [ui:/x] text", { "AC-1": { status: "✅" } }, { local: true }) === "  - ✅ AC-1 [ui:/x] text", "local gate: an indented AC is counted when untagged and marked in place");
     for (const odd of ["1. ⬜ AC-9 [ui:/x] text", "- **AC-9** [ui:/x] text", "- ⬜  AC-9 [ui:/x] text", "- ⬜AC-9 [ui:/x] text", "- 🚀 ⬜ AC-9 [ui:/x] text", "- [] AC-9 [ui:/x] text", "- ⬜ AC\u20119 [ui:/x] text", "- ⬜ AC-9 [UI:/x] text"]) {
       assert(checkLocal({ intent: `${intent}${odd}\n`, report }).some((p) => p.includes("AC-9") && p.includes("not in the")), `local gate: an AC line the parser rejects is reported, never skipped: ${odd}`);
@@ -1535,9 +1534,9 @@ else if (isMain) {
       const read = (f) => { try { return readFileSync(join(local, f), "utf8"); } catch (e) { if (e.code === "ENOENT") return null; throw e; } };
       const marksArg = opt("--marks");
       if (has("--check")) {
-        const problems = checkLocal({ intent: read("intent.md"), report: read("report.md"), specs: read("../specs.md") !== null }, { ui: has("--ui") });
+        const problems = checkLocal({ intent: read("intent.md"), report: read("report.md"), uiRows: read("ui.md") !== null }, { ui: has("--ui") });
         if (problems.length) { console.error(`verify-comment: the local run is incomplete (${local}):\n${problems.map((p) => `  - ${p}`).join("\n")}`); process.exit(1); }
-        console.log("local report complete: every criterion marked, report in the template shape" + (has("--ui") ? ", specs.md present" : ""));
+        console.log("local report complete: every criterion marked, report in the template shape" + (has("--ui") ? ", ui.md present" : ""));
         process.exit(0);
       }
       if (!marksArg) throw new Error("--local takes --check or --marks");

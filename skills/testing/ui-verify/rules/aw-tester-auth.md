@@ -8,23 +8,23 @@ tags:
 
 # aw-tester — auth handling
 
-Part of the [`aw-tester`](../agents/aw-tester.agent.md) agent definition. Read before the first spec whenever the aw-target sets `auth.bypass_header` or an `auth.strategy` other than `none`.
+Part of the [`aw-tester`](../agents/aw-tester.agent.md) agent definition. Read before the first criterion whenever the target file sets `auth.bypass_header` or an `auth.strategy` other than `none`.
 
 ## Outer wall: `auth.bypass_header` (composes with ANY strategy)
 
-Independent of `auth.strategy`. When the aw-target sets `auth.bypass_header`, the
+Independent of `auth.strategy`. When the target file sets `auth.bypass_header`, the
 preview URL is behind host deployment protection (Vercel/etc.) that gates every
 request *before* the app. Apply the header to the browser **context** so it rides
 every navigation — including the authed-page checks below:
 
 ```js
 // name + env come from auth.bypass_header; the VALUE is read from the environment,
-// never from the aw-target file (which carries only the env-var NAME).
+// never from the target file (which carries only the env-var NAME).
 extraHTTPHeaders: { [auth.bypass_header.name]: process.env[auth.bypass_header.env] }
 ```
 
 If `auth.bypass_header.env` is unset in the environment, the protection layer will
-serve its own page instead of the app and every spec will look broken. Do not
+serve its own page instead of the app and every criterion will look broken. Do not
 guess — mark the run `inconclusive` with reason `bypass-secret-missing (set $<env>)`
 and stop, exactly as a missing storage-state env var is handled. Log:
 ```
@@ -36,7 +36,7 @@ login is still handled by the strategy below.
 
 ## Strategy: `storage-state`
 
-Before the first spec, verify the storage state file exists:
+Before the first criterion, verify the storage state file exists:
 
 ```bash
 test -f "<auth.storage_state>" && echo "exists" || echo "missing"
@@ -52,21 +52,21 @@ Fall back to the HTTP 401 heuristic only when no `authed_check` is configured.
 **Missing or stale:**
 If the file does not exist, or `auth.authed_check` is absent from the first authed
 page (or, without it, the page returns HTTP 401):
-1. Read `auth.refresh.command` from the aw-target.
+1. Read `auth.refresh.command` from the target file.
 2. Run it with `auth.refresh.timeout_seconds` as the timeout (it reads its
    credentials from the env vars named in `auth.refresh.env`).
    A command that reads a repo credentials file (`.browser/credentials.json`) runs
-   only when the aw-target's `auth.sign_in_host` is set and equals the host of the
+   only when the target file's `auth.sign_in_host` is set and equals the host of the
    command's `AUTH_LOGIN_URL` exactly (the `aw-verify` skill's `rules/auth.md`
-   § Pre-authorized sign-in); otherwise mark the spec `skipped`
+   § Pre-authorized sign-in); otherwise mark the criterion `skipped`
    with reason `auth-refresh-not-authorized` and do not run it.
-3. Retry the failed spec once — re-checking `auth.authed_check` if configured.
-4. If the session is still invalid, mark the spec `skipped` with reason
+3. Retry the failed criterion once — re-checking `auth.authed_check` if configured.
+4. If the session is still invalid, mark the criterion `skipped` with reason
    `auth-refresh-failed` and continue (do not block the whole run).
 
 Add a line to the verdict `notes` if auth refresh was needed:
 ```
-auth refresh triggered on aw-target "{aw_target_name}" — command: {command}
+auth refresh triggered on target "{target_name}" — command: {command}
 ```
 
 Log:
@@ -81,15 +81,15 @@ Skip auth setup entirely.
 
 ## Strategy: `manual`
 
-Skip ALL specs that have an authed precondition. Log:
+Skip every criterion that needs a signed-in user. Log:
 ```
-auth.strategy: manual — skipping {N} authed spec(s) autonomously
+auth.strategy: manual — skipping {N} authed criterion(s) autonomously
 ```
 
 ## Strategy: `env-credentials`
 
 Run a short headless login flow using `auth.identity.email` and an env-var
-password before the first spec. Capture the resulting storage state to a
+password before the first criterion. Capture the resulting storage state to a
 temporary file and use it for the run (do not persist it).
 
 ```bash

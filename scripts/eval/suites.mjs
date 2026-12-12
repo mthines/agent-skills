@@ -211,35 +211,20 @@ export const SUITES = [
     choices: ["behavioral", "by-construction"],
   },
   {
-    name: "jev-assert-provenance",
-    golden: "golden/jev-assert-provenance.jsonl",
-    // 14 cases, 7 `admit` / 7 `refuse` — a 50% majority-class baseline. Three cases are
-    // decoys whose SURFACE points at the wrong label (an `admit` outcome that mentions
-    // "text"; two `refuse` checks phrased to read like user-facing claims while pinning an
-    // exact literal string or a role+name), because a responder keying on the words "text" /
-    // "contains" / "sees" alone would otherwise separate the set without reading the rule.
-    // The decision this measures: is an expectation a user-observable OUTCOME (admit) or a
-    // restatement of the captured state / a structural check (refuse)?
-    rubric: { file: "skills/quality/jev-assert/rules/provenance.md", section: null }, // whole file
-    instruction: "You are jev-assert's provenance guard (Step 0). Using ONLY the rule below, classify the expectation as 'admit' (a user-observable outcome a person could confirm on screen) or 'refuse' (a restatement of the captured state — a literal-string or structural/DOM check — which belongs in a deterministic locator/text assertion, not Jev).",
-    inputKey: "input", inputLabel: "Expectation",
-    choices: ["admit", "refuse"],
-  },
-  {
     name: "intent-grading",
     golden: "golden/intent-grading.jsonl",
-    // 15 cases: 4 pass / 6 fail / 5 skipped. Five are decoys whose surface points at the
-    // wrong label — a route that differs from the written steps (pass), every item observed
-    // but the must-follow step taken another way (fail), an unreachable item beside a real
-    // non-observation (fail), a suspected flag the preconditions never name (fail), and a
-    // named flag that stopped the run before the Changed target (skipped). The decision this
-    // measures is the first-match grading table, which reads the closed unreachable list, so
-    // both sections are the rubric.
+    // 18 cases: 4 pass / 6 fail / 8 skipped. Seven are decoys whose surface points at the
+    // wrong label — a route that differs from the statement (pass), every outcome observed but
+    // the target action taken another way (fail), an unreachable outcome beside a real
+    // non-observation (fail), a suspected flag no fixture names (fail), a named flag that
+    // stopped the run before the target (skipped), and two rows that read concrete but name
+    // no observable outcome (skipped). The decision is the first-match grading table, which
+    // reads the closed unreachable list, so both sections are the rubric.
     rubric: {
-      file: "skills/testing/ui-verify/rules/spec-run-contract.md",
-      sections: ["### 6.4 Unreachable — the closed list", "### 6.5 Grading"],
+      file: "skills/testing/ui-verify/rules/criterion-run.md",
+      sections: ["## 4. Unreachable — the closed list", "## 5. Grading"],
     },
-    instruction: "You are a UI spec runner grading ONE intent spec after running it. Using ONLY the rules below, pick the spec's result.",
+    instruction: "You are a browser worker grading ONE sealed ui criterion after running it. Using ONLY the rules below, pick the criterion's result.",
     inputKey: "input", inputLabel: "What the run observed",
     choices: ["pass", "fail", "skipped"],
   },
@@ -277,17 +262,15 @@ export const SUITES = [
 export const goldenPath = (suite) => `scripts/eval/${suite.golden}`;
 
 /**
- * Files that belong to the runner rather than to any one suite. A change to one of
- * these can alter EVERY suite's behaviour (the request shape, the rubric extraction,
- * the suite table itself), so it selects all of them. Fail-open by construction:
- * the widening direction costs tokens, the narrowing direction costs coverage.
+ * Files that change how EVERY suite is asked or scored (the request shape, the
+ * backend, the rubric extraction, the choice parser), so a change selects all of
+ * them. This table and select-suites.mjs are not listed: an edit here changes only
+ * the entries it touches, and the author runs those suites by name.
  */
 export const HARNESS_FILES = [
   "scripts/eval/l2.mjs",
   "scripts/eval/backends.mjs",
   "scripts/eval/lib.mjs",
-  "scripts/eval/suites.mjs",
-  "scripts/eval/select-suites.mjs",
 ];
 
 /**
