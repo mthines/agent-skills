@@ -49,7 +49,7 @@ Iteration 0: skipped (head 4fedd19 already reviewed)
 ## When the guard stops the run
 
 1. Run `prepare-review.mjs --cleanup <dir>/context.json` when this context ran the prepare.
-2. Set `STOP_REASON = "already-reviewed"`, leave `ITERATION` at `0`, and dispatch nothing: no review, no sub-steps B, C, D, no Step 1.6, no Step 2, no Step 2.5.
+2. Set `STOP_REASON = "already-reviewed"`, leave `ITERATION` at `0`, and dispatch nothing: no review, no sub-steps B, C, D, no Step 2, no Step 2.5.
 3. Report with Step 3's block; `Iterations` is `0 of <CAP>`, `Final pr-reviewer verdict` is `n/a (already reviewed at <PRIOR_SHA>)`, and the run's last line is:
 
 ```text

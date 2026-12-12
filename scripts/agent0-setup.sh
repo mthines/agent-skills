@@ -150,8 +150,7 @@ to commit, push, or post on that pull request. Both follow this file.
 ## You may
 - Do exactly what the procedure you were given writes: for review-loop, commit
   to and push the PR's own head branch, reply to and resolve threads, and edit
-  the PR description once on convergence; for ui-verify author, edit the PR
-  description's ui-verify block.
+  the PR description once on convergence.
 
 ## Never
 - Never force-push, and never push to any branch other than the PR's head.

@@ -27,7 +27,7 @@ Classify what you learned and write it only where the table says:
 
 - Keep a sentence only if deleting it would change how an agent acts; narrative ("this used to…"), release-version tags, and incident retellings fail that test.
 - [`docs/inventory.md`](./docs/inventory.md) and [`docs/evals.md`](./docs/evals.md) are frozen archives: read them, never append to them.
-- An inventory hook names the capability, never its history: `` - `review-loop` (`Skill()`) — bounded PR convergence loop; `--merge` squash-merges on a clean convergence ``, not `` … **`--merge` (vN.N):** … a real run on #214 showed … ``.
+- An inventory hook names the capability, never its history: `` - `review-loop` (`Skill()`) — bounded convergence loop, cap 5: `pr-reviewer` → `implement-suggestion --resolve-all` → `polish simplify`; local mode with no PR; a configured merge-gate bot is read as a bounded feedback source
 - L1 `G86` enforces the mechanical half: this file stays under 40,000 chars, inventory hooks stay ≤ 300 chars, no version tags, and the two archives do not grow.
 
 ## Repository structure
@@ -53,7 +53,7 @@ All three stay model-invocable via `Skill()` when `disable-model-invocation: fal
 - `measurable` (`auto`) — every delivery ships telemetry that proves impact and surfaces regressions; modes `guide` / `implement` / `audit` / `setup`
 - `fit` (`/`) — is this the best approach for the intent (codebase-fit, simplicity, performance, robustness); at most two material proposals, silent when sound; `--inventory` gives each thing the diff adds a reuse / extend / new verdict. Report only
 - `polish` (`/`) — re-runnable pre-PR branch quality gate: review, then simplify the diff and prune restating or ticket comments, each change behind a test check; `debt` lists every `shortcut: <limit>, <trigger>` marker as a read-only ledger
-- `review-loop` (`Skill()`) — bounded convergence loop, cap 5: `pr-reviewer` → `implement-suggestion --resolve-all` → `polish simplify`; local mode with no PR; `--ui` adds a `ui-verify` lane; a configured merge-gate bot is read as a bounded feedback source
+- `review-loop` (`Skill()`) — bounded convergence loop, cap 5: `pr-reviewer` → `implement-suggestion --resolve-all` → `polish simplify`; local mode with no PR; a configured merge-gate bot is read as a bounded feedback source
 - `pr-review` (`/`) — one read-only `pr-reviewer` dispatch at one PR; nested `REVIEW.md` files, read from the base, brief every finder automatically; `.agents/review/lenses/*.md` team lenses load by path; `/pr-review remember <fact>` writes a maintainer relevance rule
 - `impact-map` (`auto`) — impact-first PR view: What/Risk/Ask rows, one badged diagram of every interface, a "Where it shows up" table, ≤ 3 linked decisions, a one-screen migration figure when the diff has a migration; `--stack`; `--comment` / `--body` post PNGs
 - `tdd` (`auto`) — strict RED-GREEN-REFACTOR; `provenance` mode checks a test exercises the production code (static + mutation)
@@ -64,7 +64,7 @@ All three stay model-invocable via `Skill()` when `disable-model-invocation: fal
 
 - `attach-media` (`Skill()` + `/`) — uploads screenshots and recordings to a PR or issue via `gh --attach`, with a curl fallback; owns the `<!-- attach-media:v1 -->` body region. Never writes placeholders
 - `ci-auto-fix` (`/`) — evidence-gated CI diagnosis and fix; never weakens checks
-- `create-pr` (`/`) — narrative PR description; pre-push local `review-loop`, draft PR, post-draft `review-loop`, CI watch
+- `create-pr` (`/`) — narrative PR description; draft PR, one post-draft `review-loop`, CI watch; `--split` reviews locally first
 - `github-actions-author` (`/`) — author / review GHA workflows
 - `prepare` (`/`) — gets a PR or its stack green (conflicts → CI → review threads) without new work; `--merge` squash-merges bottom to top behind explicit gates
 - `resolve-conflicts` (`/`) — analyze and resolve merge / rebase conflicts
@@ -75,7 +75,7 @@ All three stay model-invocable via `Skill()` when `disable-model-invocation: fal
 - `e2e-testing` (`/`) — spec-first Playwright Test Agents loop
 - `e2e-testing-mobile` (`/`) — Maestro YAML flows for Expo / React Native
 - `aw-verify` (`/`) — proves a feature works on `local` or `preview`: probes specs, concurrency, and guardrail faults, reads telemetry once via `telemetry-verify`, fixes locally, posts proof and media to the PR's verify report (your own PR's description, else a comment). `setup` writes `.agents/aw/`
-- `ui-verify` (`Skill()` + `/`) — browser witness: Markdown intent spec in the PR body (`<!-- ui-verify:v2 -->`); checks every outcome with evidence, then tries to break it and records it; profiles a motion diff's frames and reduced motion; posts its `ui` region of the PR's verify comment
+- `ui-verify` (`Skill()` + `/`) — browser witness: runs the sealed `ui` criteria on a preview or local stack with evidence, tries to break them, runs the layout check, profiles motion, and posts its `ui` region of the PR's verify report
 - `aw-tester-chrome` (`Skill()`) — in-session Chrome runner for `ui-verify` specs: same spec-run contract and verdict as `aw-tester`; returns `inconclusive` with `fallback: playwright` when the extension is absent
 - `telemetry-verify` (`Skill()`) — telemetry witness: reads one traffic window's web events, traces, and logs; follows each criterion from web event to API to database; grades the brief's `telemetry:` criteria; run alone, posts its `telemetry` region
 - `deployment-verify` (`/`) — after the merge: steps the flag 1 → 100 % (no flag: before/after probes, or a recorded smoke replay when traffic is thin), `decide.mjs` returns PASS / HOLD / ROLLBACK, rolls back, notifies; resumable ticks; `hold_after` waits for a human. `setup` writes `release.yml`

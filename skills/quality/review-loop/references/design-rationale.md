@@ -20,7 +20,6 @@ The rules live in [`SKILL.md`](../SKILL.md) and `rules/`; this file explains the
 - [Sub-step D — CI](#sub-step-d--ci)
 - [Apply in a worker](#apply-in-a-worker)
 - [Only `polish simplify`](#only-polish-simplify)
-- [Step 1.6](#step-16)
 - [`--merge`](#--merge)
 - [Report](#report)
 - [Relationship to other skills](#relationship-to-other-skills)
@@ -107,14 +106,6 @@ Local mode uses the same worker: its findings are already on disk, so the worker
 The `simplify` mode applies mechanical cleanups and dispatches no `pr-reviewer`.
 Every other `polish` mode runs an internal reviewer pass, which would create a dispatch cycle.
 
-## Step 1.6
-
-- **`--unattended`.** The step runs at the end of a loop the caller expects to finish on its own; a question would block forever in an automation and fail outright on a host with no ask-user tool.
-- **No `--url`.** The deployments API has no `mcp__github__*` equivalent, so on the `mcp` access path `ui-verify run` returns `inconclusive: no access path for deployment lookup (pass --url)`. A second URL resolver here would be a drift surface against `ui-verify`'s `preview-url-resolution.md`.
-- **Report-only.** It never auto-undrafts on the spec verdict; the verdict is surfaced for the human undrafting the PR. A caller that runs the same specs itself passes `--no-preview-run`; `create-pr` does not, so a hand-driven UI PR gets its authored spec verified here.
-- **At most once.** Each run spends a full `aw-tester` Playwright dispatch plus the adversarial pass's own dispatch.
-- **The catch-all row.** A delegate that gains an outcome the table has no row for would otherwise be recorded as whatever the run guesses, a pass or a skip.
-
 ## `--merge`
 
 - The override of *never undraft* is scoped to `--merge`; a caller that did not pass the flag never reaches Step 2.5.
@@ -141,7 +132,6 @@ Report-only means a review ran and its findings were not applied — the opposit
 | `create-pr` | Upstream caller: delegates post-draft review to `review-loop` |
 | `aw` Review step | Invokes `review-loop --cap 2` in local mode, before the PR exists |
 | `ci-auto-fix` | Sub-step D: dispatched on a red check, capped at 2 handoffs per run |
-| `ui-verify run` | Step 1.6 at exit, report-only; under `--ui`, replaced by the lane (`rules/ui-lane.md`) |
 | `implement-suggestion --watch` | Sibling, never nested: `--watch` waits on an out-of-process reviewer; this loop dispatches its own |
 
 ## Already-reviewed guard

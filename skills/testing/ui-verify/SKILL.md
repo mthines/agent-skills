@@ -1,15 +1,13 @@
 ---
 name: ui-verify
 description: >
-  Makes a UI PR autonomously verifiable: `author` writes an intent spec into the
-  PR body; `run` checks it on the preview (or a local stack with `--env local`)
-  with evidence, a layout check, and telemetry-verify; `verify` (the default)
-  does both, then posts the proof with uploaded screenshots and recordings to
-  the PR's one verify report (the description on your own PR, else a comment); `--post-findings` feeds `review-loop --ui`. Config: `.agents/aw/`.
-  Web only; triggers on "write a preview spec", "verify this PR's preview", "try
-  to break this PR's preview", "/ui-verify".
+  Browser witness for a UI PR: turns the sealed `ui` criteria into specs, runs
+  them on the preview (or a local stack with `--env local`) with evidence, tries
+  to break them, runs the layout check and telemetry-verify, and posts the proof
+  with screenshots and recordings to the PR's verify report. Web only; triggers
+  on "verify this PR's preview", "try to break this PR's preview", "/ui-verify".
 disable-model-invocation: false
-argument-hint: '[author|run|verify] [pr-url|pr-number|specs-path] [--env preview|local] [--as <role>] [--url <url>] [--driver auto|chrome|playwright] [--no-screenshots] [--no-recording] [--no-telemetry] [--no-motion] [--post-findings] [--no-comment] [--wait-preview <min>] [--unattended]'
+argument-hint: '[run] [pr-url|pr-number|specs-path] [--env preview|local] [--as <role>] [--url <url>] [--driver auto|chrome|playwright] [--no-screenshots] [--no-recording] [--no-telemetry] [--no-motion] [--post-findings] [--no-comment] [--wait-preview <min>] [--unattended]'
 license: MIT
 allowed-tools: Bash(gh *) Bash(git *) Bash(jq *) Bash(node *) Read Edit Write Grep Glob Skill Task Agent AskUserQuestion mcp__github__pull_request_read mcp__github__update_pull_request mcp__github__pull_request_review_write mcp__github__add_comment_to_pending_review mcp__github__issue_read mcp__github__add_issue_comment mcp__github__update_issue_comment mcp__Dash0__getWebEvents mcp__Dash0__getAttributeKeys mcp__Dash0__generateDash0Url
 metadata:
@@ -29,7 +27,7 @@ metadata:
 
 # UI Verify
 
-Attach an executable UI verification spec to a pull request, then run it against the live preview deployment.
+Run a pull request's sealed `ui` criteria against the live preview deployment.
 The runner may take a different route than the written steps — it records each deviation — but it passes a spec only when every expected outcome was observed, with evidence, on the component the PR changed.
 
 ## Contents
@@ -38,7 +36,7 @@ The runner may take a different route than the written steps — it records each
 - [Operations](#operations)
 - [On a Dash0 Agent0 host](#on-a-dash0-agent0-host)
 - [Step 0: Resolve your GitHub access path](#step-0-resolve-your-github-access-path)
-- [Operation `author`](#operation-author) · [`run`](#operation-run) · [`verify`](#operation-verify)
+- [Operation `run`](#operation-run)
 - [Hard rules](#hard-rules)
 
 ## Files
@@ -58,23 +56,16 @@ Why `SKILL.md` is shaped this way: [`references/skill-design.md`](./references/s
 
 ## Operations
 
-The first token of `$ARGUMENTS` selects the operation.
-With no operation token, run `verify`: it authors a spec when the PR body has none, then runs it, passing every flag through.
+There is one operation, `run`; `verify`, or no operation token, means `run`.
 Setup is `/aw-verify setup`; this skill has none.
+This skill never writes specs into the PR body: the sealed `intent:v1` region is the only published list of checks.
 
 ```text
-/ui-verify https://github.com/dash0hq/dash0/pull/23560          # = verify: author if no block, then run
-/ui-verify run https://github.com/dash0hq/dash0/pull/23560      # run only; no block → `no spec`
-/ui-verify author https://github.com/dash0hq/dash0/pull/23560   # author only; never opens a browser
+/ui-verify https://github.com/dash0hq/dash0/pull/23560       # run the sealed ui criteria on the preview
+/ui-verify run .agent/my-branch/specs.md --url http://localhost:3000 --env local
 ```
 
-| Operation | Does |
-| --- | --- |
-| `author` | Write the spec block into the PR body (also delegated to by `create-pr`). |
-| `run` | Run the block (or a local `specs.md`) on the preview — or a local stack with `--env local --url <url>` — try to break it, read its telemetry, report; screenshots on by default (`--no-screenshots` opts out). |
-| `verify` (default) | `author` if no block exists, then `run` — the entry point for others' PRs and automation. |
-
-`run` picks a driver with `--driver`; `author` never touches a browser and takes no `--driver`.
+`run` takes screenshots by default (`--no-screenshots` opts out) and picks a driver with `--driver`:
 
 | `--driver` | Runner |
 | --- | --- |
@@ -96,15 +87,13 @@ Whenever `/tmp/workspace/agent-skills/env.sh` exists, source it (`. /tmp/workspa
 When `$AGENT_SKILLS_ROOT/skills/ui-verify/SKILL.md` differs from the copy you are running, or you cannot compare them, follow the installed copy: **the installed copy at `$AGENT_SKILLS_COMMIT` wins**, because the rules it links come from that commit, and an import is a snapshot that goes stale.
 
 **An unprepared Agent0 host** has no `env.sh` but has `/tmp/workspace`, `/tmp/.opencode/skills/`, or `/tmp/.opencode/agents/general.md`.
-`run` and `verify` install the Playwright browser themselves on this host — see [On-demand browser install — run and verify](#on-demand-browser-install--run-and-verify) below — and report `NOT RUN (Agent0 sandbox not prepared: …)` only when that install itself fails, never a question and never a `red`.
+`run` installs the Playwright browser themselves on this host — see [On-demand browser install — run and verify](#on-demand-browser-install--run-and-verify) below — and report `NOT RUN (Agent0 sandbox not prepared: …)` only when that install itself fails, never a question and never a `red`.
 Check for this host first, before Step 0 and before running any script this skill links.
-There, `author` stops with `not authored (Agent0 sandbox not prepared: add scripts/agent0-setup.sh as the automation's sandbox.setupScript)`, because its Step 0 runs `scripts/is-ui-diff.mjs`, which a `SKILL.md`-only import does not contain, and `author` needs no browser, so it never runs the on-demand block.
-`verify` runs the on-demand block's stage (a) — the base install — before Step 0, so by the time `author`'s own `is-ui-diff.mjs` gate would run, the host already has `env.sh` and the scripts that install copies alongside it: `author`'s `not authored (Agent0 sandbox not prepared: …)` line above fires only when that base install itself fails, not on every unprepared host.
 
 #### On-demand browser install — run and verify
 
 This block is owned here, not in a linked file, because a `SKILL.md`-only import must still reach it.
-It runs only for `run` and `verify`, never under `--driver chrome` and never for `author` — none of those need a Playwright browser.
+It runs only for `run`, never under `--driver chrome`, which needs no Playwright browser.
 Why each line here is shaped the way it is: [`references/agent0-browser-install.md`](./references/agent0-browser-install.md).
 Run it with the Bash tool's `timeout: 600000` — the worst case sits close to it.
 
@@ -213,54 +202,20 @@ The commands in this skill are the `gh`-path form; on the `mcp` path use these e
 | `node …/verify-comment.mjs --pr <pr> --section ui …` (the verify report's `ui` region) | Own PR, or a trusted author's PR whose description already holds the report: `mcp__github__pull_request_read` (`get`), the script with `--dry-run --to body --existing <PR body>`, then `mcp__github__update_pull_request`. Any other PR: `mcp__github__issue_read` (`get_comments`), the script with `--dry-run --existing <comment body>`, then `mcp__github__update_issue_comment`, or `mcp__github__add_issue_comment` when none exists |
 | `gh api repos/<owner>/<repo>/deployments?sha=…` | **none — see below** |
 
-**`author` works on both paths; `run`'s URL resolution does not.**
+**`run`'s URL resolution has no `mcp` path.**
 No `mcp__github__*` tool exposes deployments, so on the `mcp` path `run` must take an explicit `--url <preview-url>`.
 Without one, report `inconclusive: no access path for deployment lookup (pass --url)` and stop — never report `inconclusive: preview not deployed`, which claims a fact about the deployment that was never checked.
 [`rules/preview-url-resolution.md § The access-path precondition`](./rules/preview-url-resolution.md#the-access-path-precondition-check-this-before-step-1) enforces this branch, and [`rules/runner.md § Step 2`](./rules/runner.md) treats it as terminal.
-
-## Operation `author`
-
-Inject one collapsed, marked UI verification spec into the PR body.
-
-**Step 0 — decide "is this a UI change?" with the shared gate, never by eyeballing the diff.**
-When `.agents/aw/ui.yml` sets `surface`, forward it to the gate as JSON (the gate's fields: `mode`, `extensions`, `dirExtensions`, `dirs`, `globs` — `include` is accepted as `globs` — and `exclude`):
-
-```bash
-# No PR reference: the current branch's diff.
-node ${CLAUDE_SKILL_DIR}/scripts/is-ui-diff.mjs --base "$(git merge-base origin/HEAD HEAD)" [--surface-json '<ui.yml surface as JSON>']
-# A PR reference (URL or number): the PR's own files, whatever is checked out locally.
-node ${CLAUDE_SKILL_DIR}/scripts/is-ui-diff.mjs --files "$(gh pr diff <pr> --name-only)" [--surface-json '<ui.yml surface as JSON>']
-```
-
-On the `mcp` path, build the `--files` list from `mcp__github__pull_request_read` with `method: "get_files"`.
-Never gate a PR reference on the local merge-base: the checkout may be another branch or another repo, and the gate would classify the wrong diff.
-Read the final `UI_DIFF:` line: `no` → stop with `not authored (no UI files in diff)`; `yes` → continue.
-A misclassified diff is a signal to refine `ui.yml`'s `surface` ([`rules/surface.md`](./rules/surface.md)).
-
-1. **Take the specs from the sealed criteria** ([`rules/spec-sources.md`](./rules/spec-sources.md)): one `## Spec N:` per `ui` criterion in the sealed `intent:v1` region, its target as `**Changed:**`, its text as `**Expected:**`, else lift `.agent/{branch}/specs.md` verbatim. With neither, write an intent spec from the diff per [`rules/spec-format.md § Writing an intent spec (v2)`](./rules/spec-format.md#writing-an-intent-spec-v2): 1 to 3 specs, each with a `**Changed:**` target, a `[must-follow]` step, and `**Expected:**` outcomes.
-2. Edge cases (a double press, leaving mid-flow, a retry, wrong input) are not authored here: they are `ui-component` profile items, so they arrive as sealed criteria and become specs like any other.
-3. **Wrap and inject** the block per [`rules/spec-format.md`](./rules/spec-format.md) with the body-write call for your [access path](#step-0-resolve-your-github-access-path), preserving everything already in the body. When that write cannot be made, report `failed (no GitHub access path)` — never the drafted specs.
-
-The block is exempt from the `create-pr` description length ceiling and preserved verbatim by `review-loop`'s body refresh ([`rules/spec-format.md`](./rules/spec-format.md), [description contract](../../delivery/create-pr/rules/description-contract.md)).
-
-Report the number of specs authored with the one-line goal of each.
 
 ## Operation `run`
 
 Follow [`rules/runner.md`](./rules/runner.md). In outline:
 
-1. **Get the spec** from the PR body between the `<!-- ui-verify:v2 -->` markers, else `<!-- ui-verify:v1 -->`, else the legacy `<!-- preview-spec:v1 -->`. `run <specs-path>` reads a local `specs.md` instead. Absent → report `no spec` and stop.
+1. **Get the specs** per [`rules/spec-sources.md`](./rules/spec-sources.md): one spec per sealed `ui` criterion, else a local `specs.md`, else a legacy block on an older PR. `run <specs-path>` reads that file instead. None → report `no spec` and stop.
 2. **Resolve the preview URL** per [`rules/preview-url-resolution.md`](./rules/preview-url-resolution.md); `--url` overrides it and is required with a local `specs-path` or on the `mcp` path. Any `inconclusive: …` from that file is terminal.
 3. **Materialize** `.agent/{branch}/.ui-verify/specs.md` and `aw-tester`'s target (`.agent/{branch}/aw-target.<env>.yml`, or `aw-target.<env>.<role>.yml` under `--as`) from `.agents/aw/environments.yml` and `ui.yml` ([`runner.md § Step 3`](./rules/runner.md#step-3-materialize-the-ephemeral-files)).
 4. **Run** with the selected driver, mode `--all` ([`runner.md § Step 4`](./rules/runner.md#step-4-select-the-driver-and-run)). Then the layout check against every passing spec at several viewport widths ([`rules/layout-check.md`](./rules/layout-check.md); no flag skips it — [opt-out is config-only](./rules/layout-check.md#opt-out)) and `telemetry-verify` on the spec window ([`runner.md § Step 4c`](./rules/runner.md#step-4c-telemetry--telemetry-verify-on-each-window); `--no-telemetry` skips). When `is-motion-diff.mjs` finds motion in the diff, a motion profile follows ([`rules/motion-profile.md`](./rules/motion-profile.md); `--no-motion` skips). The telemetry and motion passes never change the verdict; **the layout check does** — an overlap, a clipped label, or horizontal overflow is folded into `findings.jsonl` at `severity: high` ([`rules/layout-check.md § The check caps the verdict`](./rules/layout-check.md#the-check-caps-the-verdict)), so it caps the report at `❌ not verified` until it is fixed. Every spec is recorded as an `.mp4` through `screencast` ([`rules/recording.md`](./rules/recording.md); `--no-recording` skips).
 5. **Report** per [`runner.md § Step 5`](./rules/runner.md#step-5-report-the-verdict): per-spec verdict, intent-spec routes, evidence and deviations, screenshots, recordings, then the layout, telemetry, and motion lines and findings. Then **post** the `ui` region of the PR's verify comment, with every screenshot and recording uploaded ([`runner.md § Step 5a`](./rules/runner.md#step-5a-post-the-ui-region)); `--no-comment` skips it, and a parent that posts its own report always passes it. `--post-findings` also writes blocking results as review threads ([`rules/post-findings.md`](./rules/post-findings.md)). `--attach-media`, from older callers, is accepted and changes nothing.
-
-## Operation `verify`
-
-1. **Author only when no block exists.** If the PR body carries `<!-- ui-verify:v2 -->`, `<!-- ui-verify:v1 -->`, or the legacy `<!-- preview-spec:v1 -->`, keep it verbatim. Otherwise run Operation `author`, honouring every flag `author` takes;
-   a gate `no` ends with `not verified (no UI files in diff)`, and `author`'s `failed (no GitHub access path)` ends `verify` with that reason.
-2. **Run** Operation `run`, honouring `--env`, `--as`, `--url`, `--driver`, `--no-recording`, `--no-telemetry`, `--no-motion`, `--post-findings`, `--no-comment`, `--wait-preview`, and `--unattended` exactly as `run` does. On the `mcp` path or with a local `specs-path`, no `--url` → `inconclusive: no access path for deployment lookup (pass --url)`.
-3. **Report one combined verdict**: spec authored fresh or reused, the `run` verdict per spec, then the layout, telemetry, and motion lines. A red verdict is a finding about the PR.
 
 ## Hard rules
 

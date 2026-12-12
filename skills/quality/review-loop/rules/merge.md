@@ -77,9 +77,6 @@ Final verdict WARN (Description vs. code ⚠️), all-threads-resolved, 0 open t
 # incorrect: refusing a converged WARN
 Final verdict WARN, all-threads-resolved, 0 open threads, CI green → not merged (verdict WARN)
 ```
-The Step 1.6 ui-verify verdict is report-only and never gates the merge; surface a `red` preview verdict in the report, but do not let it block or force the merge.
-Under `--ui` the lane is part of convergence, so it **does** gate: when the lane's last run on the final head reported `verdict: red`, report `not merged (UI lane red on <sha7>)` and stop.
-An `inconclusive` lane does not block the merge; name it in the report.
 
 When every gate passes:
 

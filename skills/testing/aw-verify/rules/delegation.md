@@ -15,7 +15,7 @@ tags:
 | --- | --- | --- |
 | The sealed `intent:v1` region (`.agent/{branch}/intent.md`, then the PR body) | the builder, through `intent.mjs` | Intent, verbatim |
 | The PR's `intent` region (`AC-n` rows, collapsed) | `aw-verify` Intent, on every run with a PR | `ui-verify`, `telemetry-verify`, `deployment-verify`, a later session |
-| `.agent/{branch}/specs.md` (`Format: intent`, one spec per `ui` criterion) | Intent, from the sealed rows (`ui-verify`'s `rules/spec-sources.md` § Source 0) | `aw-tester`, `ui-verify author` (PR body), `ui-verify run` |
+| `.agent/{branch}/specs.md` (`Format: intent`, one spec per `ui` criterion) | Intent, from the sealed rows (`ui-verify`'s `rules/spec-sources.md` § Source 0) | `aw-tester`, `ui-verify run` |
 
 `ui-verify`'s `rules/spec-format.md` is the format authority.
 When the builder sealed criteria or wrote `specs.md`, reuse them; never describe the same behavior twice.

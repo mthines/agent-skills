@@ -8,7 +8,6 @@ Read on demand. The rules these explain live in [`../SKILL.md`](../SKILL.md); th
 - [Why there is no separate external-bot watch](#why-there-is-no-separate-external-bot-watch)
 - [Why the CI caps are local, never shared](#why-the-ci-caps-are-local-never-shared)
 - [Why the Step 10 slots are mandatory](#why-the-step-10-slots-are-mandatory)
-- [Why Step 6.4 records its outcome on the way out](#why-step-64-records-its-outcome-on-the-way-out)
 
 ## Why Step 6.5 always passes `--no-ci`
 
@@ -38,14 +37,10 @@ That trade — a correctness risk converted into a latency risk — is why the s
 
 ## Why the Step 10 slots are mandatory
 
-Step 6.4 has four skip conditions (`--no-ui-verify`, `--no-quality`, a non-UI diff, `ui-verify` not installed) and one failure mode.
-When the report had no slot for the spec, every one of them reported as a clean, successful PR, and an absent block was indistinguishable from a diff that needed none.
-That is the self-concealing failure shape: a degraded path that reports as a legitimate outcome is never fixed, because nobody learns it happened.
-The same holds for the `Pre-push review` line: a named skip says the pass exists and why it did not run; an omitted line reads identically to a run that took it.
+A degraded path that reports as a legitimate outcome is never fixed, because nobody learns it happened.
+A named skip in the `Review loop` slot says the review exists and why it did not run; an omitted line reads identically to a clean run.
 
-## Why Step 6.4 records its outcome on the way out
+## Why there is one review, not two
 
-A slot whose value is reconstructed from memory at the end of a long run is the blind spot the slot exists to close.
-`ui-verify author` treats the PR-body write as its only deliverable, so its `failed` return means no later reader — the Step 6.5 review-loop's Step 1.6 included — will find a block to run; reporting that as `not authored` claims a decline where there was an error.
-Step 6.4 only authors; the run is the review-loop's job at exit.
-`create-pr` does not pass `--no-preview-run` because that opt-out is for a caller that runs the same specs itself.
+A local review before the push and a posted review after it read the same diff twice.
+The posted one is the one reviewers see and the one `implement-suggestion` answers, so it is the one kept; split mode keeps the local one only because no PR exists to post on.

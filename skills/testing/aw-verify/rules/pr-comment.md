@@ -88,7 +88,7 @@ Take the first row that applies.
 
 | Condition | Result |
 | --- | --- |
-| `ui-verify` with `--post-findings` and a PR | Post, whatever `--no-comment` or the policy says: `review-loop --ui` reads the region's status lines |
+| `ui-verify` with `--post-findings` and a PR | Post, whatever `--no-comment` or the policy says |
 | `aw-verify`'s `aggregate` region, a PR resolves, and [the PR is trusted](#whose-pr-posts-automatically) | Post automatically, without asking. `pr_comment` does not apply; `--no-comment` only defers it to the caller's `report <pr-url>` (`comment: deferred (--no-comment)`) |
 | `aw-verify`'s `aggregate` region, a PR resolves, the PR is not trusted (an unknown viewer trusts only `trusted_bots`), and `--no-comment` was not passed | Do not post. Write `report.md`, print `comment: not posted (not your PR — ask)`, and ask the user once whether to post; on a yes, run the same `verify-comment.mjs` command (§ Write the region) |
 | `--no-comment` was passed | `comment: not posted (--no-comment)` |

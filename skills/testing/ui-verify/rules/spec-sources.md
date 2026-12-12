@@ -1,5 +1,5 @@
 ---
-title: Spec sources — the sealed criteria first, then specs.md, then the diff
+title: Spec sources — the sealed criteria first, then specs.md, then a legacy block
 impact: HIGH
 tags:
   - ui-verify
@@ -14,9 +14,12 @@ Pick the first source that exists; never stitch two together, because a second d
 
 | # | Source | How to tell | Use |
 | --- | --- | --- | --- |
-| 0 | The sealed `intent:v1` region | The PR body, or `.agent/{branch}/intent.md`, passes `intent.mjs --check` | One `## Spec N: AC-<n> <criterion, shortened>` per `ui` criterion, in a `<!-- ui-verify:v2 -->` block |
-| 1 | `.agent/{branch}/specs.md` | The file exists in this worktree | Lift its `## Spec N:` blocks verbatim; `Format: intent` → v2, else v1 |
-| 2 | The diff | Neither exists | Write 1 to 3 intent specs per [`spec-format.md § Writing an intent spec (v2)`](./spec-format.md#writing-an-intent-spec-v2) |
+| 0 | The sealed `intent:v1` region | The PR body, or `.agent/{branch}/intent.md`, passes `intent.mjs --check` and has a `ui` row | One `## Spec N: AC-<n> <criterion, shortened>` per `ui` criterion |
+| 1 | `.agent/{branch}/specs.md` | The file exists in this worktree | Its `## Spec N:` blocks, verbatim; `Format: intent` decides the format |
+| 2 | A legacy block in the PR body | `<!-- ui-verify:v2 -->`, `<!-- ui-verify:v1 -->`, or `<!-- preview-spec:v1 -->` ([`spec-format.md`](./spec-format.md#the-marker-contract)) | Its body, verbatim |
+
+None of the three → `no spec`.
+Never write specs from the diff: a UI check with no sealed criterion behind it has nothing to prove.
 
 ## Source 0: one spec per `ui` criterion
 
@@ -40,5 +43,5 @@ Set the header to `Target: preview` and `Format: intent`; the spec ID carries th
 
 ## Source 1: `specs.md`
 
-`.agent/{branch}/specs.md` is gitignored and local to the worktree; `author` copies its content into the committed PR body.
-Change only the header's `Target:` to `preview`; never re-derive or trim the specs.
+`.agent/{branch}/specs.md` is gitignored and local to the worktree; it exists only where `aw` or `aw-verify` wrote it.
+Change only the header's `Target:` to match `--env`; never re-derive or trim the specs.

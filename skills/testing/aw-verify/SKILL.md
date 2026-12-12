@@ -43,7 +43,7 @@ Every run with a PR ends by rendering its proof and, on trusted PRs, posting it 
 | `--keep-stack` | Never tear the local stack down |
 | `--foreign-stack <teardown\|ask\|abort>` | Overrides `policies.foreign_stack`; `aw` passes `abort` |
 
-Someone else's PR is never fixed, on `local` or `preview`: its blocking findings go to `review-loop --ui` as review threads.
+Someone else's PR is never fixed, on `local` or `preview`: its blocking findings are posted as review threads (`ui-verify --post-findings`) for the next `review-loop` run.
 
 ## Run card
 

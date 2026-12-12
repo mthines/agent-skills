@@ -86,7 +86,7 @@ hosts and silently halve every usage roll-up.
 | --- | --- | --- | --- | --- |
 | `aw-lessons` | `aw` | run start → on friction | `global` \| `repo::` | Promotes to `diagnose`; schema in [`self-improvement-loop.md`](./self-improvement-loop.md). |
 | `aw-tester-lessons` | `aw-tester` | spec run start → on spec-verify friction | `global` \| `repo::` | UI-verification lessons. Also read by `ui-verify` at author time (cross-bucket read). |
-| `ui-verify-lessons` | `ui-verify` | `author` (read) → `run` on spec-navigation friction (write) | `global` \| `repo::` | Spec-quality / navigation lessons for PR-preview verification. The author also reads `aw-tester-lessons`; the runner writes navigation friction here, locator friction goes to `aw-tester-lessons`. |
+| `ui-verify-lessons` | `ui-verify` | `run`: reads at start, writes on spec-navigation friction | `global` \| `repo::` | Spec-quality / navigation lessons for PR-preview verification. The runner writes navigation friction here, locator friction goes to `aw-tester-lessons`. |
 | `reviewer-lessons` | `reviewer` (agent: `pr-reviewer`) | Step 0.7 / Step 1.0 → post-merge promotion only | `global` \| `repo::` | Distilled from the `review-outcomes` bus at promotion time. `pr-reviewer` NEVER writes in-run — writes come from `outcome-learning.md` after the PR closes. |
 | `implement-suggestion-lessons` | `implement-suggestion` | Phase 3 → Phase 7 + `--watch` | `global` \| `repo::` | Classification, gate calibration, lane selection. |
 | `ci-auto-fix-lessons` | `ci-auto-fix` | Phase 3 → Phase 8·9 | **`repo::`** | More conservative: `seen_count ≥ 5` promotion; regression lessons `volatile`, 30d. |

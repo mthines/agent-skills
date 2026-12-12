@@ -279,7 +279,7 @@ any identity may post either, and a genuine self-note carries neither.
 
 **A `ui-verify` finding is included the same way.** A review comment whose body contains
 `<!-- ui-verify:finding` is always included, whoever posted it — including `github-actions[bot]`
-and the current user — because the `review-loop --ui` lane posts it under the loop's own identity
+and the current user — because `ui-verify --post-findings` may post it under the loop's own identity
 for this skill to fix and resolve. Classify it `actionable`: it reports a failing spec or a
 `critical`/`high` defect observed on the live preview. The verify comment, whose body starts with
 `<!-- verify:report -->` (or the retired `<!-- ui-verify:lane -->`), is the opposite: always **exclude** it — it is a run summary, not feedback. So is a comment starting with `<!-- verify:notice -->`, the one-line verdict-change notice, or with `<!-- verify:moved -->`, the pointer an old verify comment becomes once the report moves to the PR description.

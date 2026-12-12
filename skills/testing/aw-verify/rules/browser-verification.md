@@ -19,7 +19,7 @@ Phase 3 checks every runtime criterion against the environment's `url` with evid
 Only a PR with no sealed region (someone else's, `INTENT: derived`) gets `Skill("ui-verify", "author <pr-url>")`, and only when the push policy allows writing to it.
 
 ```text
-✗ intent:v1 + a ui-verify:v2 block rewritten from the diff + the report: three lists of the same checks
+✗ intent:v1 + a spec block in the PR body + the report: three lists of the same checks
 ✓ intent:v1 (what must hold) + the report (what held, with media); specs.md stays in .agent/
 ```
 

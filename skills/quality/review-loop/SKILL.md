@@ -10,12 +10,12 @@ description: >
   approve/decline verdict as another feedback source: fixable asks are
   applied and the review re-requested, bounded rounds, with an immediate
   human hand-off on a decline code cannot fix; absent the config, unchanged.
-  Run it at the top level of a session with a dispatch tool; flags --ui
-  (parallel ui-verify lane), --merge (squash on a PASS or WARN approval),
+  Run it at the top level of a session with a dispatch tool; flags
+  --merge (squash on a PASS or WARN approval),
   --force (re-review a head already reviewed), --no-ci, --no-feedback;
   triggers on "/review-loop".
 disable-model-invocation: false
-argument-hint: '[<PR-URL|#n>] [--base <ref>] [--cap N] [--critical] [--no-ci] [--no-feedback] [--no-refresh] [--no-preview-run] [--ui] [--merge] [--force]'
+argument-hint: '[<PR-URL|#n>] [--base <ref>] [--cap N] [--critical] [--no-ci] [--no-feedback] [--no-refresh] [--merge] [--force]'
 license: MIT
 metadata:
   author: mthines
@@ -30,7 +30,6 @@ metadata:
     - orchestrator
     - ci
     - merge
-    - ui-verify
     - local
     - merge-gate-bot
 ---
@@ -44,7 +43,7 @@ Why it is shaped this way: [`references/design-rationale.md`](./references/desig
 
 With no PR reference, the same loop runs locally against `.agent/{branch}/findings.jsonl` with zero GitHub calls: follow [`rules/local-mode.md`](./rules/local-mode.md) instead of the procedure below.
 
-Each iteration runs sub-steps A (`pr-reviewer`), B (`implement-suggestion --resolve-all`), C (`polish simplify`), D (`ci-auto-fix`), and, when the repo configures one, E (an external merge-gate bot); after the loop come Step 1.6 (preview run), Step 2 (description refresh), Step 2.5 (`--merge`), and Step 3 (report).
+Each iteration runs sub-steps A (`pr-reviewer`), B (`implement-suggestion --resolve-all`), C (`polish simplify`), D (`ci-auto-fix`), and, when the repo configures one, E (an external merge-gate bot); after the loop come Step 2 (description refresh), Step 2.5 (`--merge`), and Step 3 (report).
 
 ## Contents
 
@@ -56,7 +55,7 @@ Each iteration runs sub-steps A (`pr-reviewer`), B (`implement-suggestion --reso
 - [Iteration 1 — apply first](#iteration-1--apply-first-when-the-last-review-still-stands)
 - [Sub-step D — CI](#sub-step-d--ci)
 - [Sub-step E — merge-gate bot](#sub-step-e--merge-gate-bot)
-- [Step 1.6](#step-16-ui-verify-run-report-only-once-on-exit) · [Step 2](#step-2-refresh-the-pr-description-and-linear-note-on-convergence) · [Step 2.5](#step-25-merge-under---merge) · [Step 3](#step-3-report)
+- [Step 2](#step-2-refresh-the-pr-description-and-linear-note-on-convergence) · [Step 2.5](#step-25-merge-under---merge) · [Step 3](#step-3-report)
 - [Hard rules](#hard-rules)
 
 ### Dispatch mechanics — read before invoking
@@ -123,12 +122,11 @@ No PR reference → **local mode**: read [`rules/local-mode.md`](./rules/local-m
 | `--no-feedback` | Report-only: forces `CAP=1` and skips sub-steps B, C, D, and Step 2, so `pr-reviewer` runs once and its findings are reported unapplied. It never takes the apply-first skip. |
 | `--no-refresh` | Skip Step 2 (description refresh and Linear note). |
 | `--no-ci` | Skip sub-step D. `create-pr` passes it (it owns CI). |
-| `--no-preview-run` | Skip Step 1.6. A caller that runs the same specs itself passes it; `create-pr` does not. |
-| `--ui` | Run `ui-verify` against the live preview in a parallel lane and resolve its findings inside the loop; replaces Step 1.6. Read [`rules/ui-lane.md`](./rules/ui-lane.md) when `--ui` is set. |
 | `--force` | Review a head the last review already judged. Without it, iteration 1 stops as `already-reviewed` when the head is unchanged and no thread is open ([`rules/already-reviewed.md`](./rules/already-reviewed.md)); with it, iteration 1 skips the apply-first shortcut and sends `--full` to the reviewer. |
 | `--merge` | Squash-merge on a clean convergence, a `PASS` or `WARN` verdict (never `FAIL`), and green CI (Step 2.5). Read [`rules/merge.md`](./rules/merge.md) when `--merge` is set. |
 
-Step 0 refuses `--ui` + `--no-feedback`, `--ui` + `--no-preview-run`, and `--merge` + `--no-feedback` (messages in the flag block).
+Step 0 refuses `--merge` + `--no-feedback`.
+`--ui` and `--no-preview-run` are accepted and ignored: runtime proof is the verifier's (`aw-verify`), and its blocking findings reach this loop as ordinary review threads.
 
 ## Procedure
 
@@ -218,7 +216,7 @@ Never conclude "no dispatch" from the absence of the name `Task`, and never conc
 Parse the flags and set the iteration cap:
 
 ```bash
-cap_flag=""; CRITICAL=0; NO_FEEDBACK=0; NO_REFRESH=0; NO_CI=0; NO_PREVIEW_RUN=0; MERGE=0; UI=0; FORCE=0
+cap_flag=""; CRITICAL=0; NO_FEEDBACK=0; NO_REFRESH=0; NO_CI=0; MERGE=0; FORCE=0
 # --cap N accepts "--cap 5" or "--cap=5".
 if [[ " $ARGUMENTS " =~ [[:space:]]--cap[[:space:]=]+([0-9]+) ]]; then
   cap_flag="${BASH_REMATCH[1]}"
@@ -226,12 +224,8 @@ fi
 [[ " $ARGUMENTS " == *" --critical "* ]] && CRITICAL=1
 [[ " $ARGUMENTS " == *" --no-refresh "* ]] && NO_REFRESH=1
 [[ " $ARGUMENTS " == *" --no-ci "* ]] && NO_CI=1
-[[ " $ARGUMENTS " == *" --no-preview-run "* ]] && NO_PREVIEW_RUN=1
 [[ " $ARGUMENTS " == *" --merge "* ]] && MERGE=1
 [[ " $ARGUMENTS " == *" --force "* ]] && FORCE=1
-if [[ " $ARGUMENTS " == *" --ui "* ]]; then
-  UI=1
-fi
 
 CAP=${cap_flag:-5}
 ITERATION=0
@@ -247,17 +241,7 @@ if [ "$MERGE" -eq 1 ] && [ "$NO_FEEDBACK" -eq 1 ]; then
   echo "--merge needs the apply loop; drop --no-feedback."
   exit 1
 fi
-if [ "$UI" -eq 1 ] && [ "$NO_FEEDBACK" -eq 1 ]; then
-  echo "--ui needs the apply loop; drop --no-feedback."
-  exit 1
-fi
-if [ "$UI" -eq 1 ] && [ "$NO_PREVIEW_RUN" -eq 1 ]; then
-  echo "--ui runs the preview verification; drop --no-preview-run."
-  exit 1
-fi
 ```
-
-Under `--ui`, run [`rules/ui-lane.md`](./rules/ui-lane.md) Steps U0 and U1 now, before the loop: author the spec when the PR has none, and pick the lane mechanism.
 
 Check for a merge-gate bot config now, once: `test -f .agents/aw/merge-gate-bot.yml && echo GATE_BOT_CONFIGURED`.
 Present → read [`rules/merge-gate-bot.md`](./rules/merge-gate-bot.md) and load its config before iteration 1; sub-step E then runs every iteration.
@@ -296,9 +280,6 @@ STOP_REASON   = "cap-reached"  # correct only when the while condition ends the 
 while ITERATION < CAP:
     ITERATION += 1
 
-    # --ui: read a finished lane run and launch one on a moved head — never blocks (ui-lane.md § Step U3).
-    if UI == 1: ui_lane_tick()
-
     # Iteration 1 only — see "Iteration 1 — apply first when the last review still stands".
     if ITERATION == 1 and NO_FEEDBACK == 0 and FORCE == 0:
         APPLY_FIRST = (context.json .mode == "zero-delta"
@@ -326,13 +307,8 @@ while ITERATION < CAP:
 
     # CLEAN CONVERGENCE EXIT — the only exit that means "done".
     if NEW_FINDINGS == false AND unresolved_thread_count() == 0 AND ci_is_settled():
-        # --ui: ui_settled() may block for the lane run on this head (ui-lane.md § Step U4);
-        # when that run posted threads it sets NEW_FINDINGS = true and returns false.
-        if UI == 0 or ui_settled():
-            STOP_REASON = "all-threads-resolved"
-            break
-        if STOP_REASON == "ui-red":
-            break   # the lane saw a red it could not post — report it, never converge over it
+        STOP_REASON = "all-threads-resolved"
+        break
 
     unresolved_before = unresolved_thread_count()
     HEAD_BEFORE       = remote head sha
@@ -449,22 +425,11 @@ ci_is_settled():   # the convergence predicate
 Only when `GATE_BOT_CONFIG != none`: read [`rules/merge-gate-bot.md`](./rules/merge-gate-bot.md) before the first sub-step E.
 It reads a configured external approver/review bot's verdict on the current head, routes a fixable decline through `implement-suggestion`'s own two-gate validation scoped to the bot's comment, re-requests the review on a push, and hands off to a human at once — zero rounds spent — on a decline code cannot fix or once its round cap is reached.
 
-### Step 1.6: UI-verify run (report-only, once, on exit)
-
-After the loop exits, read [`rules/preview-run.md`](./rules/preview-run.md) and run it, unless **any** of these holds:
-
-- `NO_PREVIEW_RUN == 1` — record `skipped (--no-preview-run)`.
-- `NO_FEEDBACK == 1` — record `skipped (--no-feedback)`.
-- `UI == 1` — the [`--ui` lane](./rules/ui-lane.md) already verified the final head; report its line instead.
-- the loop returned a dispatch skip (no dispatch tool, nested dispatch, `pr-reviewer` not a dispatchable agent type, Agent0 install failed).
-
-It is report-only: it never gates convergence, never reopens the loop, and never undrafts.
-
 ### Step 2: Refresh the PR description and Linear note (on convergence)
 
 Skip when `NO_REFRESH == 1`, `NO_FEEDBACK == 1`, or `APPLIED_TOTAL == 0` (no code changed, so the description cannot have drifted).
 
-1. Regenerate the title and body following the shared [`description-contract.md`](../../delivery/create-pr/rules/description-contract.md) — the contract `create-pr` uses. Diff against the PR base and read the current body first; make a minimal edit, not a rewrite. Carry the `<!-- attach-media:v1 -->` … `<!-- /attach-media:v1 -->` media region, the ui-verify region, and the `<!-- verify:report -->` … `<!-- /verify:report -->` verify report forward verbatim, markers included — dropping one deletes uploaded screenshots, the spec, or the proof.
+1. Regenerate the title and body following the shared [`description-contract.md`](../../delivery/create-pr/rules/description-contract.md) — the contract `create-pr` uses. Diff against the PR base and read the current body first; make a minimal edit, not a rewrite. Rewrite the narrative above the first `<!-- name -->` marker only; carry every marked region forward verbatim, markers included: `<!-- intent:v1 -->` … `<!-- /intent -->`, `<!-- verify:report -->` … `<!-- /verify:report -->`, `<!-- attach-media:v1 -->` … `<!-- /attach-media:v1 -->`, and a legacy `ui-verify` block; because a script owns each one and dropping one deletes the criteria, the proof, or the media.
 2. Apply it:
 
    ```bash
@@ -490,7 +455,7 @@ Only when `MERGE == 1`: read [`rules/merge.md`](./rules/merge.md) and run it —
 review-loop on PR #<n> (<RESOLVED_REPO>)
 
 Iterations: <N> of <CAP>
-Stop reason: <all-threads-resolved | no-progress (flags remain) | cap-reached | ci-red (cap on ci-auto-fix handoffs) | ci-error (check query failed) | reviewer-refused (Agent0 | generic) | apply-refused (apply worker returned no report) | already-reviewed (head unchanged; --force overrides) | ui-red (lane findings not posted) | report-only (--no-feedback) | skipped (sub-agent dispatch unavailable) | skipped (nested dispatch — must run at top level) | skipped (pr-reviewer is not a dispatchable agent type here, and its support tree could not be located) | skipped (Agent0 install failed: <reason>)>
+Stop reason: <all-threads-resolved | no-progress (flags remain) | cap-reached | ci-red (cap on ci-auto-fix handoffs) | ci-error (check query failed) | reviewer-refused (Agent0 | generic) | apply-refused (apply worker returned no report) | already-reviewed (head unchanged; --force overrides) | report-only (--no-feedback) | skipped (sub-agent dispatch unavailable) | skipped (nested dispatch — must run at top level) | skipped (pr-reviewer is not a dispatchable agent type here, and its support tree could not be located) | skipped (Agent0 install failed: <reason>)>
 # The STOP_REASON the loop set — never re-derived from the iteration count.
 Review source: <pr-reviewer | pr-reviewer bundle via general sub-agent (Agent0<, installed on demand>) | pr-reviewer via general sub-agent (generic route)>
 Apply: <worker | in-context (no second dispatch)>
@@ -505,15 +470,13 @@ Open threads at exit: <count>
 CI at exit: <green | pending | red (<failing check names>) | error (<verbatim query failure>) | not run (--no-ci) | none on this repo>
   ci-auto-fix handoffs: <CI_HANDOFFS> of 2
 
-UI verify: <green (<N> specs on <url>) | red (<N> failing on <url>) — review before undrafting | inconclusive (preview not deployed at exit) | inconclusive (no deployment lookup on this access path) | inconclusive (<reason> at exit) | not run (no ui-verify block) | not run (empty ui-verify block) | not run (<reason>) | not run (unrecognised outcome: <verbatim>) | skipped (--no-preview-run) | skipped (--no-feedback) | skipped (ui-verify not available) | replaced by the --ui lane (see UI lane)>
-UI lane: <the rules/ui-lane.md § Report line value | not requested (no --ui)>
 Merge-gate bot: <the rules/merge-gate-bot.md § Report line value | not configured>
 
 PR description: <refreshed | unchanged (no code applied) | skipped (--no-refresh)>
 Linear note: <posted <ticket> | no ticket linked | Linear MCP unavailable | skipped>
 
 Merge re-review: <PASS | WARN | FAIL | refused | not needed (final verdict PASS) | not needed (description unchanged) | not run (<STOP_REASON>) | not requested (no --merge)>
-Merge: <merged (squash) | not merged (verdict FAIL — not an approval) | not merged (post-refresh re-review refused) | not merged (post-refresh re-review found <N> new findings) | not merged (converged, awaiting CI) | not merged (UI lane red on <sha7>) | not merged (<STOP_REASON>) | merge failed (<verbatim gh error>) | not requested (no --merge)>
+Merge: <merged (squash) | not merged (verdict FAIL — not an approval) | not merged (post-refresh re-review refused) | not merged (post-refresh re-review found <N> new findings) | not merged (converged, awaiting CI) | not merged (<STOP_REASON>) | merge failed (<verbatim gh error>) | not requested (no --merge)>
 
 Final pr-reviewer verdict: <PASS | WARN | FAIL | n/a (no review this run — prior review at <PRIOR_SHA>)>
 # The post-refresh re-review's verdict when it ran, else the loop's last review pass.
@@ -534,5 +497,4 @@ Never describe a run that stopped with CI red, or that skipped, as converged; a 
 - **Iteration 1 skips the review only when the last review still stands.** All five apply-first conditions must hold and any failed read fails the check; `NEW_FINDINGS` is `true` on the skip, so convergence and `--merge` always follow a review pass.
 - **The cap is a hard limit.**
 - **Never fix CI in this context, and never carry CI watch state.** Sub-step D reads check state statelessly, writes nothing for another phase to inherit, and counts `CI_HANDOFFS` inside this run only.
-- **Under `--ui`, the lane is part of convergence and only reports.** It posts threads and never commits; at most `UI_CAP = 3` lane runs, one in flight; an `inconclusive` or `NOT RUN` lane never blocks.
 - **A merge-gate bot is config-driven and never built as a separate mechanism.** Absent `.agents/aw/merge-gate-bot.yml`, sub-step E does not run and nothing else in this skill changes. Present, a fixable decline is validated by the same two-gate pipeline as every other comment — never applied solely to earn the bot's approval — and the extra rounds are capped at the configured 2 or 3, separate from `CAP`. A decline the config marks as not code-fixable, or one with nothing a gate cleared, hands off to a human at once; it never loops.

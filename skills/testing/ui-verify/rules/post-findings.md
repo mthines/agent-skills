@@ -12,7 +12,7 @@ tags:
 
 `run --post-findings` writes the run's blocking results to the PR as **file-level review threads**, and its summary lines to the `ui` region of the PR's one verify comment.
 A thread is the one shape every fix loop in this repo already consumes: `implement-suggestion` applies it, replies, and resolves it, and `review-loop` counts it toward convergence.
-This is how the `review-loop --ui` lane (`review-loop/rules/ui-lane.md`) hands its findings to the loop from a parallel session.
+The next `review-loop` run picks them up as ordinary threads and fixes or answers them.
 Without the flag, `run` posts no threads; it still posts its `ui` region per [`runner.md § Step 5a`](./runner.md#step-5a-post-the-ui-region).
 
 ## Contents

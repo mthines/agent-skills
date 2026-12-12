@@ -11,7 +11,7 @@ tags:
 # Agent0 runtime
 
 On a Dash0 Agent0 Automation sandbox, `ui-verify` hits three obstacles at once: `aw-tester` is a custom agent type the host cannot dispatch (a measured host fact), and an automation has no Chrome extension and no user to answer a question (properties of any automation).
-This rule makes `author`, `run`, and `verify` work there anyway.
+This rule makes `run` work there anyway.
 It changes no spec grammar, no verdict mapping, and no resolution rule.
 
 Detection, the generic substitutions, and the setup script are owned by [`agents/shared/rules/agent0-host.md`](../../../../agents/shared/rules/agent0-host.md) and are not restated here.
@@ -30,7 +30,7 @@ Rationale for the on-demand browser install below — the two-stage design, the 
 
 ## Work from a checkout of the PR head
 
-`author` reads the diff, and `run` reads the committed `.agents/aw/` config and writes `.agent/{branch}/…` scratch — all relative to a checkout.
+`run` reads the committed `.agents/aw/` config and writes `.agent/{branch}/…` scratch — all relative to a checkout.
 When the working directory is not a checkout of the PR's repository at its head, make one before Step 0:
 
 ```bash

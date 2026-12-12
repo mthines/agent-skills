@@ -9,10 +9,10 @@ tags:
   - single-source-of-truth
 ---
 
-# Embedded spec format
+# Spec format
 
-The UI verification spec lives inside the PR description, inside a collapsed `<details>` block, between two HTML-comment markers.
-The markers make the block **machine-findable** — the runner and `review-loop` locate it without parsing prose — and the collapse keeps it out of a reviewer's way.
+A UI verification spec is the `specs.md` body `aw-tester` runs: a header and `## Spec N:` blocks.
+This file says how to write one and how `run` reads the legacy blocks older PRs carry.
 
 ## Contents
 
@@ -20,52 +20,23 @@ The markers make the block **machine-findable** — the runner and `review-loop`
 - [Which format to write](#which-format-to-write)
 - [Writing an intent spec (v2)](#writing-an-intent-spec-v2)
 - [Smoke path](#smoke-path)
-- [Two host-contract rules](#two-host-contract-rules)
 - [Good and bad](#good-and-bad)
 - [Weak criteria and their rewrites](#weak-criteria-and-their-rewrites)
 
 ## The marker contract
 
-Three marker versions exist.
-`author` writes v2, or v1 only when lifting a legacy grammar source verbatim; `run` reads all three, in this order:
+New specs are never written into the PR body: they live in `.agent/{branch}/specs.md` or are built in memory from the sealed `ui` criteria ([`spec-sources.md`](./spec-sources.md)).
+An older PR may still carry a body block; `run` reads it, read-only, in this order:
 
-| Marker pair | Body format | Written by `author` | Read by `run` |
-| --- | --- | --- | --- |
-| `<!-- ui-verify:v2 -->` … `<!-- /ui-verify:v2 -->` | **Intent** — Markdown, header `Format: intent` | yes — the default, and for a lifted intent `specs.md` | first |
-| `<!-- ui-verify:v1 -->` … `<!-- /ui-verify:v1 -->` | **Grammar** — `WHEN/THEN/AND` | only when lifting a legacy grammar `.agent/{branch}/specs.md` verbatim ([`spec-sources.md`](./spec-sources.md)) | second |
-| `<!-- preview-spec:v1 -->` … `<!-- /preview-spec:v1 -->` | Grammar (the skill's former name) | never | last, read-only |
+| Marker pair | Body format |
+| --- | --- |
+| `<!-- ui-verify:v2 -->` … `<!-- /ui-verify:v2 -->` | **Intent**, Markdown, header `Format: intent` |
+| `<!-- ui-verify:v1 -->` … `<!-- /ui-verify:v1 -->` | **Grammar**, `WHEN/THEN/AND` |
+| `<!-- preview-spec:v1 -->` … `<!-- /preview-spec:v1 -->` | Grammar (the skill's former name) |
 
-`author` starts a v2 block from the literal boilerplate in [`templates/embedded-spec.md.template`](../templates/embedded-spec.md.template):
-
-```markdown
-<!-- ui-verify:v2 -->
-<details>
-<summary>🧪 UI verification spec — run against the preview deployment</summary>
-
-Target: preview
-Format: intent
-
-## Spec 1: <one-line user goal>
-**Changed:** <the control or region the diff adds or changes>
-**Start:** /path/to/changed/screen
-**Steps:**
-1. [must-follow] <the action that exercises the change>
-**Expected:**
-- <user-observable outcome on the changed target>
-
-</details>
-<!-- /ui-verify:v2 -->
-```
-
-Rules:
-
-- **Match the markers verbatim, including the version token.** The runner extracts the region between an open marker and its own close marker; a `v2` open with a `v1` close is no block.
-- **The body format follows the marker.** A v2 body carries `Format: intent` in its header; a v1 body never does.
-- **There is at most one block per PR, of any version.** `author` on a PR that already has one replaces the whole region in place — it never appends a second.
-  Replacing a `preview-spec:v1` region is a silent migration: write the new block where the old one was, never leaving both.
-- **The `<details>` opens collapsed.** Never `<details open>` — the block is for the runner, not the reader.
-- **The content between the markers is the spec body**, not prose. `author` writes it; the runner reads it; no other step edits it.
-- **One field is fixed for this skill: `Target: preview`.** The runner resolves it to the PR's live preview deployment (see [`preview-url-resolution.md`](./preview-url-resolution.md)).
+- **Match the markers verbatim, including the version token.** A `v2` open with a `v1` close is no block.
+- **Never edit or add a block.** **Why:** a second list of checks next to the sealed criteria drifts from them.
+- **`Target: preview`** resolves to the PR's live preview deployment ([`preview-url-resolution.md`](./preview-url-resolution.md)).
 
 ## Which format to write
 
@@ -126,13 +97,13 @@ Never put a CSS selector, `nth-child`, or XPath in any field, and never a creden
 ## Smoke path
 
 One spec per PR may carry a `[smoke]` tag on its title line — `## Spec N: <title> [smoke]` — naming the path `deployment-verify` replays in production after a no-flag deploy, so a deploy with little or no real traffic still gets tagged, judged traffic on the changed route instead of ending `INCONCLUSIVE` on too few requests (`aw-verify`'s `rules/smoke-compile.md`, `deployment-verify`'s `rules/probes.md` § Smoke probes).
-`author` picks it at spec-authoring time — before any preview run — because it has the full diff and brief in view; nobody re-picks it later.
+Whoever writes the specs picks it, because it has the full diff and brief in view; nobody re-picks it later.
 
 1. **Mark exactly one spec**, never more: `deployment-verify` replays one path per deploy, and the compiled script is the whole production rehearsal.
 2. **Read-only, or safe to repeat.** The marked spec must leave no state a second, unattended run could not repeat without harm — a read, a search, a view; never a step that creates, deletes, or charges anything, even idempotently. A spec with no safe candidate stays unmarked; the default below still applies, and `smoke-compile.md` then declines to compile it.
 3. **Exercise the changed code.** Pick the spec whose `Changed` target is this diff's own addition or change, not a spec that only passes through an unrelated screen to reach it.
 4. **The most important path**, when more than one spec qualifies: the one a user hits most, or whose failure would hurt most.
-5. **Default when unmarked:** the first spec's first `[must-follow]` step. `aw-verify` applies this default at compile time (its `rules/smoke-compile.md`); `author` tagging one spec explicitly is always preferred, since it alone knows which path is safe in production.
+5. **Default when unmarked:** the first spec's first `[must-follow]` step. `aw-verify` applies this default at compile time (its `rules/smoke-compile.md`); tagging one spec explicitly is always preferred, since it alone knows which path is safe in production.
 
 ```markdown
 ✗ ## Spec 1: A user renames a dashboard from its header [smoke]
@@ -145,14 +116,6 @@ One spec per PR may carry a `[smoke]` tag on its title line — `## Spec N: <tit
 ```
 
 Never mark a spec that interrupts a flow (its interruption step is rarely safe to repeat) or a spec whose `Start` needs seeded fixture state a production account does not have.
-
-## Two host-contract rules
-
-Both are owned jointly with the [description contract](../../../delivery/create-pr/rules/description-contract.md); this file is the authority for the ui-verify side.
-They apply to every marker version.
-
-1. **The marked region is exempt from the description length ceiling.** `create-pr`'s body target is ≤ 25 rendered lines (hard 40), counting every line. The ui-verify block is collapsed and machine-oriented, so it does **not** count toward that budget. `create-pr`'s Step 5 length self-check skips everything between the markers.
-2. **The marked region is preserved verbatim on refresh.** When `review-loop` refreshes the PR body to match the shipped diff, it carries the whole marked region forward unchanged. The refresh rewrites narrative sections only. Re-authoring the spec is `ui-verify author`'s job, not the refresh's — the same owned-region principle as the `pr-reviewer` sticky comment.
 
 ## Good and bad
 

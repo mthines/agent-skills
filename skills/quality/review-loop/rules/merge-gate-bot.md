@@ -17,7 +17,7 @@ Schema: [`merge-gate-bot.schema.json`](../merge-gate-bot.schema.json) — every 
 A written config starts with `# yaml-language-server: $schema=https://raw.githubusercontent.com/mthines/agent-skills/main/skills/quality/review-loop/merge-gate-bot.schema.json`.
 
 A merge-gate bot is any external approver or review bot a repo trusts as a merge gate — it posts its own approve/decline verdict on a PR, separate from the ordinary review comments `pr-reviewer` and human teammates leave.
-This file adds it to the loop as **one more feedback source**, the same way the `--ui` lane adds `ui-verify`'s findings ([`rules/ui-lane.md`](./ui-lane.md)): it never fixes code itself, and the fix always runs through the two-gate validation (`/critical` + `/confidence`) `implement-suggestion` already applies to every other comment — the one thing that keeps a fix "good on its own merits" rather than a change made only to satisfy the bot.
+This file adds it to the loop as **one more feedback source**: it never fixes code itself, and the fix always runs through the two-gate validation (`/critical` + `/confidence`) `implement-suggestion` already applies to every other comment — the one thing that keeps a fix "good on its own merits" rather than a change made only to satisfy the bot.
 
 ## Contents
 
@@ -97,7 +97,7 @@ if GATE_BOT_CONFIG != none and GATE_BOT_DONE == false:
                 GATE_BOT_DONE   = true                # nothing this bot's feedback gave was gate-cleared; looping again would not change that
 ```
 
-`GATE_BOT_DONE` stops only this sub-step. The rest of the loop — ordinary review threads, CI, `--ui` — converges on its own schedule; a bot that needs a human for one protected path does not block fixing an unrelated typo a reviewer flagged.
+`GATE_BOT_DONE` stops only this sub-step. The rest of the loop — ordinary review threads and CI — converges on its own schedule; a bot that needs a human for one protected path does not block fixing an unrelated typo a reviewer flagged.
 
 ## Reading the verdict
 
@@ -184,7 +184,7 @@ A `needs-human`, `declined-no-fix`, or round-cap halt sets `GATE_BOT_DONE`, neve
 
 ## Report line
 
-Add one line to Step 3's report, after `UI lane:`:
+Add one line to Step 3's report, after `CI at exit:`:
 
 ```text
 Merge-gate bot: <not configured | configured, no verdict yet | approved at <sha7> | <N> round(s) of <max_rounds>: fixed (<M> applied, re-requested) | needs you: "<reason, trimmed>" | declined, nothing to fix: "<reason, trimmed>">

@@ -36,24 +36,16 @@ No `.agents/aw/environments.yml` → run with `auth.strategy: none` and say `no 
 
 ## Step 1: Get the spec
 
-**From the PR (default).** Read the PR body with the call for your resolved access path ([`SKILL.md` Step 0](../SKILL.md#step-0-resolve-your-github-access-path) holds the mapping): `gh pr view <pr> --json body -q .body` on the `gh` path, `mcp__github__pull_request_read` with `method: "get"` on the `mcp` path.
-Unlike the deployment lookup in Step 2, this read has an mcp equivalent, so an absent `gh` never blocks it.
-Extract the first region found, in this order (see [`spec-format.md § The marker contract`](./spec-format.md#the-marker-contract)):
+Take the first source [`spec-sources.md`](./spec-sources.md) lists that exists: the sealed `ui` criteria, then `.agent/{branch}/specs.md`, then a legacy block in the PR body.
+Read the PR body with the call for your access path ([`SKILL.md` Step 0](../SKILL.md#step-0-resolve-your-github-access-path)): `gh pr view <pr> --json body -q .body`, or `mcp__github__pull_request_read` with `method: "get"`.
 
-1. `<!-- ui-verify:v2 -->` … `<!-- /ui-verify:v2 -->` — a Markdown intent spec (header `Format: intent`).
-2. `<!-- ui-verify:v1 -->` … `<!-- /ui-verify:v1 -->` — a grammar spec.
-3. **Legacy fallback:** `<!-- preview-spec:v1 -->` … `<!-- /preview-spec:v1 -->` — a grammar block authored before this skill was renamed; run it identically.
+- No source → report `no spec — nothing to run` and stop.
+- A legacy block with an empty body → report `empty spec` and stop.
 
-Only when none of the three is present is there no spec.
-A v2 region whose header lacks `Format: intent` is still run as an intent spec: add the line when materializing it in Step 3, and say so in the report.
-The committed PR body is the **only** source the PR path reads. It never reads `.agent/{branch}/specs.md` — that file is gitignored and absent on a fresh checkout ([`spec-sources.md § Two artifacts, two lifetimes`](./spec-sources.md#source-1-specsmd)). Verifying against the PR is therefore independent of any local aw run.
+What remains is the `specs.md` body: the header (`Target:` plus `Format: intent`, or `Target:` / `Refactor:` for a grammar spec) and the `## Spec N:` blocks.
+A v2 legacy block whose header lacks `Format: intent` runs as an intent spec; add the line in Step 3 and say so in the report.
 
-- No markers → report `no spec — nothing to run` and stop. The PR has no embedded spec; `author` never ran, or the diff was not UI.
-- Markers present but empty body → report `empty spec` and stop.
-
-Strip the `<details>` / `<summary>` wrapper and the markers. What remains is the `specs.md` body: the header (`Target:` plus `Format: intent` for v2, or `Target:` / `Refactor:` for v1) and the `## Spec N:` blocks.
-
-**From a local path (shortcut).** When the run argument is a filesystem path to a `specs.md` (a local author→run loop, before any PR exists), read it verbatim and skip extraction — either format; the `Format: intent` header line decides which. A local path requires `--url <preview-url>` — there is no PR to resolve a deployment from. This path is for fast local iteration; the durable, checkout-independent source is still the PR body.
+**From a local path.** When the run argument is a path to a `specs.md`, read it verbatim; it requires `--url`, since there is no PR to resolve a deployment from.
 
 ## Step 2: Resolve the preview URL
 
@@ -63,7 +55,7 @@ That resolution also consults `environments.preview.url` (`comment`, `template`)
 With `--env local`, the URL is `--url` (the caller started the stack), else `environments.local.url`; skip the deployment lookup.
 
 **`--wait-preview <minutes>` — wait for a build instead of stopping.**
-A caller running in parallel with pushes (the `review-loop --ui` lane) passes it, because the preview for a fresh head is usually still building.
+A caller that just pushed passes it (`aw-verify`'s fix loop), because the preview for a fresh head is usually still building.
 When resolution returns `inconclusive: preview building` or `inconclusive: preview not deployed`, wait 60 seconds and resolve again, until a URL resolves or `<minutes>` have passed; then report the last outcome as terminal.
 Every other `inconclusive: …` outcome stays terminal at once — waiting cannot fix a missing access path or a failed deploy.
 Without the flag, the first outcome is terminal, as above.
@@ -72,7 +64,7 @@ Without the flag, the first outcome is terminal, as above.
 
 Write two git-ignored files (the branch is the PR's head ref):
 
-1. **`.agent/{branch}/.ui-verify/specs.md`** — the extracted spec body from Step 1, verbatim — plus a `Format: intent` header line when Step 1 found a v2 region without one.
+1. **`.agent/{branch}/.ui-verify/specs.md`** — the spec body from Step 1, verbatim, plus a `Format: intent` header line when Step 1 found a v2 block without one.
    Never touch `.agent/{branch}/.aw-tester/routes/`: it is the runners' route cache for intent specs (spec-run contract § 6.6), and a later run in this worktree replays from it.
 2. **`.agent/{branch}/aw-target.<ENV>.yml`** — `aw-tester`'s target: `name: <ENV>`, `base_url:` the resolved URL (no trailing slash), then `environments.<ENV>.auth` (with `identities` dropped) and `.fixtures` verbatim, `ui.yml`'s `constraints`, and `ui.yml`'s `adversarial.allowed_origins` (as `adversarial.allowed_origins`).
 
@@ -305,7 +297,7 @@ A motion finding never rewrites `verdict`.
 
 Run this step last, after Step 5b when `--post-findings` was passed, so the `threads:` line is final.
 Post this run's proof as the `ui` region of the PR's one verify comment, per the `aw-verify` skill's `rules/pr-comment.md`: its § When to post gate (`--no-comment`, no PR, `policies.pr_comment`), its § Media upload (the explicit `CAPTURE` files, each spec's `*-auto-final.png`, every recording, and the adversarial findings' before/after images and recordings, through `attach-media --to urls`), and its script.
-Under `--post-findings` the region always posts, whatever `--no-comment` or the policy says: `review-loop --ui` reads its status lines.
+Under `--post-findings` the region always posts, whatever `--no-comment` or the policy says.
 
 Region body, in the `aw-verify` skill's `rules/pr-comment.md` § Layout shape, a `###` headline because it may sit under an aggregate region:
 
@@ -368,7 +360,7 @@ The list still shows the old name after Save. First unmet expectation: heading "
 ````
 
 Layout rules: the `aw-verify` skill's `rules/pr-comment.md` § Layout — one visible recording first (caption line, then the bare `.mp4` URL), then one visible row of up to two `<img width="420">` thumbnails, never more than two columns, failing first, the rest under `+<r> more recordings · +<n> more screenshots`; then one `<details>` row per spec and per adversarial finding, `<what I did> → <what happened>`, failing rows first and open, the rest closed, never a recording or a screenshot.
-Keep the five status lines and the `head` line verbatim under **Run details**: `review-loop --ui` parses them from the raw region.
+Keep the five status lines and the `head` line verbatim under **Run details**.
 A failing spec's row names the first unmet `**Expected:**` item.
 Print `comment: <comment-url> (region ui)`, or the `not posted (<reason>)` / `failed (<reason>)` line.
 

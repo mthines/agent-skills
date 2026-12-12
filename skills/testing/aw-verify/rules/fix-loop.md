@@ -68,7 +68,7 @@ The PR is yours when `gh pr view <pr> --json author --jq .author.login` matches 
 | PR | Do |
 | --- | --- |
 | Your own PR, `local` or `preview` | Iterate: fix every open in-scope finding (§ Per finding), push, re-verify, re-render the verdict. Stop at `✅ verified`, or after **at most 3 iterations**; then post the report |
-| Someone else's PR | Report only: no fixes, no pushes; `preview` findings go to `review-loop --ui` |
+| Someone else's PR | Report only: no fixes, no pushes; `preview` findings are posted as review threads for `review-loop` |
 | No PR yet | § Per finding on `local`, same cap; the caller posts later with `report <pr-url>` |
 
 One iteration on `preview`:
