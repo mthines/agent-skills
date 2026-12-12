@@ -27,7 +27,7 @@ test("Ready reviews what Build deferred", () => {
 	const receipt = "AW RUN COMPLETE — Lite\nDegraded: review-loop deferred to external Ready review";
 	assert.equal(companionDecision(receipt).decision, "proceed");
 	assert.equal(companionDecision(receipt + "; aw-verify skipped").decision, "hold");
-	assert.equal(companionDecision("AW RUN COMPLETE\nDegraded: review-loop skipped").decision, "hold");
+	assert.equal(companionDecision("AW RUN COMPLETE\nDegraded: review-loop skipped").decision, "proceed");
 });
 
 test("a repository named pull keeps its name in the REST endpoint", () => {

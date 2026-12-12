@@ -138,10 +138,22 @@ const COMPANION_ALIASES = {
 	"aw-verify": /\b(aw-verify|ui-verify|aw-tester)\b/i,
 };
 
-// The companions a Build must have run, whatever its size: a local review, a PR opened by create-pr, and proof of
-// every intent criterion (a sealed test command proves itself; aw-verify proves the runtime ones).
+// The companions a Build must have run: a PR opened by create-pr and proof of every intent criterion (a sealed test
+// command proves itself; aw-verify proves the runtime ones). Review is not one: Ready always runs review-loop.
 export function requiredCompanions() {
-	return ["review-loop", "create-pr", "aw-verify"];
+	return ["create-pr", "aw-verify"];
+}
+
+// Settle the companions a Build is missing. A missing create-pr on a known PR is repaired, never held:
+// `create-pr --existing <pr>` rewrites that PR's body to the contract. Any other missing companion holds
+// unless the user accepted it (`--accept-skip`); a hold wins over a repair.
+export function settleCompanions(missing, { accept = [], pr = null } = {}) {
+	const accepted = missing.filter((n) => accept.includes(n));
+	const repair = pr && missing.includes("create-pr") && !accepted.includes("create-pr") ? ["create-pr"] : [];
+	const open = missing.filter((n) => !accept.includes(n) && !repair.includes(n));
+	if (open.length) return { decision: "hold", reason: `skipped: ${open.join(", ")}`, missing: open, accepted, repair: [] };
+	if (repair.length) return { decision: "repair", reason: `repair: create-pr --existing ${pr}`, missing: [], accepted, repair };
+	return { decision: "proceed", reason: accepted.length ? `accepted skip: ${accepted.join(", ")} (user)` : "", missing: [], accepted, repair: [] };
 }
 
 // aw's hand-back: the tier and the `Degraded:` items, from the block or the one-line Micro/Lite form.
@@ -178,27 +190,23 @@ export function parseDegraded(text) {
 	return { found: true, tier, none: false, items, skipped };
 }
 
-// The Build decision for companions: `hold` with `skipped: <names>` when a required one did not run
-// and the user did not accept that skip (`--accept-skip <name>[,<name>]`); `proceed` otherwise.
-// No `Degraded:` line at all is a hold too: a hand-back that hides what ran proves nothing ran.
-export function companionDecision(text, { accept = [] } = {}) {
+// The Build decision for companions: `hold` with `skipped: <names>` when a required one did not run and the user
+// did not accept that skip; `repair` when only create-pr did not run and a PR exists (`--pr`, else `Delivered:`);
+// `proceed` otherwise. No `Degraded:` line at all is a hold too: a hand-back that hides what ran proves nothing ran.
+export function companionDecision(text, { accept = [], pr = null } = {}) {
 	const d = parseDegraded(text);
 	const required = requiredCompanions();
-	if (!d.found) return { decision: "hold", reason: "skipped: unknown — no Degraded: line in aw's hand-back", missing: required, accepted: [] };
-	// Ready always runs review-loop, so a review aw deferred to it is not skipped.
-	const deferred = d.items.includes("review-loop deferred to external Ready review");
-	const missing = d.skipped.filter((n) => required.includes(n) && !(deferred && n === "review-loop"));
-	const accepted = missing.filter((n) => accept.includes(n));
-	const open = missing.filter((n) => !accept.includes(n));
-	if (open.length) {
+	if (!d.found) return { decision: "hold", reason: "skipped: unknown — no Degraded: line in aw's hand-back", missing: required, accepted: [], repair: [] };
+	const url = pr ?? String(text ?? "").match(/Delivered:[ \t]*\[?(https:\/\/github\.com\/[^\s\]]+\/pull\/\d+)/)?.[1] ?? null;
+	const s = settleCompanions(d.skipped.filter((n) => required.includes(n)), { accept, pr: url });
+	if (s.decision === "hold") {
 		// A companion the environment stopped (sign-in, a missing browser or config) is a blocked-env hold, not a decision.
 		const ENV = /\b(?:sign-in|sign in|log ?in|LOGIN:|auth|credential|browser|Chromium|environments\.yml|no local port|fix-env)\b/i;
-		const why = d.items.find((i) => open.some((n) => i.includes(n)) && ENV.test(i))
+		const why = d.items.find((i) => s.missing.some((n) => i.includes(n)) && ENV.test(i))
 			?? (/Needs you:[^\n]*\bfix-env\b/.test(String(text)) ? "aw asked to fix the environment" : null);
-		const reason = `skipped: ${open.join(", ")}${why ? ` (blocked-env: ${why.slice(0, 120)})` : ""}`;
-		return { decision: "hold", reason, missing: open, accepted };
+		if (why) s.reason += ` (blocked-env: ${why.slice(0, 120)})`;
 	}
-	return { decision: "proceed", reason: accepted.length ? `accepted skip: ${accepted.join(", ")} (user)` : "", missing: [], accepted };
+	return s;
 }
 
 // A script shipped with an agent (agents/<name>/scripts/<file>): an explicit env override, then this

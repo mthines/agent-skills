@@ -917,8 +917,13 @@ function selfTest() {
 	// Companions: what aw's `Degraded:` line says did not run.
 	const block = (deg, tier = "Full") => `AW RUN COMPLETE\n- Tier: ${tier}\n- Delivered: https://github.com/a/b/pull/1\n- Degraded: ${deg}\n- Needs you: nothing`;
 	t("✗ Degraded: none → proceed", companionDecision(block("none")).decision === "proceed");
-	const held = companionDecision(block("review-loop skipped (context budget)"));
-	t("✓ Degraded: review-loop skipped → hold", held.decision === "hold" && held.reason === "skipped: review-loop", JSON.stringify(held));
+	t("a skipped review-loop proceeds, because Ready always runs it", companionDecision(block("review-loop skipped (context budget)")).decision === "proceed");
+	const repair = companionDecision(block("create-pr skipped (opened with gh)"));
+	t("✓ a skipped create-pr with a PR is repaired on that PR", repair.decision === "repair" && repair.reason === "repair: create-pr --existing https://github.com/a/b/pull/1" && repair.repair.join() === "create-pr", JSON.stringify(repair));
+	t("an explicit --pr names the PR to repair", companionDecision(block("create-pr skipped"), { pr: "https://github.com/a/b/pull/9" }).reason.endsWith("/pull/9"));
+	const noPr = companionDecision("AW RUN COMPLETE\n- Delivered: nothing\n- Degraded: create-pr skipped\n- Needs you: nothing");
+	t("✗ a skipped create-pr with no PR still holds", noPr.decision === "hold" && noPr.reason === "skipped: create-pr", JSON.stringify(noPr));
+	t("a hold wins over a repair", companionDecision(block("create-pr skipped, aw-verify skipped (no stack)")).decision === "hold");
 	const many = parseDegraded(block("create-pr skipped (opened with gh, to save context); /fit and /ux skipped, lorekit unreachable"));
 	t("several skips split on ; and commas outside parentheses", many.skipped.join() === "create-pr" && many.items.length === 3, JSON.stringify(many));
 	t("a non-companion degradation does not hold", companionDecision(block("lorekit unreachable — lessons skipped")).decision === "proceed");
@@ -926,12 +931,12 @@ function selfTest() {
 	t("a skipped quality pass no longer holds", companionDecision(block("fit skipped")).decision === "proceed");
 	t("✓ a block with no Tier line still holds a skipped proof", companionDecision("AW RUN COMPLETE\n- Delivered: https://x/pull/2\n- Degraded: aw-verify skipped (no stack)\n- Needs you: nothing").decision === "hold");
 	t("aw-verify is required on a UI and a non-UI diff alike", companionDecision(block("aw-verify skipped (no browser)")).decision === "hold" && companionDecision(block("aw-verify skipped (no browser)"), { uiDiff: true }).decision === "hold");
-	t("every build needs review, a PR, and proof", requiredCompanions().join() === "review-loop,create-pr,aw-verify");
-	const acc = companionDecision(block("review-loop skipped (context budget)"), { accept: ["review-loop"] });
-	t("--accept-skip from the user proceeds and says so", acc.decision === "proceed" && acc.reason === "accepted skip: review-loop (user)");
+	t("every build needs a PR and proof; Ready owns the review", requiredCompanions().join() === "create-pr,aw-verify");
+	const acc = companionDecision(block("aw-verify skipped (no stack)"), { accept: ["aw-verify"] });
+	t("--accept-skip from the user proceeds and says so", acc.decision === "proceed" && acc.reason === "accepted skip: aw-verify (user)");
 	t("no Degraded: line holds", companionDecision("AW RUN COMPLETE\n- Tier: Full").decision === "hold");
-	const list = "AW RUN COMPLETE\n- Tier: Full\n- Degraded:\n  - lorekit unreachable\n  - review-loop skipped\n- Needs you: nothing";
-	t("a bulleted Degraded: list is read to its end", companionDecision(list).reason === "skipped: review-loop", JSON.stringify(companionDecision(list)));
+	const list = "AW RUN COMPLETE\n- Tier: Full\n- Degraded:\n  - lorekit unreachable\n  - aw-verify skipped\n- Needs you: nothing";
+	t("a bulleted Degraded: list is read to its end", companionDecision(list).reason === "skipped: aw-verify", JSON.stringify(companionDecision(list)));
 	t("an empty Degraded: does not swallow Needs you:", parseDegraded("AW RUN COMPLETE\n- Tier: Full\n- Degraded:\n- Needs you: review-loop it").skipped.length === 0);
 	// The after-Build checklist resumes at its first unfinished step.
 	t("no checkpoint → none", resumeStep(null, "a1") === "none");
@@ -1142,7 +1147,7 @@ async function main() {
 				d = handbackDecision(h, { accept, pr });
 				if (d.decision === "invalid") throw new Error(`--handback-file: ${d.reason}`);
 			} else {
-				d = companionDecision(readFileSync(a["aw-file"], "utf8"), { accept });
+				d = companionDecision(readFileSync(a["aw-file"], "utf8"), { accept, pr });
 			}
 			console.log(`COMPANIONS: ${d.decision}${d.reason ? ` — ${d.reason}` : ""}`);
 			await markCompanions({ decision: d.decision, skipped: d.missing, accepted: d.accepted, pr, author: prAuthor(pr) });

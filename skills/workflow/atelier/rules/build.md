@@ -57,15 +57,20 @@ node "$A/atelier.mjs" state --checkpoint --pr <pr-url> --step <companions|sentin
 
    ```bash
    node "$A/atelier.mjs" gate --pr <pr-url> --early > gate.json; echo $? > gate.exit
-   node "$A/atelier.mjs" state --companions --aw-file aw.txt [--accept-skip <the user's names>]
+   node "$A/atelier.mjs" state --companions --aw-file aw.txt --pr <pr-url> [--accept-skip <the user's names>]
    ```
-   Required: `review-loop`, `create-pr`, and, when a criterion needs a running app, `aw-verify`.
-   The entry `review-loop deferred to external Ready review` satisfies the review companion, because Ready runs `review-loop`.
-   `COMPANIONS: proceed` → checkpoint `companions` with `--aw-file aw.txt`; `COMPANIONS: hold — skipped: <names>` → Build `hold`, `Needs you: run <names> on <pr-url>, or re-run /atelier <pr-url> --accept-skip <names>`.
+   Required: `create-pr`, and, when a criterion needs a running app, `aw-verify`.
+   A skipped `review-loop` never holds, because Ready runs `review-loop` on every PR before the merge gate.
+   | Line | Do |
+   | --- | --- |
+   | `COMPANIONS: proceed` | checkpoint `companions` with `--aw-file aw.txt` |
+   | `COMPANIONS: repair — repair: create-pr --existing <pr-url>` | `Skill("create-pr", "--existing <pr-url>")`, add `create-pr repaired (body rewritten to contract)` to Build's reason, then checkpoint `companions` |
+   | `COMPANIONS: hold — skipped: <names>` | Build `hold`, `Needs you: run <names> on <pr-url>, or re-run /atelier <pr-url> --accept-skip <names>` |
 
    ```text
-   ✗ Degraded: review-loop skipped (context budget) → Build proceed      # an unreviewed PR walks to the merge
-   ✓ Degraded: review-loop skipped (context budget) → Build hold "skipped: review-loop"
+   ✗ Degraded: create-pr skipped (opened with gh) → Build hold        # a person is asked to redo a step atelier can run
+   ✓ Degraded: create-pr skipped (opened with gh) → COMPANIONS: repair → create-pr --existing <pr-url> → continue
+   ✗ Degraded: aw-verify skipped (no stack) → Build proceed           # unproven criteria walk to the merge
    ```
 
 3. **Sentinel.** In the PR's worktree, run the sealed test commands on the head:
@@ -97,7 +102,7 @@ node "$A/atelier.mjs" state --checkpoint --pr <pr-url> --step <companions|sentin
 
 | Result | Build decision |
 | --- | --- |
-| PR named, companions ran or accepted, sentinel, early gate, and `build.after` pass | `proceed` |
+| PR named, companions ran, were repaired, or were accepted, sentinel, early gate, and `build.after` pass | `proceed` |
 | `COMPANIONS: hold` | `hold`, reason `skipped: <names>` |
 | no hand-back, failing sentinel, second proof refusal, gate exit 2 | `failed`, reason = that line or the failing IDs |
 | a second contract refusal | `refuse`, reason from `--gate-file gate.json` |
