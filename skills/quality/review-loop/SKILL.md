@@ -224,6 +224,7 @@ APPLIED_TOTAL = 0
 CI_HANDOFFS   = 0
 CI_STATE      = "unread"     # no check state observed yet this run
 FINAL_VERDICT = "n/a"        # last pr-reviewer verdict; stays n/a until a review pass runs
+FIX_REVIEW    = "not needed (no fixes)"   # set to reviewed (incremental) when a review follows an apply
 APPLY_FIRST   = 0            # 1 when iteration 1 skipped sub-step A
 SIMPLIFY_DONE = 0            # polish simplify runs once per run, in the first apply worker
 DESCRIBE      = 0            # 1 → Step 2 refreshes the description
@@ -245,6 +246,7 @@ while ITERATION < CAP:
         # A refusal or BLOCKED reply is not a review: STOP_REASON = "reviewer-refused"; break.
         NEW_FINDINGS  = (the review reported new actionable findings)
         FINAL_VERDICT = review.verdict          # PASS | WARN | FAIL
+        if ITERATION > 1: FIX_REVIEW = "reviewed (incremental)"
         if the review raised a `Description vs. code` gate warning or failure: DESCRIBE = 1
 
     if NO_FEEDBACK == 1:
@@ -284,6 +286,16 @@ while ITERATION < CAP:
     if GATE_BOT_CONFIG != none:
         gate_bot_applied = run merge-gate-bot sub-step per rules/merge-gate-bot.md
 
+    # Sub-step F: small fixes to a non-blocking review converge without another review.
+    # The next review is incremental anyway (pr-reviewer reviews only HEAD_BEFORE..HEAD, at quick depth
+    # when the push answers its threads); this skips it when even that would only reread the findings' own lines.
+    if FINAL_VERDICT in ("PASS", "WARN") and the review raised no blocking finding
+       and unresolved_thread_count() == 0 and ci_is_settled() and report.re_proof has no failing:
+       and small_fix(HEAD_BEFORE, HEAD):
+        FIX_REVIEW  = "skipped (<lines> lines in the findings' files)"
+        STOP_REASON = "all-threads-resolved"
+        break
+
     # No-progress guard, on the cross-checked counts, never the worker's raw report.
     if this iteration applied 0, answered 0, dispatched no ci-auto-fix,
        gate_bot_applied == 0, and unresolved_thread_count() >= unresolved_before:
@@ -300,6 +312,23 @@ if STOP_REASON in ("cap-reached", "no-progress"):
 ```
 
 Never describe a `no-progress` or `cap-reached` exit as validated by a final review: the last thing that ran was a push.
+
+#### When a fix push skips the next review
+
+A `FAIL` verdict always gets its next review, incremental from `HEAD_BEFORE`.
+After a `PASS` or `WARN` with no blocking finding, every thread resolved, CI not red, and the re-proof line free of `failing:`, `small_fix(a, b)` is true only when every condition holds on `git diff a..b`, the fix commits plus the simplify pass:
+
+| Condition | Why |
+| --- | --- |
+| at most 30 added plus deleted lines | a larger push is new work, so the incremental review runs |
+| every changed file is a file a finding named | a fix outside the findings' files was never asked for |
+| no added file and no added function, class, or exported symbol | new code has never been reviewed, however small |
+
+```text
+✓ WARN, 2 nitpicks fixed in docs/memory.md (6 lines), threads resolved, CI green → all-threads-resolved, Fix review: skipped
+✗ WARN, finding fixed by adding a pkgRootOf() helper (18 lines) → small_fix false: the next iteration's incremental review runs
+✗ FAIL verdict, 3 lines fixed → small_fix never consulted: a FAIL always gets its re-review
+```
 
 ### Sub-step A — the named dispatch
 
@@ -385,6 +414,7 @@ Merge re-review: <PASS | WARN | FAIL | refused | not needed (final verdict PASS)
 Merge: <merged (squash) | not merged (verdict FAIL — not an approval) | not merged (post-refresh re-review refused) | not merged (post-refresh re-review found <N> new findings) | not merged (converged, awaiting CI) | not merged (<STOP_REASON>) | merge failed (<verbatim gh error>) | not requested (no --merge)>
 
 Final pr-reviewer verdict: <PASS | WARN | FAIL | n/a (no review this run — prior review at <PRIOR_SHA>)>
+Fix review: <reviewed (incremental) | skipped (<lines> lines in the findings' files) | not needed (no fixes)>
 Head commit: <sha>
 ```
 

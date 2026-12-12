@@ -60,6 +60,14 @@ export const SUITES = [
     choices: ["applied", "declined", "flagged"],
   },
   {
+    name: "fix-review-skip",
+    golden: "golden/fix-review-skip.jsonl",
+    rubric: { file: "skills/quality/review-loop/SKILL.md", section: "#### When a fix push skips the next review" },
+    instruction: "You are the review-loop deciding what follows an apply push. Using ONLY the rules below, pick whether the loop converges with no further review or runs the next (incremental) review.",
+    inputKey: "input", inputLabel: "Review verdict and the fix push",
+    choices: ["skip-review", "review"],
+  },
+  {
     name: "intent-proof-method",
     golden: "golden/intent-proof-method.jsonl",
     rubric: { file: "skills/workflow/intent/SKILL.md", section: "## Choose the proof method" },
