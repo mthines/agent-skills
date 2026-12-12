@@ -163,7 +163,8 @@ useful next check, stop with the remaining evidence and next action.
 
 When a failing check went green on the pushed head and the fix touched no source
 file of the failing test, write one fast-lane lesson per fixed job:
-`node "$L" write --prefix ci --sig <job id>:<first stable error token> --pr <n> --trigger ci-fix --lesson "<≤ 200 chars: the command and the rule>"`.
+`node "$L" write --prefix ci --sig <job id>:<first stable error token> [--path <a file the fix changed>] --pr <n> --trigger ci-fix --lesson "<≤ 200 chars: the command and the rule>"`.
+Add `--path` only when every changed file sits in one package: the key then ends in that package's `@<dir>/**` and promotion targets that package's `AGENTS.md`; otherwise omit it.
 Make the `CALL` it prints; skip it on `skip` or a missing tool.
 
 ## Phase 9 — Report

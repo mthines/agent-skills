@@ -4,7 +4,7 @@
 // Live, it prints the exact `CALL mcp__lorekit__<tool> <json>` to make. File arm (EVAL_LOREKIT_STUB=<memories.jsonl>):
 // it reads that file and appends writes and archives to ops.jsonl beside it. AW_MEMORY=off disables both.
 //
-//   search  --prefix reviewer|aw-verify|ci[,…] [--paths a,b] [--terms x,y] [--result <live.json>] [--out <file>]
+//   search  --prefix reviewer|aw-verify|ci[,…] [--paths a,b] [--terms x,y] [--result <live.json>[,<live2.json>]] [--out <file>]
 //   write   --prefix <p> (--sig <a:b> | --fp <fingerprint>) [--path <file>] --lesson <text> --trigger <t>
 //           [--pr <n>] [--direction suppress|amplify] [--prior <search out>] [--cited k,k] [--applied]
 //   archive --key <key>
@@ -12,7 +12,7 @@
 //   proven  [--result <memory_list.json>]                      prints PROVEN: <key> <reason> -> <target>
 //   policy                                                      prints the grooming policy_create call
 import { execFileSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, posix } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -21,6 +21,8 @@ import { DEFECT_CLASSES, FINDERS, normalizeDefectClass, parseFingerprint } from 
 const PREFIXES = ["reviewer", "aw-verify", "ci"];
 const LIMIT = 5, READ_BYTES = 1024, LESSON_MAX = 200, VALUE_MAX = 400, LIST_MAX = 10, TTL = 60;
 const LEDGER = ".agents/memory/promoted.txt";
+const PKG_MARKERS = ["package.json", "project.json", "go.mod", "Cargo.toml", "pyproject.toml"];
+const MAX_PATHS = 1000, MAX_PATH_LEN = 512; // `memory_search` `paths` limits
 
 const git = (args, cwd) => { try { return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return ""; } };
 const list = (v) => (v === undefined || v === true ? [] : String(v).split(",").map((s) => s.trim()).filter(Boolean));
@@ -33,22 +35,38 @@ export function scopeFromRemote(cwd) {
   return m ? `repo::${m[1]}/${m[2]}` : null;
 }
 
-/** Normalise a key: trim, a file path folds to its directory glob, `dir/*` widens to `dir/**`, a rule-id code is upper-cased. */
+/** Normalise a key: trim, a file path folds to its directory glob, `dir/*` widens to `dir/**`, a rule-id code is upper-cased. A `ci::` key may end in `@<dir>/**`, the package the fix was in. */
 export function normKey(key) {
   const k = String(key).replace(/\s+/g, "");
   const [host, sig = ""] = [prefixOf(k), k.slice(k.indexOf("::") + 2)];
-  if (host === "ci") { const [check, ...code] = sig.split(":"); const c = code.join(":"); return `ci::${check}:${/^[a-z]+\d+$/i.test(c) ? c.toUpperCase() : c}`; }
+  if (host === "ci") {
+    const m = /^(.*?)@([^@]+\/\*\*?)$/.exec(sig), glob = m ? globOf(m[2]) : null;
+    const [check, ...code] = (m ? m[1] : sig).split(":"); const c = code.join(":");
+    return `ci::${check}:${/^[a-z]+\d+$/i.test(c) ? c.toUpperCase() : c}${glob ? `@${glob}` : ""}`;
+  }
   const at = sig.lastIndexOf("@");
   if (at < 0) return k;
   return `${host}::${sig.slice(0, at)}@${globOf(sig.slice(at + 1))}`;
 }
 
-/** A path's directory glob; a trailing `/**` or `/*` is kept as a directory. Null at the repo root. */
-export function globOf(path) {
+/**
+ * A path's directory glob; a trailing `/**` or `/*` is kept as a directory. Null at the repo root.
+ * With `root`, the glob folds to the nearest directory holding a package manifest, so sibling directories of one package share a key;
+ * the repo root's own manifest does not count, and a path with no manifest above it keeps its immediate directory.
+ */
+export function globOf(path, root) {
   const p = String(path).replace(/^\.\//, "").replace(/\/\*\*?$/, "/__dir__");
-  const dir = p.endsWith("/__dir__") ? p.slice(0, -8) : posix.dirname(p);
-  return dir === "." || dir === "" || dir === "**" ? null : `${dir}/**`;
+  let dir = p.endsWith("/__dir__") ? p.slice(0, -8) : posix.dirname(p);
+  if (dir === "." || dir === "" || dir === "**") return null;
+  if (root) dir = pkgRootOf(dir, root) ?? dir;
+  return `${dir}/**`;
 }
+
+/** The nearest directory at or above `dir` holding a package manifest; null when none, and the repo root's own manifest does not count. */
+const pkgRootOf = (dir, root) => {
+  for (let d = dir; d !== "." && d !== "/"; d = posix.dirname(d)) if (PKG_MARKERS.some((m) => existsSync(join(root, d, m)))) return d;
+  return null;
+};
 
 export const globMatches = (glob, path) => !!glob && String(path).replace(/^\.\//, "").startsWith(glob.replace(/\*\*$/, ""));
 const sigGlob = (key) => { const s = String(key); const at = s.lastIndexOf("@"); return at < 0 ? null : s.slice(at + 1); };
@@ -69,15 +87,18 @@ export function ciJobIds(root) {
 export function loadRecords(file) {
   const text = readFileSync(file, "utf8").trim();
   if (!text) return [];
-  if (text.startsWith("[") || text.startsWith("{\"results") || text.startsWith("{\"memories") || text.startsWith("{\"items")) {
+  if (/^(\[|\{"(results|memories|items|entries)")/.test(text)) {
     const j = JSON.parse(text);
-    return Array.isArray(j) ? j : j.results ?? j.memories ?? j.items ?? [];
+    return Array.isArray(j) ? j : j.entries ?? j.results ?? j.memories ?? j.items ?? [];
   }
   return text.split("\n").filter(Boolean).map((l) => JSON.parse(l));
 }
 
-/** The read filter (§ 4): scope, tag, archived, ledger, relevance, then ≤ 5 records and ≤ 1 KB. */
-export function selectLessons(records, { prefixes, scope, paths = [], terms = [], ledger = [] }) {
+/**
+ * The read filter (§ 4): scope, tag, archived, ledger, relevance, then ≤ 5 records and ≤ 1 KB.
+ * `ranked` marks a live `memory_search` result: the server already matched the paths and ordered it, so only the local checks run.
+ */
+export function selectLessons(records, { prefixes, scope, paths = [], terms = [], ledger = [], ranked = false }) {
   const relevant = (r, v) => {
     const glob = sigGlob(r.key);
     if (glob && paths.length) return paths.some((p) => globMatches(glob, p));
@@ -87,8 +108,8 @@ export function selectLessons(records, { prefixes, scope, paths = [], terms = []
   const kept = records
     .filter((r) => r && r.archived !== true && !ledger.includes(normKey(r.key)) && (!scope || !r.scope || r.scope === scope))
     .filter((r) => prefixes.includes(prefixOf(r.key)) && (!r.tags || r.tags.includes("loop::lessons")))
-    .map((r) => ({ r, v: parseValue(r.value) })).filter(({ r, v }) => relevant(r, v))
-    .sort((a, b) => (b.r.seen_count ?? 0) - (a.r.seen_count ?? 0) || String(b.r.updated_at ?? "").localeCompare(String(a.r.updated_at ?? "")))
+    .map((r) => ({ r, v: parseValue(r.value) })).filter(({ r, v }) => ranked || relevant(r, v))
+    .sort((a, b) => ranked ? 0 : (b.r.seen_count ?? 0) - (a.r.seen_count ?? 0) || String(b.r.updated_at ?? "").localeCompare(String(a.r.updated_at ?? "")))
     .slice(0, LIMIT)
     .map(({ r, v }) => ({ key: r.key, lesson: v.lesson ?? "", ...(v.direction ? { direction: v.direction } : {}), seen_count: r.seen_count ?? 1, value: v }));
   const compact = (k) => JSON.stringify(k.map(({ key, lesson, direction }) => ({ key, lesson, direction })));
@@ -109,12 +130,12 @@ export function buildValue({ sig, lesson, direction, pr, prior = {}, applied = f
   return json;
 }
 
-/** The key for one event. Reviewer keys validate finder and class against fingerprint.mjs. Null at the repo root. */
-export function eventKey({ prefix, sig, fp, path }) {
+/** The key for one event. Reviewer keys validate finder and class against fingerprint.mjs. Null at the repo root. `root` folds the glob to the package root (`globOf`). A `ci` key carries a glob only when a `path` sits inside a package that has a manifest. */
+export function eventKey({ prefix, sig, fp, path, root }) {
   if (fp) {
     const f = parseFingerprint(fp);
     if (!f) throw new Error(`not a fingerprint: ${fp}`);
-    return eventKey({ prefix: "reviewer", sig: `${f.finder}:${f.defect_class}`, path: f.path });
+    return eventKey({ prefix: "reviewer", sig: `${f.finder}:${f.defect_class}`, path: f.path, root });
   }
   if (!PREFIXES.includes(prefix)) throw new Error(`--prefix must be one of ${PREFIXES.join(", ")}`);
   if (!/^[\w.-]+:[^:@\s]+$/.test(String(sig || "")) && prefix !== "ci") throw new Error(`--sig must be <a>:<b> (got ${sig})`);
@@ -122,8 +143,11 @@ export function eventKey({ prefix, sig, fp, path }) {
     const [finder, cls] = sig.split(":");
     if (!FINDERS.includes(finder) || !DEFECT_CLASSES.includes(normalizeDefectClass(cls))) throw new Error(`unknown finder or class in ${sig}`);
   }
-  if (prefix === "ci") return normKey(`ci::${sig}`);
-  const glob = path ? globOf(path) : null;
+  if (prefix === "ci") {
+    const pkg = path && root ? pkgRootOf(posix.dirname(String(path).replace(/^\.\//, "")), root) : null;
+    return normKey(`ci::${sig}${pkg ? `@${pkg}/**` : ""}`);
+  }
+  const glob = path ? globOf(path, root) : null;
   return glob ? normKey(`${prefix}::${sig}@${glob}`) : null;
 }
 
@@ -152,10 +176,17 @@ export function provenOf(r) {
   const reason = seen >= 3 && prs >= 2 ? "recurred" : applied >= 2 && v.seen_at_first_apply != null && seen <= v.seen_at_first_apply ? "prevented" : null;
   if (!reason) return null;
   const sig = key.slice(key.indexOf("::") + 2), [a, b] = sig.replace(/@.*$/, "").split(":"), glob = sigGlob(key);
-  const target = prefixOf(key) === "ci" ? "AGENTS.md"
+  const target = prefixOf(key) === "ci" ? (glob ? `${glob.replace(/\/\*\*$/, "")}/AGENTS.md` : "AGENTS.md")
     : prefixOf(key) === "aw-verify" ? `.agents/intent/profiles/lesson-${a}-${b}.md`
       : v.direction === "suppress" ? `${glob.replace(/\/\*\*$/, "")}/.review.yaml` : `.agents/review/lenses/lesson-${a}-${b}.md`;
   return { key, reason, target };
+}
+
+/** The `memory_search` `paths` for a read: unique changed files; past the 1000 cap, their unique parent directories (a directory glob covers the same set). */
+export function searchPaths(paths) {
+  let unique = [...new Set(paths)].filter((p) => p.length <= MAX_PATH_LEN);
+  if (unique.length > MAX_PATHS) unique = [...new Set(unique.map((p) => posix.dirname(p)))].filter((d) => d !== ".");
+  return unique.slice(0, MAX_PATHS);
 }
 
 const opts = (argv) => { const o = {}; for (let i = 0; i < argv.length; i++) { const a = argv[i]; if (!a.startsWith("--")) continue; const n = argv[i + 1]; if (n === undefined || n.startsWith("--")) o[a.slice(2)] = true; else { o[a.slice(2)] = n; i++; } } return o; };
@@ -180,16 +211,25 @@ export function run(argv, { env = process.env, cwd = process.cwd(), out = (s) =>
   if (cmd === "search") {
     const prefixes = list(o.prefix || "reviewer").filter((p) => PREFIXES.includes(p));
     const paths = list(o.paths), terms = [...list(o.terms), ...(prefixes.includes("ci") && !o.terms ? ciJobIds(root) : [])];
-    const live = a.arm === "on" && o.result;
-    if (a.arm === "off" || (a.arm === "on" && !o.result && !scope)) { out(`LESSONS: arm=off loaded=0${a.reason ? ` (${a.reason})` : scope ? "" : " (no repo:: scope)"}`); return 0; }
-    if (a.arm === "on" && !live) {
-      const q = uniq([...paths.flatMap((p) => { const d = []; for (let x = posix.dirname(p); x !== "." && x !== "/"; x = posix.dirname(x)) d.push(x); return d; }), ...terms]);
-      call("memory_search", { q: q.join(" OR "), scopes: [scope], tags: prefixes.length === 1 ? ["loop::lessons", `lessons::${prefixes[0]}`] : ["loop::lessons"], limit: LIMIT });
-      out(`LESSONS: arm=on pending — save the result to a file and rerun this command with --result <file>`);
+    const files = a.arm === "on" ? list(o.result) : [];
+    if (a.arm === "off" || (a.arm === "on" && !files.length && !scope)) { out(`LESSONS: arm=off loaded=0${a.reason ? ` (${a.reason})` : scope ? "" : " (no repo:: scope)"}`); return 0; }
+    if (a.arm === "on" && !files.length) {
+      // Path-keyed lessons (reviewer, aw-verify) go to the server's `paths` filter; `ci` keys are read by job-id text, whatever glob they carry.
+      const tagsOf = (ps) => (ps.length === 1 ? ["loop::lessons", `lessons::${ps[0]}`] : ["loop::lessons"]);
+      const keyed = prefixes.filter((p) => p !== "ci"), sent = searchPaths(paths);
+      const calls = [
+        ...(keyed.length && sent.length ? [{ paths: sent, scopes: [scope], tags: tagsOf(keyed), limit: LIMIT }] : []),
+        ...(terms.length ? [{ q: uniq(terms).join(" OR "), scopes: [scope], tags: tagsOf(prefixes.includes("ci") ? ["ci"] : prefixes), limit: LIMIT }] : []),
+      ];
+      if (!calls.length) { out("LESSONS: arm=on loaded=0 (nothing to search: no paths)"); return 0; }
+      for (const c of calls) call("memory_search", c);
+      out(`LESSONS: arm=on pending — save each result to a file and rerun this command with --result <file>[,<file>]`);
       return 0;
     }
     const ledger = existsSync(join(root, LEDGER)) ? readFileSync(join(root, LEDGER), "utf8").split("\n").map((l) => l.trim()).filter(Boolean).map(normKey) : [];
-    const sel = selectLessons(loadRecords(live ? o.result : a.file), { prefixes, scope: a.arm === "file" ? scope : null, paths, terms, ledger });
+    const seenKeys = new Set(), fresh = (r) => r && !seenKeys.has(r.key) && seenKeys.add(r.key);
+    const records = files.length ? files.flatMap(loadRecords).filter(fresh) : loadRecords(a.file);
+    const sel = selectLessons(records, { prefixes, scope: a.arm === "file" ? scope : null, paths, terms, ledger, ranked: files.length > 0 });
     const result = { arm: a.arm, ...sel };
     if (o.out) writeFileSync(o.out, JSON.stringify(result));
     out(`LESSONS: arm=${a.arm} loaded=${sel.loaded} bytes=${sel.bytes}${sel.ids.length ? ` ids=${sel.ids.join("|")}` : ""}`);
@@ -197,7 +237,7 @@ export function run(argv, { env = process.env, cwd = process.cwd(), out = (s) =>
     return 0;
   }
   if (cmd === "write") {
-    const key = eventKey({ prefix: o.prefix, sig: o.sig, fp: o.fp, path: o.path });
+    const key = eventKey({ prefix: o.prefix, sig: o.sig, fp: o.fp, path: o.path, root });
     if (!key) { out(`LESSON: skip — ${o.path ?? "no path"} has no directory glob (repo root)`); return 0; }
     const prior = o.prior && existsSync(o.prior) ? (JSON.parse(readFileSync(o.prior, "utf8")).records ?? []).find((r) => normKey(r.key) === key) : null;
     const value = buildValue({ sig: key.slice(key.indexOf("::") + 2), lesson: o.lesson === true ? "" : o.lesson, direction: o.direction === true ? undefined : o.direction,
@@ -273,6 +313,26 @@ function selfTest() {
     && provenOf(rec("aw-verify::ui-component:interrupt@src/ui/**", { seen_count: 1 }, { prs: [30], applied_prs: [33, 36], seen_at_first_apply: 1 }))?.reason === "prevented"
     && provenOf(rec("aw-verify::ui-component:keyboard@src/ui/**", { seen_count: 2 }, { prs: [28, 34], applied_prs: [31, 35], seen_at_first_apply: 1 })) === null
     && provenOf(rec("reviewer::correctness:error-path@scripts/build/**", {}, { direction: "suppress" }))?.target === "scripts/build/.review.yaml");
+  const mono = mkdtempSync(join(tmpdir(), "lessons-mono-"));
+  try {
+    for (const f of ["package.json", "packages/billing/package.json", "packages/billing/src/invoice/.keep", "packages/billing/src/tax/.keep", "services/api/go.mod", "tools/x/.keep"]) {
+      mkdirSync(dirname(join(mono, f)), { recursive: true }); writeFileSync(join(mono, f), "{}");
+    }
+    const g = (p) => globOf(p, mono);
+    t("AC-3 sibling directories of one package fold to one glob; a manifest at the repo root does not count; no manifest keeps the immediate directory",
+      g("packages/billing/src/invoice/parse.ts") === "packages/billing/**" && g("packages/billing/src/tax/rate.ts") === "packages/billing/**"
+      && g("services/api/cmd/main.go") === "services/api/**" && g("tools/x/y.mjs") === "tools/x/**" && g("scripts/a.mjs") === "scripts/**" && g("README.md") === null
+      && globOf("packages/billing/src/tax/rate.ts") === "packages/billing/src/tax/**");
+    const wk = (p) => eventKey({ prefix: "reviewer", sig: "correctness:error-path", path: p, root: mono });
+    t("AC-3 the second sighting in a sibling directory lands on the first sighting's key",
+      wk("packages/billing/src/invoice/parse.ts") === "reviewer::correctness:error-path@packages/billing/**" && wk("packages/billing/src/tax/rate.ts") === wk("packages/billing/src/invoice/parse.ts"));
+    const ciKey = eventKey({ prefix: "ci", sig: "docs-lint:md040", path: "packages/billing/README.md", root: mono });
+    t("AC-4 a ci key carries its package glob and promotes into that package's AGENTS.md; without a path it promotes into the root one",
+      ciKey === "ci::docs-lint:MD040@packages/billing/**" && provenOf(rec(ciKey))?.target === "packages/billing/AGENTS.md"
+      && eventKey({ prefix: "ci", sig: "docs-lint:md040" }) === "ci::docs-lint:MD040"
+      && eventKey({ prefix: "ci", sig: "docs-lint:md040", path: ".github/workflows/ci.yml", root: mono }) === "ci::docs-lint:MD040"
+      && eventKey({ prefix: "ci", sig: "docs-lint:md040", path: "README.md", root: mono }) === "ci::docs-lint:MD040" && normKey("ci::docs-lint:md040@packages/billing/*") === ciKey);
+  } finally { rmSync(mono, { recursive: true, force: true }); }
   const dir = mkdtempSync(join(tmpdir(), "lessons-")), lines = [];
   try {
     writeFileSync(join(dir, "memories.jsonl"), store.map((r) => JSON.stringify(r)).join("\n"));
@@ -289,6 +349,26 @@ function selfTest() {
     run(["search", "--prefix", "ci", "--terms", "docs-lint", "--scope", "repo::acme/x"], { env: {}, cwd: dir, out: say });
     t("off and a missing stub skip silently; live prints the one memory_search call", lines[0].startsWith("LESSONS: arm=off") && lines[1].startsWith("LESSONS: arm=off")
       && /^CALL mcp__lorekit__memory_search \{"q":"docs-lint","scopes":\["repo::acme\/x"\],"tags":\["loop::lessons","lessons::ci"\],"limit":5\}$/.test(lines[2]));
+    const say2 = (s) => lines.push(s), callOf = (l) => JSON.parse(l.slice(l.indexOf("{"))), sc = ["--scope", "repo::acme/x"], live = { env: {}, cwd: dir, out: say2 };
+    lines.length = 0;
+    run(["search", "--prefix", "reviewer", "--paths", "packages/billing/src/a.ts,packages/billing/src/b.ts", ...sc], live);
+    const small = callOf(lines[0]);
+    lines.length = 0;
+    run(["search", "--prefix", "reviewer", "--paths", Array.from({ length: 1200 }, (_, i) => `pkg/d${i % 600}/f${i}.ts`).join(","), ...sc], live);
+    const big = callOf(lines[0]);
+    lines.length = 0;
+    run(["search", "--prefix", "reviewer,ci", "--paths", "lib/a.ts", "--terms", "docs-lint", ...sc], live);
+    t("AC-1 the live read sends the changed paths, never an OR-joined directory q; a ci read rides its own text call",
+      lines[0].startsWith("CALL mcp__lorekit__memory_search ") && small.paths.join() === "packages/billing/src/a.ts,packages/billing/src/b.ts" && small.q === undefined && small.limit === 5
+      && small.tags.join() === "loop::lessons,lessons::reviewer" && big.paths.length === 600 && big.paths.every((p) => /^pkg\/d\d+$/.test(p))
+      && lines.length === 3 && callOf(lines[0]).paths.join() === "lib/a.ts" && callOf(lines[1]).q === "docs-lint" && callOf(lines[1]).paths === undefined);
+    const served = [rec("reviewer::correctness:error-path@zzz/**", { seen_count: 1 }), rec("reviewer::correctness:error-path@aaa/**", { seen_count: 9 })];
+    writeFileSync(join(dir, "res.json"), JSON.stringify({ entries: served, hasMore: false, nextCursor: null }));
+    lines.length = 0;
+    run(["search", "--prefix", "reviewer", "--paths", "other/x.ts", "--result", join(dir, "res.json"), ...sc], live);
+    t("AC-2 a live result keeps the server's order and is not glob-filtered; the file arm still filters by glob",
+      lines[0].includes("loaded=2") && lines[0].endsWith("ids=reviewer::correctness:error-path@zzz/**|reviewer::correctness:error-path@aaa/**")
+      && selectLessons(served, { prefixes: ["reviewer"], paths: ["other/x.ts"] }).loaded === 0);
   } finally { rmSync(dir, { recursive: true, force: true }); }
   console.log(failed ? `\n✗ lessons self-test: ${failed} failed` : "\n✓ lessons self-test: all checks passed");
   process.exit(failed ? 1 : 0);

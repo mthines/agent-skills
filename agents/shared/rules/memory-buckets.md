@@ -67,6 +67,10 @@ Repo files (`AGENTS.md`, `.agents/review/lenses/`, `.agents/intent/profiles/`, `
 
 Tag `loop::lessons` plus `lessons::<prefix>`, key `<prefix>::<sig>` (`reviewer::<finder>:<class>@<dir>/**`, `aw-verify::<profile>:<item>@<dir>/**`, `ci::<job>:<error-code>`), `kind: lesson`, `host` = the writing skill, scope `repo::{owner}/{repo}`, `ttl_days: 60` on every write, JSON value ≤ 400 bytes with a lesson ≤ 200 chars.
 
+A path-keyed glob (`<dir>/**`) folds to the **package root**: the nearest directory holding `package.json`, `project.json`, `go.mod`, `Cargo.toml`, or `pyproject.toml` (the repo root's own manifest does not count), else the file's immediate directory. Sibling directories of one package therefore share one key and one `seen_count`.
+A `ci::` key carries `@<dir>/**` only when `write` gets a `--path` inside a package with a manifest; promotion then targets that package's `AGENTS.md`, and a path outside any package leaves the key globless.
+A path-keyed read (`reviewer`, `aw-verify`) sends the changed files as `memory_search` `paths` (past 1000, their parent directories); the server filters by key glob before `limit` and ranks by specificity, so a live result is taken as returned. A `ci` read stays a text query over job ids, saved as a second `--result` file.
+
 [`agents/shared/scripts/lessons.mjs`](../scripts/lessons.mjs) owns the key, the value, the filter, and the arms; never build a call by hand.
 Agents run it as `$AGENT_SUPPORT/shared/scripts/lessons.mjs`; skills set `L="$(cd -P "${CLAUDE_SKILL_DIR}/../../.." && pwd)/agents/shared/scripts/lessons.mjs"`.
 
@@ -74,11 +78,11 @@ Agents run it as `$AGENT_SUPPORT/shared/scripts/lessons.mjs`; skills set `L="$(c
 | --- | --- | --- |
 | `off` | `AW_MEMORY=off`, no lorekit tools, no `repo::` scope, or a missing stub | prints `LESSONS: arm=off loaded=0` or `LESSON: skip`; the run continues |
 | `file` | `EVAL_LOREKIT_STUB=<memories.jsonl>` | reads that file; appends writes and archives to `ops.jsonl` beside it |
-| `on` | otherwise | prints one `CALL mcp__lorekit__<tool> <json>`; make that call, then for a read rerun the command with `--result <saved result>` |
+| `on` | otherwise | prints one `CALL mcp__lorekit__<tool> <json>` per call it needs (a `ci` read beside a path-keyed prefix prints two); make each, then for a read rerun the command with `--result <saved result>[,<saved result>]` |
 
 Every call is best-effort: a failed call, a missing tool, or a missing script is skipped silently and never stops a run.
 
-| Skill | Reads (`search`, one call, ≤ 5 records, ≤ 1 KB) | Writes (`write`, one per event) |
+| Skill | Reads (`search`, ≤ 5 records, ≤ 1 KB) | Writes (`write`, one per event) |
 | --- | --- | --- |
 | `branch-reviewer`, `pr-reviewer` | `reviewer`, with the changed files, before the finders; amplify lessons brief the finders, suppress lessons go only to `finalize.mjs --lessons` | — |
 | `implement-suggestion`, `review-loop` local mode | — | `reviewer` `suppress` on a declined verified finding (`trigger: declined`) |
