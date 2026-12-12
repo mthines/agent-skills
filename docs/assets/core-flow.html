@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>agent-skills: write what done means, prove it before merge</title>
+<!-- Source of core-flow.png. Render from this folder:
+     "$CHROME" --headless=new --hide-scrollbars --force-device-scale-factor=2 --window-size=1400,720 --virtual-time-budget=4000 --screenshot=core-flow.png core-flow.html -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+:root{--bg:#09090b;--card:#111114;--line2:#2e2e36;--text:#f4f4f5;--dim:#a1a1aa;--faint:#63636e;
+  --blue:#93c5fd;--violet:#c4b5fd;--green:#86efac;--amber:#fcd34d;--pink:#f9a8d4}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1400px;height:720px;overflow:hidden}
+body{background:var(--bg);color:var(--text);position:relative;font-family:"Geist",-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+body::before{content:"";position:absolute;inset:0;background-image:radial-gradient(rgba(255,255,255,.07) 1px,transparent 1.2px);background-size:22px 22px;
+  -webkit-mask-image:radial-gradient(1000px 520px at 50% 62%,#000 20%,transparent 75%)}
+body::after{content:"";position:absolute;left:50%;top:440px;width:1000px;height:260px;transform:translate(-50%,-50%);
+  background:radial-gradient(closest-side,rgba(96,165,250,.10),rgba(74,222,128,.05) 60%,transparent);filter:blur(10px)}
+.abs{position:absolute;z-index:1}
+.mono{font-family:"Geist Mono",ui-monospace,monospace}
+.eyebrow{left:72px;top:52px;font-size:14px;color:var(--faint)}
+.eyebrow b{color:var(--dim);font-weight:500}.eyebrow i{font-style:normal;color:#fbbf24}
+h1{left:72px;top:80px;font-size:54px;font-weight:600;letter-spacing:-.035em;line-height:1.05}
+h1 span{background:linear-gradient(90deg,#93c5fd,#86efac);-webkit-background-clip:text;color:transparent}
+.input{left:72px;top:222px;width:520px;display:flex;align-items:center;gap:12px;border:1px solid var(--line2);border-radius:12px;
+  padding:13px 18px;background:rgba(17,17,20,.85);font-size:17px;color:#e4e4e7}
+.input .p{color:var(--faint)}.caret{width:9px;height:20px;background:#60a5fa;border-radius:1px;opacity:.85}
+.bar{left:888px;top:52px;width:440px;border:1px solid var(--line2);border-radius:14px;background:rgba(17,17,20,.85);padding:16px 20px;
+  display:flex;flex-direction:column;gap:9px}
+.bar .label{font-size:13px;color:var(--faint)}
+.bar div.c{display:flex;gap:10px;align-items:center;font-size:15px;color:#e4e4e7}
+svg.track{left:0;top:0}
+.cols{left:72px;top:342px;width:1256px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
+.col{display:flex;flex-direction:column;align-items:center;text-align:center;gap:7px;padding:0 8px}
+.dot{width:56px;height:56px;border-radius:16px;display:grid;place-items:center;background:var(--card);border:1px solid var(--line2)}
+.col h3{font-size:19px;font-weight:600;letter-spacing:-.01em;margin-top:6px}
+.kick{font-size:12.5px}
+.chips{display:flex;flex-wrap:wrap;justify-content:center;gap:5px;margin-top:3px}
+.chips span{font-size:11px;padding:3px 7px;border-radius:6px;border:1px solid var(--line2);color:var(--dim)}
+.need{left:72px;top:612px;width:1256px;height:44px;border:1px dashed #4c3a7a;border-radius:12px;background:rgba(19,15,30,.85);
+  display:flex;align-items:center;gap:12px;padding:0 18px}
+.need b{font-size:15px;font-weight:600;color:var(--violet)}.need .t{font-size:14px;color:var(--dim)}.need .r{margin-left:auto;font-size:12px;color:var(--violet)}
+.foot{left:72px;right:72px;top:684px;display:flex;justify-content:space-between;font-size:14px;color:var(--faint)}
+.foot b{color:var(--dim);font-weight:500}
+.bar .row{white-space:nowrap;font-size:12.5px;color:#d4d4d8;display:flex;gap:8px;align-items:baseline}.bar .row .ok{color:#4ade80}.bar .row .id{color:var(--blue)}.bar .row .k{color:var(--faint)}
+</style>
+</head><body>
+<div class="abs eyebrow mono"><b>agent-skills</b> · the intent core</div>
+<h1 class="abs">Write what done means.<br><span>Prove it before merge.</span></h1>
+<div class="abs input mono"><span class="p">›</span>Add dark mode, all the way to a PR<span class="caret"></span></div>
+<div class="abs bar mono">
+  <div class="label">intent:v1 · sealed before the first edit</div>
+  <div class="row"><span class="k">Done:</span>the app follows the OS theme</div>
+  <div class="row"><span class="ok">✓</span><span class="id">AC-1</span>[test] the choice persists on reload</div>
+  <div class="row"><span class="ok">✓</span><span class="id">AC-2</span>[ui:/settings] no overlap at 320 px</div>
+  <div class="row"><span class="ok">✓</span><span class="id">AC-3</span>[ui] contrast ≥ 4.5:1 in both themes</div>
+  <div class="row"><span class="k">Door:</span>two-way — a flag turns it off</div>
+</div>
+
+<!-- column centres: 72 + 251.2*(i + .5) = 198, 449, 700, 951, 1202 -->
+<svg class="abs track" width="1400" height="720" viewBox="0 0 1400 720" overflow="visible">
+  <defs>
+    <linearGradient id="g" gradientUnits="userSpaceOnUse" x1="198" y1="0" x2="1202" y2="0">
+      <stop offset="0" stop-color="#fbbf24"/><stop offset=".25" stop-color="#60a5fa"/><stop offset=".5" stop-color="#a78bfa"/><stop offset=".75" stop-color="#4ade80"/><stop offset="1" stop-color="#f472b6"/>
+    </linearGradient>
+    <marker id="bl" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1L8 5L1 9" fill="none" stroke="#93c5fd" stroke-width="1.6"/></marker>
+    <marker id="vi" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1L8 5L1 9" fill="none" stroke="#c4b5fd" stroke-width="1.6"/></marker>
+    <marker id="gr" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1L8 5L1 9" fill="none" stroke="#86efac" stroke-width="1.6"/></marker>
+    <marker id="pu" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1L8 5L1 9" fill="none" stroke="#a78bfa" stroke-width="1.6"/></marker>
+  </defs>
+  <line x1="226" y1="370" x2="1174" y2="370" stroke="url(#g)" stroke-width="1.5"/>
+  <path d="M473 344 C 478 296, 420 296, 425 342" fill="none" stroke="#93c5fd" stroke-width="1.5" stroke-dasharray="3 4" marker-end="url(#bl)"/>
+  <text x="449" y="298" text-anchor="middle" fill="#93c5fd" font-family="Geist Mono, monospace" font-size="12">build · re-run</text>
+  <path d="M724 344 C 729 296, 671 296, 676 342" fill="none" stroke="#c4b5fd" stroke-width="1.5" stroke-dasharray="3 4" marker-end="url(#vi)"/>
+  <text x="700" y="298" text-anchor="middle" fill="#c4b5fd" font-family="Geist Mono, monospace" font-size="12">prove · fix</text>
+  <path d="M975 344 C 980 296, 922 296, 927 342" fill="none" stroke="#86efac" stroke-width="1.5" stroke-dasharray="3 4" marker-end="url(#gr)"/>
+  <text x="951" y="298" text-anchor="middle" fill="#86efac" font-family="Geist Mono, monospace" font-size="12">review · fix</text>
+
+  <path d="M449 560 L449 606" stroke="#a78bfa" stroke-opacity=".45" stroke-width="1.3" stroke-dasharray="3 5" marker-end="url(#pu)"/>
+  <path d="M700 560 L700 606" stroke="#a78bfa" stroke-opacity=".45" stroke-width="1.3" stroke-dasharray="3 5" marker-end="url(#pu)"/>
+  <path d="M951 560 L951 606" stroke="#a78bfa" stroke-opacity=".45" stroke-width="1.3" stroke-dasharray="3 5" marker-end="url(#pu)"/>
+  <path d="M72 634 L40 634 L40 370 L164 370" fill="none" stroke="#a78bfa" stroke-opacity=".7" stroke-width="1.5" stroke-dasharray="4 5" marker-end="url(#pu)"/>
+</svg>
+
+<div class="abs cols">
+  <div class="col">
+    <div class="dot"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fcd34d" stroke-width="1.6"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/><path d="M9 13h7M9 17h5"/></svg></div>
+    <h3>Intent</h3>
+    <div class="kick mono" style="color:var(--amber)">sealed criteria</div>
+    <div class="chips mono"><span style="border-color:#6b5216;color:var(--amber)">intent</span><span>task profiles</span><span>Door: line</span></div>
+  </div>
+  <div class="col">
+    <div class="dot"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#93c5fd" stroke-width="1.6"><path d="m14.6 9.4 5.6-5.6a1.8 1.8 0 0 1 2.6 2.6l-5.6 5.6"/><path d="M14.6 9.4 9.9 11.8a3 3 0 0 0-1.4 1.4L7 16.5l3.5-1.5a3 3 0 0 0 1.4-1.4l2.4-4.7"/><path d="M7 16.5c-1.2 1.3-1.5 3-3.5 4 2.6.6 5.4.1 6.6-2"/></svg></div>
+    <h3>Build</h3>
+    <div class="kick mono" style="color:var(--blue)">any builder</div>
+    <div class="chips mono"><span style="border-color:#1e3a5f;color:var(--blue)">aw</span><span>your builder</span><span>intent.mjs --run</span></div>
+  </div>
+  <div class="col">
+    <div class="dot"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#c4b5fd" stroke-width="1.6"><path d="M2.5 12S6 5.8 12 5.8 21.5 12 21.5 12 18 18.2 12 18.2 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></svg></div>
+    <h3>Prove</h3>
+    <div class="kick mono" style="color:var(--violet)">only what is sealed</div>
+    <div class="chips mono"><span style="border-color:#3b2f5e;color:var(--violet)">aw-verify</span><span>ui-verify</span><span>telemetry-verify</span></div>
+  </div>
+  <div class="col">
+    <div class="dot"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#86efac" stroke-width="1.6"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/><path d="M8.5 11l2 2 3.5-3.5"/></svg></div>
+    <h3>Review</h3>
+    <div class="kick mono" style="color:var(--green)">judged once</div>
+    <div class="chips mono"><span style="border-color:#1f5135;color:var(--green)">review-loop</span><span>pr-reviewer</span><span>implement-suggestion</span></div>
+  </div>
+  <div class="col">
+    <div class="dot" style="background:#150d12;border-color:#5c2a4a;box-shadow:0 0 24px rgba(244,114,182,.12)"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#f9a8d4" stroke-width="1.6"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></svg></div>
+    <h3>Ship</h3>
+    <div class="kick mono" style="color:var(--pink)">gated merge</div>
+    <div class="chips mono"><span style="border-color:#5c2a4a;color:var(--pink)">atelier</span><span>create-pr</span><span>deployment-verify</span></div>
+  </div>
+</div>
+
+<div class="abs need">
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#c4b5fd" stroke-width="1.7"><path d="M12 3a6 6 0 0 0-6 6c0 2.2 1.2 3.6 2.2 4.6.6.6.8 1.4.8 2.4h6c0-1 .2-1.8.8-2.4 1-1 2.2-2.4 2.2-4.6a6 6 0 0 0-6-6z"/><path d="M9.5 19.5h5M10.5 22h3"/></svg>
+  <b>Fast lane</b><span class="t">A failure the run fixed is remembered next time; a lesson that proves itself moves into AGENTS.md, a lens, or a profile.</span>
+  <span class="r mono">LoreKit → repo files</span>
+</div>
+<div class="abs foot">
+  <span><b>Sealed</b> before the first edit</span>
+  <span><b>Every criterion</b> carries its own proof</span>
+  <span><b>Any host:</b> Claude Code, Amp, Agent0, Cursor</span>
+</div>
+</body></html>
