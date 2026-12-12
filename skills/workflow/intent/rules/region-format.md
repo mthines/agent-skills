@@ -30,7 +30,8 @@ Covers <profile>: <item>=AC-<n>[ AC-<m>]; <item>=n/a — <reason>   # one per pr
 | `<kind>` | one of `ui`, `api`, `worker`, `cli`, `lib`, `data`, `telemetry`, `docs`, `human` |
 | `<target>` | non-empty: a route, `METHOD path`, component, file, signal name, or role |
 | `{<globs>}` | optional, directly after the surface; comma-separated; `**` spans directories, `*` stays in one segment |
-| ` — proof: ` | an em dash, then one of `test`, `ui`, `api`, `telemetry`, `human` |
+| ` — proof: ` | an em dash, then one of `test`, `ui`, `api`, `telemetry`, `human`, or `custom <name>` |
+| `<name>` | only after `custom`: the repo's witness, lower-case letters, digits, and hyphens, never a built-in method name; `--check` and `--seal` need `.agents/aw/verify/<name>/verify.yml` (or `verify/<name>.yml`); part of the seal |
 | `` `<command>` `` | only on `test`; required before `--seal` |
 
 The seal covers the Done line and every row's id, surface, globs, statement, method, and command.
@@ -43,4 +44,6 @@ A body holds exactly one intent region; a marker counts only on a line of its ow
 ✗ - AC-1 [ui:/settings/sso] Admin sees a toggle — proof: ui `true` # a command on a ui proof
 ✗ - AC-2 [lib:x]{x/**} X works — proof: test                     # cannot be sealed: no command
 ✓ - AC-2 [lib:x]{x/**} X works — proof: test `pnpm vitest run x`
+✓ - AC-3 [cli:rig]{rig/**} The rig reads 5 V — proof: custom rig
+✗ - AC-4 [cli:rig]{rig/**} The rig reads 5 V — proof: custom          # no witness name
 ```

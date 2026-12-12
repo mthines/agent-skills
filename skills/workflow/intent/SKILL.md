@@ -146,6 +146,19 @@ Pick the first row that holds:
 ✓ AC-4 [ui:/settings/sso] After enabling SSO, signing in again redirects to the provider — proof: ui   # the running app, across pages
 ```
 
+## A repo's own witness: `custom <name>`
+
+A sixth method, `proof: custom <name>`, names a witness the repo defines in `.agents/aw/verify/<name>/verify.yml` (or `verify/<name>.yml`): a live DAW, a CLI run, a hardware rig.
+The table above stays first-match and does not list it: choose `custom <name>` only when the repo defines that witness, and use the table for every other criterion.
+`--check` and `--seal` refuse a name with no config, a name a built-in method owns, and a `custom` with no name; the witness name is part of the seal.
+The witness's lifecycle, manifest, and output contract: the `aw-verify` skill's `rules/custom-verify.md`.
+
+```text
+✗ - AC-3 [cli:reaper]{src/**} Render equals live — proof: custom reaper     # no .agents/aw/verify/reaper/verify.yml → INTENT: invalid
+✓ - AC-3 [cli:reaper]{src/**} Render equals live — proof: custom reaper     # with the witness config in the repo
+✗ - AC-4 [ui:/x]{x/**} X shows — proof: custom ui                           # ui is a built-in method; write proof: ui
+```
+
 ## Prove by method
 
 Proof depth follows the methods the region holds, never a tier label.
@@ -153,7 +166,7 @@ Proof depth follows the methods the region holds, never a tier label.
 | Method | Proved by | Needs a running app |
 | --- | --- | --- |
 | `test` | its command, exit 0, on the PR head; CI reruns it | no |
-| `ui`, `api`, `telemetry` | `aw-verify` against a local stack or the preview | yes |
+| `ui`, `api`, `telemetry`, `custom <name>` | `aw-verify` against a local stack, the preview, or the repo's own witness | yes |
 | `human` | a person's recorded word (`prove.mjs --human`) | no |
 
 `--check` prints which criteria need a runtime; when the count is 0, no stack, browser, or telemetry query runs.

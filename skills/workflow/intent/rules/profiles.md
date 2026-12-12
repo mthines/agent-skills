@@ -30,6 +30,16 @@ Each item is one line: `` - `<id>` — <what the region must establish> — proo
 Write a team's profile for a recurring kind of task the built-ins miss: a migration, a CLI command, a background job, an email template.
 [`profiles/examples/agent-tools.md`](../profiles/examples/agent-tools.md) is one to copy: every new write operation also ships the agent tool that performs it.
 
+## A witness's own profile
+
+A repo-defined verify witness (`.agents/aw/verify/<name>/`, the `aw-verify` skill's `rules/custom-verify.md`) may ship `profile.md` in its folder, in the same item format.
+It applies as `custom-<name>` when a criterion has `proof: custom <name>`, is covered with `Covers custom-<name>: <item>=AC-<n>; …`, and replaces the other profiles for those criteria: the witness knows what its kind of proof needs, so its `[api:…]` criteria are not also held to `api-endpoint`.
+
+```text
+✗ Covers api-endpoint: … for AC-2 [api:render-vs-live] — proof: custom reaper   # the witness's checklist decides
+✓ Covers custom-reaper: render=AC-2; state=AC-3; focus=n/a — headless instance
+```
+
 ## Choose the trigger
 
 | The kind of task shows up as | Trigger | Fires |

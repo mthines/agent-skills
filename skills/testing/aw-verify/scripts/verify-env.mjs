@@ -17,7 +17,7 @@
 //         --ui-yml <path> (default .agents/aw/ui.yml) or --verify-json '<json of the verify block>'.
 //         --runtime <yes|no> [--environments-yml <path>, default .agents/aw/environments.yml]
 //         adds the run aw-verify takes (chooseRun below); --runtime is whether intent.mjs --check named any
-//         criterion that needs a runtime (proof: ui, api, or telemetry).
+//         criterion that needs a runtime (proof: ui, api, telemetry, or custom <name>).
 // OUTPUT: a JSON object, then `VERIFY_ENV: <env|none> [<when>]`; with --runtime, a last line
 //         `VERIFY_RUN: <none|local|preview|blocked> <before-pr|after-pr>`. Exit 0 with an answer, 2 on an error
 //         (bad args, an unknown env or when, git failure). Read the last line, never the exit code.

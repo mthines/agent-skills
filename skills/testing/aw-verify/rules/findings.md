@@ -9,7 +9,7 @@ tags:
 
 # Findings
 
-Phases 3 and 4 append to `.agent/{branch}/verify/findings.jsonl`, one JSON object per line; `telemetry-verify` writes its own as `T-<n>`, the browser and API probes as `F-<n>`.
+Phases 3 and 4 append to `.agent/{branch}/verify/findings.jsonl`, one JSON object per line; `telemetry-verify` writes its own as `T-<n>`, the browser and API probes as `F-<n>`, a custom witness as `<PREFIX>-<n>` (its manifest's `finding_prefix`, default the witness name in upper case; [`custom-verify.md`](./custom-verify.md#output-contract)).
 Phase 5 renders the report from this file alone, so a finding not written here does not exist.
 
 ## Record

@@ -1,0 +1,236 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/mthines/agent-skills/main/skills/testing/aw-verify/verify.schema.json",
+  "title": "Custom verify witness (.agents/aw/verify/<name>/verify.yml)",
+  "description": "Defines one witness a repo adds to aw-verify: how a criterion whose proof is `custom <name>` is proven. One folder per witness, `.agents/aw/verify/<name>/verify.yml`, which may also hold `instructions.md` (the brief for a dispatched sub-agent), `profile.md` (the criteria checklist that replaces the `api-endpoint` and `ui-component` profiles for this witness's criteria) and committed scripts; a simple witness may be the single file `.agents/aw/verify/<name>.yml`. The manifest says when the witness applies, the environment it needs (setup, ready check, teardown that always runs, preconditions, a lock), how it runs, and nothing about its output: every witness writes the same two files, `probes.jsonl` and `findings.jsonl` (aw-verify rules/custom-verify.md § Output contract), so the report renders them all one way. `ui` and `telemetry` are built-in drivers behind the same shape; `.agents/aw/ui.yml` and `.agents/aw/telemetry.yml` stay valid as their aliases. Written by hand or by `/aw-verify setup`; read by aw-verify's scripts/custom-verify.mjs and the intent skill's intent.mjs (which only checks that the file exists). Every key is optional unless it says required. The file is parsed with a YAML subset (deployment-verify's yaml-lite.mjs): block and flow maps and lists, quoted strings, numbers, booleans and comments. Do not use anchors, aliases, tags or multi-line strings.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "description": "Format version of this file. Always 1.",
+      "const": 1,
+      "default": 1
+    },
+    "description": {
+      "description": "One line: what this witness proves and on what. Shown in the report's approach line and in `custom-verify.mjs --resolve`.",
+      "type": "string"
+    },
+    "driver": {
+      "description": "How the witness runs. `command`: a committed script the runner executes and that writes the two output files itself. `agent`: a sub-agent that reads `run.instructions` (or `run.skill`) and writes the same two files. `ui`: the built-in browser worker (aw-tester); its settings are `config`, the content of ui.yml. `telemetry`: the built-in telemetry-verify; its settings are `config`, the content of telemetry.yml. `command` and `agent` need a `run` block; `ui` and `telemetry` take none.",
+      "enum": [
+        "command",
+        "agent",
+        "ui",
+        "telemetry"
+      ]
+    },
+    "finding_prefix": {
+      "description": "Prefix of the finding ids this witness writes, so ids from several witnesses never collide in the run's findings.jsonl: `<prefix>-1`, `<prefix>-2`. Default: the witness name in upper case.",
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9]*$",
+      "examples": [
+        "REAPER"
+      ]
+    },
+    "applies": {
+      "description": "When the witness applies. A criterion whose proof is `custom <name>` always routes here; `paths` adds the diffs that should have such criteria, so `custom-verify.mjs --resolve` names the witness for a diff whose criteria forgot it.",
+      "$ref": "#/$defs/applies"
+    },
+    "env": {
+      "description": "A key of .agents/aw/environments.yml (for example `local`) whose url, stack, auth and fixtures this witness inherits. Shared values such as URLs and login stay in environments.yml; this file adds only the witness's own lifecycle on top. Missing: the witness needs no shared environment.",
+      "type": "string",
+      "minLength": 1,
+      "examples": [
+        "local"
+      ]
+    },
+    "environment": {
+      "description": "What the witness needs around its run, on top of `env`.",
+      "$ref": "#/$defs/environment"
+    },
+    "run": {
+      "description": "How the witness runs. Required for the `command` and `agent` drivers.",
+      "$ref": "#/$defs/run"
+    },
+    "config": {
+      "description": "The built-in drivers' own settings: for `ui` the content of ui.yml (surface, driver, screenshots, recording, constraints, layout, verify), for `telemetry` the content of telemetry.yml. Validated against ui.schema.json and telemetry.schema.json. Never set on a `command` or `agent` witness.",
+      "type": "object"
+    }
+  },
+  "$defs": {
+    "applies": {
+      "description": "The conditions under which a witness applies.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "paths": {
+          "description": "Path globs. A diff that changes any matching file should carry criteria proven by this witness. `**` crosses directories; `*` and `?` stay inside one segment; braces are not supported.",
+          "type": "array",
+          "items": {
+            "description": "One path glob, such as apps/reaper-mcp-server/**.",
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "step": {
+      "description": "One shell command, as a string or as a map that names it and bounds it. It runs from the repo root; `{out}` is replaced by the witness's output folder, shell-quoted (the same value is in $AW_VERIFY_OUT).",
+      "oneOf": [
+        {
+          "description": "A shell command.",
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "description": "A shell command with a name and a time limit.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "run"
+          ],
+          "properties": {
+            "name": {
+              "description": "A short name shown in the run output.",
+              "type": "string"
+            },
+            "run": {
+              "description": "The shell command.",
+              "type": "string",
+              "minLength": 1
+            },
+            "why": {
+              "description": "On a precondition: the sentence shown when it fails, saying how to fix it.",
+              "type": "string"
+            },
+            "timeout_seconds": {
+              "description": "Kill the command after this many seconds and count it as failed.",
+              "type": "integer",
+              "minimum": 1,
+              "default": 120
+            }
+          }
+        }
+      ]
+    },
+    "ready": {
+      "description": "A check polled until it exits 0.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "run"
+      ],
+      "properties": {
+        "run": {
+          "description": "The shell command; exit 0 means ready.",
+          "type": "string",
+          "minLength": 1
+        },
+        "timeout_seconds": {
+          "description": "Stop polling and fail the run after this many seconds.",
+          "type": "integer",
+          "minimum": 1,
+          "default": 60
+        },
+        "interval_seconds": {
+          "description": "Seconds between polls.",
+          "type": "integer",
+          "minimum": 1,
+          "default": 2
+        }
+      }
+    },
+    "environment": {
+      "description": "Lifecycle of what the witness needs. The runner runs `preconditions`, takes the `lock`, runs `setup`, polls `ready`, runs the witness, then runs `teardown`, which runs on every exit, a failed setup included.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "preconditions": {
+          "description": "Checks that must exit 0 before anything starts, for example that a binary is installed. A failure stops the run as `blocked` with the step's `why`, and nothing else starts.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/step"
+          }
+        },
+        "setup": {
+          "description": "Commands that start what the witness needs, in order. Anything started here is stopped by `teardown`.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/step"
+          }
+        },
+        "ready": {
+          "description": "Polled after `setup` until it exits 0.",
+          "$ref": "#/$defs/ready"
+        },
+        "teardown": {
+          "description": "Commands that undo `setup`. They run on every exit (success, failure, timeout, interrupt of `--run`), each one even when the one before failed, so write them to be safe when nothing was started. A failing teardown makes the run inconclusive, never a pass.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/step"
+          }
+        },
+        "lock": {
+          "description": "A name; one run holds it at a time on this machine, and a second run waits up to `lock_wait_seconds`, then stops as `blocked`. Use it for a resource only one run may drive, such as a DAW instance, a serial port or a test rig.",
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]*$"
+        },
+        "lock_wait_seconds": {
+          "description": "How long to wait for `lock` before the run is `blocked`.",
+          "type": "integer",
+          "minimum": 0,
+          "default": 0
+        }
+      }
+    },
+    "run": {
+      "description": "What the witness runs. Exactly one of `command`, `instructions` or `skill`, chosen by `driver`.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "description": "For the `command` driver: the committed script, run from the repo root. It reads its inputs from the environment variables custom-verify.mjs sets (AW_VERIFY_OUT, AW_VERIFY_CRITERIA, AW_VERIFY_WITNESS, AW_VERIFY_HEAD) and writes probes.jsonl and findings.jsonl into AW_VERIFY_OUT.",
+          "type": "string",
+          "minLength": 1,
+          "examples": [
+            "node .agents/aw/verify/reaper/probe.mjs"
+          ]
+        },
+        "instructions": {
+          "description": "For the `agent` driver: path, relative to this file's folder, of the brief given to the dispatched sub-agent. The runner adds the criteria, the output folder and the output contract to it.",
+          "type": "string",
+          "minLength": 1,
+          "default": "instructions.md"
+        },
+        "skill": {
+          "description": "For the `agent` driver: a skill the sub-agent loads instead of an instructions file.",
+          "type": "string",
+          "minLength": 1
+        },
+        "allowed_tools": {
+          "description": "Tools the dispatched sub-agent may use, by the host's tool names. Missing: the host's defaults for a general sub-agent.",
+          "type": "array",
+          "items": {
+            "description": "One tool name, for example Bash.",
+            "type": "string"
+          }
+        },
+        "timeout_seconds": {
+          "description": "The run's time budget. The runner stops a `command` witness after this long; an `agent` witness is told it in its brief. A run that hits it is `inconclusive`, never a pass.",
+          "type": "integer",
+          "minimum": 1,
+          "default": 600
+        },
+        "safety": {
+          "description": "Rules the witness must never break, one sentence each, such as \"never save the user's project\". An `agent` witness gets them in its brief; a `command` witness's script owns them, and they are listed in the report so a reviewer sees what it promised.",
+          "type": "array",
+          "items": {
+            "description": "One rule, a full sentence.",
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  }
+}
