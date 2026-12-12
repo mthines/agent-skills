@@ -58,9 +58,15 @@ export function globOf(path, root) {
   const p = String(path).replace(/^\.\//, "").replace(/\/\*\*?$/, "/__dir__");
   let dir = p.endsWith("/__dir__") ? p.slice(0, -8) : posix.dirname(p);
   if (dir === "." || dir === "" || dir === "**") return null;
-  if (root) for (let d = dir; d !== "." && d !== "/"; d = posix.dirname(d)) if (PKG_MARKERS.some((m) => existsSync(join(root, d, m)))) { dir = d; break; }
+  if (root) dir = pkgRootOf(dir, root) ?? dir;
   return `${dir}/**`;
 }
+
+/** The nearest directory at or above `dir` holding a package manifest; null when none, and the repo root's own manifest does not count. */
+const pkgRootOf = (dir, root) => {
+  for (let d = dir; d !== "." && d !== "/"; d = posix.dirname(d)) if (PKG_MARKERS.some((m) => existsSync(join(root, d, m)))) return d;
+  return null;
+};
 
 export const globMatches = (glob, path) => !!glob && String(path).replace(/^\.\//, "").startsWith(glob.replace(/\*\*$/, ""));
 const sigGlob = (key) => { const s = String(key); const at = s.lastIndexOf("@"); return at < 0 ? null : s.slice(at + 1); };
@@ -124,7 +130,7 @@ export function buildValue({ sig, lesson, direction, pr, prior = {}, applied = f
   return json;
 }
 
-/** The key for one event. Reviewer keys validate finder and class against fingerprint.mjs. Null at the repo root. `root` folds the glob to the package root (`globOf`). A `ci` key carries a glob only when a `path` is given. */
+/** The key for one event. Reviewer keys validate finder and class against fingerprint.mjs. Null at the repo root. `root` folds the glob to the package root (`globOf`). A `ci` key carries a glob only when a `path` sits inside a package that has a manifest. */
 export function eventKey({ prefix, sig, fp, path, root }) {
   if (fp) {
     const f = parseFingerprint(fp);
@@ -137,8 +143,11 @@ export function eventKey({ prefix, sig, fp, path, root }) {
     const [finder, cls] = sig.split(":");
     if (!FINDERS.includes(finder) || !DEFECT_CLASSES.includes(normalizeDefectClass(cls))) throw new Error(`unknown finder or class in ${sig}`);
   }
+  if (prefix === "ci") {
+    const pkg = path && root ? pkgRootOf(posix.dirname(String(path).replace(/^\.\//, "")), root) : null;
+    return normKey(`ci::${sig}${pkg ? `@${pkg}/**` : ""}`);
+  }
   const glob = path ? globOf(path, root) : null;
-  if (prefix === "ci") return normKey(`ci::${sig}${glob ? `@${glob}` : ""}`);
   return glob ? normKey(`${prefix}::${sig}@${glob}`) : null;
 }
 
@@ -320,7 +329,9 @@ function selfTest() {
     const ciKey = eventKey({ prefix: "ci", sig: "docs-lint:md040", path: "packages/billing/README.md", root: mono });
     t("AC-4 a ci key carries its package glob and promotes into that package's AGENTS.md; without a path it promotes into the root one",
       ciKey === "ci::docs-lint:MD040@packages/billing/**" && provenOf(rec(ciKey))?.target === "packages/billing/AGENTS.md"
-      && eventKey({ prefix: "ci", sig: "docs-lint:md040" }) === "ci::docs-lint:MD040" && normKey("ci::docs-lint:md040@packages/billing/*") === ciKey);
+      && eventKey({ prefix: "ci", sig: "docs-lint:md040" }) === "ci::docs-lint:MD040"
+      && eventKey({ prefix: "ci", sig: "docs-lint:md040", path: ".github/workflows/ci.yml", root: mono }) === "ci::docs-lint:MD040"
+      && eventKey({ prefix: "ci", sig: "docs-lint:md040", path: "README.md", root: mono }) === "ci::docs-lint:MD040" && normKey("ci::docs-lint:md040@packages/billing/*") === ciKey);
   } finally { rmSync(mono, { recursive: true, force: true }); }
   const dir = mkdtempSync(join(tmpdir(), "lessons-")), lines = [];
   try {
