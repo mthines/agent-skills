@@ -99,7 +99,7 @@ Collect a token through secure local input, never in chat or in a command the tr
 `ATELIER_TELEMETRY=off` in the same file disables the export and keeps the lines.
 
 ```text
-✗ write .agents/aw/telemetry.yml to set up the export   # that file is the application's telemetry config
+✗ write .agents/aw/verify/telemetry/verify.yml to set up the export   # that file is the application's telemetry config
 ✓ telemetry-env.mjs touches only .agents/aw/.env
 ```
 

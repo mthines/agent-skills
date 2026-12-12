@@ -7,7 +7,7 @@ tags: [atelier, init, onboarding, telemetry]
 # Init: run telemetry
 
 Load this file at step 2 of [`init`](./init.md).
-This is Atelier's own stage, wait-time, and outcome telemetry, not the application's `.agents/aw/telemetry.yml`.
+This is Atelier's own stage, wait-time, and outcome telemetry, not the application's `.agents/aw/verify/telemetry/verify.yml`.
 Report the source name and scope, never headers or tokens.
 Collect every credential through secure input, or ask the person to enter it locally; never ask for a token in chat or print a command that carries one.
 

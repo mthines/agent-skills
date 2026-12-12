@@ -50,7 +50,7 @@ Grep the added lines of `git diff <base>...HEAD`:
 | `startSpan(`, `startActiveSpan(`, `tracer.start`, `span.setAttribute(` | span name and its attributes |
 | `logger.`, `log.`, `console.error(` with a literal message | log record |
 | `meter.create`, `createCounter(`, `createHistogram(` | metric |
-| `sendEvent(`, plus each `telemetry.yml` → `web.event_patterns` regex (capture 1) | custom web event |
+| `sendEvent(`, plus each `verify/telemetry/verify.yml` → `web.event_patterns` regex (capture 1) | custom web event |
 
 For each name the window could have exercised: present with the attributes the code sets → confirmed; absent, or present without them → `missing-signal`.
 A name the diff only removes or renames is not expected.

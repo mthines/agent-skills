@@ -3,6 +3,7 @@
 //
 //   --list                                       every witness the repo defines or aliases, one line each
 //   --validate <name>                            is .agents/aw/verify/<name>/verify.yml well formed?
+//   --migrate <ui|telemetry> [--dry-run]         move ui.yml / telemetry.yml into verify/<name>/verify.yml (config: holds its settings)
 //   --resolve --intent <file> [--changed-file <path>… | --base <ref>] [--json]
 //                                                which witness proves which criterion, and which witness a diff suggests
 //   --up <name> --intent <file> --out <dir>      preconditions, lock, setup, ready (stops at the first failure)
@@ -67,6 +68,46 @@ export function loadWitness(root, name) {
     return { name, source: `alias ${alias.file}`, dir: awDir(root), folder: false, manifest: { version: 1, driver: alias.driver, config: readYml(join(awDir(root), alias.file)) } };
   }
   return null;
+}
+
+// The built-in witnesses' settings: `config` of verify/<name>/verify.yml, else the whole alias file (ui.yml, telemetry.yml).
+// The verify/ file wins when both exist; null when the repo has neither. Readers of ui.yml and telemetry.yml go through this.
+export function effectiveConfig(root, name) {
+  if (!BUILTIN_ALIAS[name]) throw new Error(`${name} is not a built-in witness (${Object.keys(BUILTIN_ALIAS).join(", ")})`);
+  const w = loadWitness(root, name);
+  return w ? (w.manifest?.config ?? {}) : null;
+}
+
+// Keys of a built-in's `config` that its own schema does not know; only for a verify/ file, so an alias file reads as it always did.
+function builtinConfigProblems(w) {
+  const alias = BUILTIN_ALIAS[w.name];
+  if (!alias || w.source.startsWith("alias") || !w.manifest.config || typeof w.manifest.config !== "object") return [];
+  try {
+    const schema = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", `${w.name}.schema.json`), "utf8"));
+    return Object.keys(w.manifest.config).filter((k) => !(k in schema.properties)).map((k) => `config: ${k} is not a ${alias.file} key (${Object.keys(schema.properties).join(", ")})`);
+  } catch { return []; }
+}
+
+// ui.yml / telemetry.yml → verify/<name>/verify.yml: the old file's keys become `config:`, comments kept, nothing reinterpreted.
+// Refuses unless the new file parses back to the same settings, so a migration can never change what a reader sees.
+export function migrateBuiltin(root, name) {
+  const alias = BUILTIN_ALIAS[name];
+  if (!alias) throw new Error(`${name} is not a built-in witness (${Object.keys(BUILTIN_ALIAS).join(", ")})`);
+  const from = join(awDir(root), alias.file);
+  const to = join(awDir(root), "verify", name, "verify.yml");
+  if (!existsSync(from)) throw new Error(`no ${alias.file} to migrate`);
+  if (existsSync(to) || existsSync(join(awDir(root), "verify", `${name}.yml`))) throw new Error(`verify/${name} already exists; merge ${alias.file} into its config by hand, then delete ${alias.file}`);
+  const text = readFileSync(from, "utf8");
+  const old = parseYaml(text) ?? {};
+  const body = text.split("\n").filter((l) => !/^#\s*yaml-language-server:/.test(l) && !/^version:\s*1\s*(#.*)?$/.test(l));
+  while (body.length && !body[0].trim()) body.shift();
+  while (body.length && !body[body.length - 1].trim()) body.pop();
+  const header = "# yaml-language-server: $schema=https://raw.githubusercontent.com/mthines/agent-skills/main/skills/testing/aw-verify/verify.schema.json";
+  const out = `${header}\n# .agents/aw/verify/${name}/verify.yml — the ${name} witness (rules/custom-verify.md). Committed; no secrets. Moved from ${alias.file}; \`config\` holds what it held.\nversion: 1\ndriver: ${alias.driver}\nconfig:\n${body.map((l) => (l.trim() ? `  ${l}` : "")).join("\n")}\n`;
+  const back = parseYaml(out)?.config ?? {};
+  const want = { ...old }; delete want.version;
+  if (JSON.stringify(back) !== JSON.stringify(want)) throw new Error(`the migrated file does not read back as ${alias.file} does (a flow list over several lines, a block scalar?); move it by hand`);
+  return { from, to, text: out };
 }
 
 // ─────────────── Validation: what the schema cannot say (a driver needs its own block) ───────────────
@@ -147,6 +188,7 @@ export function validateManifest(w, root) {
     if (!existsSync(envFile)) out.push(`env: ${m.env} needs .agents/aw/environments.yml, which does not exist`);
     else if (!readYml(envFile).environments?.[m.env]) out.push(`env: ${m.env} is not an environment in environments.yml`);
   }
+  out.push(...builtinConfigProblems(w));
   return out;
 }
 
@@ -467,6 +509,14 @@ async function main() {
   const say = (l) => console.log(l);
   const fail = (code, msg) => { console.error(`custom-verify: ${msg}`); process.exit(code); };
   const name = a.validate ?? a.run ?? a.up ?? a.down ?? a["check-output"];
+  if (a.migrate) {
+    if (typeof a.migrate !== "string") fail(2, "--migrate takes ui or telemetry");
+    let m;
+    try { m = migrateBuiltin(root, a.migrate); } catch (e) { say(`MIGRATE: refused — ${e.message}`); process.exit(1); }
+    if (!a["dry-run"]) { mkdirSync(dirname(m.to), { recursive: true }); writeFileSync(m.to, m.text); rmSync(m.from); }
+    say(`MIGRATE: ${a["dry-run"] ? "would move" : "moved"} ${m.from.replace(`${root}/`, "")} → ${m.to.replace(`${root}/`, "")}`);
+    return;
+  }
   if (a.list) {
     const names = witnessNames(root);
     for (const n of names) { const w = loadWitness(root, n); say(`WITNESS: ${n} — driver ${w.manifest?.driver ?? "?"} · ${w.source}${w.manifest?.description ? ` · ${w.manifest.description}` : ""}`); }
@@ -608,6 +658,39 @@ if (process.env.RIG_FINDING) appendFileSync(out + "/findings.jsonl", JSON.string
     put(".agents/aw/ui.yml", "version: 1\ndriver: auto\n");
     const alias = loadWitness(tmp, "ui");
     t("ui.yml is the alias of the built-in ui witness", alias.source === "alias ui.yml" && alias.manifest.driver === "ui" && alias.manifest.config.driver === "auto" && validateManifest(alias, tmp).length === 0);
+
+    t("effectiveConfig reads the alias file whole", effectiveConfig(tmp, "ui").driver === "auto");
+    put(".agents/aw/verify/ui/verify.yml", "version: 1\ndriver: ui\nconfig:\n  driver: chrome\n  screenshots: false\n");
+    t("a verify/ui manifest wins over ui.yml, and its config is the settings", effectiveConfig(tmp, "ui").driver === "chrome" && loadWitness(tmp, "ui").source === "verify/ui/verify.yml" && validateManifest(loadWitness(tmp, "ui"), tmp).length === 0);
+    put(".agents/aw/verify/ui/verify.yml", "version: 1\ndriver: ui\nconfig:\n  colour: red\n");
+    t("✗ a verify/ui config key the ui schema does not know is refused", validateManifest(loadWitness(tmp, "ui"), tmp).some((p) => p.includes("colour is not a ui.yml key")));
+    t("✗ effectiveConfig refuses a name that is not built in", (() => { try { effectiveConfig(tmp, "rig"); return false; } catch { return true; } })());
+    t("a repo with neither has no ui config", effectiveConfig(mkdtempSync(join(tmpdir(), "cv-empty-")), "ui") === null);
+    rmSync(join(tmp, ".agents/aw/verify/ui"), { recursive: true, force: true });
+
+    for (const n of ["ui", "telemetry"]) {
+      put(`.agents/aw/verify/${n}/verify.yml`, readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "templates", "aw", "verify", n, "verify.yml"), "utf8"));
+      const pr = validateManifest(loadWitness(tmp, n), tmp);
+      t(`the shipped verify/${n}/verify.yml template is a valid ${n} witness`, pr.length === 0, JSON.stringify(pr));
+      rmSync(join(tmp, `.agents/aw/verify/${n}`), { recursive: true, force: true });
+    }
+
+    {
+      const mr = mkdtempSync(join(tmpdir(), "cv-mig-"));
+      const mput = (rel, text) => { const f = join(mr, rel); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, text); };
+      mput(".agents/aw/ui.yml", "# yaml-language-server: $schema=https://example/ui.schema.json\n# the browser witness\nversion: 1\nsurface:\n  include: ['apps/web/**']\ndriver: auto\nverify:\n  rules:\n    - { paths: ['apps/web/**'], env: preview }\n  default: { env: checks }\n");
+      const mg = migrateBuiltin(mr, "ui");
+      t("migrate: the settings read back identically under config", JSON.stringify(parseYaml(mg.text).config) === JSON.stringify((() => { const o = parseYaml(readFileSync(join(mr, ".agents/aw/ui.yml"), "utf8")); delete o.version; return o; })()) && parseYaml(mg.text).driver === "ui");
+      t("migrate: comments stay, the old schema header goes", mg.text.includes("# the browser witness") && !mg.text.includes("ui.schema.json"));
+      const dry = spawnSync(process.execPath, [fileURLToPath(import.meta.url), "--repo-dir", mr, "--migrate", "ui", "--dry-run"], { encoding: "utf8" });
+      t("migrate --dry-run changes nothing", /would move/.test(dry.stdout) && existsSync(join(mr, ".agents/aw/ui.yml")) && !existsSync(join(mr, ".agents/aw/verify/ui/verify.yml")));
+      const real = spawnSync(process.execPath, [fileURLToPath(import.meta.url), "--repo-dir", mr, "--migrate", "ui"], { encoding: "utf8" });
+      t("migrate moves the file, and the readers see the same settings", /moved/.test(real.stdout) && !existsSync(join(mr, ".agents/aw/ui.yml")) && effectiveConfig(mr, "ui").verify.default.env === "checks" && validateManifest(loadWitness(mr, "ui"), mr).length === 0, real.stdout + real.stderr);
+      mput(".agents/aw/telemetry.yml", "version: 1\nbackend: logs\n");
+      mput(".agents/aw/verify/telemetry/verify.yml", "version: 1\ndriver: telemetry\n");
+      t("✗ migrate refuses when verify/<name> already exists", (() => { try { migrateBuiltin(mr, "telemetry"); return false; } catch (e) { return /already exists/.test(e.message); } })());
+      rmSync(mr, { recursive: true, force: true });
+    }
 
     // Routing
     const r = route({ criteria, root: tmp, changed: ["rig/a.c"] });

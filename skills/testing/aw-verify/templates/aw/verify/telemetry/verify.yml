@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mthines/agent-skills/main/skills/testing/aw-verify/verify.schema.json
+# .agents/aw/verify/telemetry/verify.yml — the telemetry witness (telemetry-verify) in the witness shape (rules/custom-verify.md). Committed; no secrets.
+version: 1
+driver: telemetry
+config:
+  # `config` takes the keys of telemetry.schema.json.
+  # Personal values (your own dataset, the MCP server key) go in ~/.agents/aw/config.yml.
+  backend: logs                 # dash0-mcp | logs | none
+  environments:
+    local: {}
+    preview: {}
+  ingest_wait_seconds: 0        # 45 for dash0-mcp
+  thresholds: { interactive_span_ms: 1000, repeated_child_spans: 10 }
+  loops: 3

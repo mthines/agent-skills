@@ -66,9 +66,9 @@ export function mergeProtectionCheck(config) {
 
 export function telemetryCheck(config) {
 	const name = "telemetry";
-	if (!config) return { name, ok: false, value: "none (no .agents/aw/telemetry.yml)", cannot: "telemetry: criteria are unprovable" };
-	if (config.unknown) return { name, ok: true, value: `unknown (could not parse telemetry.yml: ${config.unknown})`, cannot: "" };
-	if (config.error) return { name, ok: false, value: `telemetry.yml does not parse: ${config.error}`, cannot: "telemetry: criteria are unprovable" };
+	if (!config) return { name, ok: false, value: "none (no .agents/aw/verify/telemetry/verify.yml)", cannot: "telemetry: criteria are unprovable" };
+	if (config.unknown) return { name, ok: true, value: `unknown (could not parse the telemetry witness config: ${config.unknown})`, cannot: "" };
+	if (config.error) return { name, ok: false, value: `the telemetry witness config does not parse: ${config.error}`, cannot: "telemetry: criteria are unprovable" };
 	if (!config.backend || config.backend === "none") return { name, ok: false, backend: "none", value: "backend: none", cannot: "telemetry: criteria are unprovable" };
 	const tool = config.mcp_server ? `${config.backend} (${config.mcp_server})` : config.backend;
 	return { name, ok: true, backend: config.backend, value: `${tool} — the agent confirms its tool is callable`, cannot: "" };
@@ -276,7 +276,7 @@ export function setupPlan(checks, { profile = true, pipeline = true, tracker = t
 	if (deployFixes.length) steps.push({ kind: "skill", call: 'Skill("deployment-verify", "setup")', fixes: deployFixes });
 	if (!profile && noOtel(checks)) {
 		const backend = checks.find((c) => c.name === "telemetry").backend;
-		steps.push({ kind: "decided", name: "observability-profile", note: `telemetry.yml backend: ${backend} — no OpenTelemetry to profile; run /measurable setup once the app emits traces or metrics` });
+		steps.push({ kind: "decided", name: "observability-profile", note: `telemetry witness backend: ${backend} — no OpenTelemetry to profile; run /measurable setup once the app emits traces or metrics` });
 	} else if (!profile) steps.push({ kind: "skill", call: 'Skill("measurable", "setup")', fixes: [`observability-profile (no ${PROFILE})`] });
 	if (!tracker) steps.push({ kind: "skill", call: 'Skill("ticket", "setup")', fixes: [`tracker (no ${TRACKER})`] });
 	if (gap.has("ci")) {
@@ -352,9 +352,12 @@ export function compareTable(before, after, { was: wasFiles = null, now: nowFile
 const scalar = (v) => String(v ?? "").replace(/\s+#.*$/, "").trim().replace(/^(['"])(.*)\1$/, "$2");
 
 // The keys preflight needs, read line by line from valid YAML the subset parser rejects (escaped strings,
-// block scalars): top-level `backend:` / `mcp_server:`, and `environments.<env>.auth.strategy`.
+// block scalars): top-level `backend:` / `mcp_server:` (and the same two under `config:` of a verify/<name>/verify.yml
+// manifest, returned as `config`), and `environments.<env>.auth.strategy`.
 export function scanYaml(text) {
 	const out = {};
+	let inConfig = false;
+	let configIndent = -1;
 	let envIndent = -1;
 	let inEnvs = false;
 	let env = null;
@@ -371,8 +374,15 @@ export function scanYaml(text) {
 		const [, key, rest] = m;
 		if (indent === 0) {
 			inEnvs = key === "environments";
+			inConfig = key === "config";
+			configIndent = -1;
 			env = null;
 			if (key === "backend" || key === "mcp_server") out[key] = scalar(rest);
+			continue;
+		}
+		if (inConfig) {
+			if (configIndent < 0) configIndent = indent;
+			if (indent === configIndent && (key === "backend" || key === "mcp_server")) (out.config ??= {})[key] = scalar(rest);
 			continue;
 		}
 		if (!inEnvs) continue;
@@ -413,6 +423,17 @@ async function readYaml(path) {
 	}
 }
 
+// A built-in witness's settings: `telemetry.yml`, or `config` of verify/telemetry/verify.yml once the repo moved it there
+// (aw-verify's rules/custom-verify.md § Built-in drivers and aliases). The verify/ file wins when both exist.
+async function readWitnessConfig(aw, name) {
+	for (const p of [join(aw, "verify", name, "verify.yml"), join(aw, "verify", `${name}.yml`)]) {
+		if (!existsSync(p)) continue;
+		const doc = await readYaml(p);
+		return doc?.unknown ? doc : (doc?.config ?? {});
+	}
+	return readYaml(join(aw, `${name}.yml`));
+}
+
 export async function gather(repo) {
 	const aw = join(repo, ".agents", "aw");
 	const present = existsSync(join(aw, "release.yml")) || existsSync(join(aw, "release.json"));
@@ -428,7 +449,7 @@ export async function gather(repo) {
 	const workflows = readWorkflows(repo);
 	// A repo without feature flags (stages.merge.flags: false) has no flag provider to miss.
 	const flags = await flagsEnabled(repo).catch(() => true);
-	return [...(flags ? [flagCheck(flag)] : []), telemetryCheck(await readYaml(join(aw, "telemetry.yml"))), signInCheck(await readYaml(join(aw, "environments.yml"))), ciDraftCheck(workflows), ciCheck(workflows), mergeProtectionCheck(await readYaml(join(aw, "merge.yml")))];
+	return [...(flags ? [flagCheck(flag)] : []), telemetryCheck(await readWitnessConfig(aw, "telemetry")), signInCheck(await readYaml(join(aw, "environments.yml"))), ciDraftCheck(workflows), ciCheck(workflows), mergeProtectionCheck(await readYaml(join(aw, "merge.yml")))];
 }
 
 // `.agents/aw/atelier.yml` `preflight.accept` when that file exists, else the legacy preflight.yml.
@@ -446,7 +467,7 @@ async function selfTest() {
 	t("✗ no flags block is not a declared none: setup delegates it", noFlags.value === "none (release.yml has no flags.providers)" && planLines(setupPlan([noFlags])).some((l) => /deployment-verify.*flag-provider/.test(l)), noFlags.value);
 	t("a declared provider → ok", flagCheck({ present: true, config: { flags: { providers: [{ name: "launchdarkly" }] } } }).value === "launchdarkly");
 	t("a release.yml that does not load → a gap naming the error", /does not load: boom/.test(flagCheck({ present: true, error: "boom" }).value));
-	t("no telemetry.yml → a gap", !telemetryCheck(null).ok);
+	t("no telemetry witness config → a gap", !telemetryCheck(null).ok);
 	t("backend none → a gap", !telemetryCheck({ backend: "none" }).ok);
 	t("a dash0-mcp backend → ok, the tool check left to the agent", telemetryCheck({ backend: "dash0-mcp" }).ok && /agent confirms/.test(telemetryCheck({ backend: "dash0-mcp" }).value));
 	t("no environments.yml → a gap", !signInCheck(null).ok);
@@ -497,6 +518,21 @@ async function selfTest() {
 		const got = await gather(tmp);
 		const by = Object.fromEntries(got.map((c) => [c.name, c]));
 		t("gather: files yaml-lite rejects are read by the scan, not reported as gaps", by.telemetry.ok && by["sign-in"].ok && summarize(got).gaps.join() === "flag-provider,ci", summarize(got).line);
+		// The directory format: the same settings under config: of verify/telemetry/verify.yml answer the same, and win over a legacy file.
+		rmSync(join(tmp, ".agents", "aw", "telemetry.yml"));
+		mkdirSync(join(tmp, ".agents", "aw", "verify", "telemetry"), { recursive: true });
+		writeFileSync(join(tmp, ".agents", "aw", "verify", "telemetry", "verify.yml"), "version: 1\ndriver: telemetry\nconfig:\n  backend: logs\n");
+		const moved = Object.fromEntries((await gather(tmp)).map((c) => [c.name, c]));
+		t("gather: a telemetry witness in verify/telemetry/verify.yml is read like telemetry.yml", moved.telemetry.ok && /logs/.test(moved.telemetry.value), JSON.stringify(moved.telemetry));
+		writeFileSync(join(tmp, ".agents", "aw", "telemetry.yml"), "backend: none\n");
+		t("gather: the verify/ file wins over a legacy telemetry.yml", (await gather(tmp)).find((c) => c.name === "telemetry").value === moved.telemetry.value);
+		// A manifest yaml-lite rejects is scanned for config.backend, so `backend: none` is a gap there as it is in the legacy file.
+		const rejected = (backend) => `version: 1\ndriver: telemetry\nconfig:\n  backend: ${backend}\n  event_patterns:\n    - "track\\\\(\\\\s*['\\"]([^'\\"]+)"\n`;
+		writeFileSync(join(tmp, ".agents", "aw", "verify", "telemetry", "verify.yml"), rejected("none"));
+		const scannedNone = (await gather(tmp)).find((c) => c.name === "telemetry");
+		t("gather: backend: none in a manifest yaml-lite rejects is a gap, not unknown", !scannedNone.ok && scannedNone.backend === "none", JSON.stringify(scannedNone));
+		writeFileSync(join(tmp, ".agents", "aw", "verify", "telemetry", "verify.yml"), rejected("dash0-mcp"));
+		t("gather: a rejected manifest with a backend reads ok", (await gather(tmp)).find((c) => c.name === "telemetry").ok);
 	} finally {
 		rmSync(tmp, { recursive: true, force: true });
 	}
@@ -539,7 +575,7 @@ async function selfTest() {
 	t("setup: a missing tracker.yml adds ticket setup, last", planLines(setupPlan(bare, { tracker: false })).at(-1) === 'SETUP: Skill("ticket", "setup") — fixes tracker (no .agents/aw/tracker.yml)');
 	t("setup: a missing profile adds measurable setup; a present one does not", plan.some((l) => /measurable/.test(l)) && !planLines(setupPlan(bare)).some((l) => /measurable/.test(l)));
 	const logs = [telemetryCheck({ backend: "logs" })];
-	t("setup: a logs backend decides the profile instead of calling measurable", planLines(setupPlan(logs, { profile: false })).join() === "SETUP: nothing to delegate,DECIDED: observability-profile — telemetry.yml backend: logs — no OpenTelemetry to profile; run /measurable setup once the app emits traces or metrics" && planLines(setupPlan([telemetryCheck({ backend: "dash0-mcp" })], { profile: false })).some((l) => /measurable/.test(l)));
+	t("setup: a logs backend decides the profile instead of calling measurable", planLines(setupPlan(logs, { profile: false })).join() === "SETUP: nothing to delegate,DECIDED: observability-profile — telemetry witness backend: logs — no OpenTelemetry to profile; run /measurable setup once the app emits traces or metrics" && planLines(setupPlan([telemetryCheck({ backend: "dash0-mcp" })], { profile: false })).some((l) => /measurable/.test(l)));
 	t("compare: a logs backend shows no missing profile", !/observability profile/.test(compareTable(logs, logs, { was: { profile: false }, now: { profile: false } }).text + compareTable(logs, logs, { was: { profile: false }, now: { profile: false } }).line));
 	const manual = planLines(setupPlan([ci]));
 	t("setup: ci-on-draft is one manual line naming the workflow", manual.length === 1 && /^MANUAL: ci-on-draft — no — 1 of 2 skip drafts \(ci\.yml\)/.test(manual[0]), manual.join(" / "));

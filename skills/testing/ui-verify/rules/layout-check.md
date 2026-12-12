@@ -87,7 +87,7 @@ Every finding carries the measured boxes (`[x, y, width, height]`), so a reader 
 
 ## Configuration
 
-An optional `layout:` block in the committed `.agents/aw/ui.yml` tunes the check (personal overrides merge per the `aw-verify` skill's `rules/config.md`).
+An optional `layout:` block under `config:` in the committed `.agents/aw/verify/ui/verify.yml` tunes the check (personal overrides merge per the `aw-verify` skill's `rules/config.md`).
 Every key is optional; an absent block means the defaults below.
 
 ```yaml
@@ -106,7 +106,7 @@ layout:
 ## Opt-out
 
 This check is on for every `ui` criterion.
-The **only** way to turn it off is a committed `.agents/aw/ui.yml` with `layout: { enabled: false, reason: "<why>" }` — both keys required; `enabled: false` with no `reason` is read as `enabled: true` (the default) and the check still runs.
+The **only** way to turn it off is a committed `.agents/aw/verify/ui/verify.yml` with `config.layout: { enabled: false, reason: "<why>" }` — both keys required; `enabled: false` with no `reason` is read as `enabled: true` (the default) and the check still runs.
 Never pass a CLI flag to skip it for one run: there is none, because a per-run skip is exactly the silent downgrade this feature closes — the same gap that let [#30955](https://github.com/dash0hq/dash0/pull/30955) merge.
 
 ```yaml

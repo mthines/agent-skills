@@ -51,7 +51,7 @@ Why it is shaped this way: [`references/design.md`](./references/design.md).
 
 ## Step 0 — Resolve and refuse early
 
-1. Resolve `.agents/aw/release.yml` and `telemetry.yml` plus the personal overlay ([`rules/config.md`](./rules/config.md)). Missing `release.yml` → `STOPPED — run /deployment-verify setup first`.
+1. Resolve `.agents/aw/release.yml` and `verify/telemetry/verify.yml` plus the personal overlay ([`rules/config.md`](./rules/config.md)). Missing `release.yml` → `STOPPED — run /deployment-verify setup first`.
 2. Run `node ${CLAUDE_SKILL_DIR}/scripts/decide.mjs --self-test`; a failure stops every PR: the verdict rule is broken.
 3. Per PR: `gh pr view <pr> --json body,mergeCommit,mergedAt,state,url,labels`. Closed without `mergedAt` → remove the label, stop: nothing deployed.
 4. Per PR without state: extract and validate the contract ([`rules/contract.md`](./rules/contract.md)). No contract and not merged → `tick.mjs --draft-contract --pr <n>` ([`rules/contract.md § Draft from the criteria`](./rules/contract.md#draft-from-the-criteria)).

@@ -1671,6 +1671,14 @@ const renderReport = (payload) => {
     const errors = validateLite(schema, doc);
     s.check(`G140 ${rel(f)} validates against ${schemaPath}`, errors.length === 0, errors.slice(0, 5).join("; "));
     validated.set(schemaPath, (validated.get(schemaPath) ?? 0) + 1);
+    // A witness manifest for a built-in driver carries that built-in's settings under `config:`: validate them against its own schema.
+    const builtin = { ui: ".agents/aw/ui.yml", telemetry: ".agents/aw/telemetry.yml" }[doc.driver];
+    if (schemaPath.endsWith("verify.schema.json") && builtin && doc.config && typeof doc.config === "object") {
+      const bPath = CONFIG_SCHEMAS[builtin];
+      const bErrors = validateLite(JSON.parse(read(bPath)), doc.config);
+      s.check(`G140 ${rel(f)}: its config validates against ${bPath}`, bErrors.length === 0, bErrors.slice(0, 5).join("; "));
+      validated.set(bPath, (validated.get(bPath) ?? 0) + 1);
+    }
   }
   const unexampled = Object.values(CONFIG_SCHEMAS).filter((p) => existsSync(join(REPO_ROOT, p)) && !validated.has(p));
   s.check("G140 every schema has at least one template or example carrying its yaml-language-server header", unexampled.length === 0, unexampled.join(", "));

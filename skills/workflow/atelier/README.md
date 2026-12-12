@@ -125,7 +125,7 @@ Every file is optional; each one unlocks a little more.
 
 | File | Unlocks | Written by |
 | --- | --- | --- |
-| `.agents/aw/environments.yml`, `telemetry.yml` | signed-in UI checks and telemetry proof | `/aw-verify setup` |
+| `.agents/aw/environments.yml`, `verify/telemetry/verify.yml` | signed-in UI checks and telemetry proof | `/aw-verify setup` |
 | `.agents/aw/release.yml` | flag rollouts, the pipeline Deliver reads, and the deploy detection that turns on the verify | `/deployment-verify setup` |
 | `.agents/aw/tracker.yml` | a linked or new ticket for every run | `/ticket setup` |
 | `.agents/aw/atelier.yml` | your repo's own checks at six points in the run, conditions under which a person must act, the auto-approval to wait for, and the `flag_policy` ([Configure a run](#configure-a-run)) | `/atelier setup`, then you |

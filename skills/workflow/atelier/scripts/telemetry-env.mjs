@@ -76,7 +76,7 @@ export const TEMPLATE = `# .agents/aw/.env — this worktree's export destinatio
 # Gitignored (the committed .gitignore ignores the whole .agents/ directory); each worktree keeps its own
 # copy, and this file is never read back into a PR, a commit, or a log line. See rules/telemetry.md § Export.
 #
-# This is NOT your application's telemetry (that lives in .agents/aw/telemetry.yml, read by telemetry-verify).
+# This is NOT your application's telemetry (that lives in .agents/aw/verify/telemetry/verify.yml, legacy fallback telemetry.yml, read by telemetry-verify).
 # This is the OTLP trace atelier emits about its own run: which stage it is on, how long CI took, what merged.
 #
 # Uncomment and fill these two lines to send it to Dash0 (telemetry-env.mjs --set does this for you):
