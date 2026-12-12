@@ -46,7 +46,7 @@ An empty file named after a built-in turns that built-in off for the repository,
 1. Run `intent.mjs --check --body-file .agent/<branch>/intent.md --since <base>`.
 2. On `profile <name> applies …; add criteria for <items>`, read that profile file, then the code it names (the design tokens, the nearest existing component or endpoint).
 3. Write one criterion per item, specific to this task, with a base clause, as the profile's own examples show.
-4. Add one line inside the region: `Covers <name>: <item>=AC-<n>; <item>=AC-<n> AC-<m>; <item>=n/a — <reason>`.
+4. Add one line inside the region: `Covers <name>: <item>=AC-<n>; <item>=AC-<n> AC-<m>; <item>=n/a — <reason>`; items that share one `n/a` reason are grouped as `<item>,<item>=n/a — <reason>`.
 5. Mark an item `n/a` only when this task cannot have it; "later" or "out of scope" is not a reason.
 6. Waive a whole profile with `Covers <name>: n/a — <reason>` only when the change alters no behavior, layout, or style: a copy or typo fix, a renamed variable.
 
@@ -54,6 +54,7 @@ An empty file named after a built-in turns that built-in off for the repository,
 ✗ Covers ui-component: states=n/a — out of scope        # the component has states; write the criterion
 ✗ Covers ui-component: a11y=AC-1                        # AC-1 is the primary task; it does not prove a11y
 ✓ Covers ui-component: a11y=AC-3; motion=n/a — no animation
+✓ Covers ui-component: layout=AC-1; tokens,disclosure,repeat,retry,motion=n/a — only moves where the tooltip opens
 ✓ Covers ui-component: n/a — copy-only fix of the submit label
 ✗ Covers ui-component: n/a — small component                  # small still has states and keyboard
 ```
