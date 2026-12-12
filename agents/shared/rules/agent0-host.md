@@ -54,7 +54,7 @@ if file_exists("/tmp/workspace/agent-skills/env.sh"): AGENT0 = 1
 try Task(subagent_type="aw-tester") except "not found": AGENT0 = 1
 ```
 
-The failed-call form is the `F6` anti-pattern ([`diagnostic-surface.md`](../../../skills/workflow/autonomous-workflow/rules/diagnostic-surface.md)): it spends a round trip to learn what the filesystem already states, and a host that fails differently is misclassified.
+The failed-call form infers the host from a failure instead of checking a fact: it spends a round trip to learn what the filesystem already states, and a host that fails differently is misclassified.
 When the file is absent, none of this rule applies.
 
 A session that ran no setup script can create the file mid-run by running the [setup script](#the-setup-script) itself; [`review-loop`'s on-demand install](../../../skills/quality/review-loop/rules/agent0-runtime.md#install-on-demand-when-the-marker-is-absent) does, when the dispatch tool's published agent types omit `pr-reviewer` and an unprepared-host signal exists. `ui-verify`'s own [on-demand browser install](../../../skills/testing/ui-verify/SKILL.md#on-demand-browser-install--run-and-verify) does too, on `run`/`verify`, whenever the recorded `UI_VERIFY_BROWSER` isn't `ok` (including a marker that is entirely absent). Each block lives in its own skill's `SKILL.md`, so a `SKILL.md`-only import reaches it.
@@ -78,7 +78,7 @@ A skill whose file is absent is reported as `not installed (<name>)`, never skip
 
 ## Run every script in the foreground
 
-Run `prepare-review.mjs`, `finalize.mjs`, `merge-memory-record.mjs`, and every other script a procedure names as one plain command in one Bash call, with that call's timeout set to `600000` ms.
+Run `prepare-review.mjs`, `finalize.mjs`, and every other script a procedure names as one plain command in one Bash call, with that call's timeout set to `600000` ms.
 Never start one with `&`, `nohup`, `setsid`, or `( … ) &`, and never poll for it from a later call.
 A backgrounded process keeps the call's output open, so the call runs to its timeout and the host then kills the process before it writes its output.
 A deep-tier `prepare-review.mjs` on a large PR runs about two minutes in the foreground, well inside that timeout.
@@ -102,7 +102,7 @@ What changes is how its procedure reaches that context — by path, in a short p
 | Custom agent | Definition file |
 | --- | --- |
 | `pr-reviewer` | `$AGENT_SKILLS_ROOT/pr-reviewer.agent0.md` (the compiled bundle) |
-| `aw-tester` | `$AGENT_SKILLS_ROOT/skills/autonomous-workflow/templates/aw-tester.agent.md` |
+| `aw-tester` | `$AGENT_SKILLS_ROOT/skills/ui-verify/agents/aw-tester.agent.md` |
 
 ```text
 <dispatch>(
@@ -123,9 +123,9 @@ A reply that opens with a refusal or a `BLOCKED` line is a distinct outcome, rep
 
 A dispatched sub-agent that runs work in its own context because it cannot dispatch another level is following this host's shape, and does not report it as a `RUN_ANOMALY`.
 Where the work splits into isolated units, the caller holding the dispatch rung runs them before dispatching the sub-agent: `/pr-review` and `review-loop` run `pr-reviewer`'s intent and other-finders workers, and the reviewer folds in their files.
-An intent finder that had to run in-context is still the degrade [`dispatch-topology.md`](../../pr-reviewer/rules/dispatch-topology.md) names, and `finalize.mjs --no-dispatch` reports it.
+An intent finder that had to run in-context is still a degrade, and `finalize.mjs --no-dispatch` reports it.
 
-An agent with **no** definition file on this host (`aw-executor`) has no `general` substitute: the step is reported by name as `not run (<agent> not dispatchable on this host)`.
+An agent with **no** definition file on this host has no `general` substitute: the step is reported by name as `not run (<agent> not dispatchable on this host)`.
 Never perform a custom agent's role in the dispatching context — that removes the isolation it exists for.
 
 ## No user to ask
@@ -135,8 +135,8 @@ Each skill that asks one states its automation answer in its own Agent0 rule, an
 
 | Skill | Question | Automation answer |
 | --- | --- | --- |
-| `ui-verify run` | (no question asked — a decision, not a prompt) run Playwright when Chrome is unavailable? | Yes: `auto` falls back to Playwright on every host, and Playwright is the only driver on an Agent0 host, installed by the setup script or the on-demand install in the row below ([rule](../../../skills/testing/ui-verify/rules/agent0-runtime.md#driver-selection-playwright-without-the-prompt)) |
-| `ui-verify run`/`verify` | (no question asked — a decision, not a prompt) install the browser on demand when it isn't `ok`? | Yes: an explicit `run`/`verify` invocation on an Agent0 host is itself the consent, capped at one attempt per sandbox by a sentinel ([rule](../../../skills/testing/ui-verify/SKILL.md#on-demand-browser-install--run-and-verify)) |
+| `ui-verify` worker | (no question asked — a decision, not a prompt) which driver? | `playwright`: Playwright is the only driver on an Agent0 host, installed by the setup script or the on-demand install in the row below ([rule](../../../skills/testing/ui-verify/rules/agent0-runtime.md#driver-selection-playwright-without-the-prompt)) |
+| `ui-verify` worker | (no question asked — a decision, not a prompt) install the browser on demand when it isn't `ok`? | Yes: dispatching the worker on an Agent0 host is itself the consent, capped at one attempt per sandbox by a sentinel ([rule](../../../skills/testing/ui-verify/SKILL.md#on-demand-browser-install--run-and-verify)) |
 
 A question with no documented answer stops the run with `blocked (needs a human: <question>)`.
 

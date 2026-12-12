@@ -127,6 +127,10 @@ const CASES = [
   { name: "overflow.html at desktop width", file: "overflow.html", width: 1440, expectType: "overflow", shouldFind: false },
   { name: "clipped.html (no fallback)", file: "clipped.html", width: 375, expectType: "clipped", shouldFind: true },
   { name: "clipped-with-title.html (has a fallback, must be ignored)", file: "clipped-with-title.html", width: 375, expectType: "clipped", shouldFind: false },
+  { name: "button-over-content.html (a button on top of text)", file: "button-over-content.html", width: 375, expectType: "overlap", shouldFind: true },
+  { name: "scrolled-list.html (rows clipped by their scroll container)", file: "scrolled-list.html", width: 375, expectType: "overlap", shouldFind: false },
+  { name: "veiled.html (both under an opaque veil)", file: "veiled.html", width: 375, expectType: "overlap", shouldFind: false },
+  { name: "sr-only.html (screen-reader-only text)", file: "sr-only.html", width: 375, expectType: "overlap", shouldFind: false },
 ];
 
 async function main() {

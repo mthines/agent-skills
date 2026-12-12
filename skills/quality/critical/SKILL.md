@@ -19,7 +19,7 @@ metadata:
     - personas
     - plan-validation
     - quality-gate
-    - autonomous-workflow
+    - aw
 disable-model-invocation: false
 ---
 
@@ -164,7 +164,7 @@ If `Must-fix` and `Should-fix` are both empty, output `No blocking concerns foun
 ## Composition with other skills
 
 - `/confidence` — scoring belongs there; a caller that gates on a score invokes it itself (`/implement-suggestion` Phase 4). Never score here.
-- Root-cause re-trace — when an `analysis` finding suggests the root cause is wrong, recommend re-tracing the execution path from entry to exit (ruling out at least 2 alternative causes with evidence) before the `/confidence` gate; inside `/fix-bug` that is its Phase 3.
+- Root-cause re-trace — when an `analysis` finding suggests the root cause is wrong, recommend re-tracing the execution path from entry to exit (ruling out at least 2 alternative causes with evidence) before the `/confidence` gate.
 - `/ideate` — `deep` lens discovery ([`rules/deep-mode.md`](./rules/deep-mode.md#d1--lens-selection)).
 
 ## Hard rules and non-goals

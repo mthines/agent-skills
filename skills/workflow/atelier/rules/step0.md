@@ -7,7 +7,7 @@ tags: [atelier, step0, preflight, ticket, telemetry]
 # Step 0 — Setup
 
 Run Step 0 at the top level of a session, never inside a dispatched sub-agent: a nested context drops companions to save itself.
-Run items 1–7 in order, from the target repo's checkout.
+Run items 1–5 in order, from the target repo's checkout.
 
 ## Script paths
 
@@ -28,12 +28,12 @@ In Amp the shell cannot read the personal setting: `INIT: unknown personal-amp-s
 
 ## Amp: two parallel batches
 
-In Amp, items 1–3 and 5 need no result from each other, so issue them together instead of one turn each.
+In Amp, items 1–3 need no result from each other, so issue them together instead of one turn each.
 
 | Turn | Issue together, in one response | Then |
 | --- | --- | --- |
 | 1 | `manage_amp` `environment_variables get ATELIER_INIT_STATE` at personal scope; one shell call running `init --check`, the item 2 probe, `telemetry.mjs diagnose`, `ticket.mjs --decide`, and `atelier.mjs config --adapters` | route the `manage_amp` value through the [first-run gate](./init.md#first-run-gate); act on the ticket decision (item 3) |
-| 2 | `preflight.mjs` (item 4, with `--ticket` from the decision) and the LoreKit stamp read ([`decision-log.md` § Outcomes](./decision-log.md#outcomes), which also answers item 5) | items 6 and 7 |
+| 2 | `preflight.mjs` (item 4, with `--ticket` from the decision) | item 5 |
 
 The batch changes the order of reads, never what a read decides: a missing or invalid record still runs personal init before turn 2, and a record never bypasses preflight.
 
@@ -67,8 +67,8 @@ The batch changes the order of reads, never what a read decides: a missing or in
    A resumed PR keeps the ticket its body links; the script absent or exiting 1 → `TICKET=none` and `Degraded: ticket — <reason>`.
 4. **Preflight.** `node "$A/preflight.mjs" --model "<your model id>" --ticket "$TICKET" --task "<request title, ≤ 120 chars>" [--pr <pr-url>]` (drop `--ticket` when `TICKET=none`).
    Print its table and keep its last line, `PREFLIGHT: ok|limited — <n> gaps (…)`, for the first `--record --preflight "<line>"`.
-   A `telemetry: ok` row only means `telemetry.yml` names a backend: every run, call that tool once for a span of this repo's services in the last 7 days, in the named dataset, even if another step already used it.
-   No tool, an error, or no span → `telemetry` is a gap on the line (`this session's <name> server shows no <repo> telemetry`). **Why:** [`references/design.md` § Preflight](../references/design.md#preflight).
+   A `telemetry: ok` row only means `telemetry.yml` names a backend: every run, call that tool once for a span of this repo's services in the last hour, in the named dataset, with a result limit of 1 (a full page can exceed the tool's text budget), even if another step already used it; widen to 24 hours only when that finds none, and retry an error once with the 1-hour window.
+   No tool, an error on the retry, or no span in 24 hours → `telemetry` is a gap on the line (`this session's <name> server shows no <repo> telemetry`). **Why:** [`references/design.md` § Preflight](../references/design.md#preflight).
    Decide with the [preflight table](#preflight); [`telemetry.md`](./telemetry.md) lists what you add to the trace preflight starts.
    When the stage will be `build`, run [Before Build](#before-build) next.
 
@@ -77,9 +77,14 @@ The batch changes the order of reads, never what a read decides: a missing or in
    ✓ telemetry: ok (dash0-mcp) → one call finds this repo's spans → PREFLIGHT: ok
    ```
 
-5. **LoreKit.** Probe `memory.*` with one call (the sweep stamp read of item 6 is that call); absent or failing → `Degraded: lorekit unreachable — decision log and outcomes skipped`, and every LoreKit step is a no-op.
-6. **Outcomes.** Run [`decision-log.md` § Outcomes](./decision-log.md#outcomes) once: it reads the repo's sweep stamp and sweeps only when `outcomes.mjs --stale` says `SWEEP: run`.
-7. **Existing PR.** With a request, the stage is `build`; skip this item.
+5. **Existing PR.** With a request, the stage is `build`: first check the work is not already done, then skip the rest of this item.
+   `gh pr list --repo <owner/repo> --state all --limit 20 --search "<TICKET, else 2–3 keywords of the request>" --json number,title,state,body`; a merged or open PR whose title or body covers the request → start no Build, and end with `Needs you: decide — already covered by <pr-url> (<state>)`.
+
+   ```text
+   ✗ request "pressing the Canvas opens it" → Build, while merged #32687 "a click anywhere on a canvas card opens the Canvas" covers it
+   ✓ the same request → gh pr list --search AI-3854 → Needs you: decide — already covered by …/pull/32687 (MERGED)
+   ```
+
    With a PR (pass the URL, not a bare number) and a first argument other than `review`:
    1. **Author guard.** `gh pr view <pr-url> --json author -q .author.login` differs from `gh api user -q .login`, and is not in `~/.agents/aw/config.yml` `policies.trusted_bots` → record nothing; terminal contract with `Stage reached: build` and `Needs you: PR by <author>: atelier would merge it; re-run with 'review' to review only (/atelier review <pr-url>)`.
       Never switch to review mode on your own.
@@ -93,7 +98,7 @@ The batch changes the order of reads, never what a read decides: a missing or in
 
    No atelier comment yet → first `node "$A/atelier.mjs" state --resume-step --pr <pr-url> --head <sha> --aw-out aw.txt --handback-out .agent/<branch>/handback.json`:
    - `RESUME: companions`, `sentinel`, `early-gate`, or `record` → resume the [after-Build checklist](./build.md#after-build-returns) at that step with whichever hand-back file was written (`record` is step 6); never run the builder again.
-   - `RESUME: none` → record Build `skipped` (reason `existing PR`); `state` refuses it when the builder left `.agent/<branch>/plan.md` for a PR newer than the run journal (then resume the builder per [`build.md`](./build.md)).
+   - `RESUME: none` → record Build `skipped` (reason `existing PR`); `state` refuses it when the builder left `.agent/<branch>/intent.md` for a PR newer than the run journal (then resume the builder per [`build.md`](./build.md)).
      Then run [Intake](./intake.md), then `--next`.
 
 ## Preflight

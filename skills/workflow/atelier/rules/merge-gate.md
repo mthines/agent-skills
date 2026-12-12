@@ -14,7 +14,7 @@ Load this file when a gate call refuses, or before reading `gate.json`.
 | --- | --- |
 | full (`--pr`) | contract → CI → threads → proof → state |
 | `--early` (after Build) | contract, and proof without the head-bound verdict (the proof exists in its shape); no CI or threads |
-| `--contract-only` | contract only; used by review mode and the decision log's `user_visible` |
+| `--contract-only` | contract only; used by review mode |
 | offline (`--files … --body-file …`) | needs `--rollup-file <json>`, `--early`, or `--contract-only`; `--files-json` for an `atelier:no-flag` marker; `--threads-file` for threads |
 
 The JSON's `refused_by` names the half that refused; act on it from [`stages.md`](./stages.md)'s merge row.

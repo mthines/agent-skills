@@ -3,7 +3,7 @@
 
 Renames the internal event-queue buffer and its comments.
 
-✅ Description · ✅ Prior feedback · ✅ Docs · ✅ Self-review · ✅ Code review
+✅ Prior feedback · ✅ Self-review · ✅ Code review
 
 <details>
 <summary>Review details</summary>
@@ -14,7 +14,6 @@ Renames the internal event-queue buffer and its comments.
 | Mode | full · 12 lines in delta · tier deep · depth checkout |
 | Checked | 3 possible issues → 0 confirmed → 0 posted |
 | Found | produced 3 → posted inline 0 · cleared 0 · carried forward 0 · deferred 0 · below-bar 0 |
-| Memories | 53 indexed · 0 used |
 
 <sup>Nothing to report — standards (2 docs), optimality (2 judged), measurability (3 paths classified), integrations (not activated), severity, reach (impact graph found no consumer or importer), 0 files skipped.</sup>
 

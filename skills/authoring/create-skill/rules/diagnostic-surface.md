@@ -143,8 +143,8 @@ The diagnoser reads these in Step 2 of its procedure.
 
 | File pattern                          | Produced by                | When                                |
 | ------------------------------------- | -------------------------- | ----------------------------------- |
-| `.agent/{branch}/plan.md`             | <`aw-create-plan`>         | <after Phase 2>                     |
-| `.agent/{branch}/walkthrough.md`      | <`aw-create-walkthrough`>  | <Phase 6>                           |
+| `.agent/{branch}/intent.md`           | <`intent`>                 | <before the first edit>             |
+| `.agent/{branch}/findings.jsonl`      | <`branch-reviewer`>        | <review step>                       |
 | ...                                   | ...                        | ...                                 |
 ```
 

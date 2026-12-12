@@ -1,0 +1,89 @@
+{
+  "schemaVersion": "1",
+  "claudeVersion": "2.5.0",
+  "durationSeconds": 400,
+  "costUsd": 5,
+  "partial": true,
+  "cases": [
+    {
+      "name": "costly-case",
+      "arms": {
+        "with": [
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 12,
+            "costUsd": 0.8,
+            "judgeCostUsd": 0.02,
+            "durationSeconds": 90,
+            "error": null,
+            "skippedPaidGraders": false
+          },
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 12,
+            "costUsd": 0.8,
+            "judgeCostUsd": 0.02,
+            "durationSeconds": 90,
+            "error": null,
+            "skippedPaidGraders": false
+          }
+        ],
+        "without": [
+          {
+            "score": 0.5,
+            "passed": true,
+            "turns": 8,
+            "costUsd": 0.5,
+            "judgeCostUsd": 0.02,
+            "durationSeconds": 90,
+            "error": null,
+            "skippedPaidGraders": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "lean-case",
+      "arms": {
+        "with": [
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 20,
+            "costUsd": 1.6,
+            "judgeCostUsd": 0.02,
+            "durationSeconds": 90,
+            "error": null,
+            "skippedPaidGraders": false
+          },
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 20,
+            "costUsd": 1.6,
+            "judgeCostUsd": 0.02,
+            "durationSeconds": 90,
+            "error": null,
+            "skippedPaidGraders": false
+          }
+        ],
+        "without": [
+          {
+            "score": 0.5,
+            "passed": true,
+            "turns": 12,
+            "costUsd": 0.8,
+            "judgeCostUsd": 0.02,
+            "durationSeconds": 90,
+            "error": null,
+            "skippedPaidGraders": false
+          }
+        ]
+      }
+    }
+  ],
+  "aggregates": {},
+  "partialReason": "cost_ceiling"
+}

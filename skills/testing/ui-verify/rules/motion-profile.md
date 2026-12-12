@@ -12,7 +12,7 @@ tags:
 
 When the PR adds or edits motion, measure each changed animation in the browser: frame times under CPU throttling, React commits per frame, animated properties, layout shift, and whether it still moves under `prefers-reduced-motion: reduce`.
 [`scripts/motion-probe.js`](../scripts/motion-probe.js) measures in the page; [`scripts/grade-motion.mjs`](../scripts/grade-motion.mjs) turns the numbers into findings with fixed thresholds.
-**It never changes the verdict from Step 4** — its findings travel in a separate `motion:` block, like the adversarial pass.
+**It never changes the verdict** — its findings travel in a separate `motion:` block.
 
 ## Contents
 
@@ -26,22 +26,22 @@ When the PR adds or edits motion, measure each changed animation in the browser:
 
 | Line | Value |
 | --- | --- |
-| `Motion files:` | the `files` array from `is-motion-diff.mjs`'s JSON (Step 4d of [`runner.md`](./runner.md)) |
-| `Aw-Target file:` / `Specs file:` | the Step 3 files |
-| `Profile specs:` | ids of the specs whose `result` is `pass` |
+| `Motion files:` | the `files` array from `is-motion-diff.mjs`'s JSON |
+| `Target file:` | `.agent/{branch}/verify/target.<env>.yml` |
+| `Verdict:` | the worker's verdict; each passing criterion's `route` reaches its page |
 | `Playwright bin:` | `.agent/{branch}/.aw-tester/playwright-bin`, written by `aw-tester`. Playwright driver only. |
 | `Output dir:` | `.agent/{branch}/.ui-verify/motion/` |
 
 ## Step 1: Pick the targets
 
 1. For each motion file, read its added hunks and name the user action that starts each animation (open a drawer, hover a card, switch a tab, load a list).
-2. Match each action to a passing spec whose route reaches it; a target with no passing route is listed as `skipped (no passing spec reaches it)`.
-3. Write `<output dir>/plan.md`: one line per target, `MP-NN · Spec-N · <trigger> · settle <ms>`, where settle is the animation's duration from the diff plus 300 ms (1 500 ms for a loop or an unknown duration).
+2. Match each action to a passing criterion whose `route` reaches it; a target with none is listed as `skipped (no passing criterion reaches it)`.
+3. Write `<output dir>/plan.md`: one line per target, `MP-NN · AC-N · <trigger> · settle <ms>`, where settle is the animation's duration from the diff plus 300 ms (1 500 ms for a loop or an unknown duration).
    Cap: 6 targets, most-used surface first.
 
 ```text
-✅ RIGHT — MP-01 · Spec-2 · click "Filters" (drawer slides in, 250 ms) · settle 550
-❌ WRONG — MP-01 · Spec-2 · scroll around the page for a while   (no single trigger, nothing to time)
+✅ RIGHT — MP-01 · AC-2 · click "Filters" (drawer slides in, 250 ms) · settle 550
+❌ WRONG — MP-01 · AC-2 · scroll around the page for a while   (no single trigger, nothing to time)
 ```
 
 ## Step 2: Measure
@@ -50,7 +50,7 @@ When the PR adds or edits motion, measure each changed animation in the browser:
 
 1. Copy [`templates/motion-profile.spec.ts.template`](../templates/motion-profile.spec.ts.template) to `<output dir>/motion.spec.ts`; keep everything above its `TARGETS` marker unchanged and replace the worked example with one `test()` per plan line, reusing the spec route's locators for `reach`.
 2. Write `<output dir>/playwright.config.ts`: `testDir: '.'`, `testMatch: 'motion.spec.ts'`, `workers: 1`, `timeout: 60_000`, `reporter: 'line'`, `outputDir: './test-results'`.
-3. Link `aw-tester`'s install when the repo has none, exactly as [`adversarial.md` § Step 3](./adversarial.md#step-3-run-the-probes) item 3 does; with neither, return `motion: skipped (no playwright install)` — never install into the project.
+3. Link `aw-tester`'s install when the repo has none, (`ln -sfn "$(pwd)/.agent/{branch}/.aw-tester/node_modules" "<output dir>/node_modules"`); with neither, return `motion: skipped (no playwright install)` — never install into the project.
 4. Export `MP_OUT`, `MP_BASE_URL`, `MP_PROBE` (absolute path of `scripts/motion-probe.js`), `MP_STORAGE_STATE`, `MP_BYPASS_NAME`, `MP_BYPASS_ENV` (the env var **name**), then run `"$(cat "<Playwright bin>")" test --config "<output dir>/playwright.config.ts"`.
 
 Each target runs twice — motion allowed, then reduced motion — at 4× CPU slowdown, and appends both results to `<output dir>/results.jsonl`.

@@ -73,6 +73,6 @@ A language not listed here (e.g. Ruby, Java, Kotlin) still follows the same ladd
 
 ## What this rule does not do
 
-- It does not decide *whether* to verify at all — that is the caller's decision (a behavioral claim per `verification-receipt.md`, or a `checks.yaml` entry per the Phase 4 loop).
+- It does not decide *whether* to verify at all — that is the caller's decision (a behavioral claim per `verification-receipt.md`, or a sealed `intent:v1` criterion).
 - It does not grade the result against intent — see [`receipt.md`](./receipt.md) for the execute-not-score boundary.
 - It does not own toolchain discovery mechanics — see [`toolchain-discovery.md`](./toolchain-discovery.md).

@@ -9,7 +9,7 @@ tags:
 
 # Standards conformance
 
-The line-level rubrics (`quality`, `ux`, `critical`, lenses) and the holistic pass all assume
+The line-level rubrics (`quality`, `ux`, `critical`, lenses) all assume
 the change's code-level quality and approach are the concern.
 None of them asks the governance question: **does the diff violate a normative rule the repo
 has already written down?**
@@ -124,10 +124,17 @@ Never silently truncate a document mid-content.
 
 ## Trivial-skip set
 
-Reuse the `TRIVIAL_SKIP` value evaluated at Step 1.7b — do not recompute it and do not restate its
-conditions here.
-The conditions are defined once in `agents/shared/rules/holistic-review.md` § Trivial-skip set;
+`prepare-review.mjs` evaluates the trivial skip once (`discover-standards.mjs`'s `trivialSkip()`) and writes it to `context.trivialSkip`; read that value and never recompute it.
 `TRIVIAL_SKIP == true` skips this rule (the heuristic, not the flag).
+Any one of these conditions makes a diff trivial:
+
+| Condition | Reason |
+| --- | --- |
+| Pure whitespace or formatting changes | No semantics to check |
+| Dependency-bump-only PRs (`package-lock.json` plus the `package.json` version field, or the equivalent in another ecosystem) | The change is mechanical |
+| Test-only changes (no source touched) | Tests do not change a governed contract |
+| `< 10` lines changed and no high-stakes path (`auth`, `billing`, `payments`, `migrations`, `infra`) | Too small to carry a governance violation |
+
 In `incremental` modes, discovery keys on the delta paths only.
 
 Skipping reports as `Standards conformance: skipped (trivial diff).` in the Quality Gate summary.
@@ -159,7 +166,7 @@ done
 
 ### Step 2.4d — Standards-conformance lens
 
-Runs **after Step 2.4b** (targeted holistic escalation) and **before Step 2.5** (dedupe), so
+Runs with the other finders and **before Step 2.5** (dedupe), so
 standards findings participate in dedupe and can collide-and-win against a line-level finding on
 the same `(file, line)`.
 

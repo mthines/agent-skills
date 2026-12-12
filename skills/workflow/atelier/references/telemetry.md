@@ -17,7 +17,6 @@ The rule is [`../rules/telemetry.md`](../rules/telemetry.md); the schema and que
 - [Why the author rides on the counters and the gauge, not only the trace](#why-the-author-rides-on-the-counters-and-the-gauge-not-only-the-trace)
 - [Why the merge commit's author is the fallback, not a second attribute](#why-the-merge-commits-author-is-the-fallback-not-a-second-attribute)
 - [Why the counters look like pr-reviewer's](#why-the-counters-look-like-pr-reviewers)
-- [Why outcomes are transitions](#why-outcomes-are-transitions)
 - [Why `atelier.work.ref` and the ticket](#why-atelierworkref-and-the-ticket)
 - [Why smoke runs are marked by the environment and the remote](#why-smoke-runs-are-marked-by-the-environment-and-the-remote)
 - [Why a state gauge, with the transition time as its value](#why-a-state-gauge-with-the-transition-time-as-its-value)
@@ -34,7 +33,7 @@ The rule is [`../rules/telemetry.md`](../rules/telemetry.md); the schema and que
 
 A run is a dozen short commands with hours of builder, CI, and human time between them, so no process lives long enough to hold a span open.
 Each command appends one record, and the record that ends the run builds and exports the trace, the same design pr-reviewer's `review-telemetry.mjs` uses.
-The boundaries ride on commands atelier already runs (`preflight.mjs`, `state.mjs`, `merge-gate.mjs`, `outcomes.mjs`), because a marker the agent had to remember gets dropped on the long runs that matter most, and a marker issued on its own costs a model turn.
+The boundaries ride on commands atelier already runs (`preflight.mjs`, `state.mjs`, `merge-gate.mjs`), because a marker the agent had to remember gets dropped on the long runs that matter most, and a marker issued on its own costs a model turn.
 Waits are the one exception: only the agent knows a command waits, so `wait` wraps the command it would run anyway and keeps its exit code.
 
 ## Why the ledger lives in the git common dir
@@ -77,11 +76,6 @@ A separate `atelier.pr.author` and `atelier.merge.author` would double the group
 
 `atelier.runs` and `atelier.prs.merged` reuse pr-reviewer's run-counter shape: CUMULATIVE, one series per run, a 0 baseline every 30 s backdated across the run, because `increase()` drops a DELTA point that has no earlier sample in its series.
 Durations stay on histograms and on Dash0's span metrics, and every metric attribute is a bounded enum: a free-text reason, a PR URL, or a run id as a label would create a series per run.
-
-## Why outcomes are transitions
-
-`outcomes.mjs` re-classifies every merged PR on every run, so emitting each result would count one PR dozens of times.
-It emits only a final outcome that differs from the one LoreKit already stores, which the caller passes as `stored`, so each change is counted once; a sweep that exports and then loses its LoreKit write (a failure, or a concurrent run) exports that change again, and a clean PR that is later reverted is counted in both, and the dashboard's rate says so.
 
 ## Why `atelier.work.ref` and the ticket
 
@@ -133,8 +127,8 @@ A host's own `OTEL_*` is still never read without `ATELIER_TELEMETRY=on`: an Age
 
 ## Why memory is reported, not observed
 
-LoreKit calls are MCP tool calls the scripts cannot see, so Build's record carries the counts the agent already holds (the probe result, the lessons the builder applied), and the sweep's reads come from `outcomes.mjs` itself.
-The counts are as reported, like pr-reviewer's tool-call counts.
+Lesson reads are MCP tool calls the scripts cannot see, so Build's record carries the count the agent already holds: the lessons the builder applied.
+The count is as reported, like pr-reviewer's tool-call counts.
 
 ## Why the onboarding demo is a GIF but CI diffs a transcript
 

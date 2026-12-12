@@ -1,6 +1,6 @@
 # Setup
 
-Read this for install options beyond the two-line clone, keeping a fork current, and per-project plug-ins.
+Read this for install options beyond the two-line clone and for keeping a fork current.
 The [root README](../README.md) has the short version.
 
 ## Install
@@ -25,11 +25,12 @@ The script builds a two-tier symlink chain, so a single clone serves every Agent
 ```
 ~/.claude/skills/<name>     →  ~/.agents/skills/<name>     →  <clone>/skills/<category>/<name>
 ~/.claude/agents/<name>.md  →  ~/.agents/agents/<name>.md  →  <clone>/agents/<name>.md
+                                                                   (or <clone>/skills/<category>/<skill>/agents/<name>.agent.md)
 ```
 
 Because skills are symlinked, your edits and every `git pull` land on the **next agent turn** — no reinstall. The middle layer (`~/.agents/skills/`) is the cross-tool discovery directory other tools read. Run it with `bash`, not `sh`; pass `--dry-run` to preview.
 
-Any skill that ships its own `install.sh` (currently only [`autonomous-workflow`](../skills/workflow/autonomous-workflow/), which links two `aw-` agents and a routing rule) auto-runs at the end of the sync — no separate step.
+An agent a skill ships under its own `agents/` folder (today `ui-verify`'s `aw-tester`) is linked by the same sync — no separate step.
 
 ### Upgrading
 
@@ -95,86 +96,6 @@ git clone https://github.com/mthines/agent-skills.git ~/.agents/skills/mthines-a
 
 ## Autonomous workflow (`aw`)
 
-The [clone + symlink](#recommended-clone--symlink) install already links the `aw` dispatcher skill, the two `aw-` agents, and the routing rule — `sync-symlinks.sh` runs the dispatcher installer for you. If you used `npx skills add` instead, run the dispatcher installer manually (it places the `aw` dispatcher, which a plain skill install cannot reach — it is nested inside the autonomous-workflow skill):
-
-```bash
-bash ~/.claude/skills/autonomous-workflow/install.sh --global
-```
-
-Companions (`tdd`, `ux`, `docs`, `ci-auto-fix`, …) never block the workflow; an absent one is reported `skipped (not installed)` — see [Customizing](../skills/workflow/autonomous-workflow/README.md) to opt out individually. Drop `--global` for a per-project install. Requires [`gh`](https://cli.github.com); [`gw`](https://github.com/mthines/gw-tools) is optional (native `git worktree` fallback).
-
-## VS Code extension
-
-The [`vscode-agent-tasks`](../packages/vscode-agent-tasks/) package visualizes `plan.md`, `task.md`, and `walkthrough.md` in the VS Code sidebar — phase progress, decisions, blockers, and completed checkboxes update live as the agent works.
-
-Install from the Marketplace by searching for **Agent Tasks** or:
-
-```
-mthines.agent-tasks
-```
-
-Default scan paths are `.agent/` and `.gw/`. Configure via `agentTasks.directories`. See [`packages/vscode-agent-tasks/README.md`](../packages/vscode-agent-tasks/README.md) for full docs.
-
-For live session status in the panel, add the optional [`agent-tasks-hooks`](../plugins/agent-tasks-hooks/README.md) Claude Code plugin — it emits privacy-safe NDJSON lifecycle events the extension reads. It's only useful with the extension installed:
-
-```
-/plugin marketplace add mthines/agent-skills
-/plugin install agent-tasks-hooks@agent-skills-plugins
-```
-
-## Domain navigator (per-project plug-in)
-
-`/fix-bug` turns a Linear ticket into an Evidence Record in its own context ([Linear input](../skills/workflow/fix-bug/rules/evidence-resolution.md#linear-input)). Its accuracy depends on grounding in your project's structure.
-
-It looks for context in this order:
-
-1. Top-level `CLAUDE.md` / `AGENTS.md`.
-2. Component-specific `CLAUDE.md` / `AGENTS.md` in directories the ticket points at.
-3. A **domain-navigator skill**, auto-discovered by name.
-4. Top-level `README.md` (fallback).
-
-Steps 1, 2, and 4 work out of the box. Step 3 is the high-leverage customization for monorepos.
-
-### Naming convention
-
-`/fix-bug` scans its available-skills list at runtime for any skill whose name is:
-
-- **exactly `domain-navigator`**, or
-- **ending in `-domain-navigator`** — e.g. `dash0-domain-navigator`, `acme-domain-navigator`.
-
-Any match is invoked automatically. No code changes, no registration.
-
-### Starter template
-
-Create `.claude/skills/<project>-domain-navigator/SKILL.md`:
-
-```markdown
----
-name: <project>-domain-navigator
-description: >
-  Maps Linear labels and ticket terminology to component directories in <project>.
-  Surfaces cross-component dependencies. Use during investigation or planning.
-user-invocable: true
----
-
-# <Project> Domain Navigator
-
-## Label → directory map
-
-| Label | Component paths                       |
-| ----- | ------------------------------------- |
-| ui    | components/ui/, packages/web/         |
-| api   | components/api/, packages/server/api/ |
-
-## Cross-component dependencies
-
-- `ui` calls `api` via `packages/web/src/client/`
-- `api` reads from `db-migrator` schemas in `packages/db/`
-
-## Where the docs live
-
-- Architecture overview: `docs/architecture.md`
-- API contract: `packages/server/api/openapi.yaml`
-```
-
-That is the entire integration.
+The [clone + symlink](#recommended-clone--symlink) install already links `aw`, the `intent` skill it builds to, and the `aw-tester` agent `aw-verify` dispatches.
+With `npx skills add`, install `aw`, `intent`, `aw-verify`, `ui-verify`, `review-loop`, and `create-pr` together; `aw` stops with a named `Degraded:` line when a companion it needs is missing.
+Requires [`gh`](https://cli.github.com); [`gw`](https://github.com/mthines/gw-tools) is optional (native `git worktree` fallback).

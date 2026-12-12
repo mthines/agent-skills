@@ -10,6 +10,18 @@ tags: [intent, design, rationale]
 Acceptance criteria used to live in `aw`'s `.agent/<branch>/plan.md`, and `aw-verify` copied them, so a run built any other way had nowhere to state what done meant.
 An orchestrator that wants to check any builder's work needs the criteria to exist before Build and outside every builder, so they live in their own skill that the orchestrator, the builders, and the verifiers all read.
 
+## One artifact, sealed in place
+
+`plan.md`, `checks.yaml`, `specs.md`, and `verify/intent.md` each held a copy of the criteria, and the copies drifted.
+The intent region is now the only copy, and its `Sealed:` hash replaces `checks.lock`: rewording a criterion, adding one, or swapping a test's command for `true` fails `--check`, while prose and checkboxes stay free to edit.
+A test row carries its command because the command is the proof; a criterion whose proof lives in another file can be weakened without touching the criterion.
+
+## Depth comes from the methods, not a tier
+
+Micro, Lite, and Full were three procedures picked before the work was understood.
+The methods in the region already say what proof needs: a region of `test` rows needs no stack, a `ui` row needs a browser.
+So proof scales with the change and no criterion is ever without proof.
+
 ## The PR description, not a state comment
 
 Reviewers read the description first, edit it freely, and with squash merges it often becomes the commit body, so the criteria land in history beside the code.

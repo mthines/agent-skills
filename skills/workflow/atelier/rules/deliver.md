@@ -70,32 +70,14 @@ Act on each `CHECKS:` line per [repo-checks.md](./repo-checks.md#what-the-result
 ## Reporting
 
 1. Record: `node "$A/atelier.mjs" state --record --stage deliver --decision <proceed|hold|failed|skipped> --head <merge sha> --reason "<r>"`, then `--upsert`; it is display-only.
-2. Write one `bus` event per decision ([decision-log.md](./decision-log.md)) and print `- Deliver: [green <run url> | verified PASS <run url> | verifying: <reason> | verify failed: <reason> | red: <reason> | fix PR <url> | revert PR <url> | reverted <url> | skipped: <reason> | not reached]`; a `hold` or `failed` also goes under `Needs you:`.
+2. Print `- Deliver: [green <run url> | verified PASS <run url> | verifying: <reason> | verify failed: <reason> | red: <reason> | fix PR <url> | revert PR <url> | reverted <url> | skipped: <reason> | not reached]`; a `hold` or `failed` also goes under `Needs you:`.
 3. `--no-deliver` or no merge commit after a recorded merge: record `skipped` with that reason.
    After a refused or held merge, record nothing (`record()` exits 2) and print `skipped: <reason>`.
+4. Then run [promote.md](./promote.md) once, whatever Deliver decided; it never changes the decision.
 
 ## After the merge
 
-Once the PR is `MERGED`, before removing any worktree, score the builder's quality findings:
-
-```bash
-AW_SKILL_DIR="${AW_SKILL_DIR:-$HOME/.claude/skills/autonomous-workflow}"
-F="<the PR branch's worktree>/.agent/<head-branch>/quality-findings.jsonl"
-HEAD_SHA=$(gh pr view <pr-url> --json headRefOid -q .headRefOid)
-OPENED_SHA=$(gh pr view <pr-url> --json createdAt,commits \
-  -q '.createdAt as $c | [.commits[] | select(.committedDate <= $c)] | last | .oid')
-git fetch -q origin "pull/<n>/head"
-if [ -z "$OPENED_SHA" ] || [ "$OPENED_SHA" = null ]; then
-  echo "Degraded: quality finding outcomes — not recorded (opening head not found: PR rebased)"
-elif test -s "$F"; then
-  node "$AW_SKILL_DIR/scripts/finding-outcomes.mjs" --record --findings "$F" \
-    --since "$OPENED_SHA" --later "$HEAD_SHA" --repo <owner/repo> --pr <n> --model "<your model id>"
-fi
-```
-
-No worktree or no file: skip silently.
-Exit 2 or no LoreKit: `Degraded: quality finding outcomes — not recorded (<reason>)`; the merge stands.
-Then run [Pipeline](#pipeline); a re-run of `/atelier <merged-pr-url>` resumes here.
+Once the PR is `MERGED`, run [Pipeline](#pipeline); a re-run of `/atelier <merged-pr-url>` resumes here.
 
 ## Needs you after the merge
 

@@ -37,9 +37,8 @@
  *   node prepare-review.mjs --pr <url|owner/repo#n|n> [--repo owner/repo]
  *        [--out <file>] [--workdir <dir>] [--repo-dir <dir>] [--reviewer-login <login>]
  *        [--no-workspace] [--no-impact] [--no-telemetry] [--inline-payloads]
- *        [--timeout-ms N] [--quiet] [--pin-head <sha>] [--isolated] [--full]
- *        [--state <file>] [--no-lorekit] [--effort high] [--thoroughness 0..1] [--config <file>] [--finder-passes 1|2]
- *        [--no-threads] [--review-sha <sha>]
+ *        [--timeout-ms N] [--quiet] [--full] [--impact-image] [--with <lenses>]
+ *        [--state <file>] [--no-lorekit] [--config <file>] [--no-threads] [--review-sha <sha>]
  *   node prepare-review.mjs --cleanup <context.json>
  *   node prepare-review.mjs --self-test
  *
@@ -54,9 +53,8 @@ import { writeFileSync, existsSync, mkdtempSync, mkdirSync, readFileSync, openSy
 import { tmpdir } from "node:os";
 import { join, dirname, posix, resolve as pathResolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { Timing, beginRun, appendRecord, hostFacts, ledgerPath, markerCommand, modelSteps, STEP_REQUIRED_ATTRS, stepStartAttrs } from "./review-telemetry.mjs";
 import { classifyDivergence, blobDelta, deltaCounts, churnState, resolveIntactDelta, resolveChurnLines, compareHistory, authoredPrPaths, parseLocalDiff, prFilesCompleteness, CHURN_OVER_THRESHOLD } from "./delta-triage.mjs";
-import { routeDepth, resolveBudget, TIER_DEFAULT_THOROUGHNESS, DEPTH_PRESETS, PRESET_THOROUGHNESS, presetOfThoroughness, describeDepth } from "./route-depth.mjs";
+import { routeDepth, budgetFor } from "./route-depth.mjs";
 import { buildReviewPacket, consumersByFile } from "./review-packet.mjs";
 import { discoverStandards, trivialSkip, REPO_CONFIG_PATHS } from "./discover-standards.mjs";
 import { candidatePaths, selectReviewContext, renderReviewContext } from "./review-context.mjs";
@@ -291,23 +289,6 @@ export function normalizeLogin(login) {
     .toLowerCase()
     .replace(/^app\//, "")
     .replace(/\[bot\]$/, "");
-}
-
-/**
- * `--pin-head <sha>` comparability check (R3, D13, AC-5). A pinned head that
- * has moved since the caller chose it is NOT a narrower review — it is a
- * review of a different commit wearing the pinned one's label, which is
- * exactly what an A/B or shadow run must never silently do. Compared as a
- * shared prefix (7+ chars) so a caller may pin either the short or full SHA.
- */
-export function verifyPinnedHead(pinnedSha, liveHeadSha) {
-  if (!pinnedSha) return { ok: true };
-  if (!liveHeadSha) return { ok: false, message: `head moved: pinned ${pinnedSha} live (unreadable)` };
-  const n = Math.min(pinnedSha.length, liveHeadSha.length, 40);
-  if (pinnedSha.slice(0, n) !== liveHeadSha.slice(0, n)) {
-    return { ok: false, message: `head moved: pinned ${pinnedSha} live ${liveHeadSha}` };
-  }
-  return { ok: true };
 }
 
 /**
@@ -1543,38 +1524,6 @@ export function mergedHighStakes(baseText, headText) {
   return [...new Set([...extraHighStakes(baseText), ...extraHighStakes(headText)])];
 }
 
-/**
- * The three run-level Agent0 fix-link keys (review-config.md § Run-level fields), top-level only —
- * a nested or subtree key never governs the run. `fixLinks` is null when the key is absent, so
- * finalize.mjs can tell "said nothing" (buttons on) from "said false" (buttons off).
- */
-export function agent0Config(yamlText) {
-  const out = { fixLinks: null, environment: null, org: null };
-  if (!yamlText) return out;
-  // configLines(), as in extraHighStakes() and reviewSettings(): a CRLF line keeps its `\r`, which `(.*)$` never matches, so `agent0_fix_links: false` would read as absent and the buttons would render; a BOM hides a first-line key.
-  for (const raw of configLines(yamlText)) {
-    const m = /^(agent0_fix_links|agent0_environment|agent0_org):\s*(.*)$/.exec(raw);
-    if (!m) continue;
-    const v = m[2].replace(/\s+#.*$/, "").replace(/["']/g, "").trim();
-    if (m[1] === "agent0_fix_links") out.fixLinks = v === "true" ? true : v === "false" ? false : null;
-    else if (m[1] === "agent0_environment") out.environment = v || null;
-    else out.org = v || null;
-  }
-  return out;
-}
-
-/**
- * The org a Fix-with-Agent0 button opens: the review config's `agent0_org`, else the host's
- * `PR_REVIEWER_AGENT0_ORG` (an Agent0 setup script exports it), else none. `orgSource` says which.
- * @param {{ fixLinks: boolean|null, environment: string|null, org: string|null }} cfg
- * @param {string|undefined} hostOrg
- */
-export function withHostOrg(cfg, hostOrg) {
-  if (cfg.org) return { ...cfg, orgSource: "review config" };
-  const host = String(hostOrg || "").trim();
-  return host ? { ...cfg, org: host, orgSource: "PR_REVIEWER_AGENT0_ORG" } : { ...cfg, orgSource: null };
-}
-
 const CONFIG_PROFILES = Object.keys(PROFILES);
 const CONFIG_CRITICAL = ["auto", "always"];
 /** A model a dispatch can name: a harness alias or a full `claude-…` id (arguments.md § The model axis). */
@@ -1583,14 +1532,14 @@ export const MODEL_VALUE = /^(opus|sonnet|haiku|claude-[a-z0-9][a-z0-9.-]*)$/;
 /**
  * The run-level review knobs (review-config.md § Run-level knobs), top-level keys only:
  * `profile`, `severity_thresholds` (a block-style nested map), `per_comment_confidence_threshold`,
- * `effort`, `thoroughness`, `critical`, `finder_passes`, and `impact_image`. A key that is absent stays null. A value outside
+ * `critical`, and `impact_image`. A key that is absent stays null. A value outside
  * its domain is never coerced: it stays null and lands in `invalid[]`, which the caller turns
  * into a RUN_ANOMALY line, so a typo can never silently change the review bar.
  * @param {string} yamlText
  */
 export function reviewSettings(yamlText) {
-  /** @type {{ profile: string|null, severityThresholds: Record<string, number>|null, flatThreshold: number|null, effort: string|null, thoroughness: number|null, depth: string|null, models: { workers: string|null }, critical: string|null, finderPasses: number|null, impactImage: boolean|null, invalid: string[] }} */
-  const out = { profile: null, severityThresholds: null, flatThreshold: null, effort: null, thoroughness: null, depth: null, models: { workers: null }, critical: null, finderPasses: null, impactImage: null, invalid: [] };
+  /** @type {{ profile: string|null, severityThresholds: Record<string, number>|null, flatThreshold: number|null, models: { workers: string|null }, critical: string|null, impactImage: boolean|null, invalid: string[] }} */
+  const out = { profile: null, severityThresholds: null, flatThreshold: null, models: { workers: null }, critical: null, impactImage: null, invalid: [] };
   if (!yamlText) return out;
   const clean = (/** @type {string} */ v) => v.replace(/\s+#.*$/, "").replace(/["']/g, "").trim();
   const score = (/** @type {string} */ v) => {
@@ -1645,7 +1594,12 @@ export function reviewSettings(yamlText) {
       out.invalid.push(`severity_thresholds: ${clean(inlineSeverity[1])} (inline value; use the block form)`);
       continue;
     }
-    const m = /^(profile|per_comment_confidence_threshold|effort|thoroughness|depth|critical|finder_passes|impact_image):\s*(.*)$/.exec(raw);
+    const removed = /^(effort|thoroughness|depth|finder_passes):\s*(.*)$/.exec(raw);
+    if (removed) {
+      out.invalid.push(`${removed[1]}: ${clean(removed[2])} (removed — the routed tier decides; pass --full for a deep review)`);
+      continue;
+    }
+    const m = /^(profile|per_comment_confidence_threshold|critical|impact_image):\s*(.*)$/.exec(raw);
     if (!m) continue;
     const v = clean(m[2]);
     if (m[1] === "profile") {
@@ -1655,19 +1609,6 @@ export function reviewSettings(yamlText) {
       const n = score(v);
       if (n === null) out.invalid.push(`per_comment_confidence_threshold: ${v}`);
       else out.flatThreshold = n;
-    } else if (m[1] === "effort") {
-      if (v === "high") out.effort = v;
-      else out.invalid.push(`effort: ${v}`);
-    } else if (m[1] === "thoroughness") {
-      const n = v === "" ? NaN : Number(v);
-      if (Number.isFinite(n) && n >= 0 && n <= 1) out.thoroughness = n;
-      else out.invalid.push(`thoroughness: ${v}`);
-    } else if (m[1] === "depth") {
-      if (DEPTH_PRESETS.includes(v)) out.depth = v;
-      else out.invalid.push(`depth: ${v}`);
-    } else if (m[1] === "finder_passes") {
-      if (v === "1" || v === "2") out.finderPasses = Number(v);
-      else out.invalid.push(`finder_passes: ${v}`);
     } else if (m[1] === "impact_image") {
       if (v === "true" || v === "false") out.impactImage = v === "true";
       else out.invalid.push(`impact_image: ${v}`);
@@ -1681,71 +1622,7 @@ export function reviewSettings(yamlText) {
 }
 
 /**
- * The depth a run asks for (arguments.md § Precedence): one preset, from the first of these that is set.
- * 1. CLI `--depth`.
- * 2. CLI `--effort high` (deprecated, `max`) or `--thoroughness <n>` (deprecated, the preset whose column holds n).
- * 3. Config `depth:`.
- * 4. Config `effort: high`, then `thoroughness:` (both deprecated).
- * 5. Nothing: the routed tier's default.
- * A deprecated source adds one anomaly naming its replacement; a deprecated `thoroughness` keeps its exact value (`exact`). `validateFlags` rejects a bad CLI value before
- * this runs, so a garbage `--thoroughness` that still arrives here fails closed to `max`.
- * `deep` and `max` also force the deep tier; `quick` and `standard` never lower the routed tier.
- * @param {{ depth?: string, effort?: string, thoroughness?: string }} opts
- * @param {{ depth?: string|null, effort?: string|null, thoroughness?: number|null }} settings
- * @returns {{ preset: string|null, source: "cli"|"config"|"default", effortHigh: boolean, forceDeep: boolean,
- *   thoroughness: number|undefined, exact: boolean, anomalies: string[] }}
- */
-export function resolveDepthOverrides(opts, settings) {
-  /** @type {string[]} */
-  const anomalies = [];
-  /** @type {string|null} */
-  let preset = null;
-  /** @type {"cli"|"config"|"default"} */
-  let source = "default";
-  /** A deprecated `thoroughness` keeps its exact value: only a preset is a column, so an alias never
-   *  forces the deep tier, lifts a value below 0.4, or moves a value to its column's representative. */
-  /** @type {number|undefined} */
-  let exactT;
-  const fromThoroughness = (/** @type {number} */ n, /** @type {string} */ label) => {
-    const p = Number.isFinite(n) ? presetOfThoroughness(Math.min(1, Math.max(0, n))) : "max";
-    if (Number.isFinite(n)) exactT = Math.min(1, Math.max(0, n));
-    anomalies.push(`${label} is deprecated — use ${label.startsWith("config") ? "depth" : "--depth"}${label.startsWith("config") ? ": " : " "}${p} (the value still applies exactly)`);
-    return p;
-  };
-  if (opts.depth) {
-    preset = opts.depth;
-    source = "cli";
-  } else if (opts.effort === "high") {
-    preset = "max";
-    source = "cli";
-    anomalies.push("`--effort high` is deprecated — use `--depth max`");
-  } else if (opts.thoroughness !== "") {
-    preset = fromThoroughness(Number(opts.thoroughness), `\`--thoroughness ${opts.thoroughness}\``);
-    source = "cli";
-  } else if (settings.depth) {
-    preset = settings.depth;
-    source = "config";
-  } else if (settings.effort === "high") {
-    preset = "max";
-    source = "config";
-    anomalies.push("config `effort: high` is deprecated — use `depth: max`");
-  } else if (typeof settings.thoroughness === "number") {
-    preset = fromThoroughness(settings.thoroughness, `config \`thoroughness: ${settings.thoroughness}\``);
-    source = "config";
-  }
-  return {
-    preset,
-    source,
-    effortHigh: preset === "max" && exactT === undefined,
-    forceDeep: (preset === "deep" || preset === "max") && exactT === undefined,
-    thoroughness: exactT !== undefined ? exactT : preset && preset !== "max" ? PRESET_THOROUGHNESS[/** @type {"quick"|"standard"|"deep"} */ (preset)] : undefined,
-    exact: exactT !== undefined,
-    anomalies,
-  };
-}
-
-/**
- * Every flag error a run can have, checked before any network call or model turn (arguments.md § Validation).
+ * Every flag error a run can have, checked before any network call or model turn.
  * Returns one message per error; the caller exits 2 when the list is not empty.
  * An unset value is `""`; a value flag at the end of the line with nothing after it is `undefined`.
  * @param {Record<string, any>} opts
@@ -1754,51 +1631,8 @@ export function resolveDepthOverrides(opts, settings) {
 export function validateFlags(opts) {
   /** @type {string[]} */
   const errors = [];
-  const set = (/** @type {unknown} */ v) => v !== "" && v !== false;
-  if (set(opts.depth) && !DEPTH_PRESETS.includes(opts.depth)) {
-    errors.push(`--depth ${opts.depth ?? "(missing)"} is not one of ${DEPTH_PRESETS.join(" | ")}`);
-  }
-  if (set(opts.depth) && (set(opts.thoroughness) || set(opts.effort))) {
-    errors.push("--depth cannot be combined with --thoroughness or --effort — pass --depth alone");
-  }
-  if (set(opts.effort) && opts.effort !== "high") errors.push(`--effort ${opts.effort ?? "(missing)"} is not supported — the only value is high; use --depth`);
-  if (set(opts.thoroughness)) {
-    const n = typeof opts.thoroughness === "string" && opts.thoroughness.trim() !== "" ? Number(opts.thoroughness) : NaN;
-    if (!Number.isFinite(n) || n < 0 || n > 1) errors.push(`--thoroughness ${opts.thoroughness ?? "(missing)"} is not a number from 0 to 1 — use --depth ${DEPTH_PRESETS.join("|")}`);
-  }
-  if (set(opts.finderPasses) && opts.finderPasses !== "1" && opts.finderPasses !== "2") {
-    errors.push(`--finder-passes ${opts.finderPasses ?? "(missing)"} is not 1 or 2`);
-  }
-  if (opts.isolated && !opts.pinHead && !opts.reviewSha) {
-    errors.push("--isolated needs --pin-head <sha> (or --review-sha <sha>) — without a pinned head two runs may review different commits");
-  }
-  if (opts.reviewSha && !opts.isolated) {
-    errors.push("--review-sha requires --isolated — a historical review must not read live PR state that postdates the commit it is reviewing");
-  }
-  if (opts.reviewSha && opts.pinHead) {
-    errors.push("--review-sha and --pin-head are mutually exclusive — --review-sha already pins the review to a commit, and --pin-head compares against the live head");
-  }
+  if (opts.reviewSha === undefined) errors.push("--review-sha needs a commit sha");
   return errors;
-}
-
-/**
- * How many finder passes a run asks for (review-config.md § Run-level knobs, `finder_passes`): a CLI
- * `--finder-passes` beats the config, and the default is one. A CLI value other than 1 or 2 is ignored,
- * never coerced: the config (else the default) decides, and the value comes back in `invalid`, which
- * the caller turns into an anomaly.
- * @param {{ finderPasses?: string }} opts
- * @param {{ finderPasses?: number|null }} settings
- * @returns {{ passes: 1|2, source: "cli"|"config"|"default", invalid: string|null }}
- */
-export function resolveFinderPasses(opts, settings) {
-  const cli = opts.finderPasses;
-  if (cli !== undefined && cli !== "") {
-    if (cli === "1" || cli === "2") return { passes: cli === "2" ? 2 : 1, source: "cli", invalid: null };
-    return { ...resolveFinderPasses({}, settings), invalid: `--finder-passes ${cli} (expected 1 or 2)` };
-  }
-  if (settings.finderPasses === 2) return { passes: 2, source: "config", invalid: null };
-  if (settings.finderPasses === 1) return { passes: 1, source: "config", invalid: null };
-  return { passes: 1, source: "default", invalid: null };
 }
 
 /** The skip reason a run gets when nothing asked for the impact image. */
@@ -1815,18 +1649,6 @@ export function resolveImpactImage(opts, settings) {
   if (opts.impactImage === true) return { enabled: true, source: "cli" };
   if (typeof settings.impactImage === "boolean") return { enabled: settings.impactImage, source: "config" };
   return { enabled: false, source: "default" };
-}
-
-/**
- * The RUN_ANOMALY line for an ignored `--finder-passes` value. It names the pass count the run fell
- * back to and where that came from, so it never claims one pass on a run whose config makes two.
- * @param {{ passes: number, source: string, invalid: string|null }} setting
- * @returns {string[]}
- */
-export function finderPassesAnomalies(setting) {
-  if (!setting.invalid) return [];
-  const passes = setting.passes === 2 ? "two finder passes" : "one finder pass";
-  return [`ignored invalid ${setting.invalid} — ${passes} from the ${setting.source}`];
 }
 
 /**
@@ -2024,6 +1846,18 @@ export async function readBaseLensInputs({ dir, baseSha, repo, changed, withName
 
 /* --------------------------------- main --------------------------------- */
 
+/** Per-phase wall time for `context.timing`: `start(name)` closes any open phase, `measure` times a
+ *  promise without touching the phases. */
+class Timing {
+  constructor() { this.t0 = Date.now(); /** @type {Record<string, number>} */ this.phases = {}; /** @type {[string, number]|null} */ this.open = null; }
+  /** @param {string} name */
+  start(name) { this.end(); this.open = [name, Date.now()]; }
+  end() { if (this.open) { const [n, at] = this.open; this.phases[n] = (this.phases[n] || 0) + Date.now() - at; this.open = null; } }
+  /** @template T @param {string} _name @param {() => Promise<T>} fn @returns {Promise<T>} */
+  async measure(_name, fn) { return fn(); }
+  block() { this.end(); return { phases: { ...this.phases }, total_ms: Date.now() - this.t0 }; }
+}
+
 async function prepare(opts) {
   const anomalies = [];
   const t0 = Date.now();
@@ -2041,7 +1875,8 @@ async function prepare(opts) {
   const [owner, name] = repo.split("/");
   const timeoutMs = opts.timeoutMs;
 
-  const runMode = resolveRunMode({ isolated: opts.isolated, full: opts.full, statePath: opts.state || null });
+  // A historical review (`--review-sha`) runs isolated: first-run semantics, no prior state, no sticky.
+  const runMode = resolveRunMode({ isolated: Boolean(opts.reviewSha), full: opts.full, statePath: opts.state || null });
 
   // `--review-sha` (D8/D9): live pr-diff / pr-checks / pulls-files are all tied to the
   // CURRENT head, not an arbitrary past commit, so a historical run skips them here and
@@ -2117,15 +1952,6 @@ async function prepare(opts) {
   const baseSha = meta.baseRefOid || "";
   if (!headSha) anomalies.push("headRefOid empty — every downstream consumer runs blind");
   if (!baseSha) anomalies.push("baseRefOid empty — merge-base and --base-ref both fail quietly; impact graph will be base-blind");
-
-  // `--pin-head` comparability check (R3, D13). A mismatch is NOT an anomaly —
-  // it is a hard stop, because an A/B or shadow run silently reviewing a
-  // commit other than the one it was pinned to would poison every metric it
-  // feeds. No review; no context is written.
-  const pinCheck = verifyPinnedHead(opts.pinHead, headSha);
-  if (!pinCheck.ok) {
-    throw new Error(pinCheck.message);
-  }
 
   // `--review-sha` (D8/D9): resolve the historical review target against this PR's own
   // commit list, then fetch the compare-based diff/files it needs in place of the
@@ -2283,10 +2109,6 @@ async function prepare(opts) {
   const baseConfig = await readBaseReviewConfig({ explicitPath: opts.config, dir: workspace.dir, baseSha, repo, timeoutMs });
   const settings = reviewSettings(baseConfig.text);
   anomalies.push(...reviewConfigAnomalies(baseConfig, settings));
-  const depthOverrides = resolveDepthOverrides(opts, settings);
-  anomalies.push(...depthOverrides.anomalies);
-  const finderPassesSetting = resolveFinderPasses(opts, settings);
-  anomalies.push(...finderPassesAnomalies(finderPassesSetting));
   const impactImageSetting = resolveImpactImage(opts, settings);
   const hsArgs = mergedHighStakes(baseConfig.text, reviewConfigText).flatMap((r) => ["--extra-high-stakes", r]);
   const classify = await run("node", [join(HERE, "classify-shape.mjs"), prFilesPath, ...hsArgs], { timeoutMs });
@@ -2598,8 +2420,6 @@ async function prepare(opts) {
     // (dash0#20655's sticky held a file path, not a report, and D1 fired on its seventh run).
     firstRun,
     full: runMode.full,
-    effortHigh: depthOverrides.effortHigh,
-    forceDeep: depthOverrides.forceDeep,
     cumDeltaLines,
     incrRunsSinceFull: state.incrRunsSinceFull,
     priorDeepRecorded: !!state.lastFullSha,
@@ -2620,12 +2440,6 @@ async function prepare(opts) {
     depthCapability: workspace.depthCapability,
   });
 
-  // resolveBudget() layers the continuous thoroughness knob on top of the routed tier
-  // (depth-routing.md § Thoroughness budget). This script cannot know whether the agent
-  // reading this context holds `Task`, so `budget.topology` here assumes dispatch IS
-  // available — the agent re-derives it as `dispatchAvailable ? budget.topology :
-  // "in-context"` and logs RUN_ANOMALY when that downgrades it
-  // (dispatch-topology.md § Reading a budget into dispatch).
   // Review lenses (select-lenses.mjs): repo lenses and `.review.yaml` `lenses:` read at the base,
   // plus `--with` and the bundled auto lenses. A failed read is an anomaly; the built-ins still load.
   let lenses = { loaded: [], skipped: [], notes: [], announce: [], source: "none" };
@@ -2640,46 +2454,18 @@ async function prepare(opts) {
     anomalies.push(`review lenses not resolved: ${String(e && e.message || e).slice(0, 200)} — no lens loads this run`);
   }
 
-  // A preset equal to the routed tier's own default IS the default: it keeps the lean and
-  // small-incremental carve-outs, so `depth: quick` never costs more than no config on a quick PR.
-  const thoroughnessOverride = depthOverrides.thoroughness !== undefined && !depthOverrides.exact
-    && depthOverrides.thoroughness === TIER_DEFAULT_THOROUGHNESS[/** @type {"quick"|"standard"|"deep"} */ (routing.tier)]
-    ? undefined : depthOverrides.thoroughness;
   const contextMode = resolveContextMode({ runMode, zeroDelta, routing });
-  const budget = resolveBudget({
-    runMode: contextMode, // a small incremental re-review skips the intent worker (route-depth.mjs SMALL_INCREMENTAL_MODES)
-    thoroughness: thoroughnessOverride,
-    // A quick/standard preset keeps the small-incremental carve-out; an exact thoroughness does not.
-    presetAsk: !depthOverrides.exact && (depthOverrides.preset === "quick" || depthOverrides.preset === "standard") ? depthOverrides.preset : undefined,
-    routedTier: routing.tier,
-    shape: (deltaShape && deltaShape.shapes) || [],
-    band: impact?.blast_radius?.band ?? "none",
+  // The budget assumes the reviewer can dispatch; a reviewer that cannot runs the `hybrid` intent
+  // worker in-context and passes finalize.mjs --no-dispatch.
+  const budget = budgetFor({
+    tier: routing.tier,
+    runMode: contextMode,
     depthCapability: workspace.depthCapability,
-    effortHigh: depthOverrides.effortHigh,
-    // Step 0.8's gates-only fast path keys on the PR-state record: a zero-delta run whose priorSha
-    // came from the sticky (the fallback rung) is reviewed in full, so it keeps finder pass 2.
-    priorShaFromState: !!state.priorSha,
-    finderPasses: finderPassesSetting.passes,
-    // A failed or short paginated file list must not shrink the budget to the smallest band, so
-    // GitHub's own count from `gh pr view` wins when it is larger.
+    // A failed or short paginated file list must not shrink the budget to the smallest band.
     changedFiles: Math.max(files.length, Number(meta.changedFiles) || 0),
     lensCount: lenses.loaded.length,
   });
-
-  // Item 3: a capability-deactivated finder is exactly the class of "something changed what this
-  // run actually reviewed" RUN_ANOMALY exists for — folded into the same anomalies[] every other
-  // workspace/routing degrade already flows through, rather than a second, easy-to-miss channel.
   for (const note of budget.capabilityNotes) anomalies.push(note);
-
-  // The depth the run reports (arguments.md § Reading the depth line). A risk floor that lifted the
-  // request is also an anomaly, so the sticky report's anomaly list carries it.
-  const depth = describeDepth({
-    requested: depthOverrides.preset,
-    source: depthOverrides.source === "default" ? "default" : depthOverrides.source === "config" ? "config"
-      : opts.depth ? "--depth" : opts.effort === "high" ? "--effort" : "--thoroughness",
-    budget,
-  });
-  if (depth.floor && depth.requested !== depth.effective) anomalies.push(`risk floor: ${depth.line}`);
 
   const gate4Precandidates = scanGate4(deltaFiles);
 
@@ -2747,23 +2533,16 @@ async function prepare(opts) {
     reviewerLogin: me || null,
     identitySource,
     // Read by finalize.mjs, which builds the Fix-with-Agent0 links (finalize/fix-links.mjs).
-    agent0: withHostOrg(agent0Config(reviewConfigText), process.env.PR_REVIEWER_AGENT0_ORG),
     // The run-level knobs from the BASE commit's review config (review-config.md § Run-level
     // knobs). finalize.mjs reads profile / severityThresholds / flatThreshold; the agent reads
-    // `critical` when Step 2 loads its rubrics; `depthSource` says whether the routing above used CLI or config.
+    // `critical` when Step 2 loads its rubrics.
     reviewConfig: {
       source: baseConfig.source,
       profile: settings.profile,
       severityThresholds: settings.severityThresholds,
       flatThreshold: settings.flatThreshold,
-      effort: settings.effort,
-      thoroughness: settings.thoroughness,
-      depth: settings.depth,
       models: settings.models,
       critical: settings.critical,
-      depthSource: depthOverrides.source,
-      finderPasses: finderPassesSetting.passes,
-      finderPassesSource: finderPassesSetting.source,
       impactImage: impactImageSetting.enabled,
       impactImageSource: impactImageSetting.source,
     },
@@ -2803,7 +2582,7 @@ async function prepare(opts) {
     // delta"), 0 on zero-delta, and the full-PR count otherwise — deltaCountsResult is initialised to it.
     deltaLines: contextDeltaLines({ mode: contextMode, deltaLines: deltaCountsResult.deltaLines }),
     // The files the delta adds, on the same footing as deltaLines (0 on zero-delta). With deltaLines it
-    // is the Zero-delta short-circuit's own test (fetch-and-triage.md), which finalize.mjs reads.
+    // is the Zero-delta short-circuit's own test (prior-run.md), which finalize.mjs reads.
     deltaNewFiles: contextMode === "zero-delta" ? 0 : deltaCountsResult.newFiles,
     // Which route produced the incremental delta: compare | local-git | blob-diff | full-pr | none.
     deltaRoute,
@@ -2892,51 +2671,11 @@ async function prepare(opts) {
     // The self-read's outcome when there was one: `read`, `miss` (no record: a first review), `unavailable` (no CLI), `error`.
     ...(stateSelfRead ? { stateSelfRead: { status: stateSelfRead.status, ...(stateSelfRead.ref ? { scope: stateSelfRead.ref.scope, key: stateSelfRead.ref.key } : {}), ...(stateSelfRead.store ? { store: stateSelfRead.store } : {}), ...(stateSelfRead.detail ? { detail: stateSelfRead.detail } : {}) } } : {}),
     budget,
-    // The preset the run ran at and why (arguments.md § Reading the depth line); `line` is what the terminal report prints.
-    depth,
     threads,
     gate4_precandidates: gate4Precandidates,
 
     anomalies,
   };
-
-  // Run telemetry (review-telemetry.mjs): this is where a review's trace begins. The ledger sits
-  // next to context.json, so every later command finds it through `dirname(context)`, and the
-  // `prepare` step is backdated to this process's own start. `--no-telemetry` skips it (an intent
-  // worker preparing its own context is part of the reviewer's run, not a run of its own).
-  if (opts.telemetry !== false) {
-    try {
-      const runDir = dirname(outPath);
-      const startNs = BigInt(timing.startedAt()) * 1_000_000n;
-      beginRun(runDir, {
-        ...hostFacts(),
-        repo, number, head_sha: checkoutSha, head_ref: meta.headRefName || undefined,
-        mode: context.mode, tier: routing.tier, thoroughness: budget.effectiveThoroughness, topology: budget.topology,
-      }, { ns: startNs });
-      /** @type {Record<string, number>} */
-      const phaseAttrs = {};
-      for (const [name, ms] of Object.entries(context.timing?.phases || {})) phaseAttrs[`phase.${name.replace(/[^a-z0-9]+/gi, "_").toLowerCase()}_ms`] = ms;
-      appendRecord(runDir, { t: "step", phase: "start", name: "prepare", ns: startNs, attrs: stepStartAttrs({}) });
-      // `sub` carries each internal phase with its own start and end, so the trace shows them as
-      // child spans of `prepare` — a 14 s step is only actionable once its 6 s clone is visible.
-      const sub = timing.segments().map((g) => ({ name: g.name, start_ns: String(BigInt(g.startMs) * 1_000_000n), end_ns: String(BigInt(g.endMs) * 1_000_000n) }));
-      appendRecord(runDir, { t: "step", phase: "end", attrs: { ...phaseAttrs, files: files.length, delta_lines: context.deltaLines }, sub });
-      // The marker list travels with the run: the model reads it here, at the point it starts
-      // marking, rather than recalling a rule it read before Step 1. Every step it lists and the
-      // model forgets is exported as `unmarked`, which is how lenses and verify went missing.
-      context.telemetry = {
-        runDir, ledger: ledgerPath(runDir),
-        markers: {
-          command: markerCommand(runDir),
-          steps: modelSteps({ tier: routing.tier, topology: budget.topology, impactImage: impactImage.eligible }),
-          // Per-step attributes the marker carries beyond tool_calls_so_far (run-telemetry.md).
-          attrs: STEP_REQUIRED_ATTRS,
-        },
-      };
-    } catch (e) {
-      anomalies.push(`run telemetry not started: ${String(e && e.message || e).slice(0, 160)}`);
-    }
-  }
 
   writeFileSync(outPath, JSON.stringify(context, null, 2), "utf8");
   return { context, outPath };
@@ -3008,8 +2747,7 @@ async function selfTest() {
     const body = src.slice(src.indexOf("async function prepare(opts)"));
     return /const impactImage = !impactImageSetting\.enabled\s+\? \{ eligible: false, reason: IMPACT_IMAGE_OFF \}\s+: budget\.impactImage\s+\? await decideImpactImage\(\{[^}]*\brepo\b[^}]*\}\)/.test(body)
       && /^\s+impactImage,$/m.test(body)
-      && /const impactImageSetting = resolveImpactImage\(opts, settings\);/.test(body)
-      && /modelSteps\(\{ tier: routing\.tier, topology: budget\.topology, impactImage: impactImage\.eligible \}\)/.test(body);
+      && /const impactImageSetting = resolveImpactImage\(opts, settings\);/.test(body);
   });
   t("impact_image: true / false parse from the review config; any other value is invalid and leaves it unset", () => {
     const on = reviewSettings("impact_image: true  # draw it\n");
@@ -3150,40 +2888,12 @@ async function selfTest() {
     const r = extraHighStakes(y);
     return r.length === 2 && r[0] === "^src/auth/" && r[1] === "^db/migrations/";
   });
-  t("agent0Config reads the three top-level keys and strips comments and quotes", () => {
-    const r = agent0Config(["agent0_fix_links: false  # off", 'agent0_environment: "development"', "agent0_org: acme", "  agent0_org: nested"].join("\n"));
-    return r.fixLinks === false && r.environment === "development" && r.org === "acme";
-  });
   t("pathWithHostGh puts $PR_REVIEWER_ROOT/bin first once, and only when the shim is installed", () => {
     const has = () => true, none = () => false;
     return pathWithHostGh({ PR_REVIEWER_ROOT: "/ws/r", PATH: "/usr/bin:/ws/r/bin" }, has) === "/ws/r/bin:/usr/bin"
       && pathWithHostGh({ PR_REVIEWER_ROOT: "/ws/r", PATH: "/ws/r/bin:/usr/bin" }, has) === undefined
       && pathWithHostGh({ PR_REVIEWER_ROOT: "/ws/r", PATH: "/usr/bin" }, none) === undefined
       && pathWithHostGh({ PATH: "/usr/bin" }, has) === undefined;
-  });
-  t("withHostOrg: the review config's agent0_org wins, the host org fills an unset one, blank means none", () => {
-    const set = withHostOrg(agent0Config("agent0_org: acme\n"), "dash0-production");
-    const unset = withHostOrg(agent0Config(""), " dash0-production ");
-    const none = withHostOrg(agent0Config(""), "  ");
-    return set.org === "acme" && set.orgSource === "review config"
-      && unset.org === "dash0-production" && unset.orgSource === "PR_REVIEWER_AGENT0_ORG"
-      && none.org === null && none.orgSource === null && withHostOrg(agent0Config(""), undefined).org === null;
-  });
-  t("prepare() fills context.agent0 through withHostOrg from PR_REVIEWER_AGENT0_ORG", () => {
-    const src = readFileSync(fileURLToPath(import.meta.url), "utf8");
-    const body = src.slice(src.indexOf("async function prepare("), src.indexOf("function selfTest("));
-    return /agent0: withHostOrg\(agent0Config\(reviewConfigText\), process\.env\.PR_REVIEWER_AGENT0_ORG\)/.test(body);
-  });
-  t("agent0Config leaves fixLinks null when the key is absent", () => {
-    const r = agent0Config("profile: strict\n");
-    return r.fixLinks === null && r.environment === null && r.org === null && agent0Config("").fixLinks === null;
-  });
-  t("agent0Config reads a CRLF or BOM-prefixed config exactly like its plain LF twin, first-line opt-out included", () => {
-    const lines = ["agent0_fix_links: false  # off", 'agent0_environment: "development"', "agent0_org: acme", ""];
-    const lf = agent0Config(lines.join("\n"));
-    const twins = [lines.join("\r\n"), `\uFEFF${lines.join("\n")}`, `\uFEFF${lines.join("\r\n")}`].map((y) => agent0Config(y));
-    return lf.fixLinks === false && lf.environment === "development" && lf.org === "acme"
-      && twins.every((r) => JSON.stringify(r) === JSON.stringify(lf));
   });
   t("reviewSettings reads every run-level knob, the nested severity map, and strips comments and quotes", () => {
     const y = [
@@ -3194,15 +2904,13 @@ async function selfTest() {
       "",
       "  # medium stays the profile's",
       "per_comment_confidence_threshold: 75",
-      "effort: high",
-      "thoroughness: 0.8",
       "critical: always",
       "agent0_fix_links: true",
     ].join("\n");
     const r = reviewSettings(y);
     return r.profile === "assertive" && r.severityThresholds.critical === 55 && r.severityThresholds.high === 60
-      && !("medium" in r.severityThresholds) && r.flatThreshold === 75 && r.effort === "high"
-      && r.thoroughness === 0.8 && r.critical === "always" && r.invalid.length === 0;
+      && !("medium" in r.severityThresholds) && r.flatThreshold === 75
+      && r.critical === "always" && r.invalid.length === 0;
   });
   t("reviewSettings ends the severity block at the next top-level key", () => {
     const r = reviewSettings(["severity_thresholds:", "  low: 85", "profile: chill", "  high: 1"].join("\n"));
@@ -3216,165 +2924,48 @@ async function selfTest() {
       && b.invalid[0] === "severity_thresholds: { high: 70 } (inline value; use the block form)";
   });
   t("reviewSettings never coerces an invalid value: it stays null and is listed in invalid[]", () => {
-    const r = reviewSettings(["profile: strict", "severity_thresholds:", "  high: 120", "  urgent: 50", "effort: max",
-      "thoroughness: 2", "critical: sometimes", "per_comment_confidence_threshold: abc"].join("\n"));
-    return r.profile === null && r.severityThresholds === null && r.effort === null && r.thoroughness === null
-      && r.critical === null && r.flatThreshold === null && r.invalid.length === 7;
+    const r = reviewSettings(["profile: strict", "severity_thresholds:", "  high: 120", "  urgent: 50",
+      "critical: sometimes", "per_comment_confidence_threshold: abc"].join("\n"));
+    return r.profile === null && r.severityThresholds === null
+      && r.critical === null && r.flatThreshold === null && r.invalid.length === 5;
   });
   t("reviewSettings reads a CRLF config exactly like its LF twin, with no carriage return left in a value or an anomaly", () => {
     const lines = ["profile: assertive  # more findings", "severity_thresholds:", "  critical: 55", "", "per_comment_confidence_threshold: 75",
-      "effort: max", "thoroughness: 0.8", "critical: always", ""];
+      "effort: max", "critical: always", ""];
     const crlf = reviewSettings(lines.join("\r\n")), lf = reviewSettings(lines.join("\n"));
     return JSON.stringify(crlf) === JSON.stringify(lf)
       && crlf.profile === "assertive" && crlf.severityThresholds?.critical === 55 && crlf.flatThreshold === 75
-      && crlf.thoroughness === 0.8 && crlf.critical === "always"
-      && crlf.invalid.length === 1 && crlf.invalid[0] === "effort: max";
+      && crlf.critical === "always"
+      && crlf.invalid.length === 1 && crlf.invalid[0].startsWith("effort: max (removed");
   });
   t("reviewSettings is all-null for an empty or knob-free config", () => {
     const a = reviewSettings(""), b = reviewSettings("agent0_fix_links: false\nhigh_stakes_paths:\n  - ^x/\n");
     return [a, b].every((r) => r.profile === null && r.severityThresholds === null && r.critical === null
-      && r.finderPasses === null && r.invalid.length === 0);
+      && r.invalid.length === 0);
   });
-  t("reviewSettings reads finder_passes 1 or 2 and never coerces anything else", () => {
-    const two = reviewSettings("finder_passes: 2  # union two passes\n");
-    const one = reviewSettings('finder_passes: "1"\n');
-    const bad = ["3", "0", "two", "2.0", ""].map((v) => reviewSettings(`finder_passes: ${v}\n`));
-    return two.finderPasses === 2 && two.invalid.length === 0 && one.finderPasses === 1
-      && bad.every((r) => r.finderPasses === null && r.invalid.length === 1 && r.invalid[0].startsWith("finder_passes:"));
+  t("reviewSettings reports a removed depth knob (effort, thoroughness, depth, finder_passes) as invalid, never applies it", () => {
+    const r = reviewSettings("effort: high\nthoroughness: 0.8\ndepth: deep\nfinder_passes: 2\nprofile: chill\n");
+    return r.profile === "chill" && r.invalid.length === 4 && r.invalid.every((x) => x.includes("(removed"));
   });
-  t("resolveFinderPasses: the CLI beats the config, the default is one, and a bad CLI value is ignored, never coerced", () => {
-    const cfg2 = { finderPasses: 2 };
-    const cliOne = resolveFinderPasses({ finderPasses: "1" }, cfg2);
-    const cliTwo = resolveFinderPasses({ finderPasses: "2" }, { finderPasses: null });
-    const cfgTwo = resolveFinderPasses({ finderPasses: "" }, cfg2);
-    const none = resolveFinderPasses({}, { finderPasses: null });
-    const badCfg = resolveFinderPasses({ finderPasses: "two" }, cfg2);
-    const badNone = resolveFinderPasses({ finderPasses: "5" }, { finderPasses: null });
-    return cliOne.passes === 1 && cliOne.source === "cli" && cliTwo.passes === 2 && cliTwo.source === "cli"
-      && cfgTwo.passes === 2 && cfgTwo.source === "config" && none.passes === 1 && none.source === "default"
-      && badCfg.passes === 2 && badCfg.source === "config" && badCfg.invalid === "--finder-passes two (expected 1 or 2)"
-      && badNone.passes === 1 && badNone.source === "default" && badNone.invalid === "--finder-passes 5 (expected 1 or 2)"
-      && [cliOne, cliTwo, cfgTwo, none].every((r) => r.invalid === null);
-  });
-  t("finderPassesAnomalies names the pass count an ignored --finder-passes fell back to, and nothing for a valid value", () => {
-    const two = finderPassesAnomalies(resolveFinderPasses({ finderPasses: "two" }, { finderPasses: 2 }));
-    const one = finderPassesAnomalies(resolveFinderPasses({ finderPasses: "5" }, { finderPasses: null }));
-    const valid = finderPassesAnomalies(resolveFinderPasses({ finderPasses: "2" }, { finderPasses: null }));
-    return two.length === 1 && two[0] === "ignored invalid --finder-passes two (expected 1 or 2) — two finder passes from the config"
-      && one.length === 1 && one[0] === "ignored invalid --finder-passes 5 (expected 1 or 2) — one finder pass from the default"
-      && valid.length === 0;
-  });
-  t("prepare() feeds the resolved finder passes, and whether the state record supplied priorSha, into resolveBudget, records the passes in context.reviewConfig, and reports an ignored CLI value", () => {
-    const src = readFileSync(fileURLToPath(import.meta.url), "utf8");
-    return /priorShaFromState: !!state\.priorSha,\n\s+finderPasses: finderPassesSetting\.passes,\n(?:\s+\/\/.*\n)*\s+changedFiles: Math\.max\(files\.length, Number\(meta\.changedFiles\) \|\| 0\),\n\s+lensCount: lenses\.loaded\.length,\n\s+\}\);/.test(src)
-      && /finderPasses: finderPassesSetting\.passes,\n\s+finderPassesSource: finderPassesSetting\.source,/.test(src)
-      && /anomalies\.push\(\.\.\.finderPassesAnomalies\(finderPassesSetting\)\);/.test(src);
-  });
-  t("a zero-delta run keeps finder pass 2 on the GitHub fallback rung and drops it only when the state record supplied priorSha", () => {
-    const head = "906a74781990f75607f0234de963fdbbc3953f2c";
-    const sticky = "<sup>`pr-reviewer` · commit `906a747` · full review</sup>";
-    const budgetFor = (/** @type {string|null} */ statePriorSha) => {
-      const prior = resolvePriorRun({ isolated: false, stickyBody: sticky, headSha: head, statePriorSha });
-      const mode = resolveContextMode({ runMode: { mode: null }, zeroDelta: prior.zeroDelta, routing: { tier: "deep" } });
-      return { mode, budget: resolveBudget({ runMode: mode, routedTier: "deep", finderPasses: 2, priorShaFromState: !!statePriorSha }) };
-    };
-    const fallback = budgetFor(null), record = budgetFor(head);
-    return fallback.mode === "zero-delta" && fallback.budget.finderPasses === 2 && fallback.budget.finderPassesReason === "requested"
-      && record.mode === "zero-delta" && record.budget.finderPasses === 1 && record.budget.finderPassesReason === "zero-delta";
-  });
-  t("depth: preset resolution", () => {
-    const o = (/** @type {Record<string, string|undefined>} */ x) => ({ depth: "", effort: "", thoroughness: "", ...x });
-    const none = { depth: null, effort: null, thoroughness: null };
-    const q = resolveDepthOverrides(o({ depth: "quick" }), none);
-    const st = resolveDepthOverrides(o({ depth: "standard" }), none);
-    const dp = resolveDepthOverrides(o({ depth: "deep" }), none);
-    const mx = resolveDepthOverrides(o({ depth: "max" }), none);
-    const cfg = resolveDepthOverrides(o({}), { depth: "deep", effort: "high", thoroughness: 0.3 });
-    const cliOverCfg = resolveDepthOverrides(o({ depth: "quick" }), { depth: "max" });
-    const dflt = resolveDepthOverrides(o({}), none);
-    return q.thoroughness === 0.4 && !q.forceDeep && !q.effortHigh && q.source === "cli"
-      && st.thoroughness === 0.7 && !st.forceDeep
-      && dp.thoroughness === 0.85 && dp.forceDeep && !dp.effortHigh
-      && mx.effortHigh && mx.forceDeep && mx.thoroughness === undefined
-      && cfg.preset === "deep" && cfg.source === "config" && cfg.anomalies.length === 0
-      && cliOverCfg.preset === "quick"
-      && dflt.preset === null && dflt.thoroughness === undefined && dflt.source === "default" && !dflt.forceDeep && !dflt.effortHigh
-      && [q, st, dp, mx, cfg, dflt].every((r) => r.anomalies.length === 0);
-  });
-  t("depth: deprecated aliases", () => {
-    const o = (/** @type {Record<string, string|undefined>} */ x) => ({ depth: "", effort: "", thoroughness: "", ...x });
-    const none = { depth: null, effort: null, thoroughness: null };
-    const t6 = resolveDepthOverrides(o({ thoroughness: "0.6" }), none);
-    const t9 = resolveDepthOverrides(o({ thoroughness: "0.9" }), none);
-    const t1 = resolveDepthOverrides(o({ thoroughness: "1" }), none);
-    const t2 = resolveDepthOverrides(o({ thoroughness: "0.2" }), none);
-    const eh = resolveDepthOverrides(o({ effort: "high" }), none);
-    const cfgE = resolveDepthOverrides(o({}), { effort: "high", thoroughness: 0.3 });
-    const cfgT = resolveDepthOverrides(o({}), { thoroughness: 0.9 });
-    const cliBeatsCfg = resolveDepthOverrides(o({ thoroughness: "0.4" }), { effort: "high" });
-    const t8 = resolveDepthOverrides(o({ thoroughness: "0.8" }), none);
-    const t3 = resolveDepthOverrides(o({ thoroughness: "0.3" }), none);
-    return t6.preset === "standard" && t6.thoroughness === 0.6 && t6.exact && !t6.forceDeep && t6.anomalies.length === 1 && t6.anomalies[0].includes("--depth standard") && t6.anomalies[0].includes("deprecated")
-      && t8.thoroughness === 0.8 && !t8.forceDeep && !t8.effortHigh && t3.thoroughness === 0.3
-      && t9.preset === "deep" && !t9.forceDeep && t1.preset === "max" && t1.exact && !t1.forceDeep && t2.preset === "quick"
-      && eh.preset === "max" && eh.effortHigh && eh.anomalies[0].includes("--depth max")
-      && cfgE.preset === "max" && cfgE.source === "config" && cfgE.anomalies[0].includes("depth: max")
-      && cfgT.preset === "deep" && cfgT.anomalies[0].includes("depth: deep")
-      && cliBeatsCfg.preset === "quick" && cliBeatsCfg.source === "cli";
-  });
-  t("depth: garbage", () => {
-    const base = { depth: "", effort: "", thoroughness: "", finderPasses: "", isolated: false, pinHead: "", reviewSha: "" };
-    const bad = (/** @type {Record<string, any>} */ x) => validateFlags({ ...base, ...x });
-    const bareThoroughness = resolveDepthOverrides({ depth: "", effort: "", thoroughness: undefined }, {});
-    const budget = resolveBudget({ routedTier: "quick", thoroughness: bareThoroughness.thoroughness, effortHigh: bareThoroughness.effortHigh });
-    const cfg = reviewSettings("depth: ultra\nthoroughness: 7\nmodels:\n  workers: gpt4\n");
-    return bad({ depth: "foo" }).length === 1 && bad({ depth: undefined }).length === 1
-      && bad({ thoroughness: "abc" }).length === 1 && bad({ thoroughness: undefined }).length === 1
-      && bad({ thoroughness: "1.5" }).length === 1 && bad({ thoroughness: "-0.1" }).length === 1
-      && bad({ effort: "low" }).length === 1 && bad({ effort: "high" }).length === 0
-      && bad({ depth: "deep", thoroughness: "0.5" }).length === 1 && bad({ depth: "deep", effort: "high" }).length === 1
-      && bad({ depth: "deep" }).length === 0 && bad({ thoroughness: "0.5" }).length === 0 && bad({}).length === 0
-      && bareThoroughness.preset === "max" && budget.effectiveThoroughness === 1
-      && cfg.depth === null && cfg.thoroughness === null && cfg.models.workers === null && cfg.invalid.length === 3;
-  });
-  t("depth: risk floor reported", () => {
-    const b = resolveBudget({ thoroughness: 0.4, shape: ["infra"] });
-    const d = describeDepth({ requested: "quick", source: "--depth", budget: b });
+  t("flags: a --review-sha with no value is an error, checked before prepare() runs", () => {
     const src = readFileSync(new URL(import.meta.url), "utf8");
-    return d.line === "depth quick -> standard (floor: infra)" && d.requested === "quick" && d.effective === "standard" && d.floor === "infra"
-      && /anomalies\.push\(`risk floor: \$\{depth\.line\}`\)/.test(src) && /^\s+depth,$/m.test(src);
-  });
-  t("flags: combination validation", () => {
-    const base = { depth: "", effort: "", thoroughness: "", finderPasses: "", isolated: false, pinHead: "", reviewSha: "" };
-    const v = (/** @type {Record<string, any>} */ x) => validateFlags({ ...base, ...x });
-    const iso = v({ isolated: true });
-    const src = readFileSync(new URL(import.meta.url), "utf8");
-    return iso.length === 1 && iso[0].includes("--pin-head")
-      && v({ isolated: true, pinHead: "abc1234" }).length === 0
-      && v({ isolated: true, reviewSha: "abc1234" }).length === 0
-      && v({ reviewSha: "abc1234" }).length === 1 && v({ reviewSha: "abc1234" })[0].includes("requires --isolated")
-      && v({ isolated: true, reviewSha: "abc1234", pinHead: "def5678" }).length === 1
-      && v({ finderPasses: "3" }).length === 1 && v({ finderPasses: "2" }).length === 0
+    return validateFlags({ reviewSha: undefined }).length === 1 && validateFlags({ reviewSha: "" }).length === 0
+      && validateFlags({ reviewSha: "abc1234" }).length === 0
       && /const flagErrors = validateFlags\(opts\);[\s\S]{0,200}process\.exit\(2\);[\s\S]{0,400}await prepare\(opts\)/.test(src);
   });
-  t("config: depth and models", () => {
-    const ok = reviewSettings("depth: deep\nmodels:\n  workers: haiku # cheap intent worker\nprofile: balanced\n");
+  t("config: models", () => {
+    const ok = reviewSettings("models:\n  workers: haiku # cheap intent worker\nprofile: balanced\n");
     const full = reviewSettings("models:\n  workers: claude-sonnet-5-5\n");
     const bad = reviewSettings("models:\n  reviewer: opus\n  workers: Sonnet\n");
     const inline = reviewSettings("models: haiku\n");
-    const crlf = reviewSettings("depth: max\r\nmodels:\r\n  workers: sonnet\r\n");
+    const crlf = reviewSettings("models:\r\n  workers: sonnet\r\n");
     const none = reviewSettings("profile: assertive\n");
-    return ok.depth === "deep" && ok.models.workers === "haiku" && ok.profile === "balanced" && ok.invalid.length === 0
+    return ok.models.workers === "haiku" && ok.profile === "balanced" && ok.invalid.length === 0
       && full.models.workers === "claude-sonnet-5-5"
       && bad.models.workers === null && bad.invalid.length === 2
       && inline.models.workers === null && inline.invalid.length === 1
-      && crlf.depth === "max" && crlf.models.workers === "sonnet"
-      && none.depth === null && none.models.workers === null;
-  });
-  t("depth: a preset equal to the routed tier's default is the default, so it keeps the lean budget", () => {
-    const src = readFileSync(new URL(import.meta.url), "utf8");
-    const viaDefault = resolveBudget({ routedTier: "quick", thoroughness: undefined });
-    return /depthOverrides\.thoroughness === TIER_DEFAULT_THOROUGHNESS\[[^\]]*routing\.tier\)?\]/.test(src) && viaDefault.lean === true;
+      && crlf.models.workers === "sonnet"
+      && none.models.workers === null;
   });
   t("readBaseReviewConfig reads the BASE commit, not the head, and reports none when the base has no file", async () => {
     const dir = mkdtempSync(join(tmpdir(), "prr-basecfg-"));
@@ -3591,7 +3182,7 @@ async function selfTest() {
     const k = reviewSettings(bom(knobs)), b = reviewSettings(bom(block)), h = extraHighStakes(bom(hs));
     return same(k, reviewSettings(knobs)) && same(b, reviewSettings(block)) && same(h, extraHighStakes(hs))
       && same(reviewSettings(bom(knobs.replace(/\n/g, "\r\n"))), reviewSettings(knobs))
-      && k.profile === "assertive" && k.severityThresholds?.critical === 55 && k.invalid.length === 1 && k.invalid[0] === "effort: max"
+      && k.profile === "assertive" && k.severityThresholds?.critical === 55 && k.invalid.length === 1 && k.invalid[0].startsWith("effort: max (removed")
       && b.severityThresholds?.high === 70 && b.critical === "always"
       && h.length === 1 && h[0] === "^src/auth/" && mergedHighStakes(bom(hs), "").includes("^src/auth/")
       && same(reviewSettings(bom("")), reviewSettings("")) && extraHighStakes(bom("")).length === 0;
@@ -3637,15 +3228,6 @@ async function selfTest() {
   t("normalizeLogin does not collapse two distinct logins", () => {
     return normalizeLogin("app/dash0-dev") !== normalizeLogin("mthines");
   });
-  t("verifyPinnedHead is ok with no pin", () => verifyPinnedHead("", "abc123").ok === true);
-  t("verifyPinnedHead is ok when the pin matches the live head (shared prefix)", () => {
-    return verifyPinnedHead("906a747", "906a74781990f75607f0234de963fdbbc3953f2c").ok === true;
-  });
-  t("a mismatched --pin-head is NOT ok and names both SHAs — head moved: pinned <a> live <b>", () => {
-    const r = verifyPinnedHead("906a74781990f75607f0234de963fdbbc3953f2c", "deadbeef00000000000000000000000000000000");
-    return r.ok === false && r.message === "head moved: pinned 906a74781990f75607f0234de963fdbbc3953f2c live deadbeef00000000000000000000000000000000";
-  });
-  t("a pinned head against an unreadable live head is NOT ok", () => verifyPinnedHead("906a747", "").ok === false);
 
   t("--isolated forces mode:full regardless of --full", () => {
     const r = resolveRunMode({ isolated: true, full: false });
@@ -4473,11 +4055,11 @@ async function selfTest() {
   });
   t("budget reads the context's run mode: a small incremental re-review is in-context", () => {
     const src = readFileSync(fileURLToPath(import.meta.url), "utf8");
-    return /const budget = resolveBudget\(\{\n\s+runMode: contextMode,/.test(src) && /mode: contextMode,/.test(src);
+    return /const budget = budgetFor\(\{\n\s+tier: routing\.tier,\n\s+runMode: contextMode,/.test(src) && /mode: contextMode,/.test(src);
   });
 
   // Every case's name is echoed on PASS too, not only on failure — this is the one self-test
-  // in the pipeline a standing L1 guard (or a checks.yaml AC) greps for a case NAME in the
+  // in the pipeline a standing L1 guard (or an acceptance check) greps for a case NAME in the
   // OUTPUT rather than only in the source, so a silent-on-success run would read as though
   // that coverage did not exist (AC-16).
   let failed = 0;
@@ -4546,19 +4128,12 @@ async function main(argv) {
     workspace: true,
     impact: true,
     impactImage: false,
-    telemetry: true,
     timeoutMs: 90000,
     quiet: false,
     inlinePayloads: false,
-    pinHead: "",
-    isolated: false,
     full: false,
     state: "",
     lorekit: true,
-    effort: "",
-    thoroughness: "",
-    depth: "",
-    finderPasses: "",
     config: "",
     threads: true,
     reviewSha: "",
@@ -4575,19 +4150,13 @@ async function main(argv) {
     else if (a === "--no-workspace") opts.workspace = false;
     else if (a === "--no-impact") opts.impact = false;
     else if (a === "--impact-image") opts.impactImage = true; // opt in to the impact image; beats the config's impact_image
-    else if (a === "--no-telemetry") opts.telemetry = false;
+    else if (a === "--no-telemetry") { /* accepted for older callers: prepare records no telemetry */ }
     else if (a === "--timeout-ms") opts.timeoutMs = Number(argv[++i]);
     else if (a === "--quiet") opts.quiet = true;
     else if (a === "--inline-payloads") opts.inlinePayloads = true;
-    else if (a === "--pin-head") opts.pinHead = argv[++i];
-    else if (a === "--isolated") opts.isolated = true;
     else if (a === "--full") opts.full = true;
     else if (a === "--state") opts.state = argv[++i]; // D10: the LoreKit state record's lastFullSha/incrRunsSinceFull
     else if (a === "--no-lorekit") opts.lorekit = false; // skip the LoreKit CLI self-read of the state record when --state is absent
-    else if (a === "--effort") opts.effort = argv[++i]; // "high" raises routing.tier to deep (D10/route-depth.mjs D3)
-    else if (a === "--depth") opts.depth = argv[++i]; // quick|standard|deep|max, the preset (arguments.md)
-    else if (a === "--thoroughness") opts.thoroughness = argv[++i]; // 0..1, resolveBudget()'s explicit override
-    else if (a === "--finder-passes") opts.finderPasses = argv[++i]; // 1|2, beats the config's finder_passes
     else if (a === "--with") opts.with = argv[++i]; // review lenses by name, added to the auto set (select-lenses.mjs)
     else if (a === "--config") opts.config = argv[++i]; // review config file to use instead of the base commit's
     else if (a === "--no-threads") opts.threads = false;
@@ -4602,15 +4171,14 @@ async function main(argv) {
     process.stderr.write(
       "usage: prepare-review.mjs --pr <url|owner/repo#n|n> [--repo owner/repo] [--out file] " +
         "[--workdir dir] [--repo-dir dir] [--reviewer-login login] [--no-workspace] [--no-impact] [--impact-image] " +
-        "[--no-telemetry] [--inline-payloads] [--timeout-ms N] [--quiet] [--pin-head sha] [--isolated] [--full] " +
-        "[--state file] [--no-lorekit] [--depth quick|standard|deep|max] [--effort high] [--thoroughness 0..1] [--config file] [--finder-passes 1|2] [--no-threads] [--review-sha sha] | --self-test\n",
+        "[--inline-payloads] [--timeout-ms N] [--quiet] [--full] " +
+        "[--state file] [--no-lorekit] [--config file] [--no-threads] [--review-sha sha] | --self-test\n",
     );
     process.exit(2);
   }
 
   // Every flag error, checked BEFORE `prepare()` spawns any `gh` process, so a caller who got a flag
-  // or a combination wrong never spends a network round trip or a model turn finding that out
-  // (arguments.md § Validation). One message per error, each naming the flag to change.
+  // or a combination wrong never spends a network round trip or a model turn finding that out.
   const flagErrors = validateFlags(opts);
   if (flagErrors.length) {
     for (const e of flagErrors) process.stderr.write(`prepare-review.mjs: ${e}\n`);
@@ -4633,16 +4201,10 @@ async function main(argv) {
           `  shape     ${context.shape ? JSON.stringify(context.shape).slice(0, 160) : "unavailable"}`,
           `  impact    ${context.impactSummary ? `band=${context.impactSummary.band} · ${context.impactSummary.changedSymbols} symbols (${context.impactSummary.changedExports} exported) · ${context.impactSummary.dependencies} deps` : "unavailable"}`,
           `  routing   tier=${context.routing.tier}${context.routing.capApplied ? " (capped)" : ""} · triggers=[${context.routing.triggers.join(",")}] · threads=${context.threads.length} · gate4=${context.gate4_precandidates.length} pre-candidate(s)`,
-          `  budget    ${context.depth.line} · thoroughness=${context.budget.effectiveThoroughness} · topology=${context.budget.topology} · votes=${context.budget.correctnessVotes} · tool calls=${context.budget.toolCalls ?? "?"}`,
+          `  budget    tier=${context.routing.tier} · topology=${context.budget.topology} · tool calls=${context.budget.toolCalls ?? "?"}`,
           `  lenses    ${context.lenses.loaded.length ? context.lenses.loaded.map((l) => l.name).join(", ") : "none"}`,
           ...context.lenses.announce.map((l) => `    ${l}`),
           `  context   ${(Buffer.byteLength(JSON.stringify(context)) / 1024).toFixed(0)} KB index + sidecars in ${dirname(outPath)}`,
-          ...(context.telemetry?.markers ? [
-            `  markers   put this in front of each step's first command (fill <step>, <N> = your tool calls so far):`,
-            `            ${context.telemetry.markers.command}`,
-            `            steps: ${context.telemetry.markers.steps.join(" → ")}`,
-            `            verify: on its first verification command, never chained onto the next marker, adding --attr candidates=<n>`,
-          ] : []),
           `  anomalies ${context.anomalies.length}`,
           ...context.anomalies.map((a) => `    ⚠ ${a}`),
         ].join("\n") + "\n",

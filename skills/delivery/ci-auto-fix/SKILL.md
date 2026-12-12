@@ -66,6 +66,12 @@ failures suggest a common cause. Read all workflows only when the dependency
 surface actually spans them or cannot yet be bounded. A source formatting fix
 does not require unrelated workflow inspection.
 
+Read the fast lane once, before the first edit:
+`node "$L" search --prefix ci --terms <the failing job ids>`, with
+`L="$(cd -P "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/ci-auto-fix}/../../.." && pwd)/agents/shared/scripts/lessons.mjs"`.
+A printed `- [ci::<job>:<code>]` lesson is a past fix for that job and code: check it
+against the current logs before following it; `arm=off` means none.
+
 ## Phase 3 — Classify and choose a path
 
 Record one [verdict](./rules/verdicts.md) per root-cause group. Classification
@@ -154,6 +160,11 @@ Continue only with new evidence and remaining budget. Revert a demonstrated
 regression using the recorded fix SHA, preserving others' commits. After four
 fix-push cycles, two introduced regressions, or an unresolved diagnosis with no
 useful next check, stop with the remaining evidence and next action.
+
+When a failing check went green on the pushed head and the fix touched no source
+file of the failing test, write one fast-lane lesson per fixed job:
+`node "$L" write --prefix ci --sig <job id>:<first stable error token> --pr <n> --trigger ci-fix --lesson "<≤ 200 chars: the command and the rule>"`.
+Make the `CALL` it prints; skip it on `skip` or a missing tool.
 
 ## Phase 9 — Report
 

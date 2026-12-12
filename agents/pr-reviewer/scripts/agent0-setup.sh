@@ -38,10 +38,7 @@
 # files instead; this script only has to make the files exist.
 #
 # Requires: networkLevel >= trusted_only (codeload.github.com, github.com).
-# Optional envVars: PIN, REPO, PR_REVIEWER_LOGIN, PR_REVIEWER_AGENT0_ORG (the Dash0
-# org a Fix-with-Agent0 button opens when the reviewed repo sets no `agent0_org`).
-# Run-telemetry export settings are never persisted here — see § 6 and
-# rules/run-telemetry.md.
+# Optional envVars: PIN, REPO, PR_REVIEWER_LOGIN.
 
 set -uo pipefail
 
@@ -206,7 +203,7 @@ cp "$ROOT/RUN-CONSTRAINTS.md" "$WS/AGENTS.md"
 #    is actually present, and SAY which channels were used, because a run that
 #    reads the wrong one is a run that cannot find the pipeline.
 #
-#    Run telemetry (rules/run-telemetry.md) is never written to this file: its
+#    Run telemetry is never written to this file: its
 #    headers carry an ingest token, and review-telemetry.mjs reads the export
 #    settings from the run's own environment only. On an Agent0 Automation a
 #    setup script puts them there through $DASH0_AGENT_ENV. An envVar handed to
@@ -221,10 +218,9 @@ ENV_FILE="$ROOT/env.sh"
   echo "export AGENT_SUPPORT=$ROOT"
   echo "export PR_REVIEWER_PIN=$PIN"
   echo "export PR_REVIEWER_LOGIN=${PR_REVIEWER_LOGIN:-}"
-  echo "export PR_REVIEWER_AGENT0_ORG=${PR_REVIEWER_AGENT0_ORG:-}"
 } > "$ENV_FILE"
 if [ -n "${PR_REVIEWER_OTLP_ENDPOINT:-}${PR_REVIEWER_OTLP_HEADERS:-}${PR_REVIEWER_TELEMETRY:-}" ]; then
-  echo "telemetry: export settings seen here are not written to env.sh — a run exports only when a setup script appended them to \$DASH0_AGENT_ENV (rules/run-telemetry-export.md)"
+  echo "telemetry: export settings seen here are not written to env.sh — a run exports only when a setup script appended them to \$DASH0_AGENT_ENV"
 fi
 
 if [ -n "${DASH0_AGENT_ENV:-}" ]; then
@@ -255,7 +251,6 @@ check "prepare script"   "$ROOT/pr-reviewer/scripts/prepare-review.mjs"
 check "renderer"         "$ROOT/pr-reviewer/scripts/render-report.mjs"
 check "finalize script"  "$ROOT/pr-reviewer/scripts/finalize.mjs"
 check "write-plan executor" "$ROOT/pr-reviewer/scripts/execute-write-plan.mjs"
-check "memory merge"     "$ROOT/pr-reviewer/scripts/merge-memory-record.mjs"
 check "run telemetry"    "$ROOT/pr-reviewer/scripts/review-telemetry.mjs"
 check "constraints"      "$ROOT/RUN-CONSTRAINTS.md"
 check "gh pagination shim" "$ROOT/bin/gh"

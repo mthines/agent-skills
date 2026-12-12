@@ -28,7 +28,6 @@ import { SHORTCUTS, slugifyShortcutBullet } from "../../skills/workflow/atelier/
 const FROZEN_ARCHIVES = { "docs/inventory.md": 118685, "docs/evals.md": 27529 };
 const docsWalk = () => walk(join(REPO_ROOT, "docs")).filter((f) => !(rel(f) in FROZEN_ARCHIVES));
 
-const AW = join(REPO_ROOT, "skills/workflow/autonomous-workflow");
 const PRS = join(REPO_ROOT, "agents/pr-reviewer/scripts");
 const read = (p) => readFileSync(join(REPO_ROOT, p), "utf8");
 const readOr = (p) => { try { return read(p); } catch { return ""; } };
@@ -140,17 +139,6 @@ const renderReport = (payload) => {
     bad.length === 0, bad.slice(0, 5).join("; "));
 }
 
-// ── G46k: the Fix-with-Agent0 button names asset files; a missing one is a broken image on every review ──
-{
-  const spineMod = await import(pathToFileURL(join(PRS, "comment-spine.mjs")).href);
-  const ASSETS = join(REPO_ROOT, "agents/pr-reviewer/assets");
-  s.check("G46k the spine enumerates the asset files it can reference",
-    Array.isArray(spineMod.ASSET_FILES) && spineMod.ASSET_FILES.length > 0);
-  for (const f of spineMod.ASSET_FILES ?? []) {
-    s.check(`G46k ${f} exists in the repo`, existsSync(join(ASSETS, f)));
-  }
-}
-
 // ════════════════════════════════════════════════════════════════════════════════════════════
 // 2. Frontmatter
 // ════════════════════════════════════════════════════════════════════════════════════════════
@@ -207,21 +195,6 @@ const renderReport = (payload) => {
 // 3. Manifests and install
 // ════════════════════════════════════════════════════════════════════════════════════════════
 
-// ── G2c: install.sh links aw- agents from templates/; a mismatch installs a missing or stale agent ──
-{
-  const installer = readFileSync(join(AW, "install.sh"), "utf8");
-  const linked = new Set([...installer.matchAll(/ln -sf[n]?\s+\S+\s+"\$CLAUDE_DIR\/agents\/(aw-[a-z0-9-]+)\.md"/g)].map((m) => m[1]));
-  s.check("G2c install.sh links a discoverable set of aw- agents", linked.size >= 1,
-    linked.size ? [...linked].join(", ") : "no `ln -sf` into agents/aw-*.md found");
-  const templated = new Set(readdirSync(join(AW, "templates"))
-    .filter((f) => /^aw-[a-z0-9-]+\.agent\.md$/.test(f)).map((f) => f.replace(/\.agent\.md$/, "")));
-  const onlyLinked = [...linked].filter((a) => !templated.has(a));
-  const onlyTemplated = [...templated].filter((a) => !linked.has(a));
-  s.check("G2c the installer's aw- agent set matches templates/ on disk",
-    onlyLinked.length === 0 && onlyTemplated.length === 0,
-    `linked-not-templated: [${onlyLinked}] · templated-not-linked: [${onlyTemplated}]`);
-}
-
 // ── G110: plugin.json and the `claude plugin eval` cases — an unreachable skill or unloadable case ships broken ──
 {
   const EVALS = join(REPO_ROOT, "evals");
@@ -271,9 +244,9 @@ const renderReport = (payload) => {
     agents.every((a) => a.endsWith(".md") && existsSync(join(REPO_ROOT, a))), `agents: ${agents.join(", ")}`);
   const shippedAgents = (dir, suffix) => readdirSync(join(REPO_ROOT, dir), { withFileTypes: true })
     .filter((d) => d.isFile() && d.name.endsWith(suffix)).map((d) => `./${dir}/${d.name}`);
-  const unlisted = [...shippedAgents("agents", ".md"), ...shippedAgents("skills/workflow/autonomous-workflow/templates", ".agent.md")]
+  const unlisted = [...shippedAgents("agents", ".md"), ...shippedAgents("skills/testing/ui-verify/agents", ".agent.md")]
     .filter((a) => !agents.includes(a));
-  s.check("G110h every agents/*.md and autonomous-workflow templates/*.agent.md is listed in plugin.json `agents`",
+  s.check("G110h every agents/*.md and ui-verify agents/*.agent.md is listed in plugin.json `agents`",
     unlisted.length === 0, `unlisted: ${unlisted.join(", ")}`);
 }
 
@@ -497,25 +470,17 @@ const renderReport = (payload) => {
       uncovered.length === 0, uncovered.length ? `no case labelled: ${uncovered.join(", ")}` : "");
     s.check(`G21j ${suite.name}: every golden label is one of the suite's choices`,
       unknown.length === 0, unknown.length ? `label not in choices: ${unknown.join(", ")}` : "");
+    // A hardGate label outside `choices` can never equal a parsed answer, so l2.mjs's hard gate would pass vacuously.
+    const never = suite.hardGate?.never;
+    if (never) {
+      const stray = [...never.expected, ...never.predicted].filter((c) => !suite.choices.includes(c));
+      s.check(`G21j ${suite.name}: every hardGate label is one of the suite's choices`, stray.length === 0, `not in choices: ${stray.join(", ")}`);
+    }
   }
   s.check("G21g the detection eval's declared inputs exist",
     [DETECTION.runner, ...DETECTION.rubrics, DETECTION.golden].every((p) => existsSync(join(REPO_ROOT, p))));
 
-  // A golden set whose majority label clears the CI floor lets an always-one-answer responder pass.
   const yml = read(".github/workflows/evals-l2.yml");
-  {
-    const labels = read("scripts/eval/golden/code-review-retrieval-relevance.jsonl").split("\n").filter(Boolean)
-      .map((ln) => JSON.parse(ln).expected);
-    const tally = new Map();
-    for (const v of labels) tally.set(v, (tally.get(v) ?? 0) + 1);
-    const baseline = (Math.max(...tally.values()) / labels.length) * 100;
-    const gateLiteral = (yml.match(/EVAL_GATE:\s*"?(\d+)"?/) || [])[1];
-    const gate = gateLiteral === undefined ? null : Number(gateLiteral);
-    s.check("G21n code-review-retrieval-relevance majority-class baseline is below the EVAL_GATE floor",
-      gate !== null && baseline < gate,
-      gate === null ? "no EVAL_GATE literal in evals-l2.yml — fails closed" : `baseline ${baseline.toFixed(1)}% >= gate ${gate}%`);
-  }
-
   // CI wiring: these are the paths by which a red, skipped, or unselected eval reads as a green check.
   {
     const suiteIf = (yml.match(/^\s{2}suite:[\s\S]*?^\s{4}if:\s*(.+)$/m) || [])[1] || "";
@@ -574,8 +539,6 @@ const renderReport = (payload) => {
 // ── G82: an L2-read rubric section edited without its suite re-run is an unverified behaviour change ──
 {
   const G82_SECTIONS = [
-    { heading: "### 1.0 Prior-comment awareness + relevance memory load (default ON)", file: "agents/pr-reviewer.md", suite: "code-review-retrieval-relevance" },
-    { heading: "### 1.2c Diff-keyed lesson search (all modes)", file: "agents/pr-reviewer.md", suite: "code-review-retrieval-relevance" },
     { heading: "## Cross-rubric agreement", file: "agents/shared/rules/rubric-composition.md", suite: "reviewer-agreement-bump" },
   ];
   const git = (args) => execFileSync("git", args, { cwd: REPO_ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
@@ -622,7 +585,7 @@ const renderReport = (payload) => {
   const HANDLER = /(?:===|includes\(|indexOf\()\s*["']--self-test["']|\[["']self-test["']\]/;
   const withSelfTest = tracked.filter((f) => HANDLER.test(read(f)));
   // Guards the discovery itself: a regex that stops matching would pass with zero self-tests run.
-  for (const must of ["skills/workflow/autonomous-workflow/scripts/run-checks.mjs", "scripts/eval/select-suites.mjs",
+  for (const must of ["skills/workflow/intent/scripts/intent.mjs", "scripts/eval/select-suites.mjs",
     "scripts/eval/telemetry.mjs", "scripts/eval/l2-detection.mjs", "scripts/eval/escaping-links.mjs",
     "skills/authoring/create-skill/scripts/validate-skill.mjs", "agents/pr-reviewer/scripts/finalize.mjs"]) {
     s.check(`G114 self-test discovery finds ${must}`, withSelfTest.includes(must));
@@ -672,17 +635,18 @@ const renderReport = (payload) => {
 
   // Headline forms the ingest grammar and readers depend on.
   s.check("G19a the renderer emits the PASS form", /^### ✅ No issues found$/m.test(renderReport(base).out));
-  const warnForm = render((c) => { c.VERDICT = "WARN"; c.GATE_DOCS_STATUS = "⚠️"; c.GATE_DOCS_DETAILS = "x"; c.WARN_REASONS = ["1 doc gap"]; });
+  const warnForm = render((c) => { c.VERDICT = "WARN"; c.GATE_SELFREVIEW_STATUS = "⚠️"; c.GATE_SELFREVIEW_DETAILS = "x"; c.WARN_REASONS = ["1 leftover TODO"]; });
   s.check("G19b the renderer emits the zero-finding non-PASS form", warnForm.ok
     && /^### ⚠️ No findings — 1 gate needs? attention$/m.test(warnForm.out), warnForm.err);
-  // A WARN from the housekeeping gates only (description, other reviewers' threads) is a merge to-do.
+  // A WARN from the housekeeping gate only (other reviewers' threads) is a merge to-do.
   const housekeeping = render((c) => {
-    c.VERDICT = "WARN"; c.GATE_DESCRIPTION_STATUS = "⚠️"; c.GATE_DESCRIPTION_DETAILS = "omits the rename";
-    c.WARN_REASONS = ["description omits the rename"];
+    c.VERDICT = "WARN"; c.GATE_PRIOR_STATUS = "⚠️"; c.GATE_PRIOR_DETAILS = "1 unresolved review thread(s) — see the thread list below";
+    c.WARN_REASONS = ["1 open review thread"];
+    c.OPEN_THREADS = [{ path: "a.ts", line: 1, url: "https://github.com/o/r/pull/1#discussion_r1", ask: "rename the queue alias", author: "umanwizard" }];
   });
   s.check("G19g a housekeeping-only WARN keeps the clean heading and a **Before merge:** line", housekeeping.ok
     && /^### ✅ No issues found$/m.test(housekeeping.out)
-    && /^\*\*Before merge:\*\* description omits the rename$/m.test(housekeeping.out), housekeeping.err);
+    && /^\*\*Before merge:\*\* 1 open review thread$/m.test(housekeeping.out), housekeeping.err);
   const ownOpen = render((c) => {
     c.VERDICT = "WARN"; c.GATE_PRIOR_STATUS = "⚠️"; c.GATE_PRIOR_DETAILS = "1 unresolved review thread(s) — see the thread list below";
     c.WARN_REASONS = ["1 open review thread"];
@@ -691,18 +655,18 @@ const renderReport = (payload) => {
   s.check("G19g an open thread that is this reviewer's own finding keeps the ⚠️ heading", ownOpen.ok
     && !/^### ✅/m.test(ownOpen.out) && /^\*\*Warnings:\*\* 1 open review thread$/m.test(ownOpen.out), ownOpen.err);
   s.check("G19g a code-level WARN keeps the ⚠️ heading and a **Warnings:** line", warnForm.ok
-    && /^\*\*Warnings:\*\* 1 doc gap$/m.test(warnForm.out), warnForm.err);
+    && /^\*\*Warnings:\*\* 1 leftover TODO$/m.test(warnForm.out), warnForm.err);
   const gatesOut = housekeeping.ok ? housekeeping.out : "";
   const gatesHead = gatesOut.split("<details>\n<summary>Review details")[0];
-  s.check("G19h the gate strip names all five gates above the accordion",
-    /^⚠️ Description · ✅ Prior feedback · ✅ Docs · ✅ Self-review · ✅ Code review$/m.test(gatesHead)
+  s.check("G19h the gate strip names all three gates above the accordion",
+    /^⚠️ Prior feedback · ✅ Self-review · ✅ Code review$/m.test(gatesHead)
       && !gatesOut.includes("| Gate |"), housekeeping.err);
   s.check("G19h a ⚠️ gate's Details is a bullet inside the accordion, never above it",
-    /^- ⚠️ \*\*Description vs\. code\*\* — omits the rename$/m.test(gatesOut)
-      && !gatesHead.includes("**Description vs. code**"), housekeeping.err);
+    /^- ⚠️ \*\*Prior review feedback\*\* — 1 unresolved review thread\(s\) — see the thread list below$/m.test(gatesOut)
+      && !gatesHead.includes("**Prior review feedback**"), housekeeping.err);
   s.check("G19h the gate bullets sit under a heading, `Gates needing attention` when every one is ⚠️ / ❌",
-    /^\*\*Gates needing attention\*\*\n\n- ⚠️ \*\*Description vs\. code\*\*/m.test(gatesOut), housekeeping.err);
-  s.check("G19h a ✅ gate with its static Details renders no bullet", !/\*\*Prior review feedback\*\*/.test(gatesOut), housekeeping.err);
+    /^\*\*Gates needing attention\*\*\n\n- ⚠️ \*\*Prior review feedback\*\*/m.test(gatesOut), housekeeping.err);
+  s.check("G19h a ✅ gate with its static Details renders no bullet", !/\*\*Self-review signals\*\*/.test(gatesOut), housekeeping.err);
   const saysSomething = render((c) => { c.GATE_PRIOR_DETAILS = "thread state unavailable — 2 comment(s) unverified"; });
   const saysTail = saysSomething.ok ? saysSomething.out.split("<details>\n<summary>Review details")[1] || "" : "";
   s.check("G19h a ✅ gate's note sits under the plain `Gates` heading",
@@ -764,7 +728,7 @@ const renderReport = (payload) => {
   // Fail-closed: each of these shipped as a real posted report; reject with nothing on stdout.
   const rejects = [
     ["a missing required slot", mutate((c) => { delete c.SUMMARY; })],
-    ["a VERDICT that contradicts the gate table", mutate((c) => { c.GATE_DOCS_STATUS = "❌"; c.GATE_DOCS_DETAILS = "no docs"; })],
+    ["a VERDICT that contradicts the gate table", mutate((c) => { c.GATE_SELFREVIEW_STATUS = "❌"; c.GATE_SELFREVIEW_DETAILS = "a debug log"; })],
     ["a findings index that disagrees with the QUALITY tally", mutate((c) => { c.FINDINGS = [{ title: "A finding", path: "a.ts", line: 1, tier: "high" }]; })],
     ["a findings entry with an unknown tier", mutate((c) => {
       c.QUALITY = "produced 3 → posted inline 1 · cleared 1 · carried forward 0 · deferred 0 · below-bar 0";
@@ -774,8 +738,6 @@ const renderReport = (payload) => {
       c.QUALITY = "produced 3 → posted inline 1 · cleared 1 · carried forward 0 · deferred 0 · below-bar 0";
       c.FINDINGS = [{ title: "A | B", path: "a.ts", line: 1, tier: "high" }];
     })],
-    ["a Fix-all button with nothing to fix", mutate((c) => { c.FIX_ALL_URL = "https://app.dash0.com/goto/agent0?auto_submit=true"; })],
-    ["a Loop button with nothing to fix", mutate((c) => { c.LOOP_URL = "https://app.dash0.com/goto/agent0?auto_submit=true"; })],
     ["an unknown key (typo'd slot)", mutate((c) => { c.HEADLIN = "x"; })],
     ["an invalid gate glyph", mutate((c) => { c.GATE_PRIOR_STATUS = "FAIL"; })],
     ["a smuggled **Verdict** line", mutate((c) => { c.RUN_NOTE = "**Verdict**: PASS"; })],
@@ -792,9 +754,9 @@ const renderReport = (payload) => {
     ["a missing prior_sha on an incremental run", mutate((c) => { c.RUN.mode = "incremental"; delete c.RUN.prior_sha; })],
     ["a non-integer delta_lines", mutate((c) => { c.RUN.delta_lines = "256"; })],
     ["a stray nested field in RUN", mutate((c) => { c.RUN.delta_note = "x"; })],
-    ["a gate cell over the 120-char cap", mutate((c) => { c.GATE_DOCS_DETAILS = "x".repeat(121); })],
-    ["a newline in a gate cell", mutate((c) => { c.GATE_DOCS_DETAILS = "one\ntwo"; })],
-    ["a pipe in a gate cell", mutate((c) => { c.GATE_DOCS_DETAILS = "a | b"; })],
+    ["a gate cell over the 120-char cap", mutate((c) => { c.GATE_SELFREVIEW_DETAILS = "x".repeat(121); })],
+    ["a newline in a gate cell", mutate((c) => { c.GATE_SELFREVIEW_DETAILS = "one\ntwo"; })],
+    ["a pipe in a gate cell", mutate((c) => { c.GATE_SELFREVIEW_DETAILS = "a | b"; })],
     ["a markdown link in a structured field", mutate((c) => { c.OPEN_THREADS = [{ path: "a.ts", line: 1, ask: "see [the docs](https://x.invalid)" }]; })],
     ["a backtick in an identifier field", mutate((c) => { c.OPEN_THREADS = [{ path: "a`b.ts", line: 1, ask: "bind the store" }]; })],
     ["a non-http url", mutate((c) => { c.OPEN_THREADS = [{ path: "a.ts", line: 1, url: "javascript:alert(1)", ask: "x" }]; })],
@@ -810,14 +772,10 @@ const renderReport = (payload) => {
     })],
     ["OPEN_THREADS supplied as a markdown string", mutate((c) => { c.OPEN_THREADS = "- x"; })],
     ["a non-zero delta_lines on a zero-delta run", mutate((c) => { c.RUN = { mode: "zero-delta", sha: "bde3c2f", prior_sha: "70cf147", delta_lines: 12 }; })],
-    ["a MEMORIES_USED entry with no key", mutate((c) => { c.MEMORIES_USED = [{ url: "https://lorekit.io/lore?x=1", note: "promoted" }]; })],
-    ["a hand-written used count in MEMORIES_SUMMARY", mutate((c) => { c.MEMORIES_SUMMARY = "53 indexed · 3 used"; })],
-    ["MEMORIES_USED beside a not-connected summary", mutate((c) => { c.MEMORIES_SUMMARY = "not connected"; c.MEMORIES_USED = [{ key: "a-lesson-key" }]; })],
-    ["more memories used than indexed", mutate((c) => { c.MEMORIES_SUMMARY = "1 indexed"; c.MEMORIES_USED = [{ key: "a" }, { key: "b" }]; })],
     ["PARTIAL_REVIEW scanned over total", mutate((c) => { c.PARTIAL_REVIEW = { calls: 40, scanned: 90, total: 12 }; })],
     ["RESOLVED_SINCE supplied as a pre-rendered string", mutate((c) => { c.RESOLVED_SINCE = " <sup>7 resolved since `abc1234`</sup>"; })],
     ["a markdown link caged in a code span in a prose field", mutate((c) => {
-      c.MEMORIES_USED = [{ key: "a-lesson-key", note: "``[a-lesson-key](https://lorekit.io/lore?x=1)`` — promoted" }];
+      c.NOTES = [{ path: "a.ts", line: 1, url: "https://github.com/o/r/pull/1#discussion_r9", prefix: "nitpick", body: "see ``[the docs](https://lorekit.io/lore?x=1)`` for why", confidence: 90 }];
     })],
     ["a markdown link caged in a code span in an optimality card", mutate((c) => {
       c.OPTIMALITY_CARDS = ["### Optimality proposal — a.ts:1\n\n``[the docs](https://lorekit.io/lore?x=1)``"];
@@ -863,9 +821,6 @@ const renderReport = (payload) => {
   }
 
   // The discriminating half: well-formed inputs in the same slots still render.
-  const mem = render((c) => { c.MEMORIES_USED = [{ key: "a-lesson-key", url: "https://lorekit.io/lore?x=1", note: "promoted" }]; });
-  s.check("G25 MEMORIES_USED renders as a renderer-built link with a derived used count",
-    mem.ok && mem.out.includes("[`a-lesson-key`](https://lorekit.io/lore?x=1) — promoted") && mem.out.includes("| Memories | 53 indexed · 1 used |"), mem.err);
   const zd = render((c) => { c.RUN = { mode: "zero-delta", sha: "bde3c2f", prior_sha: "70cf147", at: "2026-08-15T09:12:00Z" }; });
   s.check("G25 a zero-delta run renders under the incremental grammar with its footer form",
     zd.ok && /^\| Mode \| incremental · 0 lines in delta \|$/m.test(zd.out)
@@ -950,79 +905,6 @@ const renderReport = (payload) => {
   }
 }
 
-// ── G29: render-pointer.mjs has no self-test; a pointer it should refuse would post as a hand-shaped body ──
-{
-  const RENDER = join(PRS, "render-pointer.mjs");
-  const FIX = join(REPO_ROOT, "scripts/eval/fixtures/report-pointer");
-  const run = (args, input) => {
-    const r = spawnSync(process.execPath, [RENDER, ...args], { input, encoding: "utf8" });
-    return { ok: r.status === 0, out: r.stdout || "", err: (r.stderr || "").trim() };
-  };
-  for (const name of ["pointer", "degraded"]) {
-    const expectedPath = join(FIX, `${name}.expected.md`);
-    if (!existsSync(expectedPath)) { s.check(`G29 ${name} fixture + snapshot present`, false); continue; }
-    const r = run([join(FIX, `${name}.json`)]);
-    s.check(`G29 ${name} output matches its committed snapshot`, r.ok && r.out === readFileSync(expectedPath, "utf8"), r.err);
-  }
-  const rejects = [
-    ["a missing FORM", '{"HEAD_SHA":"bde3c2f"}'],
-    ["an invalid FORM", '{"FORM":"summary","HEAD_SHA":"bde3c2f"}'],
-    ["a non-7-char sha", '{"FORM":"pointer","HEAD_SHA":"abc","FINDINGS_COUNT":1}'],
-    ["an uppercase sha", '{"FORM":"pointer","HEAD_SHA":"BDE3C2F","FINDINGS_COUNT":1}'],
-    ["the retired escalation form", '{"FORM":"escalation","HEAD_SHA":"bde3c2f","VERDICT":"FAIL","PRIOR_VERDICT":"PASS","REASONS":"x","STICKY_URL":"https://x/1"}'],
-    ["degraded missing DEGRADED_REASON", '{"FORM":"degraded","HEAD_SHA":"bde3c2f","FINDINGS_COUNT":1,"HEADLINE_LINE":"x"}'],
-    ["degraded HEADLINE_LINE carrying the report marker", '{"FORM":"degraded","HEAD_SHA":"bde3c2f","FINDINGS_COUNT":1,"HEADLINE_LINE":"<!-- PR_REVIEWER_REPORT -->","DEGRADED_REASON":"x"}'],
-    ["a ledger block smuggled into DEGRADED_REASON", '{"FORM":"degraded","HEAD_SHA":"bde3c2f","FINDINGS_COUNT":1,"HEADLINE_LINE":"x","DEGRADED_REASON":"see <!-- PR_REVIEWER_LEDGER {\\"v\\":1} -->"}'],
-    ["an unknown payload key", '{"FORM":"pointer","HEAD_SHA":"bde3c2f","FINDINGS_COUNT":1,"EXTRA":"nope"}'],
-    ["a non-object payload", "[1,2]"],
-    ["malformed JSON", "{nope"],
-  ];
-  for (const [label, input] of rejects) {
-    const r = run([], input);
-    s.check(`G29 rejects ${label}, with nothing on stdout`, !r.ok && r.out === "", r.out ? `stdout: ${r.out.slice(0, 80)}` : r.err);
-  }
-}
-
-// ── G31: build-agent0-link.mjs has no self-test; a bad encoding ships a button that opens the wrong prompt or org ──
-{
-  const LINK_MOD = join(PRS, "build-agent0-link.mjs");
-  const { encodePrompt, buildLink } = await import(pathToFileURL(LINK_MOD).href);
-  const throws = (fn) => { try { fn(); return false; } catch { return true; } };
-  s.check("G31a encodePrompt escapes '(', ')', and \"'\"", encodePrompt("fix(this)'now") === "fix%28this%29%27now");
-  s.check("G31b buildLink never leaves a literal ')' in the URL (it would end the markdown link)",
-    !buildLink("close (this) paren", "production", "fix-all").includes(")"));
-  s.check("G31c buildLink prefixes the Agent0 base and auto_submit flag",
-    buildLink("hi", "production", "fix-all").startsWith("https://app.dash0.com/goto/agent0?auto_submit=true&initial_prompt="));
-  s.check("G31g buildLink throws on a missing or unknown source",
-    throws(() => buildLink("hi", "production", undefined)) && throws(() => buildLink("hi", "production", "bogus")));
-  s.check("G31h buildLink appends the d0_source tag matching the source, and no utm_source",
-    buildLink("hi", "production", "fix-all").endsWith("&d0_source=github:pr-reviewer-fix-all")
-      && buildLink("hi", "production", "fix-this").endsWith("&d0_source=github:pr-reviewer-fix-this")
-      && !buildLink("hi", "production", "re-review").includes("utm_source"));
-  for (const [what, org] of [["omitted", undefined], ["null", null], ["empty", ""], ["blank", "  "]]) {
-    s.check(`G31j buildLink sends no org param when the org is ${what}`, !buildLink("hi", "production", "fix-all", org).includes("org="));
-  }
-  s.check("G31k buildLink appends &org=<slug> last when one is configured",
-    buildLink("hi", "production", "fix-all", "dash0-development") === `${buildLink("hi", "production", "fix-all")}&org=dash0-development`);
-  for (const bad of ["a&b=c", "a#b", "a b", "-leading", "x".repeat(64), "a/b", "a?b"]) {
-    s.check(`G31l buildLink rejects the malformed org ${JSON.stringify(bad)}`, throws(() => buildLink("hi", "production", "fix-all", bad)));
-  }
-  const runCli = (args) => spawnSync(process.execPath, [LINK_MOD, ...args], { encoding: "utf8" });
-  const empty = runCli(["--source", "fix-all", ""]);
-  s.check("G31d CLI rejects an empty prompt with nothing on stdout", empty.status !== 0 && empty.stdout === "");
-  const oversized = runCli(["--source", "fix-all", "a".repeat(4500)]);
-  s.check("G31e CLI rejects a prompt whose URL exceeds MAX_URL", oversized.status !== 0 && oversized.stdout === "" && /over 4000/.test(oversized.stderr));
-  const ok = runCli(["--source", "fix-all", "fix this thing"]);
-  s.check("G31f CLI prints one URL for a normal prompt", ok.status === 0 && ok.stdout.trim() === buildLink("fix this thing", "production", "fix-all"));
-  const noSource = runCli(["fix this thing"]);
-  s.check("G31i CLI rejects a missing --source", noSource.status !== 0 && noSource.stdout === "" && /source must be one of/.test(noSource.stderr));
-  const withOrg = runCli(["--env", "development", "--org", "dash0-development", "--source", "fix-this", "fix it"]);
-  s.check("G31m CLI --org composes with --env / --source",
-    withOrg.status === 0 && withOrg.stdout.trim() === buildLink("fix it", "development", "fix-this", "dash0-development"));
-  const badOrg = runCli(["--org", "bad&org", "--source", "fix-all", "fix it"]);
-  s.check("G31m CLI rejects a malformed --org", badOrg.status !== 0 && badOrg.stdout === "" && /org must match/.test(badOrg.stderr));
-}
-
 // ── G46: comment-spine.mjs has no self-test; render-comment.mjs's output must pass the post pre-flight ──
 {
   const SPINE = join(PRS, "comment-spine.mjs");
@@ -1041,11 +923,6 @@ const renderReport = (payload) => {
   s.check("G46n sentenceCount counts terminal-punctuation runs, not characters", wrong.length === 0,
     wrong.map(([i]) => JSON.stringify(i)).join("; "));
 
-  // assetUrls drives the live asset check before posting; a miss posts a broken button.
-  const btn = spine.fixButton({ kind: "this", url: "https://app.dash0.com/goto/agent0?x=1" });
-  s.check("G46k assetUrls() finds all three of a button's assets, and ignores a non-asset url",
-    spine.assetUrls(btn).length === 3 && spine.assetUrls("see https://example.com/x.svg").length === 0);
-
   const fixtures = existsSync(FIX) ? readdirSync(FIX).filter((f) => f.endsWith(".json")).map((f) => f.replace(/\.json$/, "")).sort() : [];
   s.check("G46c the inline surface has committed reference renderings", fixtures.length > 0);
   for (const name of fixtures) {
@@ -1055,8 +932,8 @@ const renderReport = (payload) => {
     const body = readFileSync(expectedPath, "utf8");
     s.check(`G46d ${name} output matches its committed snapshot`, r.ok && r.out === body, r.err);
     const first = body.split("\n")[0];
-    // record-comment-relevance.mjs reads the tier with this regex, verbatim.
-    s.check(`G46e ${name} tier is readable by the relevance recorder's SEVERITY_RE`,
+    // Line 1 keeps the machine-readable `<prefix> (<tier>):` shape (conventional-comments.md).
+    s.check(`G46e ${name} line 1 carries a machine-readable prefix and tier`,
       /^\s*\*{0,2}(?:issue|suggestion|nitpick|nit|question|praise|chore)\s*\((critical|high|medium|low)\)/i.test(body), first.slice(0, 60));
     // Gate 3 parses the bold (blocking) token off line 1 to decide whether an open thread fails a PR.
     if (/\*\*\(blocking\)\*\*|\*\*\(non-blocking\)\*\*/.test(body)) {
@@ -1067,15 +944,12 @@ const renderReport = (payload) => {
   const refVerdict = payloadIsSafe({ event: "COMMENT", body: "<!-- PR_REVIEWER_POINTER -->",
     comments: fixtures.map((name) => ({ path: "a.ts", line: 1, side: "RIGHT", body: readFileSync(join(FIX, `${name}.expected.md`), "utf8") })) });
   s.check("G46i the post pre-flight accepts every rendered reference body", refVerdict.ok === true, `rejected: ${refVerdict.reason}`);
-  const { buildLink } = await import(pathToFileURL(join(PRS, "build-agent0-link.mjs")).href);
-  const maxFixUrl = buildLink(`/pr-fix https://github.com/${"o".repeat(20)}/${"r".repeat(20)}/pull/165 pr-reviewer — `
-    + "apply only the finding at ".repeat(6), "development", "fix-this");
   const tenLineFence = { lang: "ts", code: Array.from({ length: 10 }, (_, i) => `  const someValue${i} = computeSomething(argumentOne, argumentTwo);`).join("\n") };
   for (const [label, baseName, over] of [
     ["a claim at every cap, unverified", "suggestion-pseudo", { TITLE: "T".repeat(spine.TITLE_MAX), BODY: "P".repeat(spine.PROSE_MAX), UNVERIFIED: "U".repeat(spine.UNVERIFIED_MAX), EVIDENCE: undefined }],
     ["a one-liner at its cap", "nitpick", { BODY: "P".repeat(spine.PROSE_MAX) }],
-    ["a blocking claim at every cap with a 10-line fence and a fix button", "issue-blocking",
-      { TITLE: "T".repeat(spine.TITLE_MAX), BODY: "P".repeat(spine.PROSE_MAX), FENCE: tenLineFence, FIX_URL: maxFixUrl }],
+    ["a blocking claim at every cap with a 10-line fence", "issue-blocking",
+      { TITLE: "T".repeat(spine.TITLE_MAX), BODY: "P".repeat(spine.PROSE_MAX), FENCE: tenLineFence }],
   ]) {
     const payload = { ...JSON.parse(readFileSync(join(FIX, `${baseName}.json`), "utf8")), ...over };
     for (const k of Object.keys(over)) if (over[k] === undefined) delete payload[k];
@@ -1084,28 +958,6 @@ const renderReport = (payload) => {
     s.check(`G46l ${label} renders and passes payloadIsSafe`, verdict.ok === true, `rejected: ${verdict.reason}`);
   }
 
-  // --relay-check: exit 1 withholds the fix link, exit 3 posts as rendered; a wrong code loses the review or the button.
-  const relay = (body) => {
-    const f = join(tmpdir(), `l1-relay-${Math.random().toString(36).slice(2)}.md`);
-    writeFileSync(f, body);
-    const r = spawnSync(process.execPath, [SPINE, "--relay-check", f], { encoding: "utf8" });
-    rmSync(f, { force: true });
-    return r;
-  };
-  const budget = spine.RELAY_SAFE_URL_MAX;
-  const shortUrl = "https://app.dash0.com/goto/agent0?auto_submit=true&initial_prompt=Fix";
-  const longUrl = shortUrl + "%20" + "x".repeat(budget);
-  const longDoc = `https://lorekit.example.com/${"d".repeat(budget)}`;
-  s.check("G46j a URL inside the budget is relay-safe",
-    relay(`<a href="${shortUrl}"><img alt="Fix with Agent0" src="x"></a>`).status === 0);
-  const over = relay(`<a href="${longUrl}"><img alt="Fix with Agent0" src="x"></a>`);
-  s.check("G46j an over-budget fix link exits 1 with its length and the budget",
-    over.status === 1 && new RegExp(`relay-unsafe url \\(\\d+ chars, over ${budget}\\)`).test(over.stderr), (over.stderr || "").slice(0, 200));
-  s.check("G46j a long URL inside a fence is not a relay finding",
-    relay(`before\n\n\`\`\`\n${longUrl}\n\`\`\`\n\nafter\n`).status === 0);
-  s.check("G46j a long URL that is not a fix link exits 3", relay(`see <${longDoc}>\n`).status === 3);
-  s.check("G46j a fix link still exits 1 when both kinds are over budget",
-    relay(`see <${longDoc}>\n\n<a href="${longUrl}"><img alt="Fix with Agent0" src="x"></a>`).status === 1);
 }
 
 // ── G26: validate-report-shape.mjs has no self-test; it is the only guard that sees what reached a PR ──
@@ -1139,10 +991,10 @@ const renderReport = (payload) => {
     s.check(`G26 the rendered ${name} snapshot passes the external validator`, r.status === 0, `exit ${r.status}: ${r.err.slice(0, 120)}`);
   }
   {
-    const strip = "✅ Description · ✅ Prior feedback · ✅ Docs · ✅ Self-review · ✅ Code review\n";
+    const strip = "✅ Prior feedback · ✅ Self-review · ✅ Code review\n";
     const r = run(`Reviewed your changes — no blocking issues.\n\n${strip}`);
     s.check("G26 the gate strip alone classifies a body as a report", r.status === 1 && r.verdict?.kind === "report-unmarked");
-    const one = run("✅ Docs · looks good to me\n");
+    const one = run("✅ Self-review · looks good to me\n");
     s.check("G26 a human comment using a gate word is not a report", one.status === 0 && one.verdict?.kind === "not-a-reviewer-body");
   }
   for (const [why, sep] of [["tight pipes", "|---|---|---|"], ["padded pipes", "| --- | --- | --- |"]]) {
@@ -1181,7 +1033,7 @@ const renderReport = (payload) => {
     ["a count disagreeing with its list", good.replace("**Open review threads (2)**", "**Open review threads (5)**"), "count-disagrees-with-list"],
     ["a drift-worded count disagreeing with its list", good.replace("**Open review threads (2)**", "**Open threads (5)**"), "count-disagrees-with-list"],
     ["a gate strip inside the accordion", (() => {
-      const strip = (good.match(/^(?:✅|⚠️|❌|⏭️) Description · .*$/m) || [""])[0];
+      const strip = (good.match(/^(?:✅|⚠️|❌|⏭️) Prior feedback · .*$/m) || [""])[0];
       return good.replace(`${strip}\n`, "").replace("<summary>Review details — 2 open review threads</summary>\n<br>\n", `<summary>Review details — 2 open review threads</summary>\n<br>\n\n${strip}\n`);
     })(), "gate-strip-inside-accordion"],
     ["a flat body preceded by an unrelated <details> fold",
@@ -1263,10 +1115,10 @@ const renderReport = (payload) => {
   };
   const sha = "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef";
   withShim((dir, env, log) => {
-    const a = spawnSync(process.execPath, [PREPARE, "--pr", "o/r#1", "--review-sha", sha, "--out", join(dir, "c1.json")], { encoding: "utf8", env });
-    const b = spawnSync(process.execPath, [PREPARE, "--pr", "o/r#1", "--review-sha", sha, "--isolated", "--pin-head", sha, "--out", join(dir, "c2.json")], { encoding: "utf8", env });
-    s.check("G80 prepare-review refuses --review-sha without --isolated, and with --pin-head, before spawning gh",
-      a.status === 2 && /--isolated/.test(a.stderr || "") && b.status === 2 && /--pin-head/.test(b.stderr || "") && log() === "",
+    const a = spawnSync(process.execPath, [PREPARE, "--pr", "o/r#1", "--out", join(dir, "c1.json"), "--review-sha"], { encoding: "utf8", env });
+    const b = spawnSync(process.execPath, [PREPARE, "--pr", "o/r#1", "--review-sha", sha, "--isolated", "--out", join(dir, "c2.json")], { encoding: "utf8", env });
+    s.check("G80 prepare-review refuses a --review-sha with no sha, and a retired flag, before spawning gh",
+      a.status === 2 && /--review-sha/.test(a.stderr || "") && b.status === 2 && /unknown argument: --isolated/.test(b.stderr || "") && log() === "",
       `exits ${a.status}/${b.status}; gh log ${JSON.stringify(log())}`);
   });
   withShim((dir, env, log) => {
@@ -1316,9 +1168,9 @@ const renderReport = (payload) => {
   let dispatches = null;
   try { dispatches = JSON.parse(readFileSync(join(scratch, "matrix.json"), "utf8")).dispatches; } catch { /* asserted below */ }
   rmSync(scratch, { recursive: true, force: true });
-  s.check("G83 ab-review.mjs plan runs end to end against the real manifest, every dispatch dry-run and isolated",
+  s.check("G83 ab-review.mjs plan runs end to end against the real manifest, every dispatch dry-run and pinned to a review SHA",
     planRun.status === 0 && Array.isArray(dispatches) && dispatches.length > 0
-      && dispatches.every((d) => { const p = JSON.stringify(d); return /--dry-run/.test(p) && /--isolated/.test(p) && /--review-sha [0-9a-f]{40}/.test(p); }),
+      && dispatches.every((d) => { const p = JSON.stringify(d); return /--dry-run/.test(p) && /--review-sha [0-9a-f]{40}/.test(p); }),
     `exit ${planRun.status} ${(planRun.stderr || "").slice(0, 120)}`);
 }
 
@@ -1448,7 +1300,7 @@ const renderReport = (payload) => {
 // 7. Executable idioms run against fixtures
 // ════════════════════════════════════════════════════════════════════════════════════════════
 
-// ── C: the confidence plan-rule idioms, executed against plan fixtures (rules #2, #3, #9, #10, #11) ──
+// ── C: the confidence plan-rule idioms, executed against plan fixtures (rules #2, #3, #9, #10) ──
 {
   const sh = (cmd) => execSync(cmd, { shell: "/bin/bash" }).toString().trim();
   const passes = (cmd) => { try { execSync(cmd, { shell: "/bin/bash" }); return true; } catch { return false; } };
@@ -1459,13 +1311,6 @@ const renderReport = (payload) => {
     `awk '/^## Requirements/ {rs=1; as=0; next} /^## Acceptance Criteria/ {as=1; rs=0; next} /^###? / {rs=0; as=0} rs && /^[-0-9]/ {n++; if (index($0,"[user-stated]")) us[n]=1} as {s=$0; while (match(s, /covers:[^)]*/)) {seg=substr(s,RSTART,RLENGTH); s=substr(s,RSTART+RLENGTH); while (match(seg,/R[0-9]+/)) {cov[substr(seg,RSTART+1,RLENGTH-1)]=1; seg=substr(seg,RSTART+RLENGTH)}}} END {for (i in us) if (!(i in cov)) exit 1; exit 0}' "${plan}"`);
   const existingCodeSurveyPasses = (plan) => passes(
     `awk -F'[|]' '/^## File Changes/ {fc=1; es=0; next} /^## Existing Code Survey/ {es=1; fc=0; next} /^###? / {fc=0; es=0} fc && /^[|]/ && $2 ~ /create/ {creates++} es && /^[|]/ {if (index($0,"EXTEND") + index($0,"WRAP") + index($0,"BUILD NEW") > 0) rows++} END {if (creates == 0) exit 0; exit (rows < 1)}' "${plan}"`);
-  const checksInSync = (plan, checks) => {
-    const planIds = sh(`awk '/^## Acceptance Criteria/{f=1;next} /^###? /{f=0} f' "${plan}" | grep -oE 'AC-[0-9]+' | sort -u`).split("\n").filter(Boolean);
-    const checkIds = sh(`grep -oE '^- id: AC-[0-9]+' "${checks}" | grep -oE 'AC-[0-9]+' | sort -u`).split("\n").filter(Boolean);
-    const edgeIds = new Set(sh(`awk '/^## Edge Cases/{f=1;next} /^###? /{f=0} f' "${plan}" | grep -oE '^- EC-[0-9]+' | grep -oE 'EC-[0-9]+' || true`).split("\n").filter(Boolean));
-    const edgeCheckIds = sh(`grep -oE '^- id: EC-[0-9]+' "${checks}" | grep -oE 'EC-[0-9]+' || true`).split("\n").filter(Boolean);
-    return planIds.length > 0 && JSON.stringify(planIds) === JSON.stringify(checkIds) && edgeCheckIds.every((id) => edgeIds.has(id));
-  };
   const fx = join(REPO_ROOT, "scripts/eval/fixtures/plans");
   const valid = join(fx, "valid-core.md");
   s.check("rule#2: valid plan has all 8 Core sections", coreSectionCount(valid) >= 8, `got ${coreSectionCount(valid)}`);
@@ -1479,113 +1324,6 @@ const renderReport = (payload) => {
   s.check("rule#10: valid plan (create + survey) passes", existingCodeSurveyPasses(valid));
   s.check("rule#10: create-no-survey plan fails", !existingCodeSurveyPasses(join(fx, "create-no-survey.md")));
   s.check("rule#10: modification-only plan passes vacuously", existingCodeSurveyPasses(join(fx, "empty-ac.md")));
-  s.check("rule#11: in-sync checks.yaml passes", checksInSync(valid, join(fx, "checks-valid.yaml")));
-  s.check("rule#11: drifted checks.yaml fails", !checksInSync(valid, join(fx, "checks-drifted.yaml")));
-  s.check("rule#11: an EC-n check that names a plan ## Edge Cases row passes", checksInSync(join(fx, "edge-brief.md"), join(fx, "checks-ec-valid.yaml")));
-  s.check("rule#11: an orphan EC-n check fails", !checksInSync(join(fx, "edge-brief.md"), join(fx, "checks-ec-orphan.yaml")));
-
-  // G130: the executor's bail greps, extracted and run — a grep that rejects a valid plan stops every Full run.
-  const EXE = read("skills/workflow/autonomous-workflow/templates/aw-executor.agent.md");
-  const grepOf = (name) => (EXE.match(new RegExp(`echo "${name}=\\$\\(grep -cE '([^']+)' "\\$P"\\)"`)) || [])[1];
-  const count = (re, file) => (re ? Number(sh(`grep -cE '${re}' "${file}" || true`)) : -1);
-  const BRIEF = grepOf("BRIEF"), FASTLANE = grepOf("FASTLANE");
-  s.check("G130b the executor's BRIEF and FASTLANE greps are extractable", Boolean(BRIEF && FASTLANE));
-  s.check("G130b the BRIEF grep accepts a valid brief (6) and rejects one missing sections",
-    count(BRIEF, join(fx, "valid-brief.md")) >= 6 && count(BRIEF, join(fx, "missing-brief.md")) < 6);
-  s.check("G130b the FASTLANE grep accepts a valid fast-lane plan (8)", count(FASTLANE, valid) >= 8);
-  // aw-create-plan's brief template is what every planner emits; the executor's grep must count it as complete.
-  const ACP = read("skills/workflow/aw-create-plan/SKILL.md");
-  const tpl = (ACP.match(/^## The brief \(Core\)[\s\S]*?````markdown\n([\s\S]*?)\n````/m) || ["", ""])[1];
-  const tplFile = join(tmpdir(), `l1-brief-${process.pid}.md`);
-  writeFileSync(tplFile, tpl);
-  s.check("G130a aw-create-plan's brief template passes the executor's BRIEF grep (6 Core headings)",
-    tpl !== "" && count(BRIEF, tplFile) >= 6, `template ${tpl ? "found" : "missing"}; count ${count(BRIEF, tplFile)}`);
-  rmSync(tplFile, { force: true });
-}
-
-// ── G35: Step 1.2b's delta-triage jq/awk snippets, extracted and run — a syntax error throws mid-review ──
-{
-  const prm = read("agents/pr-reviewer/rules/fetch-and-triage.md");
-  const FIX = join(REPO_ROOT, "scripts/eval/fixtures/delta-triage");
-  const compareJq = /--jq '(\{\n\s*delta_lines:[\s\S]*?\n {2}\})'\)/.exec(prm)?.[1];
-  s.check("G35a the compare-extraction jq program is extractable", !!compareJq);
-  if (compareJq) {
-    const r = spawnSync("jq", [compareJq], { input: readFileSync(join(FIX, "compare-intact.json"), "utf8"), encoding: "utf8" });
-    let out = {};
-    try { out = JSON.parse(r.stdout || "{}"); } catch { /* asserted below */ }
-    s.check("G35c compare jq runs clean and extracts delta_lines=8, new_files=1, files=2",
-      r.status === 0 && out.delta_lines === 8 && out.new_files === 1 && Array.isArray(out.files) && out.files.length === 2,
-      (r.stderr || "").slice(0, 160));
-  }
-  const hsAwk = /awk '([^']*)' "\$HS_CFG"/.exec(prm)?.[1];
-  s.check("G35g the high_stakes_paths awk program is extractable", !!hsAwk);
-  if (hsAwk) {
-    const r = spawnSync("awk", [hsAwk, join(FIX, "review.yaml")], { encoding: "utf8" });
-    s.check("G35h the awk strips inline comments, quotes, and empty entries",
-      r.status === 0 && r.stdout === " --extra-high-stakes (^|/)ledger(/|$) --extra-high-stakes packages/tenant-isolation/",
-      `status=${r.status} out=${JSON.stringify(r.stdout)}`);
-  }
-  const blobJq = /jq -s --slurpfile prior \S+ '\n([\s\S]*?)' \\/.exec(prm)?.[1];
-  s.check("G35d the blob-diff jq program is extractable", !!blobJq);
-  if (blobJq) {
-    const r = spawnSync("jq", ["-s", "--slurpfile", "prior", join(FIX, "tree-prior.json"), blobJq],
-      { input: readFileSync(join(FIX, "pr-files.ndjson"), "utf8"), encoding: "utf8" });
-    let files = [];
-    try { files = JSON.parse(r.stdout || "[]"); } catch { /* asserted below */ }
-    s.check("G35f blob diff keeps changed + added + removed files and drops the identical blob",
-      r.status === 0 && JSON.stringify(files.map((f) => f.filename).sort()) === JSON.stringify(["assets/logo.png", "src/legacy/cleanup.ts", "src/util.ts"]),
-      (r.stderr || "").slice(0, 160));
-  }
-}
-
-// ── G32q: the review-config resolution block, executed — a wrong default hides or forces the Agent0 buttons ──
-{
-  const cfg = read("agents/shared/rules/review-config.md");
-  const block = [...cfg.matchAll(/```bash\n([\s\S]*?)```/g)].map((m) => m[1]).find((b) => /^AGENT0_FIX_LINKS=/m.test(b));
-  const tail = block?.slice(block.search(/^AGENT0_FIX_LINKS=/m));
-  const resolve = (content, readFailed = 0) => (spawnSync("bash", ["-c",
-    `CONFIG_READ_FAILED=${readFailed}\nBASE_CONFIG_CONTENT=$(cat)\n${tail}\n`
-    + `printf '%s %s %s\\n' "$AGENT0_FIX_LINKS" "$AGENT0_ENVIRONMENT" "\${AGENT0_ORG:-(none)}"`,
-  ], { input: content, encoding: "utf8" }).stdout || "").trim();
-  s.check("G32q the review-config resolution block is extractable", !!tail && /agent0_fix_links/.test(tail));
-  if (tail) {
-    s.check("G32q nothing configured resolves the buttons ON at the production host", resolve("") === "true production (none)", resolve(""));
-    s.check("G32q a config that never mentions Agent0 still resolves ON", resolve("profile: balanced\nfilters:\n  - naming-nits\n") === "true production (none)");
-    s.check("G32q `agent0_fix_links: false` is a real opt-out, inline comment or not",
-      resolve("agent0_fix_links: false\n").startsWith("false") && resolve("agent0_fix_links: false   # no\n").startsWith("false")
-        && resolve("agent0_fix_links: false#x\n").startsWith("false"));
-    s.check("G32q agent0_environment picks the host and does not gate rendering",
-      resolve("agent0_environment: development\n") === "true development (none)"
-        && resolve("agent0_fix_links: false\nagent0_environment: development\n") === "false development (none)");
-    s.check("G32q agent0_org resolves, survives an inline comment, and gates nothing",
-      resolve("agent0_org: dash0-development\n") === "true production dash0-development"
-        && resolve("agent0_org: dash0-development   # our org\n") === "true production dash0-development"
-        && resolve("agent0_fix_links: false\nagent0_org: dash0-development\n") === "false production dash0-development");
-    for (const bad of ["a&b=c", "a b c", "-leading", "x".repeat(64), "org#123", "a#b", '"org # 123"', "'org # 123'", '"org#123"', 'org "x"']) {
-      s.check(`G32q a malformed agent0_org (${JSON.stringify(bad)}) resolves to no org`, resolve(`agent0_org: ${bad}\n`).endsWith(" (none)"));
-    }
-    s.check("G32q an unreadable config withholds the buttons", resolve("", 1).startsWith("false"));
-    // The fetch must tell an absent config (404) from an unreadable one (403), and survive a stderr warning.
-    const fetchFn = block.slice(0, block.indexOf("\nCONFIG_READ_FAILED=0"));
-    const B64 = Buffer.from("agent0_fix_links: false\n").toString("base64");
-    const withStub = (ghBody) => {
-      const dir = mkdtempSync(join(tmpdir(), "l1-cfg-"));
-      writeFileSync(join(dir, "gh"), `#!/bin/bash\n${ghBody}\n`, { mode: 0o755 });
-      const r = spawnSync("bash", ["-c", `RESOLVED_REPO=o/r\n${fetchFn}\nout=$(fetch_base_config .github/review.yaml)\nprintf '%s|%s' "$?" "$out"`],
-        { encoding: "utf8", env: { ...process.env, PATH: `${dir}:${process.env.PATH}` } });
-      rmSync(dir, { recursive: true, force: true });
-      return (r.stdout || "").trim();
-    };
-    for (const [what, stub, want] of [
-      ["a readable config returns its content", `echo "${B64}"`, "0|agent0_fix_links: false"],
-      ["an absent config (404) is an answer, not a failure", 'echo "gh: Not Found (HTTP 404)" >&2; exit 1', "0|"],
-      ["an unreadable config (403) exits 2", 'echo "gh: Resource not accessible (HTTP 403)" >&2; exit 1', "2|"],
-      ["a warning on the success path does not erase the config", `echo "warning: token from env" >&2; echo "${B64}"`, "0|agent0_fix_links: false"],
-    ]) {
-      const got = withStub(stub);
-      s.check(`G32q fetch_base_config — ${what}`, got === want, `got "${got}", want "${want}"`);
-    }
-  }
 }
 
 // ── G43 / G38g: the agent runs its fenced shell verbatim — a bad flag, an unbound variable, or an undefined helper fails mid-review ──
@@ -1668,7 +1406,7 @@ const renderReport = (payload) => {
   const unbound = [...varReads].filter((v) => !boundVars.has(v) && !SHELL_PROVIDED.has(v) && !RUN_CONSTRUCTED.has(v)).sort();
   s.check(`G43b every variable read in a normative block is bound (unbound: ${unbound.join(", ") || "none"})`, unbound.length === 0);
 
-  for (const name of ["agents/pr-reviewer/rules/workspace.md", "agents/pr-reviewer.md", "agents/pr-reviewer/rules/fetch-and-triage.md"]) {
+  for (const name of ["agents/pr-reviewer/rules/workspace.md", "agents/pr-reviewer.md"]) {
     const src = read(name);
     const blocks = bashBlocks(src).join("\n");
     const called = new Set();
@@ -1699,8 +1437,7 @@ const renderReport = (payload) => {
       ["a flattened body (no accordion)", good.replace(/<details>\n<summary>Review details[^\n]*\n/, "")],
       ["a pre-expanded accordion", good.replace("<details>\n<summary>Review details", "<details open>\n<summary>Review details")],
       ["a smuggled **Verdict** line", `${good}\n**Verdict**: PASS\n`],
-      ["a body whose inline HTML was escaped in transit", good.replace('"><picture><source', '"&gt;&lt;picture&gt;&lt;source')],
-      ["a body with a backtick smuggled into an href", good.replace('<a href="https://', '<a href="``https://')],
+      ["a body whose inline HTML was escaped in transit", good.replace("<br>", "&lt;br&gt;")],
     ]) {
       s.check(`G25e the pre-write assertions reject ${why}`, runAssert(body).status === 3);
     }
@@ -1752,16 +1489,6 @@ const renderReport = (payload) => {
 // 8. Machine-parsed contracts
 // ════════════════════════════════════════════════════════════════════════════════════════════
 
-// ── G130c: Phase 4 exits on run-checks.mjs's sentinel line; a renamed sentinel never exits Phase 4 ──
-{
-  const P4 = read("skills/workflow/autonomous-workflow/rules/phase-4-testing.md");
-  const EXE = read("skills/workflow/autonomous-workflow/templates/aw-executor.agent.md");
-  const RC = read("skills/workflow/autonomous-workflow/scripts/run-checks.mjs");
-  const SENT = /CHECKS M\/M PASS \(<sha>\)|CHECKS <M>\/<M> PASS \(<sha>\)/;
-  s.check("G130c run-checks.mjs prints the sentinel phase-4 and the executor gate on",
-    /sentinel: `CHECKS \$\{passed\}\/\$\{total\} PASS \(\$\{shortSha\(cwd\)\}\)`/.test(RC) && SENT.test(P4) && SENT.test(EXE));
-}
-
 // ── G25h: reviewer-report-ingest.md's grammar parses the rendered report; a shape it cannot read is re-ingested wrong ──
 {
   const EXTRACT = {
@@ -1782,10 +1509,10 @@ const renderReport = (payload) => {
     }
     const G = "(✅|⚠️|❌|⏭️)";
     const head = body.split("<details>\n<summary>Review details")[0];
-    const strip = head.match(new RegExp(`^${G} Description · ${G} Prior feedback · ${G} Docs · ${G} Self-review · ${G} Code review$`, "mu"));
-    s.check(`G25h ${name}: the gate strip above the accordion parses to 5 typed gates`, Boolean(strip));
+    const strip = head.match(new RegExp(`^${G} Prior feedback · ${G} Self-review · ${G} Code review$`, "mu"));
+    s.check(`G25h ${name}: the gate strip above the accordion parses to 3 typed gates`, Boolean(strip));
     const tail = body.split("<details>\n<summary>Review details")[1] || "";
-    const GATE = "(Description vs\\. code|Prior review feedback|Documentation|Self-review signals|Code review)";
+    const GATE = "(Prior review feedback|Self-review signals|Code review)";
     const notes = [...tail.matchAll(new RegExp(`^- (⚠️|❌) \\*\\*${GATE}\\*\\* — (.+)$`, "gmu"))];
     const needed = strip ? strip.slice(1).filter((g) => g === "⚠️" || g === "❌").length : -1;
     s.check(`G25h ${name}: every ⚠️ / ❌ gate in the strip has its Details bullet inside the accordion`,
@@ -1797,46 +1524,6 @@ const renderReport = (payload) => {
       s.check(`G25h ${name}: the open-threads count equals the bullets rendered`, Number(declared[1]) === bullets);
     }
   }
-
-  // The agent builds REPORT_BODY from report-rendering.md's payload table; a key the renderer does not know exits 1.
-  const rendererSrc = readFileSync(RENDER_REPORT, "utf8");
-  const keysIn = (arr) => new Set([...sliceBetween(rendererSrc, `const ${arr} = [`, "];").matchAll(/"([A-Z0-9_]+)"/g)].map((m) => m[1]));
-  const payloadKeys = new Set([...keysIn("REQUIRED_SCALARS"), ...keysIn("OPTIONAL_SCALARS"), ...keysIn("STRUCTURED")]);
-  const contract = sliceBetween(read("agents/pr-reviewer/rules/report-rendering.md"), "#### REPORT_BODY payload", "#### Headlines");
-  const named = [...contract.matchAll(/^\|\s*((?:`[A-Z][A-Z0-9_]{3,}`(?:\s*[·+]\s*)?)+)\s*\|/gm)]
-    .flatMap((m) => [...m[1].matchAll(/`([A-Z][A-Z0-9_]{3,})`/g)].map((x) => x[1]));
-  const wrong = [...new Set(named)].filter((n) => !payloadKeys.has(n));
-  s.check("G25g every slot named in the payload contract is a real payload key", named.length > 0 && wrong.length === 0, wrong.join(", "));
-}
-
-// ── G44: the memory read path must use the tools' real parameters and the recorder's real keys, or it reads nothing ──
-{
-  const MEMORY_MD = read("agents/pr-reviewer/rules/memory.md");
-  const RELEVANCE_MD = read("agents/shared/rules/comment-relevance-memory.md");
-  const RECORDER = read("scripts/record-comment-relevance.mjs");
-  const memoryCalls = (text, tool) => [...text.matchAll(new RegExp(`mcp__lorekit__${tool}\\b([^\\n]*)`, "g"))].map((m) => m[1]);
-  for (const [file, text] of [["memory.md", MEMORY_MD], ["comment-relevance-memory.md", RELEVANCE_MD]]) {
-    for (const args of memoryCalls(text, "memory_search")) {
-      if (!/[:=]/.test(args)) continue;
-      s.check(`G44a ${file}: memory_search takes \`q\` and \`scopes\`, not \`query\` / \`scope\``,
-        /\bq\s*=/.test(args) && !/\bquery\s*=/.test(args) && /\bscopes\s*=/.test(args) && !/(^|[^s])\bscope\s*=/.test(args), args.slice(0, 100));
-    }
-    for (const args of memoryCalls(text, "memory_list")) {
-      if (!/[:=]/.test(args)) continue;
-      s.check(`G44a ${file}: memory_list takes a singular \`scope\`, not \`scopes\``, !/\bscopes\s*=/.test(args), args.slice(0, 100));
-    }
-  }
-  const recorderKeys = [...RECORDER.matchAll(/\bkey\s*[:=][^`;]*`([a-z-]+(?:::[a-z-]+)*::)\$\{/g)].map((m) => m[1]);
-  s.check(`G44b the recorder's key prefixes were extractable (saw: ${recorderKeys.join(" ") || "none"})`, recorderKeys.length > 0);
-  for (const prefix of new Set(recorderKeys)) {
-    s.check(`G44b memory.md quotes the key \`${prefix}…\` exactly as the recorder builds it`, MEMORY_MD.includes(prefix));
-  }
-}
-
-// ── G44g: the relevance caller names only events GitHub Actions has ──
-// Actions has no thread-resolved event; naming one invalidates the whole file, so no job runs.
-for (const f of [".github/workflows/pr-relevance-memory.yml", "plugins/pr-relevance-memory/templates/pr-relevance-caller.yml"]) {
-  s.check(`G44g ${f} uses no pull_request_review_thread trigger`, !/^\s+pull_request_review_thread:/m.test(readOr(f)));
 }
 
 // ── G96: review-loop's description refresh preserves the attach-media region by its markers; a mismatch erases the media ──
@@ -1862,34 +1549,11 @@ for (const f of [".github/workflows/pr-relevance-memory.yml", "plugins/pr-releva
     /process\.argv\[1\]/.test(l) && /import\.meta\.url/.test(l) && !/realpathSync/.test(l)));
   s.check("G97a every main guard comparing argv[1] to import.meta.url realpaths argv[1]", bad.length === 0, bad.join(", "));
   const dir = mkdtempSync(join(tmpdir(), "l1-g97-"));
-  const link = join(dir, "run-checks.mjs");
-  symlinkSync(join(REPO_ROOT, "skills/workflow/autonomous-workflow/scripts/run-checks.mjs"), link);
+  const link = join(dir, "intent.mjs");
+  symlinkSync(join(REPO_ROOT, "skills/workflow/intent/scripts/intent.mjs"), link);
   const r = spawnSync(process.execPath, [link, "--self-test"], { encoding: "utf8" });
   rmSync(dir, { recursive: true, force: true });
-  s.check("G97b run-checks.mjs --self-test run through a symlink prints PASS", /self-test: PASS/.test(r.stdout), (r.stdout + r.stderr).slice(-200) || "no output");
-}
-
-// ── G131: review-loop's --ui lane reads the `ui` region that verify-comment.mjs writes, in a comment or the PR body; a drifted reader never sees a finished run ──
-{
-  const { splice, withBlock } = await import(pathToFileURL(join(REPO_ROOT, "skills/testing/aw-verify/scripts/verify-comment.mjs")).href);
-  const lane = readOr("skills/quality/review-loop/rules/ui-lane.md");
-  const jqFilter = ((lane.match(/## Reading a lane run's result[\s\S]*?jq -r '([\s\S]*?)'\n```/) || ["", ""])[1]);
-  // Input is `--paginate --slurp` output: an array of pages, each an array of comments.
-  const run = (...pages) => spawnSync("jq", ["-r", jqFilter], { input: JSON.stringify(pages.map((p) => p.map(([login, body]) => ({ body, user: { login } })))),
-    encoding: "utf8", env: { ...process.env, SHA: "abc1234def5678" } });
-  const ui = "**ui-verify** · head `abc1234`\n\n- verdict: green (2/2 specs)\n- finished: 2026-01-01T00:00:00Z";
-  const both = splice(splice("", "aggregate", "AGG"), "ui", ui);
-  const older = splice("", "ui", "**ui-verify** · head `abc1234`\n- finished: OLDER");
-  const hit = run([["me", "unrelated"], ["x", older]], [["bot[bot]", both], ["other", splice("", "ui", "**ui-verify** · head `zzz9999`\n- finished: OTHER")]]);
-  s.check("G131a the ui-lane jq filter extracts one ui region for the polled head, whoever wrote it, across pages, past a newer region for another head (executed)",
-    jqFilter !== "" && hit.status === 0 && hit.stdout.includes("finished: 2026-01-01") && !/AGG|OTHER|OLDER/.test(hit.stdout),
-    jqFilter ? `exit ${hit.status}: ${(hit.stdout + hit.stderr).slice(0, 200)}` : "no jq -r block under § Reading a lane run's result");
-  const miss = run([["me", splice("", "aggregate", "AGG")]], []);
-  s.check("G131b the ui-lane jq filter reads no region when only the aggregate exists (executed)",
-    miss.status === 0 && miss.stdout.trim() === "", `exit ${miss.status}: ${miss.stdout.slice(0, 120)}`);
-  const inBody = run([["me", older]], [["author", withBlock("## Why\n\nIntro.", splice(splice("", "aggregate", "AGG"), "ui", ui))]]);
-  s.check("G131c the ui-lane jq filter reads the ui region from an own PR's body, the last page, past an older comment (executed)",
-    inBody.status === 0 && inBody.stdout.includes("finished: 2026-01-01") && !/AGG|OLDER|Intro/.test(inBody.stdout), `exit ${inBody.status}: ${inBody.stdout.slice(0, 120)}`);
+  s.check("G97b intent.mjs --self-test run through a symlink prints all passed", /self-test: all passed/.test(r.stdout), (r.stdout + r.stderr).slice(-200) || "no output");
 }
 
 // ── G132: deployment-verify's tick.mjs reads the `intent` region exactly as verify-comment.mjs writes it; a drifted reader sees no criteria after the merge ──
@@ -1916,35 +1580,9 @@ for (const f of [".github/workflows/pr-relevance-memory.yml", "plugins/pr-releva
     `tick ${parseCriteria(body).length} vs verify ${intentFrom(body).length}`);
 }
 
-// ── G132b–e, G133: /aw publishes its brief through the one renderer in verify-comment.mjs; a drifted template, grep, or flag silently publishes nothing ──
+// ── G133: every verify-comment.mjs call a shipped skill file spells out uses only flags the script reads; an unknown flag exits 1 ──
 {
-  const { planCriteria, intentFromPlan, FLAGS, CHECK_MARKS } = await import(pathToFileURL(join(REPO_ROOT, "skills/testing/aw-verify/scripts/verify-comment.mjs")).href);
-  const ACP = readOr("skills/workflow/aw-create-plan/SKILL.md");
-  const tpl = (ACP.match(/^## The brief \(Core\)[\s\S]*?````markdown\n([\s\S]*?)\n````/m) || ["", ""])[1];
-  const lines = (md, heading) => { const l = md.split("\n"); const at = l.findIndex((x) => x.startsWith(heading)); const end = l.findIndex((x, i) => i > at && /^##\s/.test(x)); return l.slice(at + 1, end < 0 ? undefined : end); };
-  const tplAcs = (tpl.match(/^- \[ \] AC-\d+/gm) || []).length;
-  const tplGs = lines(tpl, "## Guardrails").filter((x) => x.startsWith("- ")).length;
-  const pc = tpl ? planCriteria(tpl) : { acs: [], guardrails: [] };
-  s.check("G132b aw-create-plan's brief template renders through verify-comment.mjs planCriteria: every AC line and guardrail, and a tagged AC keeps its surface",
-    tplAcs >= 2 && pc.acs.length === tplAcs && pc.guardrails.length === tplGs && tplGs >= 1 && pc.acs[0].kind === "ui", `template ACs ${tplAcs}, rendered ${pc.acs.length}; guardrails ${tplGs}, rendered ${pc.guardrails.length}`);
-  const AW = readOr("skills/workflow/autonomous-workflow/SKILL.md");
-  const lite = (AW.match(/```markdown\n(---\ntier: Lite[\s\S]*?)\n```/) || ["", ""])[1];
-  const lc = lite ? planCriteria(lite).acs.map((c) => `${c.id}:${c.kind}`).join() : "";
-  s.check("G132c autonomous-workflow's Lite brief example renders through planCriteria (a tagged AC keeps its surface, an untagged one is `check`)",
-    lc === "AC-1:ui,AC-2:check", `rendered: ${lc || "no Lite example found"}`);
-  const tagged = "## Acceptance Criteria\n\n- [ ] AC-1 (covers: R1) [ui:/a] — x\n- [ ] AC-2 (covers: R2) [api:GET /b] — y\n";
-  const fx = join(tmpdir(), `l1-ac-${process.pid}.md`); writeFileSync(fx, tagged);
-  const grepAw = (ACP.match(/grep -cE '(\^- \\\[ \\\] AC-\[0-9\]\+ \\\(covers: R\[0-9\])' "\$P"/) || [])[1];
-  const grepFt = (readOr("skills/workflow/autonomous-workflow/aw/rules/full-tier.md").match(/grep -cE '(\^- \\\[ \\\] AC-\[0-9\]\+)' "\$D\/plan\.md"/) || [])[1];
-  const n = (re) => (re ? Number(spawnSync("grep", ["-cE", re, fx], { encoding: "utf8" }).stdout.trim()) : -1);
-  const [nAw, nFt] = [n(grepAw), n(grepFt)];
-  rmSync(fx, { force: true });
-  s.check("G132d the AC greps the planner's validation and Full Step 1 run still count a surface-tagged AC line",
-    nAw === 2 && nFt === 2, `validation grep ${grepAw ? nAw : "not found"}, Step 1 grep ${grepFt ? nFt : "not found"} (want 2, 2)`);
-  const rendered = intentFromPlan(tagged, { statuses: { "AC-1": "pass", "AC-2": "fail" } });
-  s.check("G132e the run-checks status names (pending, pass, fail, unsatisfiable) are exactly the keys verify-comment.mjs maps to marks",
-    ["pending", "pass", "fail", "unsatisfiable"].every((k) => CHECK_MARKS[k]) && Object.keys(CHECK_MARKS).length === 4 && /✅&nbsp;AC‑1/.test(rendered) && /❌&nbsp;AC‑2/.test(rendered)
-      && /const STATUSES = new Set\(\["pending", "pass", "fail", "unsatisfiable"\]\)/.test(readOr("skills/workflow/autonomous-workflow/scripts/run-checks.mjs")), "a renamed run-checks status maps to no mark");
+  const { FLAGS } = await import(pathToFileURL(join(REPO_ROOT, "skills/testing/aw-verify/scripts/verify-comment.mjs")).href);
   // Every verify-comment.mjs call a shipped skill file spells out uses only flags the script reads; an unknown flag exits 1.
   const stale = [];
   const scan = (dir) => { for (const e of readdirSync(join(REPO_ROOT, dir), { withFileTypes: true })) {
@@ -1956,17 +1594,6 @@ for (const f of [".github/workflows/pr-relevance-memory.yml", "plugins/pr-releva
   } };
   scan("skills");
   s.check("G133 every flag spelled out beside a verify-comment.mjs call in shipped skill files is one the script reads (an unknown flag exits 1)", stale.length === 0, stale.slice(0, 3).join("; "));
-}
-
-// ── G134: the criteria publish cannot be skipped silently — both evidence blocks carry a criteria: slot, and Full publishes before the verifier wait ──
-{
-  const FT = readOr("skills/workflow/autonomous-workflow/aw/rules/full-tier.md");
-  const GE = readOr("skills/workflow/autonomous-workflow/rules/goal-emission.md");
-  const slot = (md) => /AW EVIDENCE\n[\s\S]*?\n\s*criteria: <report complete/.test(md);
-  const pub = FT.indexOf("(a) Publish the criteria");
-  const ver = FT.indexOf("(c) Dispatch `feature-pr-verifier`");
-  s.check("G134 both AW EVIDENCE templates carry a criteria: line, and full-tier.md publishes the criteria (a) before it dispatches the verifier (c)",
-    slot(FT) && slot(GE) && pub > 0 && ver > pub, `full-tier slot=${slot(FT)} goal-emission slot=${slot(GE)} order=${pub}<${ver}`);
 }
 
 // ── G139: every "No shortcuts" bullet in atelier/SKILL.md names a shortcut a script actually refuses,

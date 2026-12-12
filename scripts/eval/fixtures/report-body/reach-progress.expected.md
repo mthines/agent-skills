@@ -5,7 +5,7 @@ Makes `retryRequest` throw on exhaustion and moves the backoff policy into one m
 
 **Before merge:** 1 open review thread
 
-✅ Description · ⚠️ Prior feedback · ✅ Docs · ✅ Self-review · ⚠️ Code review
+⚠️ Prior feedback · ✅ Self-review · ⚠️ Code review
 
 | | Finding | Where |
 |:-:|---|---|
@@ -45,7 +45,6 @@ Makes `retryRequest` throw on exhaustion and moves the backoff policy into one m
 | Found | produced 11 → posted inline 1 · cleared 2 · carried forward 0 · deferred 1 · below-bar 0 |
 | Severity | 🟡 1 medium |
 | Skipped files | pnpm-lock.yaml |
-| Memories | 31 indexed · 0 used |
 
 <sup>Nothing to report — standards (1 doc), optimality (2 judged), measurability (2 paths classified), integrations (not activated).</sup>
 

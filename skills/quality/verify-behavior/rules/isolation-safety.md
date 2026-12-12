@@ -51,7 +51,7 @@ The split is keyed on `review_relation`, the same discriminant `pr-reviewer` alr
 | Tier 2 (semantic-no-execution) | Always available | Always available — **safe for anyone**, it never executes the code under test | Always available |
 | Tier 3 (execution) | **Default-on** | Opt-in only, behind an explicit sandbox | Opt-in only, behind an explicit sandbox |
 
-- **`self` — default-on.** `aw-executor` verifying its own branch's change, or `pr-reviewer` in the `self` relation verifying its own PR, may run Tier 3 without an extra opt-in — the caller already has full write access to this code and is accountable for it.
+- **`self` — default-on.** `aw` verifying its own branch's change, or `pr-reviewer` in the `self` relation verifying its own PR, may run Tier 3 without an extra opt-in — the caller already has full write access to this code and is accountable for it.
 - **`cross` / `untrusted` — opt-in behind a sandbox.** Executing someone else's code by default is a real risk (a malicious or merely buggy PR could do anything a test can do — read secrets, make network calls, spawn processes).
   Cross-review defaults to Tier 2 only; running Tier 3 against cross/untrusted code requires the caller to pass an explicit sandbox flag and accept that the execution happens with the same throwaway-worktree, no-network-by-default constraints above, in addition to whatever sandbox boundary the opt-in provides.
 

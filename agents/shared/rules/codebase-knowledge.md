@@ -31,9 +31,7 @@ different loop match it against the files it is about to touch. Set `kind: signa
 and `host` explicitly on every write — LoreKit infers them only from a `loop::`
 tag, and this bucket is not tagged that way.
 
-Both records are a **closed JSON object** (the `hotspot` and `knowledge` shapes in
-[`pr-reviewer/rules/memory.md`](../../pr-reviewer/rules/memory.md) are the
-reference), the value is that JSON and nothing else, and a `hotspot` field set is
+Both records are a **closed JSON object** (the fields in the Keys row above), the value is that JSON and nothing else, and a `hotspot` field set is
 shared across writers. A writer **increments only the counters it earned this run
 and carries the rest through unchanged**, so two writers to the same
 `hotspot::<path>` compose instead of clobber. `flaky` has no current writer; carry
@@ -101,10 +99,7 @@ structural anchor to match against.
 
 ## Write side — how the layer fills, and why many writers stay safe
 
-`pr-reviewer` **Step 4d** is the reference **primary writer**: a full review traces
-symbols and confirms findings, so it produces the richest facts (see
-[`pr-reviewer/rules/memory.md`](../../pr-reviewer/rules/memory.md)). But the bucket
-is **multi-writer** — any host that verifies a structural fact about a symbol or
+The bucket is **multi-writer**: any host that verifies a structural fact about a symbol or
 file may contribute it back so the next loop reads it. That is what makes the
 synergy automatic even on a repo with no dedicated reviewer: the loops that consume
 the layer also feed it.
@@ -129,14 +124,11 @@ wire the write:
   `memory_list` / `memory_search` summary or preview is never the record. Merge
   onto what the read returned — append to `history[]` or increment counters (each
   capped) and carry the rest through unchanged — and write fresh only when the read
-  listed the key as missing. A host that cannot read first does not write. Use
-  [`merge-memory-record.mjs`](../../pr-reviewer/scripts/merge-memory-record.mjs)
-  for the merge rather than re-deriving it. A clobbered counter is
+  listed the key as missing. A host that cannot read first does not write. A clobbered counter is
   indistinguishable from a first write.
 - **Raise care, never suppress.** These records only raise priority/coverage on a
   file or symbol. They never lower a bar or silence a finding, and an absent record
-  is never evidence of safety. Suppression, where a host needs it, lives in a
-  different bucket behind verification (`reviewer-comment-relevance`).
+  is never evidence of safety. Suppression, where a host needs it, belongs behind verification, never here.
 - **Explicit `kind: signal` + `host`, a TTL (~90d), and the privacy pre-flight** —
   as every write in the LoreKit loops.
 
@@ -149,10 +141,8 @@ host invent its own.
 
 | Host | Seam | Role |
 | --- | --- | --- |
-| `pr-reviewer` | Step 1.2a (read) / Step 4d (write) | Primary writer; reads on every review |
-| `aw` | plan time, once File Changes is drafted | Reader (`autonomous-workflow/rules/self-improvement-loop.md § knowledge-read`) |
+| `aw` | once the candidate file list is known | Reader ([`self-improvement-loop.md § knowledge-read`](./self-improvement-loop.md#fast-tier--read-the-repos-codebase-knowledge-cross-bucket-read-only)) |
 | `implement-suggestion` | apply seam, once the target files are known | Reader |
-| `fix-bug` | fast-lane plan seam (`aw-create-plan`) | Reader |
 | `ci-auto-fix` | the fix subagent, once the failing files are known | Reader |
 
 A reader that verifies a structural fact while doing its work may write it back

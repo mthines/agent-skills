@@ -77,13 +77,11 @@ The diagnoser must not propose to relax any of these without explicit user confi
 | The PR body's `intent:v1` region and the proof rows | the `intent` skill, the configured verifier, `prove.mjs` | Build and Ready |
 | `<run dir>/checklist/<owner>-<repo>-<n>.json` | `state.mjs --checkpoint` | Each after-Build checklist step |
 | `gate.json`, `ci.json`, `threads.json` (not committed) | `merge-gate.mjs`, `ci-ran.mjs`, `threads.mjs` | Each stage run |
-| LoreKit `bus` memories, tag `loop::atelier-decisions` | [`decision-log.md`](./decision-log.md) | After every decision and detected outcome |
 | `atelier.run` traces and the ledger `<git common dir>/atelier-telemetry/telemetry.jsonl` | [`telemetry.md`](./telemetry.md) | Throughout every run |
 
 ## Lessons scope
 
-Atelier has no lessons bucket of its own.
-Read `loop::atelier-decisions` bus events as a record of what happened, never as advice the next run applies.
+Atelier has no lessons bucket of its own: the state comment and the `atelier.run` trace are its record.
 
 ## Validators
 

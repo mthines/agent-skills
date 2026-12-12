@@ -431,7 +431,7 @@ export function bashDecision({ command, threads, marker = null }) {
 	}
 	if (!threads || threads.state !== "open") return null;
 	const what = kind === "merge" ? "Merging" : "Recording Ready proceed";
-	const reason = `${what} is blocked: ${threadsLine(threads)}. Record Ready failed and rerun Ready (prepare → implement-suggestion --resolve-all), or record Ready hold with Needs you: <thread links> for a thread only a human can answer.`;
+	const reason = `${what} is blocked: ${threadsLine(threads)}. Record Ready failed and rerun Ready (review-loop → implement-suggestion --resolve-all), or record Ready hold with Needs you: <thread links> for a thread only a human can answer.`;
 	return { what, reason };
 }
 

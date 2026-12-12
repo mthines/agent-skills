@@ -37,9 +37,6 @@ If empty, use the conversation's active request; if there is none, ask what to s
 | ------------------- | --------------------------------------------------------------------------------------------------------- |
 | `--non-interactive` | Never prompt. If a `blocking` unknown remains, list it under `## Open questions` and return `blocked`. For headless callers. |
 
-Inside `aw`, this skill runs from Phase 0 on Full and Lite by default; do not also run it standalone.
-Contract: [`rules/aw-integration.md`](./rules/aw-integration.md).
-
 ## Procedure
 
 ### 1. Restate and read the code

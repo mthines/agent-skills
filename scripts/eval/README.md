@@ -14,7 +14,7 @@ Methodology follows the repo's own [`ai-engineering/rules/evals.md`](../../skill
 | **Cost / speed** | Free, milliseconds. Runs in CI on every PR. | Costs API tokens, seconds–minutes. Run locally / nightly. |
 | **Scoring** | Exact assertions (pass/fail). | Accuracy vs human-labelled golden set (here: exact-match on a label; no LLM-judge needed for classification). |
 | **Catches** | Broken links/anchors, invalid frontmatter, manifest ↔ disk drift, red script self-tests, budget breaches, broken shell idioms, renderer/parser contract breaks. | "The skill biases the model the wrong way" — wrong tier routing, mis-classification, mis-calibrated confidence. Things reading the markdown can't prove. |
-| **Example here** | `l1.mjs` — incl. the #31 confidence-gate regression (the rule #3 `awk` idiom run against fixtures) and the installer ↔ `templates/` agent set (`G2c`). | `l2.mjs` — does `aw` route tasks to the right tier? does `/fix-bug` classify the bug right? |
+| **Example here** | `l1.mjs` — incl. the #31 confidence-gate regression (the rule #3 `awk` idiom run against fixtures) and the installer ↔ `templates/` agent set (`G2c`). | `l2.mjs` — does `ci-auto-fix` pick the right fix path? does the reviewer tier severity right? |
 
 **Why both?** L1 proves the *contract* (cheap, every PR). L2 proves the
 *behavior* (expensive, periodic). L1 would never have caught "the dispatcher
@@ -77,8 +77,8 @@ s.check("G200 SKILL.md says it never force-pushes", /never force-push/i.test(ski
 s.check("G110e every SKILL.md is reachable from a plugin.json `skills` entry", unreached.length === 0,
   `unreached: ${unreached.join(", ")}`);
 
-// ✓ Admitted (category 7): the executor runs this grep verbatim; a wrong pattern bails every Full run.
-s.check("G130b the BRIEF grep accepts a valid brief (6)", count(BRIEF, validBrief) >= 6);
+// ✓ Admitted (category 7): review-loop runs this bash block verbatim; a wrong branch skips a pending review.
+s.check("G90b the apply-first block decides correctly on all nine cases and fails closed (executed)", wrong.length === 0);
 ```
 
 Check IDs are never renumbered; gaps are expected.
@@ -107,12 +107,7 @@ them re-parsing the other. See [Cost](#cost) below.
 
 | Suite | Question | Rubric read from | Choices |
 | --- | --- | --- | --- |
-| `tier-routing` | Which tier for this task? | autonomous-workflow `### Step 1: Detect Workflow Mode` — the table's one home; the `aw` dispatcher links it rather than restating it | Micro / Lite / Full |
-| `bug-class` | What `bugClass` for this evidence? | fix-bug `### Step 0c` | the 9 classes |
-| `complexity-triage` | simple or complex bug? | fix-bug `## Phase 0.5` | simple / complex |
-| `aw-should-trigger` | should the routing rule auto-trigger? | the whole routing rule | trigger / skip |
 | `reviewer-agreement-bump` | is the surviving finding agreement-promoted? | reviewer `## Cross-rubric agreement` | promoted / not-promoted |
-| `code-review-retrieval-relevance` | would the documented Step 1.0 + 1.2c read surface this candidate memory for the given PR diff? | `agents/pr-reviewer.md` `### 1.0` + `### 1.2c` (the two-section `rubric.sections` form — deliberately **not** the `## Step 1` parent, see the methodology note) | surface / skip |
 
 **`shape-depth-routing` is retired (pr-reviewer deterministic pipeline, D11).** Phase C's depth
 decision is now executable — [`route-depth.mjs`](../../agents/pr-reviewer/scripts/route-depth.mjs)'s
@@ -127,8 +122,8 @@ LLM eval, not the current executable one.
 
 ```bash
 node scripts/eval/l2.mjs                          # all suites
-node scripts/eval/l2.mjs --suite bug-class
-node scripts/eval/l2.mjs --suite bug-class,tier-routing   # comma list
+node scripts/eval/l2.mjs --suite ci-fix-path
+node scripts/eval/l2.mjs --suite ci-fix-path,severity-tiering   # comma list
 node scripts/eval/l2.mjs --suite typo    # exits 1 and lists the suites — never a silent zero-case pass
 node scripts/eval/l2.mjs --suite ""      # exits 1 — an empty selection grades nothing, so it is never a pass
 EVAL_MODEL=… EVAL_GATE=70 node scripts/eval/l2.mjs
@@ -144,16 +139,16 @@ The harness does not translate display names, substitute models, or claim suppor
 
 ```bash
 # Existing default: Anthropic Messages API, claude-sonnet-4-6.
-ANTHROPIC_API_KEY=… node scripts/eval/l2.mjs --suite bug-class
+ANTHROPIC_API_KEY=… node scripts/eval/l2.mjs --suite ci-fix-path
 
 # Local Codex ChatGPT subscription: first authenticate with `codex login`.
-node scripts/eval/l2.mjs --backend codex --model gpt-6.1-sol --suite tier-routing
-EVAL_BACKEND=codex EVAL_MODEL=gpt-6.1-sol node scripts/eval/l2.mjs --suite bug-class,tier-routing
+node scripts/eval/l2.mjs --backend codex --model gpt-6.1-sol --suite severity-tiering
+EVAL_BACKEND=codex EVAL_MODEL=gpt-6.1-sol node scripts/eval/l2.mjs --suite ci-fix-path,severity-tiering
 node scripts/eval/l2-detection.mjs --backend codex --model gpt-6.1-sol
 
 # Local Claude subscription through Claude Code: first log in with `claude`. The model defaults to `sonnet`.
 node scripts/eval/l2.mjs --backend claude --suite intent-proof-method
-node scripts/eval/l2.mjs --backend claude --model opus --suite tier-routing
+node scripts/eval/l2.mjs --backend claude --model opus --suite severity-tiering
 
 # Incorrect: Codex requires an explicit model; it never inherits a CLI default.
 node scripts/eval/l2.mjs --backend codex
@@ -221,7 +216,7 @@ So an L2 run also emits OTLP traces and metrics, via the zero-dependency [`telem
 ```bash
 OTEL_EXPORTER_OTLP_ENDPOINT=https://ingress.eu-west-1.aws.dash0.com \
 OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer auth_…,Dash0-Dataset=default" \
-ANTHROPIC_API_KEY=… node scripts/eval/l2.mjs --suite bug-class
+ANTHROPIC_API_KEY=… node scripts/eval/l2.mjs --suite ci-fix-path
 ```
 
 Behind an egress proxy, add `NODE_USE_ENV_PROXY=1` — node's built-in `fetch` ignores `HTTPS_PROXY` without it, and the export then fails with a misleading allowlist error from the wrong gateway.
@@ -288,8 +283,8 @@ controls, in order of effect — measure, don't assume: every run prints its own
    for an eval — see [L2 in CI is opt-in](#l2-in-ci-is-opt-in).
 2. **The rubric is a cached system block.** It is byte-identical across every
    case in a suite, so a suite pays for it roughly once instead of once per case
-   (~−63% on a full run). Honest limit: `tier-routing`, `bug-class`, and
-   `reviewer-agreement-bump` have rubrics under the model's minimum cacheable
+   (~−63% on a full run). Honest limit: when measured, `tier-routing`, `bug-class`, and
+   `reviewer-agreement-bump` had rubrics under the model's minimum cacheable
    prefix, so caching is a **no-op** for them — the four large suites are 76% of
    the bill and all clear it.
 
@@ -312,7 +307,7 @@ controls, in order of effect — measure, don't assume: every run prints its own
 
    ```bash
    git diff --name-only main...HEAD | node scripts/eval/select-suites.mjs
-   node scripts/eval/select-suites.mjs skills/workflow/fix-bug/SKILL.md  # → bug-class,complexity-triage
+   node scripts/eval/select-suites.mjs skills/delivery/ci-auto-fix/SKILL.md  # → ci-fix-path
    node scripts/eval/select-suites.mjs --self-test                        # offline; L1 G114 runs this
    ```
 
@@ -367,7 +362,7 @@ job per suite — so labelling a one-rubric PR costs one suite, not nine.
 
 | An opted-in PR changes… | …and CI runs |
 | --- | --- |
-| a suite's `rubric.file` | that suite (a rubric two suites read selects both — e.g. `fix-bug/SKILL.md` → `bug-class` + `complexity-triage`) |
+| a suite's `rubric.file` | that suite (a rubric several suites read selects all of them) |
 | a suite's `golden/*.jsonl` | that suite |
 | `l2.mjs`, `lib.mjs`, `suites.mjs`, `select-suites.mjs` | **every** suite **and** `bug-detection` — a runner change can alter any of them |
 | `l2-detection.mjs`, `finders.md`, `finding-verifier.md`, `golden/bug-detection.jsonl` | **only** `bug-detection` — a separate job, never a matrix entry |
@@ -408,7 +403,7 @@ red detection run would report green.
 
 **Required check:** require **`evals · L2 (behavioral) / l2`** — the aggregator job,
 which runs on every PR whether or not it opted in and whether or not it affects a
-suite. Never require a per-suite job (`suite (tier-routing)`) or the `bug-detection`
+suite. Never require a per-suite job (`suite (ci-fix-path)`) or the `bug-detection`
 job: those exist only on an opted-in PR that selected them, and a required check that
 does not run leaves the PR pending forever. The aggregator rolls both up — a failure
 in either fails it, and `skipped` is a pass on either, since a PR can legitimately
@@ -421,73 +416,11 @@ what a golden case should encode.
 When a lesson is promoted via `diagnose`, add the case here so the fix is locked.
 The `diagnostic-surface.md` failure taxonomies are a proto-spec for this golden set.
 
-### `code-review-retrieval-relevance` — methodology note
+### `code-review-retrieval-relevance` — retired
 
-This suite measures whether `pr-reviewer`'s documented Step 1.0 (`mcp__lorekit__memory_list`)
-+ Step 1.2c (`mcp__lorekit__memory_search`, enriched query) read surfaces the lessons
-that should fire for a given PR diff + candidate memory pool.
-
-**The rubric is those two subsections and nothing else.**
-It reads `### 1.0` and `### 1.2c` through `rubric.sections`, not their `## Step 1` parent.
-`extractSection` is heading-level-aware, so the parent captured all ten `### 1.x` subsections —
-67,630 chars of impact graph, depth routing, and divergence pre-check against the 27,568 the two
-own — and the suite ran at 3/5 (60%) against the 70% floor on both `main` and a PR head.
-The material that decides it is `### 1.2d`, which shortlists Step 1.0's index by changed
-directory, basename, symbol, integration, or `INTENT_PHRASE` before fetching bodies.
-That is a real diff filter, correctly placed, but it answers a **different** question — *what
-reaches the finders* — from the one these labels state, *what the documented read returns*.
-With `1.2d` in the rubric a list-reachable lesson unrelated to the diff is legitimately `skip`,
-and the suite contradicts its own `instruction` string.
-Re-widening the rubric to the parent is a regression.
-
-**The question is procedure application, not relevance, and the `instruction` says so.**
-The earlier wording asked whether the record "would be surfaced by the documented read *for the
-given PR diff*", which put the diff in the framing and reads as an invitation to judge whether the
-record is relevant to the change.
-Two cases turn on exactly that distinction, and both were answered `skip` on a run where the
-rubric already said in as many words that narrowing this read by apparent relevance is a defect —
-so the framing, not the rubric's size or content, was the last untried lever.
-The verb is **surfaces**, matching the labels: Step 1.0's source-attribution filter runs on what
-its four calls returned, so a record another tool wrote *is* returned and then dropped, and under
-"returns" the two source-attribution cases were answerable both ways.
-
-Ground truth is **defined by the outcome signal** — `loop::reviewer-lessons` /
-`loop::reviewer-comment-relevance` tags + `origin_pr` + `seen_count >= 3` marks a
-promotion-grade should-fire lesson.
-Labels are derived from this signal, not from re-running the read being measured.
-
-**The read filters on four dimensions, and every label is decided by one of them alone** — tag,
-scope (both paths read exactly `repo::{owner}/{repo}` and `global`, matched *exactly*: no
-`branch::` or other-repo record is reachable), expiry, and source attribution
-(`source.agent == "pr-reviewer" ∨ source.explicit == true`, applied to what the calls returned).
-A record in range on all four is `surface` whether or not its gist relates to the diff; any one
-out of range is `skip`.
-Diff-relevance is not a fifth dimension and neither is `seen_count`, which is not even available
-at Step 1.0 (`view="summary"` loads the index, not bodies).
-An earlier version of this note defined `skip` by the tag dimension only, so the other three had
-no ground truth here and the set tested none of them.
-
-**Label balance is a correctness property.**
-At 4 `surface` / 1 `skip` the majority-class baseline was 80% and cleared the 70% floor, so a
-green meant only "the model stopped answering `skip`" — not that anything reasoned about
-retrieval; and at N=5 one miss was 80% (pass) while two was 60% (fail), so the floor's own
-justification ("only trips on a badly-broken rubric, not 1–2 cases of model noise") did not hold.
-The set is now **14 cases, 8 `surface` / 6 `skip`** — a 57.1% baseline, so neither degenerate
-strategy passes, and the floor tolerates 4 misses rather than 1.
-L1 `G21n` asserts it, deriving the baseline from the JSONL and the floor from
-`.github/workflows/evals-l2.yml`, so re-degenerating the split reds L1 rather than only a paid L2
-run.
-Grow the set by adding decoys, never by moving the floor.
-
-**When a lesson is promoted via `diagnose`, add a golden case so the fix is locked.**
-Specifically: when a `loop::reviewer-lessons` or `loop::reviewer-comment-relevance` entry
-reaches `seen_count >= 3` and is promoted through the slow tier (`/create-skill diagnose`),
-record the lesson's trigger context as a new `{"id","input","expected","notes"}` line in
-`golden/code-review-retrieval-relevance.jsonl` with `expected: "surface"`.
-
-The current golden set is a **BOOTSTRAP SEED — NOT A REAL BASELINE**.
-See `golden/code-review-retrieval-relevance.NOTES.md` for the full caveat and ground-truth definition.
-Do not tighten the `EVAL_GATE` floor until the golden set reaches ≥ 50 real-corpus cases.
+The suite measured the reviewer's auto-learned LoreKit read (Steps 1.0 and 1.2c).
+Those steps were removed with the relevance and lesson memory, so the suite, its golden set, its notes, and its L1 pins (`G21n`, two `G82` sections) were deleted in the same change.
+The baseline rows below are history.
 
 ## CI — two requireable checks
 
@@ -620,7 +553,7 @@ BASELINE`. At 5 cases it was `[advisory]` and could not breach the floor.
 > remain recurring identically in all three and forming the *entire* miss set in the last two.
 > One case is 7.1 points here, so quote that composition rather than any of the numbers; the
 > per-case history, the full run table and what the fix did *not* close are in
-> [`golden/code-review-retrieval-relevance.NOTES.md`](./golden/code-review-retrieval-relevance.NOTES.md).
+> `golden/code-review-retrieval-relevance.NOTES.md` (deleted).
 > Every figure for this suite below predates the decoys and describes 5 different cases; none of
 > them is comparable to a post-decoy run.
 
@@ -1171,7 +1104,7 @@ revisions of the single-dispatch `pr-reviewer` — Arm A from `--worktree`, Arm 
 never the live head, so the labels and the diff describe the same moment). It covers the exact
 commands (`ab-review.mjs pick-review-sha` / `plan` / `score`, `thread-outcomes.mjs --at-sha`), the
 safety contract (every GitHub call against the private benchmark repo is read-only; every dispatch
-carries `--dry-run --isolated`, which is a proven zero-write guarantee, not a convention — L1
+carries `--dry-run --review-sha`, which is a proven zero-write guarantee, not a convention — L1
 `G80`), and the measured per-arm cost table. `scripts/eval/benchmarks/reviewer-ab.manifest.json`
 is the public-safe manifest (SHAs and a shape `class` only — no titles, excerpts, or comment
 counts, enforced by L1 `G65e`'s allowlist). Running the dispatch step (Step 3 in that runbook) is a

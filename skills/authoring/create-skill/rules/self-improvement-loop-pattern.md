@@ -12,8 +12,8 @@ tags:
 # Self-Improvement Loop Pattern
 
 How to give an orchestrator skill a **two-tier self-improvement loop** so it
-gets better across runs. This is the reusable recipe behind the loops in
-`autonomous-workflow`, `fix-bug`, and `implement-suggestion` — follow it instead
+gets better across runs. This is the reusable recipe behind the loop in
+`ci-auto-fix` — follow it instead
 of hand-copying one of those.
 
 ## Contents
@@ -47,10 +47,8 @@ Do **NOT** add a loop to:
 - **Skills that operate on secrets / credentials** — routing them through
   lesson extraction is a leak risk.
 - A skill whose phases are **already covered by a composed skill's loop**. A
-  composer that dispatches `aw-executor` inherits `aw-lessons` for free — only
-  add a scope for the phases the composer *itself* owns. (See how `fix-bug`
-  owns `fix-bug-lessons` for triage/repro/analysis but inherits `aw-lessons`
-  for implementation.)
+  composer that hands off to `aw` inherits `aw-lessons` for free — only
+  add a scope for the phases the composer *itself* owns.
 
 If unsure, default to **no** — a loop can be added later; removing an
 entrenched-bias loop is harder.
@@ -78,7 +76,7 @@ Reflexion / SSGM self-reinforcing-error guards.
 
 ## Conventions
 
-- **Bucket name:** `<skill>-lessons` (e.g. `fix-bug-lessons`). Lowercase kebab.
+- **Bucket name:** `<skill>-lessons` (e.g. `ci-auto-fix-lessons`). Lowercase kebab.
   On LoreKit it is a **tag** (`loop::<skill>-lessons`) plus a **key namespace**
   (`<skill>-lessons::<slug>`) — LoreKit's partition axis is repo/branch/global,
   not named buckets, so the tag + key is how one loop's lessons stay separate.
@@ -116,7 +114,7 @@ For a skill named `<skill>` in category `<cat>`:
 
 - [ ] `skills/<cat>/<skill>/rules/self-improvement-loop.md` — the contract.
       Reference the canonical design in
-      [`autonomous-workflow/rules/self-improvement-loop.md`](../../../workflow/autonomous-workflow/rules/self-improvement-loop.md)
+      [`agents/shared/rules/self-improvement-loop.md`](../../../../agents/shared/rules/self-improvement-loop.md)
       for the shared schema + guards; state only what differs (scope, read/write
       points, promotion target). Keep it self-contained enough to execute.
 - [ ] Read invocation at the **start of work** — narrow-to-broad `memory.list`
@@ -174,7 +172,7 @@ The lesson schema and the LoreKit read/write/dedup mechanics live in
 [`scaling-tiers.md`](../../persistent-memory/rules/scaling-tiers.md#lorekit--the-self-improvement-loop-backend)
 LoreKit section and [`write-pipeline.md`](../../persistent-memory/rules/write-pipeline.md#lesson-scope-entries)
 lesson schema). The canonical loop contract lives in
-[`autonomous-workflow/rules/self-improvement-loop.md`](../../../workflow/autonomous-workflow/rules/self-improvement-loop.md),
+[`agents/shared/rules/self-improvement-loop.md`](../../../../agents/shared/rules/self-improvement-loop.md),
 and the promotion engine in [`diagnose-mode.md`](./diagnose-mode.md). Your loop
 file only declares **which bucket (tag), which read/write points, and the
 promotion target** — it does not re-implement memory mechanics or diagnosis.

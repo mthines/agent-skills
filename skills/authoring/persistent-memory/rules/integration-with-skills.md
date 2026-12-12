@@ -136,13 +136,12 @@ the end.
 
 ### Worked example: the `aw-lessons` self-improvement loop (now on LoreKit)
 
-`autonomous-workflow` is a real consumer of this read-at-start / write-at-end
+`aw` is a real consumer of this read-at-start / write-at-end
 handshake — but it runs the handshake on **LoreKit**, not on this skill's
 markdown store (see [`scaling-tiers.md`](./scaling-tiers.md#lorekit--the-self-improvement-loop-backend)
 for the implementation details). It reads the `loop::aw-lessons` lessons
-narrow-to-broad (`memory.list` on `repo::{owner}/{repo}` then `global`) before
-planning (Phase 1) and writes a lesson when it gets stuck (Phase 4) or finishes
-(Phase 7) via `memory.write`. A universal lesson lands in `global`, so a lesson
+narrow-to-broad (`memory.list` on `repo::{owner}/{repo}` then `global`) at
+run start and writes a lesson when it gets stuck or finishes via `memory.write`. A universal lesson lands in `global`, so a lesson
 captured while working in repo A biases the next run in repo B — the workflow's
 learning is per-user, not per-repo. The lessons are **procedural** ("what to do
 better next time"), and a lesson that recurs (`seen_count >= 3`) is promoted
@@ -159,11 +158,11 @@ Two things make this a safe pattern worth copying:
    gated promotion step. This is the entrenchment guard the Reflexion
    research warns is mandatory.
 
-See [`../../../workflow/autonomous-workflow/rules/self-improvement-loop.md`](../../../workflow/autonomous-workflow/rules/self-improvement-loop.md)
+See [`agents/shared/rules/self-improvement-loop.md`](../../../../agents/shared/rules/self-improvement-loop.md)
 for the full contract.
 
 **Lesson-scope schema contract.** The loop lessons (tags `loop::aw-lessons`,
-`loop::aw-tester-lessons`, `loop::fix-bug-lessons`,
+`loop::aw-tester-lessons`,
 `loop::reviewer-lessons`, `loop::implement-suggestion-lessons`,
 `loop::ci-auto-fix-lessons`,
 `loop::ideate-lessons`) carry an extended entry schema, defined on this skill's

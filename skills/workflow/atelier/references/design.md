@@ -125,7 +125,7 @@ A repo that has CI and reports nothing is refused as before: a path filter or a 
 
 `aw` names every companion it did not run in its `Degraded:` line, but a line in a long terminal block is easy to miss, and a nested sub-agent that runs short skips the review, `create-pr`, and the quality pass to save context.
 Atelier merges, so a review that did not happen must stop the run where a human sees it: a Build `hold` with `skipped: <names>` shows on the state comment's status card and its `Needs you:` line.
-The waiver is the user's alone (`--accept-skip`), recorded in the decision log, because an agent that could waive its own skipped review would learn to.
+The waiver is the user's alone (`--accept-skip`), recorded in the PR's state comment, because an agent that could waive its own skipped review would learn to.
 Running `/atelier` at the top level prevents most skips: the nested context is what runs short.
 
 ## State in the PR
@@ -151,8 +151,8 @@ It is the only signal for the real shortcut: `aw` opened the PR and the agent re
 `startedAt` can then be the last fresh `/atelier "<request>"` run in that run dir, so a PR the user opened by hand afterwards reads as created after the start.
 Refusing it would block the honest case of a user bringing their own code to atelier, so the skip records, with the reason suffixed `(created after run start — user-supplied)`, `flag: "user-supplied"` on the entry, and a `**Flag:**` line on the sticky comment.
 A fresh request resets the journal (`resetJournal`), which clears `handedIn`.
-A session that died after `aw` opened the PR is indistinguishable from a hand-built PR by journal and timestamp alone, so `state.mjs` also looks for `aw`'s brief, `.agent/<branch>/plan.md`, in every worktree and refuses the skip when it finds one, sending the run back to `Skill("aw", "continue")`.
-aw keeps `plan.md` after it finishes, so a PR built with `/aw` and handed in trips the same refusal; that is intended, because `continue` on a branch with an open PR resumes at the first unfinished step (none, when aw finished) and always prints the `AW RUN COMPLETE` block, so the PR reaches atelier as a real Build `proceed`, not a flagged skip.
+A session that died after `aw` opened the PR is indistinguishable from a hand-built PR by journal and timestamp alone, so `state.mjs` also looks for `aw`'s sealed criteria, `.agent/<branch>/intent.md`, in every worktree and refuses the skip when it finds one, sending the run back to `Skill("aw", "continue")`.
+aw keeps `intent.md` after it finishes, so a PR built with `/aw` and handed in trips the same refusal; that is intended, because `continue` on a branch with an open PR resumes at the first unfinished step (none, when aw finished) and always prints the `AW RUN COMPLETE` block, so the PR reaches atelier as a real Build `proceed`, not a flagged skip.
 With no brief left on disk the flag is the accepted residual.
 The skip stays visible rather than silent, and Ready's review, CI, and proof gates still run on the PR before the merge gate passes it.
 
@@ -217,18 +217,15 @@ Wiring the preview into `aw-verify`'s own `environments.yml` so [Proof](../rules
 
 ## Ground truth
 
-Later steps will use the decision log to decide how much autonomy atelier earns, so only outcomes no agent can talk itself into count:
+Any later step that decides how much autonomy atelier earns may count only outcomes no agent can talk itself into:
 
 1. A human decision: a merge, a revert, a flag flip, or a refusal overridden by editing the PR.
 2. A `deployment-verify` verdict from `decide.mjs` (`PASS`, `HOLD`, `ROLLBACK`).
-3. A revert or hotfix of the merged change on the base branch, found by `outcomes.mjs`.
+3. A revert or hotfix of the merged change on the base branch.
 
 The agent's own confidence, its review verdicts, and its `proceed` decisions are never outcomes; they are the claims the outcomes grade.
 A model that scored its own work would learn to score high, not to ship safely.
-A `fix` commit on the same files within the window is a weak signal (it may fix a neighbour), so outcome events carry the evidence commits for a later reader to weigh, and atelier itself acts on none of them.
-
-The decision log is `bus` kind with a 90-day TTL, longer than the 30-day `review-outcomes` bus, because an outcome only becomes final 14 days after its merge and a policy needs several merges per repo.
-It is scoped `branch::{owner}/{repo}::{head-branch}`, like `pr-review-state`, so per-PR rows never crowd the lessons a `repo::` read injects; readers list it across scopes by `kind: bus` and `host: atelier`.
+A `fix` commit on the same files within the window is a weak signal (it may fix a neighbour), so a reader weighs it with its evidence commits, and atelier itself acts on none of them.
 
 ## Delivery
 
@@ -245,7 +242,7 @@ It is a step, not a stage the machine resumes: its result is recorded on the PR 
 ## Out of scope
 
 This skeleton records evidence and stops after the merge, its pipeline, and any opted-in deployment verification.
-These later steps will read the decision log and are not built here:
+These later steps are not built here:
 
 - Earned autonomy beyond eligible flag-contained rollouts, based on a repo's record of clean outcomes.
 - The policy for that, in a `promotion:` block of `.agents/aw/release.yml`.

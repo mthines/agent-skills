@@ -34,7 +34,8 @@ The setup skills ask the user questions: under `--unattended`, print `Needs you:
 5. Collect every `MANUAL:` line for `Needs you:`; never edit `.github/workflows/` here.
 6. Run `node "$A/preflight.mjs" --compare setup-before.json` and print its table; add its `MANUAL: pipeline` line, when printed, to `Needs you:`.
    When the `telemetry` row is `ok`, call the tool it names once, as Step 0 item 4 does.
-7. Commit nothing: list the paths to review and commit.
+7. When the lorekit tools are connected and no policy named `fast-lane one-offs` exists in the repo's scope, create it as [`promote.md` § Grooming policy](./promote.md#grooming-policy) says; skip silently otherwise.
+8. Commit nothing: list the paths to review and commit.
 
 ## What `preflight.mjs --setup` prints
 

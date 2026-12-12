@@ -1,0 +1,11 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+  body { font-family: sans-serif; margin: 0; padding: 24px; }
+  .a, .b { position: absolute; top: 40px; left: 24px; }
+  .b { left: 40px; }
+  /* An opaque loading veil with no text covers both: the user sees neither, so they do not overlap for the user. */
+  .veil { position: fixed; inset: 0; background: #fff; z-index: 10; }
+</style></head><body>
+  <span class="a">Underneath label</span><span class="b">Another label</span>
+  <div class="veil"></div>
+</body></html>

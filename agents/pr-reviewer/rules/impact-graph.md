@@ -29,7 +29,7 @@ embedding search "returns the code most similar to your query, which is a differ
 [callers] that declare a dependency on what you are changing"
 ([riftmap](https://riftmap.dev/blog/claude-code-cursor-cross-repo-context/)).
 A best-effort search cannot be an input to depth routing; a resolved graph can, which is why
-`blast_radius.band` is one. See [`references/detection-research.md`](../references/detection-research.md).
+`blast_radius.band` is one.
 
 ## Contents
 
@@ -159,7 +159,6 @@ conflict is likely even if git merges both cleanly.
 
 This is the cheapest available answer to "find things between branches and authors": it needs no memory at all, only GitHub state that already exists.
 Git will merge two clean edits to different lines of the same function and produce code neither author wrote.
-The memory half — what a *previous, merged* PR taught the reviewer about this symbol — is [`memory.md`](./memory.md).
 
 ## The graph is a lead, never a verdict
 
@@ -177,7 +176,7 @@ A finding cites the code the graph pointed at. The graph itself is never the evi
 ## In the report
 
 The trace renders as the `Reach`, `Dependencies`, and `Overlapping PRs` rows of the report's Run table
-([`report-rendering.md` § The Run table](./report-rendering.md#the-run-table)).
+([`render-report.mjs`](../scripts/render-report.mjs) owns the layout).
 `finalize.mjs` builds it (`finalize/reach.mjs`) from three inputs, so the run supplies only the
 trace:
 

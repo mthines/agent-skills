@@ -38,7 +38,7 @@ This skill **does not score** — it never assigns a confidence score and never 
 It runs a command, captures the raw output, and classifies the result against the *claim itself* as `confirms` / `contradicts` / `ambiguous` / `null`.
 
 - `confidence(code)` owns the number — this skill supplies sharper evidence to that gate, it does not replace it.
-- A calling agent's own grading (e.g. `/fix-bug` Phase 7's `FAIL_TO_PASS`, the `aw-executor` Phase 4 `expect` comparison) stays with the caller — this skill supplies the run-and-observe mechanic underneath that grading, not the grading itself.
+- A calling agent's own grading (e.g. `intent.mjs --run`'s proof rows) stays with the caller — this skill supplies the run-and-observe mechanic underneath that grading, not the grading itself.
 
 See [`rules/receipt.md`](./rules/receipt.md) for the full contract, including the hard invariant that a null or non-reproducing result **drops or contradicts** a finding and is never confirmation.
 
@@ -49,7 +49,7 @@ See [`rules/receipt.md`](./rules/receipt.md) for the full contract, including th
 | Shape | Question it answers | Consumers |
 | --- | --- | --- |
 | **Claim-verification** | "Is this specific behavioral assertion true?" — read-only, feeds `confidence(code)` as Evidence | `agents/shared/rules/verification-receipt.md` (pr-reviewer Tier 2/3) |
-| **Change-verification** | "Did this applied change produce the expected green/red result?" — a post-apply gate | `/fix-bug` Phase 7, `feature-pr-verifier`, `aw-executor` Phase 4 checks loop |
+| **Change-verification** | "Did this applied change produce the expected green/red result?" — a post-apply gate | `aw` building to its sealed criteria |
 
 Both shapes share the same core: toolchain discovery, isolated execution, and the receipt format.
 Only the output framing differs — see [`rules/receipt.md`](./rules/receipt.md).
@@ -69,7 +69,7 @@ Parse the **first token** of `$ARGUMENTS`.
 
 - `claim` (claim mode) — the behavioral assertion in prose, e.g. "`validateAuth` throws on an invalid token."
 - `target` — the file(s) or symbol the claim or change concerns.
-- `expected` (change mode) — the expected post-change outcome (e.g. an `expect:` string from `checks.yaml`, or "the repro now passes").
+- `expected` (change mode) — the expected post-change outcome (e.g. a sealed criterion's text, or "the repro now passes").
 - `review_relation` — `"self"` | `"cross"` | `"untrusted"` (default `"self"` for a caller's own branch).
   Governs the Tier 3 trust split — see [`rules/isolation-safety.md`](./rules/isolation-safety.md).
 - `caller` — the invoking agent or skill, for logging only.
@@ -97,7 +97,7 @@ Full per-language mapping in [`rules/ladder.md`](./rules/ladder.md).
 
 ### V1 — Toolchain discovery
 
-Resolve what to run before deciding how to run it: `checks.yaml` first, then the `argent-environment-inspector` detection pattern, then manifest scripts.
+Resolve what to run before deciding how to run it: sealed intent criteria first, then the `argent-environment-inspector` detection pattern, then manifest scripts.
 Never assume a tool is globally installed.
 See [`rules/toolchain-discovery.md`](./rules/toolchain-discovery.md).
 
@@ -125,7 +125,7 @@ See [`rules/receipt.md`](./rules/receipt.md).
 
 - **claim mode** → return the receipt to the caller (typically `confidence(code)` Evidence).
 - **change mode** → return the receipt plus a green/red verdict against the caller-supplied `expected` outcome.
-  The caller keeps its own grading semantics on top (e.g. `checks.yaml`'s `expect:` comparison, `FAIL_TO_PASS`).
+  The caller keeps its own grading semantics on top (e.g. `intent.mjs --run`'s proof rows, `FAIL_TO_PASS`).
 
 ## Required Reading by Phase
 

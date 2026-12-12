@@ -100,8 +100,7 @@ gone: that state lives in the PR-state record ([`pr-reviewer.md § Step 0.7`](..
 A consumer needs two rules about it, and no schema:
 
 - **Never write one.** A ledger block on a body this grammar parses is a defect, whoever produced
-  it. `render-pointer.mjs` rejects one outright, and `pr-reviewer`'s Step 4b pre-flight rejects a
-  review payload carrying one.
+  it. `execute-write-plan.mjs`'s payload check rejects a review payload carrying one.
 - **Tolerate one on an old body.** A report written before the change still carries it. Treat it
   exactly as this grammar treats any unrecognised text: metadata, not a section — never surface it
   as a finding, never expand it into a ledger entry, and never attempt to interpret its contents.
@@ -172,8 +171,7 @@ Three consequences for a consumer:
 Inside `Review details` the gate bullets come first, then the open threads and withheld findings,
 then a `| Run | Details |` table with one labelled row per run fact — `Mode`, `Anomaly`, `Checked`,
 `Reach`, `Telemetry`, `Dependencies`, `Overlapping PRs`, `Found`, `Dropped`, `Severity`, the lens
-logs, `Verified`, `Skipped files`, `Integrations`, `CI`, and `Memories` — then a `**Memories used**`
-list when the run applied any. Only the rows named in the section table above carry an extractable
+logs, `Verified`, `Skipped files`, `Integrations`, and `CI`. Only the rows named in the section table above carry an extractable
 unit; the rest are coverage statements and **never a finding**. A cell escapes a literal pipe as
 `\|`, so split rows on unescaped pipes.
 

@@ -1,51 +1,50 @@
 ---
 name: intent
 description: >
-  Defines the shared acceptance-criteria contract for autonomous runs: the intent:v1 region
-  in a PR description (Done line plus AC rows with surface, owned files, and proof
-  method). intent.mjs lints the region, names the criteria only a person can prove,
-  and lists which criteria a loop must prove again. The configured verifier decides proof.
-  Read by any builder or verifier; owned by none.
-argument-hint: '--check | --affected --since <sha> [--failed <ids>] (--body-file <path> | --pr <url>)'
+  The core of every autonomous change: write what must be true (a Done line plus AC rows,
+  each with a proof method), seal it, build to it, prove each criterion to the depth its
+  kind needs, and publish criteria and proof together on the PR. intent.mjs lints, seals,
+  publishes, and lists what a loop must prove again. Used by aw, aw-verify, review-loop,
+  and atelier; works in any session. Triggers on "write acceptance criteria", "/intent".
+argument-hint: '--check | --seal [--after-build] | --publish --pr <url> | --affected --since <sha> [--failed <ids>] (--body-file <path> | --pr <url>)'
 license: MIT
 disable-model-invocation: false
 metadata:
   author: mthines
-  version: '0.1.0'
+  version: '1.0.0'
   workflow_type: contract
   tags: [workflow, intent, acceptance-criteria, proof, verification, contract]
 ---
 
 # Intent
 
-Intent is what a run must do and how each part will be proven.
-It lives in one region of the PR description, so every builder (`aw`, a plain session, any skill) and every verifier reads the same list.
-A script decides every question about it; never your judgment.
+Intent is what a change must do and how each part is proven.
+It is the only planning artifact: one region, written before the code, sealed, and published in the PR description.
+Every other skill reads it; none keeps its own copy.
+A script decides every question about it, never your judgment.
 
 **Why:** [`references/design.md`](./references/design.md).
 
-## Contents
+## The loop
 
-- [Where intent lives](#where-intent-lives)
-- [Write the region](#write-the-region)
-- [Choose the proof method](#choose-the-proof-method)
-- [Decide with the script](#decide-with-the-script)
-- [Hard rules](#hard-rules)
-
-## Where intent lives
-
-| When | Location |
-| --- | --- |
-| Before a PR exists | `.agent/<branch>/intent.md`, holding the same region |
-| A PR exists | the PR description, between `<!-- intent:v1 -->` and `<!-- /intent -->` |
-| Whether each criterion is proven | the configured verifier's proof (aw-verify's verify report, or the rows atelier's `prove.mjs` writes), never this region |
-
-Never put criteria in an orchestrator's state comment; it is rewritten on every record and would drop a human's edit.
+1. **Read** every `AGENTS.md` and `CLAUDE.md` from the directories you will touch up to the repo root; the most specific wins ([`rules/profiles.md`](./rules/profiles.md#read-the-guidance-files)).
+2. **Write** `.agent/<branch>/intent.md` holding the region ([Write the region](#write-the-region)).
+   Before the first `--check`, read the fast lane once: `node "$L" search --prefix aw-verify --paths <the files you will touch, comma-separated>`. Each `- [aw-verify::<profile>:<item>@<glob>] <lesson>` line it prints is a past verification failure: append a criterion for it, or sharpen the row that covers that profile item; `arm=off` means none (`agents/shared/rules/memory-buckets.md` § Fast lane).
+3. **Check** with `intent.mjs --check --body-file .agent/<branch>/intent.md --since <base>`; fix every problem it prints, including each task profile it says applies ([Task profiles](#task-profiles)).
+4. **Seal** with `intent.mjs --seal --body-file .agent/<branch>/intent.md` before the first source edit; the first seal runs every test command and refuses one that already passes (a filter matching no test exits 0).
+   A `ui` row's `(base: …)` clause is a claim the seal freezes: observe it once on the unchanged code first (one screenshot or measurement); when it does not reproduce, write what you saw instead, or drop the clause and name it under `Not checked:`.
+5. **Build** one criterion at a time, checking each before the next ([Build in small loops](#build-in-small-loops)); append a criterion when a guidance file or the code reveals one, then `--seal` again.
+   Before Prove, run `--check --since <base>` once more: the diff can apply a profile the criteria did not, and its criteria are appended the same way.
+6. **Prove** each criterion by its method ([Prove by method](#prove-by-method)).
+7. **Publish** with `intent.mjs --publish --pr <url> --body-file .agent/<branch>/intent.md` once the PR exists; the verifier's report sits beside it.
 
 ```text
-✗ write the AC rows into the atelier state comment
-✓ write them in the PR description's intent region
+✗ edit src/ first, then write criteria that match what you built
+✓ write → --check → --seal → edit src/
 ```
+
+A sealed criterion never changes during the run; Build may only append new ones, and `--seal` refuses anything else.
+When one turns out wrong, stop with `Needs you: decide — AC-<n> is wrong because <reason>`; only a person edits it and reseals.
 
 ## Write the region
 
@@ -54,16 +53,75 @@ Format: [`rules/region-format.md`](./rules/region-format.md).
 ```markdown
 <!-- intent:v1 -->
 Done when: a signed-in admin can enable SSO and the next login uses it.
+Door: one-way:outward — changes how every user of the org logs in
 - AC-1 [ui:/settings/sso]{apps/web/settings/sso/**} Admin sees an "Enable SSO" toggle — proof: ui
-- AC-2 [api:POST /sso/enable]{apps/api/sso/enable.ts} Returns 403 for non-admins — proof: test
+- AC-2 [api:POST /sso/enable]{apps/api/sso/enable.ts} Returns 403 for non-admins — proof: test `pnpm vitest run apps/api/sso`
 - AC-3 [human:design] Toggle copy approved by design — proof: human
 <!-- /intent -->
 ```
 
 1. Write one `Done when:` line: the outcome a reviewer checks first.
-2. Write one row per criterion, numbered `AC-1`, `AC-2`, …; never renumber an existing ID.
-3. Give each row a surface `[kind:target]`, and owned-file globs in `{ }` right after it when you know which files implement it.
-4. Run `intent.mjs --check` and fix every problem it prints before building.
+   Then one `Door:` line, decided from the request before any code: `two-way` when a plain revert undoes it; `one-way:<tier>` for a migration, deletion, schema, API, auth, or billing change, or an effect outside the system. It decides whether Build adds a flag, a contract, or waits for a person; the merge gate still refuses a one-way diff this line missed.
+2. Write one row per observable outcome, numbered `AC-1`, `AC-2`, …; at least one row, always.
+3. Give each row a surface `[kind:target]`, and owned-file globs in `{ }` when you know which files implement it.
+4. Give every `test` row its command in backticks: the command is the proof, so a test row without one cannot be sealed.
+5. State the outcome, never the implementation: a criterion survives a refactor.
+6. Run the five tests in [`rules/criterion-quality.md`](./rules/criterion-quality.md) on every row: observable, on the changed target, fails on base, reachable, and not by construction ([why](./references/criterion-quality.md)).
+
+```text
+✗ - AC-1 [lib:auth] Add a checkAdmin() helper — proof: test `pnpm test`        # an implementation step
+✓ - AC-1 [api:POST /sso/enable]{apps/api/sso/**} Returns 403 for non-admins — proof: test `pnpm vitest run apps/api/sso`
+```
+
+## Build in small loops
+
+Build criterion by criterion, never all of them and then the check.
+After the edit for one criterion, check it before starting the next:
+
+| Its proof | The in-build check |
+| --- | --- |
+| `test` | `intent.mjs --run --only AC-<n> --head <sha> --body-file <file>`, exit 0 |
+| `ui` | render the state it names (the story, or the page on the dev server), screenshot it, and look at the image against the criterion and the profile items it covers: layout, tokens, states, focus |
+| `api` | one request against the local server, status and body against the criterion |
+| `telemetry`, `human` | nothing during Build; the verifier proves it |
+
+A check that fails is fixed before the next criterion starts.
+
+Every test the change adds or touches, UI or not, must test behavior and be deterministic, or it proves nothing:
+
+1. Assert what a caller or user observes through the public interface: a return value, a response, the rendered DOM, a stored row. Never a private helper, a mock's call order, or incidental formatting; a refactor that keeps the behavior must keep the test green.
+2. It must fail on a plausible wrong implementation: a test that passes whatever the code does is deleted, not kept for coverage. Delete such a test the change wrote or touched; name any other one you meet under `Not checked:` instead of deleting it.
+3. Wait on a condition (`findBy…`, `waitFor`, `expect.poll`), never a fixed sleep or timeout.
+4. Mock the network at the boundary; pin the clock, random seed, locale, and viewport; turn animations off except in the motion test itself.
+5. Run a new test three times before its criterion counts; any differing result is a bug to fix, never a reason to retry.
+
+```text
+✗ await sleep(500); expect(button).toBeEnabled()          # passes on a fast machine, fails in CI
+✓ await expect(button).toBeEnabled()                       # waits for the state, with the runner's timeout
+✗ rerun the Storybook test until it goes green, then seal
+✗ expect(saveSpy).toHaveBeenCalledWith(draft)               # the implementation's call, not the outcome
+✓ expect(await screen.findByText("Saved")).toBeVisible()    # what the user sees
+```
+An in-build check is the builder's feedback, never proof: the verifier still proves every criterion at the end, and only its result counts.
+
+```text
+✗ build the form, the dialog, and the list, then open the browser once at the end
+✓ AC-1 dialog opens → screenshot shows the dialog → AC-2 keyboard order → Tab through it → AC-3 states → render loading and error → next
+```
+
+## Task profiles
+
+A profile is the criteria every task of one kind needs: `ui-component` (primary task, disclosure, states, layout, keyboard, a11y, design tokens, consistency with existing components, repeat, interrupt, retry, invalid input, motion) and `api-endpoint` (lifecycle, contract, validation, idempotency, auth, errors, existing patterns, performance, telemetry).
+A repo adds or replaces one in `.agents/intent/profiles/<name>.md`.
+`--check` fails until the region covers each profile that applies, with a criterion per item (one criterion may cover several) or `n/a — <reason>`, listed on a `Covers <name>:` line.
+The edge cases (a double press, leaving mid-flow, a retry, wrong input) and the layout check are profile items, so they are sealed criteria whose failure fails the change.
+Format and rules: [`rules/profiles.md`](./rules/profiles.md).
+
+```text
+✗ - AC-2 [ui:/settings/team] The dialog looks good and is accessible — proof: ui
+✓ - AC-2 [ui:/settings/team]{apps/web/team/**} Tab reaches Email → Role → Send → Cancel, Escape returns focus to "Invite" (base: focus escapes) — proof: ui
+  Covers ui-component: primary-task=AC-1; keyboard=AC-2; …; motion=n/a — no animation
+```
 
 ## Choose the proof method
 
@@ -71,46 +129,61 @@ Pick the first row that holds:
 
 | # | The criterion is decided by | Proof |
 | --- | --- | --- |
-| 1 | a person's judgment, approval, or an action only a person can take (sign-off, copy approval, an external account) | `human` |
+| 1 | a person's judgment, approval, or an action only a person can take | `human` |
 | 2 | a span, metric, log, or web event being emitted with given attributes | `telemetry` |
-| 3 | what a user sees or does in a browser | `ui` |
+| 3 | what a user sees or does in the running app: a signed-in session, real data or a real backend behind the screen, or a flow across pages — anything no component test can render | `ui` |
 | 4 | an HTTP or RPC request and its response against a running service | `api` |
-| 5 | anything else a command can decide (unit, integration, CLI output, a script's exit code) | `test` |
+| 5 | anything a command decides (unit, integration, lint, build, grep, a script's exit code), including a component test: jsdom for state, text, ARIA, and events; a real browser (Storybook interaction tests, Vitest browser mode, Playwright component tests) for layout, styles, focus, viewport, and motion. A hand-written fake `document` is not a DOM | `test` |
 
 ```text
 ✗ AC-3 Toggle copy approved by design — proof: ui       # a browser cannot approve copy
 ✓ AC-3 Toggle copy approved by design — proof: human    # a planned stop, known before Build
+✓ AC-2 [ui:/signup] Typing an email enables Submit — proof: test `vitest run signup.dom.test.ts`        # jsdom: a DOM state
+✓ AC-3 [ui:/signup] At 320 px the button stays on screen — proof: test `test-storybook --story signup`   # a real browser, one component
+✗ AC-3 [ui:/signup] At 320 px the button stays on screen — proof: test `vitest run`   # jsdom has no layout engine
+✓ AC-4 [ui:/settings/sso] After enabling SSO, signing in again redirects to the provider — proof: ui   # the running app, across pages
 ```
 
-A `human` criterion is a stop the run plans for; `--check` names them so the orchestrator knows before Build starts.
+## Prove by method
+
+Proof depth follows the methods the region holds, never a tier label.
+
+| Method | Proved by | Needs a running app |
+| --- | --- | --- |
+| `test` | its command, exit 0, on the PR head; CI reruns it | no |
+| `ui`, `api`, `telemetry` | `aw-verify` against a local stack or the preview | yes |
+| `human` | a person's recorded word (`prove.mjs --human`) | no |
+
+`--check` prints which criteria need a runtime; when the count is 0, no stack, browser, or telemetry query runs.
+A docs or copy change is one `test` row (`pnpm lint`, a `grep`, the build) and nothing more: cheap, never absent.
 
 ## Decide with the script
 
 ```bash
 I="${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/intent}/scripts/intent.mjs"
-node "$I" --check    --body-file <file> | --pr <url>
+L="$(cd -P "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/intent}/../../.." && pwd)/agents/shared/scripts/lessons.mjs"   # the fast lane
+node "$I" --check    --body-file <file> | --pr <url> [--since <base> | --changed-file <path>…]
+node "$I" --seal     --body-file <file> [--reseal | --after-build]
+node "$I" --publish  --pr <url> --body-file <file>
 node "$I" --affected --since <proven head> [--head <sha>] [--failed <ids>] --body-file <file> | --pr <url> [--changed-file <path>…] [--shared <glob,…>]
 ```
 
 | Mode | Prints | Exit |
 | --- | --- | --- |
-| `--check` | `INTENT: ok — <n> criteria (<k> need a human[: <ids>])` or `INTENT: invalid — <first problem>` | 0 / 1 |
+| `--check` | `INTENT: ok — <n> criteria (<k> need a human[: ids]; <r> need a runtime[: ids]; sealed <hash>\|unsealed)[ · profiles: <names>]` or `INTENT: invalid — <first problem>` | 0 / 1 |
+| `--seal` | `SEALED: <hash>`; the first seal refuses a test command that passes on the unchanged code (`--after-build` skips that run when the change is already in the checkout); extends an existing seal only over appended rows (`--reseal` is a person's override) | 0 / 1 |
+| `--publish` | `PUBLISHED: <n> criteria (Sealed: <hash>)`; refuses an unsealed body or a PR holding other sealed criteria | 0 / 1 |
 | `--affected` | `AFFECTED: <ids\|all\|none> — <reason>` | 0 |
 
 Exit 2 is a usage, read, or `git diff` error: report its stderr, never treat it as a verdict.
-Without `--changed-file`, the script reads `git diff --name-only --no-renames <since>..<head>` in the current directory.
-Pass `--failed` with the criteria the last proof failed, so they are proven again even when their files did not move.
-
 After a loop, prove again only what `--affected` lists, per [`rules/re-proof.md`](./rules/re-proof.md).
-
-```text
-✗ loop back to Build → re-run every browser and telemetry proof
-✓ loop back to Build → --affected --since <proven head> --failed AC-3 → AFFECTED: AC-2,AC-3 → prove those two
-```
 
 ## Hard rules
 
-- **The script decides.** Affected and valid come from `intent.mjs`, never your read of the diff; proven comes from the verifier's proof.
-- **Never write a verdict by hand.** Only the verifier that ran the proof, or a person's recorded word, writes a verdict.
-- **Never narrow on doubt.** When the script prints `AFFECTED: all`, prove all; do not pick a subset.
-- **Never edit a criterion to make it pass.** A wrong criterion is changed by a person, then re-proven.
+- **Never skip intent.** Every autonomous PR carries at least one criterion and its proof.
+- **The script decides.** Valid, sealed, and affected come from `intent.mjs`; proven comes from the verifier.
+- **Never edit a sealed criterion.** `--check` fails on any change; append a new one or stop and ask.
+- **Cover every profile that applies.** `n/a` needs a reason the task cannot have that item.
+- **Never write a verdict by hand.** Only the verifier that ran the proof, or a person's recorded word, writes one.
+- **Never narrow on doubt.** `AFFECTED: all` means prove all.
+- **One region, one place.** Never copy criteria into `plan.md`, a state comment, or a second file.

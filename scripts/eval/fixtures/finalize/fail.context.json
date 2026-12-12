@@ -52,7 +52,6 @@
       "total": 31
     },
     "CI_NOTE": "`Integration smoke (local Supabase)` is red on `POST /memories/list` (expected 200, got 500) \u2014 the open thread above. Reported, not blocking.",
-    "MEMORIES_SUMMARY": "not connected",
     "QUALITY_DROPPED": "relevance 0 \u00b7 dedupe 0 \u00b7 grounding 0 \u00b7 confidence 2 \u00b7 shape 0",
     "INTEGRATIONS": "skipped (incremental-quick)",
     "SKIPPED_FILES": "packages/legacy/**"

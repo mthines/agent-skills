@@ -6,7 +6,7 @@ description: >
   calls; read-only. Dispatch with `Task(subagent_type="branch-reviewer",
   prompt="--base <ref> [--head <ref>] [--out <path>]")`; use `pr-reviewer` once
   a PR exists.
-tools: Read, Write, Edit, Bash, Glob, Grep, Skill, mcp__lorekit__memory_list, mcp__lorekit__memory_search, mcp__lorekit__memory_read, mcp__lorekit__memory_write
+tools: Read, Write, Edit, Bash, Glob, Grep, Skill, mcp__lorekit__memory_search
 model: opus
 ---
 
@@ -66,22 +66,8 @@ cwd, which during a review is the **reviewed** repository, so `node agents/…` 
 `MODULE_NOT_FOUND` in every repository except this one and the impact graph comes back empty — a
 review that finds nothing and reads exactly like a clean branch.
 
-Resolve the root **once, before Phase A′**, with the same block `pr-reviewer` uses, and print it:
-
-```bash
-resolve() {  # portable readlink -f
-  [ -e "$1" ] || return 1
-  ( cd "$(dirname "$1")" && t=$(basename "$1")
-    while [ -L "$t" ]; do d=$(readlink "$t"); cd "$(dirname "$d")" || return 1; t=$(basename "$d"); done
-    printf '%s/%s\n' "$(pwd -P)" "$t" )
-}
-# Loaded as a plugin, ~/.claude/agents holds no copy: the plugin's bin/agent-skills-root names its root.
-AGENT_MD=$(resolve "${CLAUDE_AGENT_FILE:-$HOME/.claude/agents/branch-reviewer.md}" \
-  || resolve "$(agent-skills-root 2>/dev/null)/agents/branch-reviewer.md" || echo "")
-AGENT_SUPPORT="${AGENT_MD%/branch-reviewer.md}"
-[ -n "$AGENT_MD" ] || { echo "branch-reviewer: support tree unresolved (tried ${CLAUDE_AGENT_FILE:-$HOME/.claude/agents/branch-reviewer.md} and agent-skills-root)" >&2; exit 1; }
-echo "AGENT_SUPPORT=$AGENT_SUPPORT"   # print it: later tool calls need the literal string
-```
+Resolve the root **once, before Phase A′**, with the one resolve block in [`pr-reviewer.md` § Locating this agent's own files](./pr-reviewer.md#locating-this-agents-own-files): it sits beside this file (`~/.claude/agents/pr-reviewer.md` on the install path).
+Run it with `CLAUDE_AGENT_FILE` set to this file's path, so a by-path dispatch resolves this tree, and print the result.
 
 Shell state does not survive between tool calls — not the variable, and not an `export` either.
 So **pin the printed string** and reuse it: in every later `Read`
@@ -94,12 +80,11 @@ AGENT_SUPPORT='<the value printed above>'
   || { echo "branch-reviewer: support tree unresolved (AGENT_SUPPORT='$AGENT_SUPPORT')" >&2; exit 1; }
 ```
 
-Re-running the `resolve()` block instead is only correct on the install path: on a by-path
-dispatch (below) it silently falls back to the `$HOME` default, resolves nothing, and the script
-call becomes `node "/branch-reviewer/scripts/…"`.
+Re-running the resolve block without `CLAUDE_AGENT_FILE` is only correct on the install path: on a by-path
+dispatch it falls back to the `$HOME` default, resolves nothing, and the script call becomes `node "/branch-reviewer/scripts/…"`.
 
 The mapping covers every `agents/…` or `./…` path you meet **while running this agent** — in this
-file and in every rule file you read through it (`finders.md`, `memory.md`, `findings-bus.md`, …),
+file and in every rule file you read through it (`finders.md`, `findings-bus.md`, …),
 whichever file wrote it:
 
 | Path as written | Read or run it as |
@@ -112,14 +97,9 @@ whichever file wrote it:
 
 **Dispatched by file path?** When the harness has no named `branch-reviewer` agent type, the caller
 dispatches a generic sub-agent and tells it to read this file and follow it. That sub-agent is not
-on the install path, so it **MUST** name the file it was told to read in the resolve call itself —
-in the same Bash call, since an `export` would not outlive it:
+on the install path, so it sets `CLAUDE_AGENT_FILE` to the file it was told to read in the same Bash call as the resolve block, since an `export` would not outlive it.
 
-```bash
-AGENT_MD=$(resolve "/path/to/this/branch-reviewer.md" || echo "")   # the exact path you were told to read
-```
-
-**When `AGENT_SUPPORT` does not resolve** (empty `AGENT_MD`), stop and report
+**When `AGENT_SUPPORT` does not resolve** (empty), stop and report
 `branch-reviewer: support tree unresolved — <what was tried>`. Never run the scripts by their bare
 paths, and never review without the impact graph: an empty graph is indistinguishable from a
 branch that reaches nothing.
@@ -133,7 +113,6 @@ branch that reaches nothing.
 | `--base <ref>` | the branch's upstream, else the repo's default branch | Base of the comparison |
 | `--head <ref>` | **the working tree** | Head of the comparison. Omit it to review uncommitted work |
 | `--out <path>` | `.agent/{branch}/findings.jsonl` | Where the findings bus is written |
-| `--effort high` | off | Forces `deep`, raises diversify-then-vote N from 3 to 5 |
 | `--include-untracked` | off | Treat untracked, non-ignored files as added |
 | `--no-standards` | on | Skip the standards lens |
 | `--with a,b` | none | Review lenses by name, added to the ones the diff triggers; no count cap |
@@ -195,6 +174,16 @@ Omit `--repo` / `--pr` from the graph builder. They enable only the cross-branch
 which needs `gh`; without them `overlaps[]` is empty, which is correct rather than degraded — there
 are no other open PRs to overlap with a branch that has no PR.
 
+Read the fast-lane lessons once, here ([`memory-buckets.md` § Fast lane](./shared/rules/memory-buckets.md#fast-lane-looplessons)); an `arm=off` line or any error means none, and the review continues:
+
+```bash
+node "$AGENT_SUPPORT/shared/scripts/lessons.mjs" search --prefix reviewer \
+  --paths "$(jq -r 'map(.filename) | join(",")' "$TMP/local-files.json")" --out "$TMP/lessons.json"
+```
+
+Give each `(amplify)` lesson to the finders as one extra checklist line for files under its glob.
+Never show a `(suppress)` lesson to a finder or the verifier: Phase F′ passes the file to `finalize.mjs --lessons`, which drops matching findings only after verification.
+
 ## Phase C′ — depth routing with no threads
 
 Read [`depth-routing.md`](./pr-reviewer/rules/depth-routing.md) and apply it unchanged, with one
@@ -226,9 +215,10 @@ finding that nothing downstream can recover.
 One input changes, for one finder:
 
 - The **intent** finder is fed *the PR description and linked tickets* on a PR. There is no PR here.
-  Feed it, in this order of preference: `.agent/{branch}/plan.md` (an `aw` plan states requirements
-  and acceptance criteria outright), then `.agent/{branch}/brief.md`, then the commit messages in
-  the range, then the branch name.
+  Feed it, in this order of preference: `.agent/{branch}/intent.md` (the sealed acceptance criteria
+  `aw` writes; check every criterion row against the diff, per
+  [`finders.md` § The intent finder reads the sealed criteria](./pr-reviewer/rules/finders.md#the-intent-finder-reads-the-sealed-criteria)),
+  then `.agent/{branch}/brief.md`, then the commit messages in the range, then the branch name.
 - **If none of those exists, the intent finder does not run, and you say so in the verdict.**
   Inventing an intent and then checking the diff against it produces findings about a goal nobody
   set. `intent: not run (no stated intent found)` is a true statement; a clean intent pass over an
@@ -261,8 +251,7 @@ finding `[lens:<name>]`; never add or drop a lens by hand. A non-zero exit is a 
 `review lenses not resolved: <stderr>` in the verdict and continue without lenses.
 
 Everything else — correctness, consumer-impact, dependency, standards, quality — is unchanged,
-including diversify-then-vote at N = 3 (N = 5 under `--effort high`) when you hold a dispatch tool,
-and the two independence-breakers to avoid: never pass one finder's candidates to another, and never
+including the two independence-breakers to avoid: never pass one finder's candidates to another, and never
 give a finder a running total of the run so far.
 
 ## Phase E — unchanged, and cheaper
@@ -281,10 +270,10 @@ lifecycle, and the no-green-wash rule are owned by
 [`findings-bus.md`](../skills/quality/review-loop/rules/findings-bus.md) — read it before your
 first write.
 
-**Dedupe, the threshold/defer-band dispose, memory suppression, line-validity retarget, the
+**Dedupe, the threshold/defer-band dispose, line-validity retarget, the
 per-file/total cap placement, and the gates are not yours to hand-compute.** Those are the same
 mechanical steps [`finalize.mjs`](./pr-reviewer/scripts/finalize.mjs) exists to take off
-`pr-reviewer`'s plate (`rules/pipeline.md`'s artifact flow), and re-deriving them here would be the
+`pr-reviewer`'s plate, and re-deriving them here would be the
 exact fork this agent's own opening rule forbids — a second, hand-run copy of logic that has one
 executable home. Once Phase E has verified every candidate, assemble the same two documents
 `pr-reviewer` builds:
@@ -295,15 +284,14 @@ executable home. Once Phase E has verified every candidate, assemble the same tw
   `workspace.depthCapability: "checkout"`.
 - `judgments.json` — the verified candidates, shaped per
   [`judgments.schema.json`](./pr-reviewer/schemas/judgments.schema.json) and checked with
-  `validate-judgments.mjs`, exactly as [`pr-reviewer.md`](./pr-reviewer.md)'s own REPORT_BODY
-  section documents.
+  `validate-judgments.mjs`, exactly as [`judgments.md`](./pr-reviewer/rules/judgments.md) documents.
 
 Then run:
 
 ```bash
 node "$AGENT_SUPPORT/pr-reviewer/scripts/finalize.mjs" \
   --context "$TMP/context.json" --judgments "$TMP/judgments.json" \
-  --out-dir "$TMP/finalize" --writer findings-bus --bus-path "$OUT"
+  --out-dir "$TMP/finalize" --writer findings-bus --bus-path "$OUT" --lessons "$TMP/lessons.json"   # absent file: nothing dropped
 ```
 
 `--writer findings-bus` makes `finalize.mjs` write `findings-bus.md`'s record shape to `--bus-path`
@@ -328,7 +316,7 @@ caller reads, so it must stand alone:**
 
 ```text
 branch-reviewer — <base>..<head> (<N> files, <D> lines)
-Tier: <deep|standard|quick>   Intent: <checked vs plan.md | not run (no stated intent found)>
+Tier: <deep|standard|quick>   Intent: <checked vs intent.md | checked vs brief.md | checked vs commit messages | checked vs branch name | not run (no stated intent found)>
 Findings: <T> total — <B> blocking, <I> issue, <S> suggestion, <n> nitpick, <q> question
 Deferred: <K> (below threshold, in the bus, never applied)
 Dropped:  <C> contradicted
@@ -347,7 +335,7 @@ do not read, and it never means "a lot of findings".
   file you write is the bus at `--out`.
 - **Never restate a composed rule.** Link it and follow it. A summary here is a second home that
   will drift from the one the eval measures.
-- **Never invent an intent.** No plan, brief, or commit message means the intent finder does not
+- **Never invent an intent.** No intent file, brief, or commit message means the intent finder does not
   run and the verdict says so.
 - **Never green-wash.** A finding you cannot verify is `unobtainable` and stays in the bus decorated
   as unverified; it is never dropped to make a run look clean, and never promoted to `issue:`.
@@ -359,7 +347,7 @@ do not read, and it never means "a lot of findings".
 ## Out of scope
 
 - **Anything with a PR.** Use [`pr-reviewer`](./pr-reviewer.md) — it has the sticky report, the
-  inline threads, the relevance memory keyed to review outcomes, and the CI gate. This agent is the
+  inline threads, the PR-state record, and the CI note. This agent is the
   pre-PR half, not a replacement.
 - **Applying findings.** The [`review-loop`](../skills/quality/review-loop/SKILL.md) local-mode loop does
   that. You find; it fixes.

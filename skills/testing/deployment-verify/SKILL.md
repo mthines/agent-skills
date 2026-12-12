@@ -113,7 +113,7 @@ signal:   ui: streak 3                                                          
 action:   flag → 0 at <time>; RECOVERED in <s> s
 cause:    <Agent0 answer and thread link, or "not investigated">
 notify:   slack #deploys ok · linear ENG-123 ok
-next:     /fix-bug <PR URL> — failing window <from>..<to>
+next:     /aw fix the regression from <PR URL> — failing window <from>..<to>
 not watched: <e.g. no soak window — run ended at <time>>
 ```
 

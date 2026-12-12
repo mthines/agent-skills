@@ -8,7 +8,7 @@ tags: [atelier, init, onboarding, telemetry]
 
 Run the [first-run gate](#first-run-gate) before routing every invocation; run the steps after it for a sole `init` or when the gate asks for them.
 `init` readies the person's access, opt-in run telemetry, and personal builder; repo configuration belongs to [`setup`](./setup.md).
-It runs no Build, preflight, outcome sweep, state record, commit, PR, merge, or LoreKit bus write.
+It runs no Build, preflight, state record, commit, PR, or merge.
 
 ```text
 ✗ /atelier init → the builder builds a feature named "init".
@@ -63,7 +63,6 @@ node "$A/telemetry.mjs" diagnose
 1. Missing Node or a `MISSING` companion → name it and the searched locations under `Needs you:`; ask before installing anything, and continue the other checks.
 2. Probe GitHub as [Step 0](./step0.md) item 2 says against the current repo; outside a GitHub checkout, use `gh api user --jq .login`.
    Missing `gh` → offer to install it; an authentication failure → ask the person to run `gh auth login`, then retry the same probe once.
-3. With LoreKit tools available, make one read-only list or search call and report reachable, unavailable, or not connected; it never blocks initialization.
 
 ```text
 ✓ gh api repos/owner/repo fails → GitHub: needs repository access; continue the telemetry checks.

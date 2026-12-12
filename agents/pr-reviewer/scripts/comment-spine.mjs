@@ -68,30 +68,6 @@ export const SHA7 = /^[0-9a-f]{7}$/;
 /** A review lens name as it appears in a footer: a file or directory stem, never markup. */
 export const LENS_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
-/** Where the button images live (`agent0-fix-links.md § Button markup`). */
-export const ASSET_BASE =
-  "https://raw.githubusercontent.com/mthines/agent-skills/main/agents/pr-reviewer/assets";
-
-/**
- * The words each button asset renders. Load-bearing, not documentation: `fixButton` uses these as
- * the `alt` and rejects any other label, so the accessible name and the visible one cannot diverge.
- * Change one of these and you must change the matching SVG's `<text>` (and re-measure `textLength`
- * — `agent0-fix-links.md § Button markup`).
- */
-export const ASSET_TEXT = { all: "Fix all", this: "Fix with Agent0", review: "Re-review", loop: "Loop" };
-
-/**
- * The asset stem each button kind renders. The report's three chips (`all`, `review`, `loop`) sit
- * side by side, so they carry short labels and the Agent0 mark says where they run. The pre-row
- * `fix-all-agent0*.svg` stays on disk, unreferenced, because already-posted reports embed its URLs.
- */
-export const ASSET_STEM = {
-  this: "fix-this-agent0", all: "agent0-fix-all", review: "agent0-re-review", loop: "agent0-loop",
-};
-
-/** The two Agent0 hosts (`agent0-fix-links.md § Environment`). Anything else is rejected. */
-export const AGENT0_HOST_RE = /^https:\/\/app\.dash0(-dev)?\.com\//;
-
 /** Where the footer's one link points. */
 export const AGENT_URL =
   "https://github.com/mthines/agent-skills/blob/main/agents/pr-reviewer.md";
@@ -209,194 +185,17 @@ export function footerLine({ sha, run = null, at = null, docs = false, lens = nu
 }
 
 /**
- * A fix button: a theme-aware linked image.
- *
- * `<picture>` with `media="(prefers-color-scheme: dark)"` is how GitHub does theme-aware images,
- * and it is why two asset variants exist. A single dark chip reads as a near-black blob in GitHub's
- * light theme, where every other control is light — the button is the primary call to action of the
- * whole review, so it should not be the one element that ignores the reader's theme.
- *
- * **The anchor is HTML, not markdown link syntax.** `[<picture>…</picture>](url)` puts a block of
- * raw HTML inside a markdown link, and whether the parser treats that HTML as the link's inline
- * content is not something this repo can verify without posting a comment — a broken button reads
- * as a broken reviewer. `<a href>` wrapping `<picture>` needs no markdown parsing at all, and both
- * elements are on GitHub's comment HTML allowlist. It is written on ONE line because a blank line
- * inside inline HTML ends the HTML block.
- *
- * **Two `<source>` elements and a plain `<img>` default — GitHub's documented form**, not one
- * `<source>` with the light asset doing double duty as the default. `<picture>` picks a `<source>`
- * by media query and, crucially, does NOT fall back to `<img>` when the chosen resource fails to
- * load, so the default is not a safety net for a bad `srcset`; it is what renderers that ignore
- * `<source>` altogether display — and that set includes GitHub's own notification emails and RSS,
- * where an inline finding is very often first read. Pointing the default at the theme-suffixed
- * light file made those readers depend on a file that only shipped with the theme split; the
- * unsuffixed `{stem}.svg` has been on the default branch since before it, so it degrades to a
- * button rather than to a broken image.
- */
-export function fixButton({ kind, url, label }) {
-  if (!Object.hasOwn(ASSET_STEM, kind)) {
-    throw new Error(`fixButton kind must be ${Object.keys(ASSET_STEM).join("|")}`);
-  }
-  assertBareUrl(url);
-  if (!AGENT0_HOST_RE.test(url)) {
-    throw new Error("fix-button host must be app.dash0.com or app.dash0-dev.com (agent0_environment)");
-  }
-  const stem = ASSET_STEM[kind];
-  // The accessible name must be the words the asset actually renders. `alt` is the only part of
-  // this button a caller could vary, and the asset's `<text>` is a fixed string with a pinned
-  // `textLength` — so a caller-supplied label was a name no sighted reader could see, and one that
-  // disagreed with the visible label (WCAG 2.2 SC 2.5.3). `Fix all 5 with Agent0` and
-  // `Fix the failing checks with Agent0` were both reaching only the alt attribute.
-  //
-  // A label argument is still accepted so the call sites read explicitly, but it may only restate
-  // the asset's text. Anything a caller wants to say beyond that belongs in the prose next to the
-  // button, or in a new asset — the chip's pixels are the contract.
-  const alt = ASSET_TEXT[kind];
-  if (label !== undefined && label !== null && label !== alt) {
-    throw new Error(`fix-button label must match the asset's rendered text (${JSON.stringify(alt)})`
-      + ` — got ${JSON.stringify(label)}, which no sighted reader would see`);
-  }
-  // The label lands in an `alt` attribute and an `href`, so anything that could close either is
-  // rejected rather than escaped: every caller passes a literal, so a reject here means a bug in
-  // the caller, not a value that needs rescuing.
-  if (/["'<>&]/.test(alt)) {
-    throw new Error(`fix-button label must be plain text (no quotes or angle brackets): ${alt}`);
-  }
-  if (/["'<>]/.test(url)) throw new Error("fix-button url must not contain quotes or angle brackets");
-  // `&` → `&amp;` in the attribute. Not pedantry: browsers still do legacy entity matching without
-  // a trailing semicolon for a set of named references, and `&reg` is one of them — so a query
-  // string carrying `&reg=` in an unescaped href can be read as `®=`. The deep link's own
-  // encoding (build-agent0-link.mjs) cannot help here, because the `&` separators are supposed to
-  // be literal `&` in the URL; only the HTML layer can escape them.
-  const href = url.replace(/&/g, "&amp;");
-  return `<a href="${href}"><picture>`
-    + `<source media="(prefers-color-scheme: dark)" srcset="${ASSET_BASE}/${stem}-dark.svg">`
-    + `<source media="(prefers-color-scheme: light)" srcset="${ASSET_BASE}/${stem}-light.svg">`
-    + `<img alt="${alt}" src="${ASSET_BASE}/${stem}.svg" height="36"></picture></a>`;
-}
-
-/** Every asset file `fixButton` can reference, as bare filenames under `agents/pr-reviewer/assets`. */
-export const ASSET_FILES = Object.values(ASSET_STEM)
-  .flatMap((stem) => [`${stem}.svg`, `${stem}-dark.svg`, `${stem}-light.svg`]);
-
-/**
- * The distinct `ASSET_BASE` URLs a body references.
- *
- * Separate from `relayUnsafeUrls` because it answers a different question, and one no offline check
- * can: does the image this button is made of actually exist at the URL the markup names? A button
- * whose asset 404s is not a mangled comment — the markup is intact and the link works — it is a
- * broken-image icon next to link text, which reads as a broken reviewer just as badly.
- *
- * This is a live failure mode, not a hypothetical. `ASSET_BASE` is pinned to the default branch, so
- * an asset added on a feature branch does not exist at the URL the renderer builds until that
- * branch merges — every button on mthines/agent-skills#165 pointed at a 404 for exactly that
- * reason, including on the runs whose markup survived the relay intact.
- */
-export function assetUrls(body) {
-  const base = ASSET_BASE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return [...new Set(String(body).match(new RegExp(`${base}/[A-Za-z0-9._-]+`, "g")) ?? [])];
-}
-
-/**
- * A URL fit to sit inside `](…)`.
- *
- * A literal `)` terminates the markdown link, which is why `build-agent0-link.mjs` owns the
- * encoding; this is the fail-closed check that the encoding actually ran.
+ * A URL fit to sit inside `](…)`: http(s), and only RFC 3986 characters. A literal `)` ends the
+ * markdown link, and a backtick opens a code span that escapes the rest of the markup.
  */
 export function assertBareUrl(url) {
   const u = String(url);
   if (!/^https?:\/\//.test(u)) throw new Error(`url must be http(s), got ${JSON.stringify(u.slice(0, 60))}`);
-  if (/[)\s]/.test(u)) {
-    throw new Error("url must be bare (no spaces or ')') — encode per build-agent0-link.mjs");
-  }
-  // Whitelist RFC 3986's characters rather than blacklisting the ones seen to break: a URL that
-  // needs anything else needs percent-encoding, which `build-agent0-link.mjs` already does.
-  //
-  // The backtick is why this is a whitelist. A backtick inside an `href` is doubly fatal on
-  // GitHub — it corrupts the attribute AND opens a markdown code span, so the parser escapes the
-  // rest of the inline HTML and the button renders as a wall of `&gt;&lt;picture&gt;` text with a
-  // dead link. Observed on mthines/agent-skills#165. The old blacklist caught a backtick only at
-  // position 0 (via the scheme test) and passed one anywhere else.
+  if (/[)\s]/.test(u)) throw new Error("url must be bare (no spaces or ')') — percent-encode it");
   const illegal = [...u].find((c) => !/[A-Za-z0-9\-._~:/?#[\]@!$&'*+,;=%]/.test(c));
   if (illegal !== undefined) {
-    throw new Error(`url contains ${JSON.stringify(illegal)}, which is not a legal URL character`
-      + " — percent-encode it (build-agent0-link.mjs)");
+    throw new Error(`url contains ${JSON.stringify(illegal)}, which is not a legal URL character — percent-encode it`);
   }
-}
-
-/**
- * The longest URL that survives a relayed write intact.
- *
- * Some write paths carry the body as a tool-call argument rather than a file, and a relay on that
- * path rewrites long unbroken runs — it wraps the run in a `` `` `` code span, which closes the
- * `href` and escapes the markup after it, so the button renders as a wall of `&gt;&lt;picture&gt;`
- * text with a dead link. The renderer's markup is correct; the transform happens after it.
- *
- * Measured on mthines/agent-skills#165 by posting URLs through the relay and reading the stored
- * body back. Lengths are of the URL **as it sits in the body** — `&` is written `&amp;` inside an
- * `href`, so a URL with two params is 8 chars longer here than `url.length` says. Measuring the
- * unescaped form is a real bug: it under-counts exactly the shape this pipeline builds.
- *
- *   | URL                            | in body | stored  |
- *   | ------------------------------ | ------- | ------- |
- *   | Agent0 host+path, no query     |      56 | intact  |
- *   | + `auto_submit=true`           |      78 | intact  |
- *   | + short `initial_prompt`       |     109 | intact  |
- *   | prose-encoded prompt           |     140 | intact  |
- *   | prose-encoded prompt           |     167 | wrapped |
- *   | prose-encoded prompt           |     200 | wrapped |
- *   | a real `fix-this` link         |     230 | wrapped |
- *
- * Host, path, `auto_submit`, and prompt-like query content are all innocent — every short URL
- * survived, including ones carrying `initial_prompt=Fix…`. Length is the whole trigger. A run of
- * repeated identical characters trips it earlier (~75), which is why the budget is stated against
- * prose-encoded URLs, the only shape this pipeline actually builds.
- *
- * No markup change can evade it. Breaking the tag across lines leaves the URL itself as one
- * unbroken run, and a pure-markdown linked image is rewritten too.
- *
- * So the budget is a fact about the relay, not a limit worth designing the link around: a
- * full-fidelity Agent0 prompt does not fit in 140 chars, and truncating it to fit would ship a
- * button that opens a session with no idea what to fix. The rule is therefore to WITHHOLD the
- * button on a relayed write (`--no-fix-links`) and keep it on a file-based one — see
- * `agents/shared/rules/agent0-fix-links.md` § Relay length limit.
- */
-export const RELAY_SAFE_URL_MAX = 140;
-
-/**
- * The URLs in `body` that a relayed write would rewrite. Empty ⇒ the body is relay-safe.
- *
- * Advisory, unlike `assertPostable`: it predicts damage a specific write path would do, and the
- * file-based path does none of it. The caller decides — the reviewer withholds fix links; nothing
- * fails a render.
- */
-export function relayUnsafeUrls(body) {
-  const bare = String(body).replace(/^```[\s\S]*?^```/gm, "");
-  const urls = bare.match(/https?:\/\/[^\s"'()<>]+/g) ?? [];
-  return [...new Set(urls.filter((u) => u.length > RELAY_SAFE_URL_MAX))];
-}
-
-/**
- * Of the relay-unsafe URLs, the ones the documented remedy actually removes.
- *
- * This partition is the difference between a gate and a dead end. `relayUnsafeUrls` answers
- * "what would the relay rewrite", which is every long URL in the body — but the remedy is
- * `--no-fix-links`, and that removes exactly one kind: an Agent0 deep link. A long link to
- * anything else (a `raw.githubusercontent.com` asset path, a LoreKit doc URL cited as evidence,
- * a permalink from the diff) survives the remedy untouched, so a caller that treats the
- * unpartitioned list as its withhold signal re-renders, re-checks, and gets the identical
- * failure — with nothing left to try and no way to tell that it never could have passed.
- *
- * The two classes get different answers because only one of them has an honest fix:
- *
- * - **A fix-link over budget** — withhold the buttons. The affordance is lost, the report is
- *   whole, and the next run on a file-based path posts it intact.
- * - **Anything else over budget** — post as rendered and note it. A citation cannot be dropped to
- *   satisfy a relay, and the damage is not symmetric: a mangled doc link is a citation the reader
- *   has to retype, while a mangled button is a primary CTA that silently does nothing.
- */
-export function relayUnsafeFixLinks(body) {
-  return relayUnsafeUrls(body).filter((u) => AGENT0_HOST_RE.test(u));
 }
 
 /**
@@ -419,9 +218,9 @@ export function assertPostable(where, body) {
   const s = String(body);
   const bare = s.replace(/^```[\s\S]*?^```/gm, "");
 
-  // 1. Escaped inline HTML. The renderers emit `<a>`, `<picture>`, `<source>`, `<img>` and
-  //    `<details>` raw; an escaped form means something re-encoded the markup in transit.
-  for (const sig of ["&lt;picture", "&lt;source", "&lt;a href", "&gt;&lt;", "&lt;img", "&lt;/a&gt;"]) {
+  // 1. Escaped inline HTML. The renderers emit `<a>`, `<picture>`, `<source>`, `<img>`, `<details>`,
+  //    `<summary>`, `<sup>` and `<br>` raw; an escaped form means something re-encoded the markup in transit.
+  for (const sig of ["&lt;picture", "&lt;source", "&lt;a href", "&gt;&lt;", "&lt;img", "&lt;/a&gt;", "&lt;details", "&lt;summary", "&lt;sup", "&lt;br"]) {
     if (bare.includes(sig)) {
       throw new Error(`${where} carries escaped inline HTML (${sig}) — the markup was re-encoded`
         + " after the renderer wrote it; post the renderer's bytes verbatim");
@@ -581,95 +380,17 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
     process.stdout.write(`${shapeCapsBlock()}\n`);
     process.exit(0);
   }
-  const flags = { check: null, relayCheck: null, assetsCheck: null };
+  const flags = { check: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--check") flags.check = argv[++i];
-    else if (a === "--relay-check") flags.relayCheck = argv[++i];
-    else if (a === "--assets-check") flags.assetsCheck = argv[++i];
     else {
-      process.stderr.write(`unknown argument: ${a}\n`
-        + "usage: comment-spine.mjs --check <body-file> | --relay-check <body-file>"
-        + " | --assets-check <body-file> | --shape-caps\n");
+      process.stderr.write(`unknown argument: ${a}\nusage: comment-spine.mjs --check <body-file> | --shape-caps\n`);
       process.exit(2);
     }
-  }
-  if (flags.assetsCheck) {
-    const { readFileSync } = await import("node:fs");
-    let assetBody;
-    try {
-      assetBody = readFileSync(flags.assetsCheck, "utf8");
-    } catch (e) {
-      process.stderr.write(`cannot read ${flags.assetsCheck}: ${e.message}\n`);
-      process.exit(2);
-    }
-    const urls = assetUrls(assetBody);
-    if (urls.length === 0) {
-      process.stdout.write("no assets referenced\n");
-      process.exit(0);
-    }
-    const bad = [];
-    for (const u of urls) {
-      let why = null;
-      try {
-        // HEAD, so nothing is downloaded. A non-image content type is as fatal as a 404: raw.
-        // githubusercontent answers a missing path with 200-shaped `text/plain` on some rungs, and
-        // GitHub's image proxy enforces a content-type allowlist of its own.
-        const res = await fetch(u, { method: "HEAD", redirect: "follow" });
-        const ct = res.headers.get("content-type") ?? "";
-        if (!res.ok) why = `HTTP ${res.status}`;
-        else if (!/^image\//.test(ct)) why = `content-type ${ct || "(none)"}`;
-      } catch (e) {
-        // A network failure is NOT a missing asset. Say so rather than withholding a button that
-        // would have rendered — the caller treats an inconclusive check differently from a 404.
-        process.stderr.write(`asset check inconclusive (${e.message}) — network unreachable, not a`
-          + " missing asset; post as rendered\n");
-        process.exit(3);
-      }
-      if (why) bad.push(`${u} — ${why}`);
-    }
-    if (bad.length) {
-      for (const b of bad) process.stderr.write(`unreachable asset: ${b}\n`);
-      process.stderr.write("the button would render as a broken image — withhold the fix links"
-        + " (--no-fix-links) until the assets are on the branch ASSET_BASE points at\n");
-      process.exit(1);
-    }
-    process.stdout.write(`assets ok (${urls.length})\n`);
-    process.exit(0);
-  }
-  if (flags.relayCheck) {
-    const { readFileSync } = await import("node:fs");
-    let relayBody;
-    try {
-      relayBody = readFileSync(flags.relayCheck, "utf8");
-    } catch (e) {
-      process.stderr.write(`cannot read ${flags.relayCheck}: ${e.message}\n`);
-      process.exit(2);
-    }
-    const unsafe = relayUnsafeUrls(relayBody);
-    if (unsafe.length) {
-      for (const u of unsafe) {
-        process.stderr.write(`relay-unsafe url (${u.length} chars, over ${RELAY_SAFE_URL_MAX}): ${u}\n`);
-      }
-      // Exit on what the REMEDY can reach, not on what the relay would damage. Reporting a
-      // long doc link as exit 1 sent the caller to `--no-fix-links`, which cannot remove it:
-      // the re-render failed the same check with nothing left to try.
-      if (relayUnsafeFixLinks(relayBody).length) {
-        process.stderr.write("a relayed write would wrap these in a code span and break the markup"
-          + " — withhold the fix links (--no-fix-links) or write the body from a file\n");
-        process.exit(1);
-      }
-      process.stderr.write("none of these is a fix link, so --no-fix-links removes none of them"
-        + " — post as rendered and note the mangled link in the run line, or write the body"
-        + " from a file\n");
-      process.exit(3);
-    }
-    process.stdout.write("relay-safe\n");
-    process.exit(0);
   }
   if (!flags.check) {
-    process.stderr.write("usage: comment-spine.mjs --check <body-file> | --relay-check <body-file>"
-      + " | --assets-check <body-file> | --shape-caps\n");
+    process.stderr.write("usage: comment-spine.mjs --check <body-file> | --shape-caps\n");
     process.exit(2);
   }
   const { readFileSync } = await import("node:fs");

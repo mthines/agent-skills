@@ -107,7 +107,6 @@ When `.agents/aw/release.yml` is absent or has no `pipeline:` block, add `run /d
 | Value | Probe | Fallback |
 | --- | --- | --- |
 | `ui-verify`, `telemetry-verify`, `attach-media`, `ux` | in the available skills | Note what degrades |
-| LoreKit | `memory.list` callable | Lessons loop is a no-op |
 | gh auth | `gh auth status` exits 0 | `blocked — run gh auth login` |
 | Driver tool | `stack.cli.check` / `docker compose version` / the `run` binary on `PATH` | `blocked (<install hint>)` |
 
@@ -125,7 +124,7 @@ Ask only what Phase A did not settle; pre-fill the detected value as the first o
 6. **Credential source** (personal; skip when `~/.agents/aw/config.yml` has `credentials.provider`) — where the fixture test user's login comes from: `bitwarden`, `1password`, or `env` (`E2E_EMAIL` / `E2E_PASSWORD`). For a manager, also ask the item name, shared in `auth.credentials.item`. Never ask for the password itself.
 7. **Your policies** — foreign stack (`teardown` / `ask` / `abort`), cleanup (`leave` / `teardown`), push (`own-prs` / `always` / `never`), and PR comment (`always` / `own-prs` / `never`; default `always`). Skip when `~/.agents/aw/config.yml` has them.
 
-`manual` login → warn: `Authed specs will be skipped (auth.strategy: manual). Add a test-mode login and re-run /aw-verify setup to enable them.`
+`manual` login → warn: `Authed criteria will be skipped (auth.strategy: manual). Add a test-mode login and re-run /aw-verify setup to enable them.`
 
 ## Phase C — Probe the login
 
@@ -139,26 +138,17 @@ Per `storage-state` environment and per identity, when the login hook is install
 2. Copy the chosen login script from [`templates/scripts/`](../templates/scripts/) to `.agents/aw/scripts/auth/`.
 3. Personal values (a dataset only you export to, the MCP server key, the credential provider, policies) → `~/.agents/aw/config.yml` under `repos.<slug>` and `policies`; merge, never drop another repo's block. A new file starts with [`templates/aw/config.yml`](../templates/aw/config.yml)'s first line, `# yaml-language-server: $schema=https://raw.githubusercontent.com/mthines/agent-skills/main/skills/testing/aw-verify/config.schema.json`; an existing file without it gets it added.
 4. Gitignore the state directory: `grep -qx '.auth/' .gitignore || echo '.auth/' >> .gitignore` (or the reused convention's directory).
-   When a `storage-state` environment's login runs from env credentials, also gitignore `.agents/aw/.env.test-user`, tell the user to put `TESTING_USERNAME` and `TESTING_PASSWORD` in it, and print the login hook snippet ([`auth.md § Install the hook`](./auth.md#install-the-hook-once-per-machine)) for them to install; never write the env file or the hook settings yourself.
+   When a `storage-state` environment's login runs from env credentials, also gitignore `.agents/aw/.env.test-user`, tell the user to put `TESTING_USERNAME` and `TESTING_PASSWORD` in it; never write the env file yourself ([`auth.md § Provide the credentials`](./auth.md#provide-the-credentials-once-per-repo)).
 5. First run: show every file before writing. Re-run: show a unified diff and write only after the user confirms; an empty diff → `No changes — .agents/aw is up to date.`
 6. Never overwrite an existing state file without asking.
 7. Do not commit; print the paths for the user to review and commit.
 
 ## Phase E — Smoke and validate
 
-Write `.agent/{branch}/aw-target.local.yml` per [`config.md § environments.yml`](./config.md#environmentsyml) and dispatch `aw-tester` with one spec:
+Write `.agent/{branch}/verify/target.local.yml` per [`browser-verification.md § Step 1`](./browser-verification.md#step-1--write-the-criteria-and-target-files) and `.agent/{branch}/verify/ui.md` with one criterion, then dispatch `aw-tester`:
 
-```text
-# Specs: Smoke
-Target: local
-## Spec 1: Home loads as the test user
-url: /
-preconditions:
-  - User is logged in as {auth.identity.email}
-flow:
-  - WHEN page loads
-    THEN page title is not "Error" and not "404"
-    AND page does not contain {text: "Sign in"}
+```markdown
+- AC-1 [ui:/] Signed in as the test user, the home page loads with no error page and no "Sign in" prompt — proof: ui
 ```
 
 `green` → `ok`; `red` → show diagnostics and return to Phase B; `inconclusive` is expected for `manual`.
@@ -172,7 +162,7 @@ verify setup — acme/shop
   preview    ok  pr-deployment · login storage-state + bypass header · unconfirmed (no preview yet)
   telemetry  ok  dash0-mcp · local alice-local (personal) · preview default
   ui         ok  surface: apps/web/**
-  deps       ok  ui-verify, telemetry-verify, attach-media, lorekit, gh
+  deps       ok  ui-verify, telemetry-verify, attach-media, gh
   wrote .agents/aw/{environments,ui,telemetry}.yml, notes.md, scripts/auth/login-headful.mjs — review and commit
   wrote ~/.agents/aw/config.yml (repos.acme/shop)
 ```

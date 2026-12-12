@@ -120,37 +120,6 @@
     }
   ],
   "gates": {
-    "gate1": {
-      "status": "PASS",
-      "details": "The description matches what the diff does."
-    },
-    "gate5": {
-      "status": "PASS",
-      "details": "The change is documented well enough to follow."
-    }
-  },
-  "memory": {
-    "relevance_rules": [
-      {
-        "fp": "correctness:nil-deref:-@src/legacy",
-        "kind": "suppress",
-        "evidence": [
-          {
-            "pr": 101,
-            "concordant": true
-          },
-          {
-            "pr": 102,
-            "concordant": true
-          },
-          {
-            "pr": 103,
-            "concordant": true
-          }
-        ]
-      }
-    ],
-    "lessons_used": []
   },
   "threads": [],
   "lenses": {

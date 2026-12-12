@@ -1,6 +1,6 @@
 # Why the run counter has the shape it has
 
-The rule is [`run-telemetry-export.md` § The run counter](../rules/run-telemetry-export.md#the-run-counter); this file holds only the reasons.
+pr-reviewer no longer exports this counter (it emits one root span per run), but atelier's `atelier.runs` and `atelier.prs.merged` reuse the shape, so the reasons stay here until atelier moves them.
 
 ## Why a separate counter, not the duration histogram
 

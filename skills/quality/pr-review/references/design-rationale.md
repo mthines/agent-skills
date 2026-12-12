@@ -17,23 +17,12 @@ A skill that rejects an unrecognised flag has to be edited every time the agent 
 It reads threads, gates, and its own prior state from the PR object, so there is nothing to degrade to on a branch with no PR.
 A missing `gh` is a resolution problem only — the agent itself is MCP-capable.
 
-## Why the caller dispatches the intent worker
+## Why the caller dispatches the workers first
 
-The dispatched agent holds no dispatch tool of its own, so the one sub-agent its budget isolates — the intent finder — is dispatched by the caller, in the same message, so the two run concurrently and the wall time is the reviewer's own.
-An isolated intent finder catches high-severity defects that the same finder misses when run in the reviewer's context (measurements: [`dispatch-topology.md`](../../../../agents/pr-reviewer/rules/dispatch-topology.md)).
-One shared `prepare-review.mjs` run serves both: a worker that runs its own prepare repeats the GitHub reads and leaves a worktree behind.
-The preamble's explicit read-list and forbidden-file rule stop the worker from re-reading the full agent document; the dispatch prompt is the one part of a worker's context this skill controls.
-
-## Why the reviewer prompt carries a resolved `INTENT_WAIT` line
-
-The reviewer reads the intent file at Step 2.6b, and the file exists only once the concurrent worker finishes.
-The agent's own wait command needs `$TELEMETRY`, `$RUN_DIR`, and `$INTENT_FROM` assembled by the reviewer; a Sonnet reviewer instead ran one `ls` of the intent directory, found it empty, and finished without the intent candidates and without the full pipeline; the Opus reviewer ran the wait.
-The caller already knows every path, so it resolves the command once and hands it over; the polling, the 10-minute cap, and the `intent: timed out` in-context fallback stay in `agents/pr-reviewer/rules/dispatch-topology.md`.
-
-## Why `date +%s`, not `%s%3N`
-
-BSD `date` on macOS has no `%N`, so `%s%3N` prints a literal `3N`.
-The stamp and the `dispatch` record put the agent's definition read and the worker's own span in the trace ([`run-telemetry.md`](../../../../agents/pr-reviewer/rules/run-telemetry.md)).
+The dispatched reviewer holds no dispatch tool of its own, so on a `hybrid` budget the caller runs the intent finder and the other finders as two workers in one message, then dispatches the reviewer with their files beside its context.
+An isolated intent finder catches high-severity defects that the same finder misses when it runs in the reviewer's context, because the reviewer's context is already full of the other finders' framing.
+Workers first, then the reviewer, is the one shape every host can run: a host whose sub-agents block the caller (Agent0) still gets the two workers concurrently, and no reviewer has to poll for a file that may not exist yet.
+One shared `prepare-review.mjs` run serves all three: a worker that runs its own prepare repeats the GitHub reads and leaves a worktree behind.
 
 ## Why absent dispatch is a skip, not an inline review
 
@@ -51,7 +40,7 @@ The agent rewrites its sticky report in place so a PR does not accumulate copies
 ## Why an already-reviewed head is a skip
 
 The reviewer's zero-delta path already skips the inline review, but it still costs a prepare, a dispatch, and a gate check to return the report the PR already carries.
-Step 2's item 3b reads the `.mode` that prepare computed, so the stop adds no GitHub call.
+Step 2's item 4 reads the `.mode` that prepare computed, so the stop adds no GitHub call.
 `--force` is a skill flag rather than an agent flag so the agent's surface does not grow: it maps to the agent's existing `--full`, the one flag that makes a same-head re-run a real review.
 
 ## Which review command

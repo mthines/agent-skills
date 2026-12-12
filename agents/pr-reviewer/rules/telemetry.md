@@ -15,7 +15,7 @@ Production spans describe the code the PR is *modifying*, never the code the PR 
 A Vercel preview emits nothing until something drives it.
 So telemetry can never tell the reviewer whether a change is correct — it can only tell it how **exposed** the code being changed is, and what that code has historically done wrong.
 
-That makes it an input about exposure and history, landing at four seams the pipeline already has: Phase B (exposure), Phase D (leads), Phase F (consequence notes), and [`memory.md`](./memory.md) (post-merge learning).
+That makes it an input about exposure and history, landing at three seams the pipeline already has: Phase B (exposure), Phase D (leads), and Phase F (consequence notes).
 
 ## Contents
 
@@ -24,7 +24,6 @@ That makes it an input about exposure and history, landing at four seams the pip
 - [Exposure — a Phase B input](#exposure--a-phase-b-input)
 - [Leads — a Phase D input](#leads--a-phase-d-input)
 - [Preview comparison](#preview-comparison)
-- [Post-merge regression](#post-merge-regression)
 - [Report surface](#report-surface)
 - [Budget and failure modes](#budget-and-failure-modes)
 
@@ -147,7 +146,7 @@ A lead the verifier cannot attribute to the diff is `unobtainable` and is **drop
 
 ## Preview comparison
 
-The preview emits spans only when something drives it: `ui-verify run` dispatching `aw-tester`, a developer clicking through, or an E2E job pointed at it — and only if the preview app's exporter tags resources with `vcs.ref.head.revision` or `git.pull_request_link`.
+The preview emits spans only when something drives it: `aw-verify` dispatching `aw-tester`, a developer clicking through, or an E2E job pointed at it — and only if the preview app's exporter tags resources with `vcs.ref.head.revision` or `git.pull_request_link`.
 
 Under `production+preview`, one comparison per touched route or service, preview head vs the production 7-day baseline:
 
@@ -157,22 +156,6 @@ Under `production+preview`, one comparison per touched route or service, preview
 | Error-rate rise on a route the diff touches | a clause in the report's `Telemetry` row — preview traffic is a handful of requests |
 | Latency shift (p50 / p99) | note only, marked `preview, n=<spans>`; **never** a finding. Cold starts and region make preview latency uninformative. |
 | No spans for the head SHA | `Telemetry: production (no preview spans for <sha7>)`; nothing inferred |
-
-## Post-merge regression
-
-This is where telemetry pays for itself across branches and authors, and it is the one input the memory layer otherwise has no source for.
-
-After merge and deploy, the changed services carry a `service.version` / `deployment.version` / `vcs.ref.head.revision` that attributes spans to the deploy.
-Compare error rate and new `exception.type` values in the 24 h after against the 7 d before, using the rate-decay and build-version shapes `fix-bug` Phase 8 already defines, **inverted** — a rise instead of a decay.
-
-The comparison runs **outside** the reviewer: the `reviewer-comment-relevance.yml` workflow in `deploy-regression` mode consumes a pre-computed report, because a GitHub Action cannot authenticate to Dash0 and a recorder holding a telemetry client could not be tested offline.
-
-| Outcome | Record write |
-| --- | --- |
-| A new or risen signature on a file the reviewer **did not flag** | `hotspot::<path>` `missed += 1` with `{pr, sha, exception_type}`; the symbol's `history[]` gains `outcome: regressed-in-prod` |
-| A regression on a symbol the reviewer flagged, where the thread was dismissed, downvoted, or resolved with no change | `rule::<fp>` gains an `amplify` evidence entry at **weight 3** — one production regression outweighs three 👎 |
-| A regression on a symbol the reviewer flagged and the author fixed before merge | **no write.** The fix worked; the regression is elsewhere. Attribution by symbol rather than by file is what keeps this honest. |
-| No change | **no write.** Silence is not evidence of safety, so no `confirmed-safe` counter exists. |
 
 ## Report surface
 

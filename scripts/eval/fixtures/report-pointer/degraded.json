@@ -1,1 +1,0 @@
-{"FORM": "degraded", "HEAD_SHA": "bde3c2f", "FINDINGS_COUNT": 6, "HEADLINE_LINE": "1 error, 2 warnings need attention before human review.", "DEGRADED_REASON": "Sticky writes disabled by caller policy — report not persisted in place."}

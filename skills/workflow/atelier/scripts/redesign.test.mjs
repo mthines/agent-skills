@@ -371,7 +371,7 @@ const CASES = {
 		const dir = mkdtempSync(join(tmpdir(), "atelier-hb-"));
 		try {
 			const f = join(dir, "handback.json");
-			node("handback.mjs", ["--write", "--adapter", "session", "--pr", PR, "--head", "abc1234", "--tier", "Micro", "--evidence", "review=x", "--evidence", "pr=y", "--out", f]);
+			node("handback.mjs", ["--write", "--adapter", "session", "--pr", PR, "--head", "abc1234", "--tier", "Micro", "--evidence", "review=x", "--evidence", "pr=y", "--evidence", "proof=z", "--out", f]);
 			const same = node("handback.mjs", ["--check", "--file", f, "--pr", PR, "--head", "abc1234def"]);
 			const moved = node("handback.mjs", ["--check", "--file", f, "--pr", PR, "--head", "fff9999"]);
 			return [same.status === 0 && moved.status === 1 && /HANDBACK: invalid — .*abc1234.*fff9999/.test(moved.stdout), `a hand-back for another head is invalid:\n${out(same)}\n${out(moved)}`];

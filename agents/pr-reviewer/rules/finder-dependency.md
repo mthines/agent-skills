@@ -21,7 +21,7 @@ rather than to its reviewer ([code modernization](https://cursor.com/for/code-mo
 dependency scanning is a separate scheduled vulnerability product.
 So the three rules below — lockfile over manifest, the whole range rather than the endpoint, and the
 finding anchored at the call site rather than at the lockfile — are derived from the failure modes,
-not borrowed. See [`references/detection-research.md`](../references/detection-research.md).
+not borrowed.
 
 ## Contents
 

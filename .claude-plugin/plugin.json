@@ -14,16 +14,12 @@
     "./skills/design/",
     "./skills/quality/",
     "./skills/testing/",
-    "./skills/workflow/",
-    "./skills/workflow/autonomous-workflow/aw/",
-    "./skills/workflow/autonomous-workflow/aw-tester-chrome/"
+    "./skills/workflow/"
   ],
   "agents": [
     "./agents/branch-reviewer.md",
-    "./agents/feature-pr-verifier.md",
     "./agents/pr-reviewer.md",
-    "./skills/workflow/autonomous-workflow/templates/aw-executor.agent.md",
-    "./skills/workflow/autonomous-workflow/templates/aw-tester.agent.md"
+    "./skills/testing/ui-verify/agents/aw-tester.agent.md"
   ],
   "keywords": [
     "claude-code",

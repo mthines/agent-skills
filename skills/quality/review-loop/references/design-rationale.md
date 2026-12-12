@@ -19,8 +19,8 @@ The rules live in [`SKILL.md`](../SKILL.md) and `rules/`; this file explains the
 - [Iteration 1 apply-first](#iteration-1-apply-first)
 - [Sub-step D — CI](#sub-step-d--ci)
 - [Apply in a worker](#apply-in-a-worker)
-- [Only `polish simplify`](#only-polish-simplify)
-- [Step 1.6](#step-16)
+- [Only `polish simplify`, once](#only-polish-simplify-once)
+- [Description refresh only on drift](#description-refresh-only-on-drift)
 - [`--merge`](#--merge)
 - [Report](#report)
 - [Relationship to other skills](#relationship-to-other-skills)
@@ -81,7 +81,7 @@ The block is one self-contained Bash call because shell state does not survive b
 
 ## Sub-step D — CI
 
-The check-state read is a query, not a watch: it adds no `gh … --watch` site and spends nothing from the watch budgets `create-pr` Step 8 and `autonomous-workflow`'s `phase-7-ci-gate.md` each count inside their own invocation.
+The check-state read is a query, not a watch: it adds no `gh … --watch` site and spends nothing from the watch budget `create-pr` Step 8 counts inside its own invocation.
 `ci-auto-fix` keeps its own local counter, so no budget is shared or carried across contexts.
 
 - **The `pending` re-read.** Sub-step D reads seconds after its own push, so `pending` is its usual answer; converging on the first one means converging on a build no check has finished. Exactly one re-read, because re-reading until terminal would turn a loop that never waits for CI into a busy-wait. `implement-suggestion`'s `watch-mode.md` applies the same rule before its own stop.
@@ -102,23 +102,21 @@ The loop cross-checks the report against the head SHA and the open-thread count,
 
 Local mode uses the same worker: its findings are already on disk, so the worker needs only the bus path and the round trip is cheap.
 
-## Only `polish simplify`
+## Only `polish simplify`, once
 
 The `simplify` mode applies mechanical cleanups and dispatches no `pr-reviewer`.
 Every other `polish` mode runs an internal reviewer pass, which would create a dispatch cycle.
+It runs once per run, in the first apply worker: later iterations only touch the lines a fix changed, and a second simplify pass mostly re-reads code the first one already judged while adding commits the next review must re-read.
 
-## Step 1.6
+## Description refresh only on drift
 
-- **`--unattended`.** The step runs at the end of a loop the caller expects to finish on its own; a question would block forever in an automation and fail outright on a host with no ask-user tool.
-- **No `--url`.** The deployments API has no `mcp__github__*` equivalent, so on the `mcp` access path `ui-verify run` returns `inconclusive: no access path for deployment lookup (pass --url)`. A second URL resolver here would be a drift surface against `ui-verify`'s `preview-url-resolution.md`.
-- **Report-only.** It matches `autonomous-workflow`'s Phase 7 rehearsal, which also never auto-undrafts on the spec verdict; the verdict is surfaced for the human undrafting the PR. `autonomous-workflow` passes `--no-preview-run` because Phase 7 rehearses the same specs; `create-pr` does not, so a hand-driven UI PR gets its authored spec verified here.
-- **At most once.** Each run spends a full `aw-tester` Playwright dispatch plus the adversarial pass's own dispatch.
-- **The catch-all row.** A delegate that gains an outcome the table has no row for would otherwise be recorded as whatever the run guesses, a pass or a skip.
+The PR description names behaviour, so it drifts only when a fix changes behaviour the narrative names or the reviewer says it no longer matches (`Description vs. code`).
+Refreshing on every applied fix rewrote correct bodies and, under `--merge`, made the post-refresh re-review run on almost every merge; gating the refresh on drift makes that re-review rare.
 
 ## `--merge`
 
 - The override of *never undraft* is scoped to `--merge`; a caller that did not pass the flag never reaches Step 2.5.
-- The loop's last review judges the body as it was before Step 2 rewrote it, so a refresh that turns the body into a `FAIL` (Gate 5) would merge unseen without the post-refresh re-review, and a stale `WARN` would be reported as the final verdict.
+- The loop's last review judges the body as it was before Step 2 rewrote it, so a refresh that contradicts the code would merge unseen without the post-refresh re-review, and a stale `WARN` would be reported as the final verdict.
 - `WARN` is merge-eligible: it means no hard gate failed and no blocking finding stands, and convergence already required zero open threads and no new findings, so the remaining ⚠️ is non-blocking (a `Description vs. code` warning and over-cap Gate 6 findings in the report body are accepted at merge, not resolved); `FAIL` still blocks.
 - Zero open threads is implied by clean convergence, but it is re-read because merging is irreversible.
 - `--merge` + `--no-feedback` is refused: `--no-feedback` applies nothing and never converges, so there is no approval to merge on.
@@ -135,19 +133,18 @@ Report-only means a review ran and its findings were not applied — the opposit
 | --- | --- |
 | `pr-reviewer` | Sub-step A: the find pass (read-only); resolves its own addressed threads on re-review. Skipped on iteration 1 when its last review still stands |
 | `implement-suggestion --resolve-all` | Sub-step B: the apply + resolve pass, single-shot (no `--watch`) |
-| `polish simplify` | Sub-step C: the cleanup pass; only the simplify mode |
+| `polish simplify` | Sub-step C: the cleanup pass; only the simplify mode, once per run |
 | `create-pr` description contract | Step 2 reuses it for the PR-description refresh |
 | `polish` (bare) | Downstream, not a caller: its Pass A invokes `pr-reviewer` directly and never calls `review-loop` |
 | `create-pr` | Upstream caller: delegates post-draft review to `review-loop` |
-| `autonomous-workflow` Phase 6/7 | Invokes `review-loop` with `--no-ci` and `--no-preview-run` |
+| `aw` Review step | Invokes `review-loop --cap 2` in local mode, before the PR exists |
 | `ci-auto-fix` | Sub-step D: dispatched on a red check, capped at 2 handoffs per run |
-| `ui-verify run` | Step 1.6 at exit, report-only; under `--ui`, replaced by the lane (`rules/ui-lane.md`) |
 | `implement-suggestion --watch` | Sibling, never nested: `--watch` waits on an out-of-process reviewer; this loop dispatches its own |
 
 ## Already-reviewed guard
 
 A second run on a head the last review judged costs a prepare, a dispatch, and gate checks, and returns the report that already exists; stopping before the dispatch is the only saving.
-The guard reads the same `context.json` `.mode == "zero-delta"` the apply-first check reads, so it adds no GitHub call of its own.
+The guard is row 1 of the same one-Bash-call check in [`rules/apply-first.md`](../rules/apply-first.md), so it adds no GitHub call of its own.
 
 | Condition | Why it is required |
 | --- | --- |

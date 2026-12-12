@@ -27,7 +27,6 @@ This rule implements that same state-awareness.
 - [Dedup against prior bot comments](#dedup-against-prior-bot-comments)
 - [Anti-flip-flop state](#anti-flip-flop-state)
 - [What "accepted / resolved" includes](#what-accepted--resolved-includes)
-- [Sub-agent re-runs](#sub-agent-re-runs)
 - [Hardening incremental and --watch paths](#hardening-incremental-and---watch-paths)
 - [Carry-forward of deferred findings](#carry-forward-of-deferred-findings)
 - [Carry-forward of anchorless findings](#carry-forward-of-anchorless-findings)
@@ -179,7 +178,7 @@ A resolution test built on "a reply from the PR author containing a decline phra
 Used **only** when thread state is unavailable. A thread counts as resolved when either:
 
 - the PR author replied in the thread, or
-- any reply is a decline per [`outcome-learning.md § What counts as an acknowledgement`](./outcome-learning.md) (`WONT_FIX_RE` is the script's counterpart); not restated here, so this degraded path cannot drift from the primary one.
+- any reply is a decline per [`thread-resolution.md § What counts as an acknowledgement`](./thread-resolution.md#what-counts-as-an-acknowledgement); not restated here, so this degraded path cannot drift from the primary one.
 
 This is the pre-existing heuristic as a degraded path — its decline half now defers to the single list rather than restating four phrases — and it is lossy in exactly the way described above.
 Because of that it has a **narrow consumer set**: it feeds the dedup and anti-flip-flop checks only.
@@ -239,7 +238,7 @@ The flip-flop invariant: **the agent MUST NOT reverse a previously accepted or r
 
 A suggestion is **accepted / resolved** when any of the following hold:
 
-1. The commented line was subsequently changed in a commit after the comment was posted (outcome-learning signal c).
+1. The commented line was subsequently changed in a commit after the comment was posted.
 2. The PR thread for the comment is marked resolved.
 3. The PR author replied "fixed", "done", "addressed", "resolved", or a similar acknowledgement.
 
@@ -275,15 +274,14 @@ The finding may be surfaced in the terminal output for human review, but it is n
 | Thread explicitly marked resolved on GitHub | **Only after verifying against HEAD — see *Resolved is not verified* below. Never sufficient on its own.** |
 | Author replied with acknowledgement text | Yes |
 | Author replied with disagreement / explanation and no fix | **No** — the author challenged the finding; re-flagging in a later pass is allowed |
-| 👎 reaction by the author | **No** — dismissal means the finding was wrong, not accepted; the noise lesson fires, but re-flagging is not prevented (the agent should have dropped it originally, and the outcome-learning loop handles that) |
+| 👎 reaction by the author | **No** — dismissal means the finding was wrong, not accepted; re-flagging is not prevented |
 
 ---
 
 ## Resolved is not verified — check HEAD before trusting it
 
 Thread resolution is a UI action any collaborator can take and carries **no guarantee a commit
-followed it**. Seven production sightings
-(`reviewer-lessons::resolved-bot-thread-is-not-evidence-of-a-fix`) found a real defect suppressed
+followed it**. Seven production sightings found a real defect suppressed
 at dedup because a `cursor[bot]` thread on the same anchor was marked resolved with no accompanying
 code change — the defect was still live at HEAD, and it survived only as a prose note in the
 terminal report, invisible to a human reading the PR. The inverse also holds and is just as costly:
@@ -330,12 +328,6 @@ Do not collapse this to a binary post-or-suppress — a resolved thread that is 
 needs `post-as-new-code` for the surviving half, not `suppress` for the whole claim.
 
 ---
-
-## Sub-agent re-runs
-
-When this rule executes inside a sub-agent (e.g., a review dispatched by an orchestrator), the sub-agent does NOT receive the SessionStart memory-load priming that the main session gets.
-The sub-agent MUST therefore perform the Step 1.0 memory read itself — never assume the relevance and lesson memories were pre-loaded.
-The companion relevance-memory read (see `comment-relevance-memory.md § Read`) is a mandatory real `mcp__lorekit__memory_list` tool call. Never infer disconnection without attempting the call, and never off a single transient throw: retry a thrown error up to 2 more times (3 attempts total) with a short backoff before treating the backend as not connected, exactly as `comment-relevance-memory.md § Read` and `pr-reviewer.md § Step 1.0` prescribe. A hard "tool unavailable" error is terminal only when the tool is absent from the agent's `tools:` grant; when the MCP server simply has not connected yet it is provisional, and the later write sites re-probe rather than inheriting the read-time verdict (`comment-relevance-memory.md § Read`).
 
 ---
 
@@ -433,7 +425,6 @@ All four are emitted even when N = 0, M = 0, K = 0, C = 0, and R = 0, so the use
 
 ## What this rule does not do
 
-- Re-run outcome measurement — that is `outcome-learning.md`.
 - Change how the review is posted — `pr-reviewer` Step 4 rewrites the sticky report unconditionally, posts a visible `COMMENT` review only when the run has new inline findings, and records its run state to the PR-state record (Step 4c). No authorization gate.
 - Apply when no PR exists yet (no prior GitHub state to reconcile).
 - Drop a finding because an author *challenged* (not accepted) a prior finding — disagreement does not prevent re-flagging; outcomes do.

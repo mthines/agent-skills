@@ -2,15 +2,14 @@
 
 Read on demand; polish's own behaviour is in [`SKILL.md`](../SKILL.md).
 
-`review-loop` calls only `Skill("polish", "simplify")` — never full `polish` or `polish review`.
-This is the anti-circularity guarantee: `review-loop` drives `pr-reviewer` itself each iteration, so `polish review` re-entering `pr-reviewer` would create a dispatch cycle.
+`review-loop` calls only `Skill("polish", "simplify")`, once per run; the rule and its reason are owned by `review-loop`'s Hard rules section.
 
 `/create-pr` delegates its post-draft quality step to `review-loop` (the bounded convergence loop), not directly to `polish`.
 `polish` stays useful standalone as a pre-draft local check.
 
 | `review-loop` invocation             | Delegates to                    |
 | ------------------------------------ | ------------------------------- |
-| `review-loop` (each iteration step C) | `Skill("polish", "simplify")` only |
+| `review-loop` (step C, first apply worker only) | `Skill("polish", "simplify")` only |
 
 | `/create-pr` flag         | Post-draft quality path                        |
 | ------------------------- | ---------------------------------------------- |

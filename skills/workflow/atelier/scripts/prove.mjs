@@ -35,71 +35,49 @@ import { pathToFileURL } from "node:url";
 
 import { loadConfig, resolveAdapters } from "./config.mjs";
 import { isMain, makeTester, parseArgs, skillDir } from "./lib.mjs";
+import { markProof } from "./telemetry.mjs";
 
 const intentLib = () => import(pathToFileURL(join(skillDir("intent", "workflow", "INTENT_DIR"), "scripts", "intent.mjs")).href);
-const OPEN = "<!-- intent-report:v1 -->";
-const CLOSE = "<!-- /intent-report -->";
-const ROW = /^- (AC-\d+) (pass|fail) @([0-9a-f]{7,40}) — (.+)$/;
+// The report region's grammar has one owner, the intent skill: parse and write it through intent.mjs.
+const { parseReport, writeRows, REPORT_OPEN: OPEN, REPORT_CLOSE: CLOSE } = await intentLib();
+export { parseReport, writeRows };
 const SHA = /^[0-9a-f]{7,40}$/i;
 const sameSha = (a, b) => !!a && !!b && (a.startsWith(b) || b.startsWith(a));
-
-// The report region's rows by id. A marker counts only on a line of its own.
-export function parseReport(body) {
-	const lines = String(body ?? "").split("\n").map((l) => l.trim());
-	const start = lines.indexOf(OPEN);
-	if (start === -1) return { rows: new Map(), problems: [] };
-	const end = lines.indexOf(CLOSE, start);
-	if (end === -1) return { rows: new Map(), problems: ["the intent-report region has no closing marker"] };
-	const rows = new Map();
-	const problems = [];
-	for (const line of lines.slice(start + 1, end).filter(Boolean)) {
-		const m = line.match(ROW);
-		if (!m) problems.push(`unparsable report row: ${line.slice(0, 80)}`);
-		else if (rows.has(m[1])) problems.push(`two report rows for ${m[1]}`);
-		else rows.set(m[1], { verdict: m[2], sha: m[3], evidence: m[4] });
-	}
-	return { rows, problems };
-}
-
-// The body with these rows set (replacing each id's row), in id order; the region opens after the intent region.
-export function writeRows(body, set) {
-	const { rows, problems } = parseReport(body);
-	if (problems.length) throw new Error(problems[0]);
-	for (const [id, r] of set) rows.set(id, r);
-	const text = [...rows.entries()].sort(([a], [b]) => Number(a.slice(3)) - Number(b.slice(3))).map(([id, r]) => `- ${id} ${r.verdict} @${r.sha} — ${r.evidence}`).join("\n");
-	const region = `${OPEN}\n${text}\n${CLOSE}`;
-	const lines = body.split("\n");
-	const at = lines.findIndex((l) => l.trim() === OPEN);
-	if (at !== -1) {
-		const end = lines.findIndex((l, i) => i > at && l.trim() === CLOSE);
-		return [...lines.slice(0, at), region, ...lines.slice(end + 1)].join("\n");
-	}
-	const close = lines.findIndex((l) => l.trim() === "<!-- /intent -->");
-	if (close === -1) throw new Error("the body has no intent region to report on");
-	return [...lines.slice(0, close + 1), "", region, ...lines.slice(close + 1)].join("\n");
-}
 
 const commandOf = (verifier) => (String(verifier ?? "").startsWith("command:") ? verifier.slice("command:".length).trim() : null);
 
 // Runs the configured command once per criterion it proves; returns the rows it wrote. A person's criterion, and every
 // criterion under `none`, is left for --human.
+// A test criterion that carries its own sealed command is proven by that command under every verifier; the
+// configured command proves the rest. Any non-zero exit of a criterion's own command is a fail: it is a test.
 export async function runProof({ body, head, verifier, only = null, repoDir = process.cwd(), exec = null }) {
 	const cmd = commandOf(verifier);
-	if (verifier === "aw-verify") throw new Error("verify: aw-verify writes its own report; run /aw-verify, then prove.mjs --check");
 	const { parseIntent } = await intentLib();
 	const intent = parseIntent(body);
 	if (intent.problems.length) throw new Error(`the intent region is invalid: ${intent.problems[0]}`);
 	if (only) for (const id of only) if (!intent.criteria.some((c) => c.id === id)) throw new Error(`--only names ${id}, which is not in the intent region`);
+	if (verifier === "aw-verify" && !intent.criteria.some((c) => c.command)) throw new Error("verify: no criterion carries its own command, and aw-verify writes its own report; run /aw-verify, then prove.mjs --check");
 	const run = exec ?? ((c, env) => spawnSync(c, { cwd: repoDir, shell: true, encoding: "utf8", env: { ...process.env, ...env } }).status);
 	const set = new Map();
 	for (const c of intent.criteria) {
 		if (only && !only.includes(c.id)) continue;
-		if (!cmd || c.proof === "human") continue;
-		const code = run(cmd, { INTENT_AC: c.id, INTENT_PROOF: c.proof, INTENT_KIND: c.kind, INTENT_TARGET: c.target, INTENT_HEAD: head });
-		if (code !== 0 && code !== 1) throw new Error(`${cmd} exited ${code ?? "on a signal"} for ${c.id}: exit 0 is pass and 1 is fail, anything else is the verifier failing`);
-		set.set(c.id, { verdict: code === 0 ? "pass" : "fail", sha: head, evidence: `run: ${cmd} exit ${code}` });
+		if (c.proof === "human") continue;
+		const use = c.command ?? cmd;
+		if (!use) continue;
+		const code = run(use, { INTENT_AC: c.id, INTENT_PROOF: c.proof, INTENT_KIND: c.kind, INTENT_TARGET: c.target, INTENT_HEAD: head });
+		if (!c.command && code !== 0 && code !== 1) throw new Error(`${use} exited ${code ?? "on a signal"} for ${c.id}: exit 0 is pass and 1 is fail, anything else is the verifier failing`);
+		set.set(c.id, { verdict: code === 0 ? "pass" : "fail", sha: head, evidence: `run: ${use} exit ${code === 0 ? 0 : 1}` });
 	}
 	return { body: set.size ? writeRows(body, set) : body, set };
+}
+
+// aw-verify's report is needed only when a criterion is decided by a running app: every other row proves itself.
+async function needsRuntime(body) {
+	const { parseIntent, RUNTIME_METHODS } = await intentLib();
+	const intent = parseIntent(body);
+	// An unreadable region proves nothing on its own: keep aw-verify's report, which names what is missing.
+	if (intent.problems.length) return true;
+	return intent.criteria.some((c) => RUNTIME_METHODS.includes(c.proof) || (c.proof === "test" && !c.command));
 }
 
 // Does `sha` undo exactly what `merged` changed? Both diffs with blob ids dropped, so a revert onto a moved base matches.
@@ -143,9 +121,10 @@ export async function judge({ body, head, verifier, changedSince, revertExact = 
 	const cmd = commandOf(verifier);
 	for (const c of intent.criteria) {
 		const r = report.rows.get(c.id);
-		const needsPerson = c.proof === "human" || !cmd;
+		const use = c.command ?? cmd;
+		const needsPerson = c.proof === "human" || !use;
 		const word = r && /^human: \S/.test(r.evidence) && r.verdict === "pass";
-		const ran = r && !needsPerson && r.evidence === `run: ${cmd} exit ${r.verdict === "pass" ? 0 : 1}`;
+		const ran = r && !needsPerson && r.evidence === `run: ${use} exit ${r.verdict === "pass" ? 0 : 1}`;
 		// A revert row is checked again here, under any verifier: git, never the row, says whether it undoes the change.
 		const merged = r && c.proof !== "human" ? r.evidence.match(REVERT)?.[1] : null;
 		let reverted = false;
@@ -166,7 +145,7 @@ export async function judge({ body, head, verifier, changedSince, revertExact = 
 			continue;
 		}
 		if (!word && !ran && !reverted) {
-			out.incomplete.push(`${c.id}'s row was not written by ${needsPerson ? "a person (prove.mjs --human)" : `the configured verifier (run: ${cmd})`}: ${r.evidence.slice(0, 60)}`);
+			out.incomplete.push(`${c.id}'s row was not written by ${needsPerson ? "a person (prove.mjs --human)" : `its proof command (run: ${use})`}: ${r.evidence.slice(0, 60)}`);
 			continue;
 		}
 		if (r.verdict === "fail") {
@@ -213,7 +192,7 @@ async function isRevertProof(body) {
 // first; `--check` prints them all. `proven: false` (the early gate) asks only that the regions parse.
 export async function proofCheck({ body, comments = [], ui = false, browser = false, head = null, proven = true, repoDir = null, surfaceJson = null, surfaceFile = null, verifier = null }) {
 	const v = verifier ?? (await verifierFor(repoDir));
-	if (v === "aw-verify" && !(await isRevertProof(body))) {
+	if (v === "aw-verify" && !(await isRevertProof(body)) && (await needsRuntime(body))) {
 		const { checkReport, provenProblems, browserProblems, mediaFreshnessProblems } = await import(pathToFileURL(join(skillDir("aw-verify", "testing", "AW_VERIFY_DIR"), "scripts", "verify-comment.mjs")).href);
 		const { gitDiffFiles, userVisible } = await import("./merge-gate.mjs");
 		const media = proven && repoDir ? mediaFreshnessProblems(body, comments, { head, diffFiles: gitDiffFiles(repoDir), classify: (files) => userVisible(files, { surfaceJson, surfaceFile }) }) : [];
@@ -226,6 +205,15 @@ export async function proofCheck({ body, comments = [], ui = false, browser = fa
 	if (!head) return ["no head to judge the proof on"];
 	const j = await judge({ body, head, verifier: v, changedSince: gitChangedSince(repoDir, head), revertExact: gitRevertExact(repoDir) });
 	return [...j.fail, ...j.incomplete, ...j.human];
+}
+
+// Each criterion's status for telemetry, read off the same problems the PROOF line prints: a problem names its AC-n first.
+export function criterionStatuses(criteria, problems) {
+	return criteria.map((c) => {
+		const mine = problems.filter((p) => new RegExp(`^${c.id}\\b`).test(p));
+		const status = mine.some((p) => /\bfailed\b|❌/.test(p)) ? "fail" : mine.some((p) => /person's word/.test(p)) ? "human" : mine.length ? "missing" : "pass";
+		return { id: c.id, method: c.proof, status };
+	});
 }
 
 // The one PROOF line for a list of problems (aw-verify's included): a failed criterion first, then a person's word.
@@ -263,6 +251,11 @@ function selfTest() {
 		t("under none every criterion needs a person", (await judge({ body, head: h, verifier: "none", changedSince: () => [] })).human.length === 2);
 		t("✗ --human needs --by", (() => { try { recordHuman(body, { id: "AC-2", by: "", head: h }); return false; } catch { return true; } })());
 		t("the PROOF line puts a fail first, then a gap, then a person", proofLine(["AC-3 needs a person's word (proof: human)", "AC-1 failed"]).line === "PROOF: fail — AC-1 failed" && proofLine(["AC-3 needs a person's word (proof: human)", "AC-2 has no proof row: run prove.mjs --run"]).code === 1 && proofLine(["AC-3 needs a person's word (proof: human)", "AC-4 needs a person's word (proof: no verifier)"]).line === "PROOF: human — AC-3, AC-4");
+		{
+			const st = criterionStatuses([{ id: "AC-1", proof: "test" }, { id: "AC-2", proof: "ui" }, { id: "AC-3", proof: "human" }, { id: "AC-10", proof: "api" }],
+				["AC-2: ❌ Not verified", "AC-3 needs a person's word (proof: human)", "AC-10 has no proof row: run prove.mjs --run"]);
+			t("each criterion's telemetry status comes from the problem naming it, and AC-1 never matches AC-10's", st.map((c) => c.status).join() === "pass,fail,human,missing" && st[1].method === "ui", JSON.stringify(st));
+		}
 		t("an aw-verify ❌ criterion is a fail line", proofLine(["AC-2: ❌ Not verified"]).line === "PROOF: fail — AC-2: ❌ Not verified");
 		t("✗ two rows for one id are a problem", parseReport(`${OPEN}\n- AC-1 pass @abc1234 — run: x exit 0\n- AC-1 fail @abc1234 — run: x exit 1\n${CLOSE}`).problems.length === 1);
 		const rv = "x\n<!-- intent:v1 -->\nDone when: the revert lands.\n- AC-1 [lib:revert]{**} The revert undoes abc1234 exactly — proof: test\n<!-- /intent -->\n";
@@ -272,6 +265,18 @@ function selfTest() {
 		t("a revert that is not exact is a failed row, so PROOF: fail", /AC-1 fail @def5678 — revert: abc1234/.test((await recordRevert(rv, { merged: "abc1234", head: "def5678", exact: () => false })).body));
 		t("✗ with no checkout the revert row is never trusted", (await judge({ body: rvBody, head: "def5678", verifier: "command:x", changedSince: () => [] })).incomplete.length === 1);
 		t("a revert PR skips aw-verify's report", await isRevertProof(rvBody) && !(await isRevertProof(ran.body)));
+
+		// A test row with its own sealed command proves itself, under aw-verify too, so a docs PR needs no stack.
+		const own = "x\n<!-- intent:v1 -->\nDone when: y.\n- AC-1 [docs:README.md]{README.md} README says x — proof: test `grep -q x README.md`\n<!-- /intent -->\n";
+		const calls = [];
+		const ownRan = await runProof({ body: own, head: h, verifier: "aw-verify", exec: (c) => (calls.push(c), 0) });
+		t("a row's own command runs under aw-verify", calls[0] === "grep -q x README.md" && /AC-1 pass @abc1234 — run: grep -q x README\.md exit 0/.test(ownRan.body), ownRan.body);
+		t("a row's own command wins over the configured one", (await runProof({ body: own, head: h, verifier: "command:make ac", exec: (c) => (calls.push(c), 0) })).body.includes("run: grep -q x README.md exit 0"));
+		t("✗ a row's own command exiting 2 is a fail, not a verifier error", /AC-1 fail @abc1234 — run: grep -q x README\.md exit 1/.test((await runProof({ body: own, head: h, verifier: "aw-verify", exec: () => 2 })).body));
+		t("an all-command region needs no aw-verify report", !(await needsRuntime(own)) && (await proofCheck({ body: ownRan.body, head: h, verifier: "aw-verify", repoDir: null })).length === 0);
+		t("✗ under aw-verify a command row with no run is incomplete", (await judge({ body: own, head: h, verifier: "aw-verify", changedSince: () => [] })).incomplete.length === 1);
+		t("✗ a row naming a weaker command than the sealed one is not proof", (await judge({ body: ownRan.body.replace("run: grep -q x README.md exit 0", "run: true exit 0"), head: h, verifier: "aw-verify", changedSince: () => [] })).incomplete.length === 1);
+		t("a ui row still needs aw-verify's report", await needsRuntime(own.replace("— proof: test `grep -q x README.md`", "— proof: ui")));
 		return done();
 	})();
 }
@@ -312,14 +317,20 @@ async function main() {
 			return;
 		}
 		if (a.check) {
-			if (verifier === "aw-verify" && !view) throw new Error("verify: aw-verify reads the PR's verify report and its comments: pass --pr <url>");
 			const full = body;
+			const report = verifier === "aw-verify" && !(await isRevertProof(full)) && (await needsRuntime(full));
+			if (report && !view) throw new Error("verify: aw-verify reads the PR's verify report and its comments: pass --pr <url>");
 			const comments = (view?.comments ?? []).map((c) => c.body ?? "").reverse();
 			const problems = await proofCheck({ body: full, comments, ui: !!a.ui, browser: !!a.browser, head: a.head, repoDir, verifier });
 			for (const p of problems) console.log(`- ${p}`);
-			const proven = verifier === "aw-verify" && !(await isRevertProof(full)) ? 0 : (await judge({ body: full, head: a.head, verifier, changedSince: gitChangedSince(repoDir, a.head), revertExact: gitRevertExact(repoDir) })).proven;
+			const proven = report ? 0 : (await judge({ body: full, head: a.head, verifier, changedSince: gitChangedSince(repoDir, a.head), revertExact: gitRevertExact(repoDir) })).proven;
 			const r = proofLine(problems, { proven });
 			console.log(r.line);
+			const { parseIntent } = await intentLib();
+			const intent = parseIntent(full);
+			const all = Object.keys(intent.covers ?? {}).sort();
+			const repo = all.filter((n) => existsSync(join(repoDir, ".agents", "intent", "profiles", `${n}.md`)));
+			await markProof({ criteria: criterionStatuses(intent.criteria, problems), profiles: { all, repo }, pr });
 			process.exit(r.code);
 		}
 		throw new Error("pass --run, --revert <sha>, --human <AC-n>, --check, or --self-test");

@@ -37,6 +37,25 @@
     '[aria-hidden="true"]',
   ];
 
+  // The part of an element a user can see: its box cut by the viewport and by every ancestor that clips
+  // (overflow other than visible). Text scrolled out of a list, or off the page, overlaps nothing.
+  function visibleRect(el) {
+    const r = el.getBoundingClientRect();
+    let left = Math.max(r.left, 0), top = Math.max(r.top, 0);
+    let right = Math.min(r.right, window.innerWidth), bottom = Math.min(r.bottom, window.innerHeight);
+    for (let p = el.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+      const s = getComputedStyle(p);
+      if (s.overflowX === "visible" && s.overflowY === "visible" && s.clipPath === "none") continue;
+      const c = p.getBoundingClientRect();
+      left = Math.max(left, c.left); top = Math.max(top, c.top);
+      right = Math.min(right, c.right); bottom = Math.min(bottom, c.bottom);
+    }
+    return { left, top, right, bottom, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
+  }
+
+  // Under ~2px on a side is a screen-reader-only or collapsed element, never seen.
+  const MIN_SIDE = 2;
+
   function visibleTextLeaves(root) {
     const leaves = [];
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, {
@@ -54,8 +73,8 @@
         (n) => n.nodeType === Node.TEXT_NODE && n.textContent.trim().length > 0
       );
       if (hasOwnText) {
-        const rect = node.getBoundingClientRect();
-        if (rect.width > 0 && rect.height > 0) {
+        const rect = visibleRect(node);
+        if (rect.width >= MIN_SIDE && rect.height >= MIN_SIDE) {
           leaves.push({ el: node, rect, text: node.textContent.trim() });
         }
       }
@@ -90,18 +109,26 @@
         const smallerArea = Math.min(A.rect.width * A.rect.height, B.rect.width * B.rect.height);
         if (smallerArea <= 0) continue;
         const ratio = area / smallerArea;
-        if (ratio >= minRatio) {
+        if (ratio < minRatio) continue;
+        // Both lie under a third layer (a modal backdrop, a drawer, a loading veil): the user sees neither.
+        const x = (Math.max(A.rect.left, B.rect.left) + Math.min(A.rect.right, B.rect.right)) / 2;
+        const y = (Math.max(A.rect.top, B.rect.top) + Math.min(A.rect.bottom, B.rect.bottom)) / 2;
+        const top = document.elementFromPoint(x, y);
+        if (top && !(A.el.contains(top) || B.el.contains(top) || top.contains(A.el) || top.contains(B.el))) continue;
+        {
           findings.push({
             type: "overlap",
             ratio: Math.round(ratio * 100) / 100,
-            a: { text: A.text.slice(0, 60), selector: describeEl(A.el) },
-            b: { text: B.text.slice(0, 60), selector: describeEl(B.el) },
+            a: { text: A.text.slice(0, 60), selector: describeEl(A.el), box: box(A.rect) },
+            b: { text: B.text.slice(0, 60), selector: describeEl(B.el), box: box(B.rect) },
           });
         }
       }
     }
     return findings;
   }
+
+  const box = (r) => [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)];
 
   function describeEl(el) {
     const id = el.id ? `#${el.id}` : "";
@@ -127,6 +154,8 @@
       if (isExcluded(el, excludeSelectors)) continue;
       const style = getComputedStyle(el);
       if (style.display === "none" || style.visibility === "hidden") continue;
+      const seen = visibleRect(el);
+      if (seen.width < MIN_SIDE || seen.height < MIN_SIDE) continue;
       const overflowsBox = el.scrollWidth - el.clientWidth > tolerancePx;
       if (!overflowsBox) continue;
       const text = el.textContent ? el.textContent.trim() : "";
@@ -144,6 +173,7 @@
         type: "clipped",
         selector: describeEl(el),
         text: text.slice(0, 80),
+        box: box(seen),
       });
     }
     return findings;

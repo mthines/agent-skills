@@ -26,7 +26,6 @@ It is **"prove this wrong"**.
 - [Step 3 — the four-way verdict](#step-3--the-four-way-verdict)
 - [Step 4 — score the finding, not the code](#step-4--score-the-finding-not-the-code)
 - [Severity is a separate axis](#severity-is-a-separate-axis)
-- [Where suppression applies](#where-suppression-applies)
 - [Sub-agent isolation when available](#sub-agent-isolation-when-available)
 - [Logging](#logging)
 
@@ -58,8 +57,18 @@ Then actively hunt for what would make the claim false:
 | a type that would have failed to compile | the claim may be impossible in a typed language |
 | a covering test that already asserts the claimed-broken behavior | the behavior may be intentional and pinned |
 | the same pattern elsewhere in the file, unchanged and working | the claim may be about a pre-existing convention, not this PR |
+| a caller, type, test, description, or config that produces the input or state the bad outcome needs | an outcome that needs an input nothing shown produces is unproven |
 
-The last row is the attributability check, and it is where a large share of false positives die: the pattern is real, the code is arguably wrong, and **this PR did not do it**.
+The fifth row is the attributability check, and it is where a large share of false positives die: the pattern is real, the code is arguably wrong, and **this PR did not do it**.
+
+The last row is the reachability check.
+A claim whose bad outcome needs an input or state the diff does not show reaching the code (an out-of-range argument, an empty collection, a non-positive count, a mutation after caching, an encoding quirk, a failure of a dependency the diff does not touch) is `ambiguous`, never `confirmed`, until you find what produces that input: a caller passing user input through, a type that admits it, a test, the description, or config.
+
+```text
+✗ confirmed: "page < 1 makes start negative"            (nothing shown passes page < 1; the caller and its validation are not in view)
+✓ confirmed: "page < 1 makes start negative"            (the diff passes Number(req.query.page) straight to paginate, with no guard)
+✓ confirmed: "hasMore uses <=, so the last full page reports more"   (any caller reaching the last page triggers it)
+```
 
 ## Step 2 — execute the receipt
 
@@ -144,17 +153,6 @@ Score and severity answer different questions and are never merged.
 Both run in the same pass. The severity-tiered thresholds and the `(blocking)` crosswalk are unchanged.
 
 A high-severity finding with a low confidence score is **still dropped or deferred**. Severity does not rescue a finding that is probably wrong — that is how a reviewer earns a reputation for scary noise.
-
-## Where suppression applies
-
-The relevance memory's `suppress` direction is applied **here, after this verdict** — never at find time.
-
-| | Suppressed before verification | Suppressed after verification |
-| --- | --- | --- |
-| What was dropped | a candidate nobody looked at | a verified finding the repo has repeatedly declined |
-| What that is | possibly a real defect | a maintainer preference |
-
-Two exemptions, from [`memory.md`](../../pr-reviewer/rules/memory.md): a `standards` finding is never suppressible, and a `(blocking)` finding always posts with the rule match surfaced as context instead of applied.
 
 ## Sub-agent isolation when available
 

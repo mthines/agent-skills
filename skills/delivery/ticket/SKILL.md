@@ -111,6 +111,7 @@ Open one ticket for a request, then print `TICKET: <id> <url>`.
 Tie a ticket to a PR.
 
 1. `node "$T" --pr-line --ticket <id>` prints the line (`Closes AI-3112`, `Closes #12`); the PR body carries it once — add it with `gh pr edit` only when it is missing.
+   Pass `--part` (`Part of AI-3112`, which links without closing) when the ticket names more work than this PR's `Done when:` line, such as one item of a feedback list; merging a `Closes` line closes the whole ticket.
 2. Linear: attach the PR URL to the issue (`create_attachment`) when the issue does not already show it.
 
 ### `move`
@@ -118,7 +119,8 @@ Tie a ticket to a PR.
 Set the ticket's state for a pipeline stage.
 
 1. `node "$T" --state --stage <build|ready|merge>` prints the state; `none` → do nothing.
-2. Linear: `save_issue` with that state. GitHub: `closed` at `merge` is done by the PR's `Closes #n`; confirm the issue closed, never close it by hand before the merge.
+2. Never move a ticket backwards: when its current state comes later in the tracker's workflow than the printed one (In Review, and `build` prints In Progress), or the PR only does part of it (`Part of`), leave it.
+3. Linear: `save_issue` with that state. GitHub: `closed` at `merge` is done by the PR's `Closes #n`; confirm the issue closed, never close it by hand before the merge.
 
 ## Hard rules
 

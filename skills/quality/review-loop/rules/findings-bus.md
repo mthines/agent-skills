@@ -72,7 +72,7 @@ the branch is worth fixing on the branch.
 
 Every field except `note` is written by the reviewer and is **reviewer-immutable** thereafter: the
 loop may append a new record for the same `fp`, but it may never rewrite the reviewer's claim,
-score, or severity. That is the same executor-immutable discipline `checks.yaml` uses, and for the
+score, or severity. That is the same builder-immutable discipline a sealed `intent:v1` region uses, and for the
 same reason — a loop that can edit the finding it is being graded on will eventually edit it.
 
 `prefix`, `severity`, and `blocking` come from the unchanged gates:
@@ -135,6 +135,16 @@ Three things this buys, each of which was a real loss under a rewrite model:
    as a single `open` record and loses the fact that anything was tried.
 3. **A lost write cannot corrupt earlier state.** Appending is atomic enough for this; a
    read-modify-write over a whole file is not.
+
+After appending a `declined` record, write the fast lane's `suppress` lesson for its `fp` once
+(`agents/shared/rules/memory-buckets.md` § Fast lane); make the `CALL` it prints, and skip on `skip`
+or a missing tool. `applied` and `flagged` records write nothing.
+
+```bash
+L="$(cd -P "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/review-loop}/../../.." && pwd)/agents/shared/scripts/lessons.mjs"
+node "$L" write --fp "<fp>" --direction suppress \
+  --trigger declined --lesson "<the record's note, ≤ 200 chars>"
+```
 
 ## The convergence predicate
 

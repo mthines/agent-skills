@@ -9,25 +9,20 @@ tags:
 
 # Comment Classification
 
-Phase 3 tags every comment with one of five labels. The label determines
-whether the comment carries to Phase 4 (validation gates) or is dropped /
-surfaced.
+Phase 3 tags every comment with one of five labels.
+The label decides whether the comment carries to Phase 4 (judge) or is dropped or surfaced.
 
 ## Labels
 
 | Label         | Carries forward?  | When to use                                                                 |
 | ------------- | ----------------- | --------------------------------------------------------------------------- |
 | `actionable`  | Yes (Phase 4)     | Proposes a specific code change or a specific behavior to add / fix / remove. |
-| `nit`         | Yes (Phase 4)     | Actionable, but explicitly low-priority. Higher confidence bar applies.    |
+| `nit`         | Yes (Phase 4)     | Actionable, but explicitly low-priority. Higher `/confidence` bar applies. |
 | `discussion`  | No (surfaced)*    | Asks a question, proposes a trade-off, or starts a conversation.            |
 | `question`    | No (surfaced)*    | Pure question — reviewer wants info, not a code change.                     |
 | `praise`      | No (dropped)      | "Nice", "LGTM", "👍", "this is clean".                                      |
 
-\* Under `--resolve-all`, `discussion` / `question` do **not** stop at "surfaced":
-they carry into the pack's `## Reply-only` section so the Phase 6 worker answers
-the question (or records the agent's take) and resolves the thread. The label is
-unchanged — only the downstream treatment differs. See the SKILL's `--resolve-all`
-modifier section.
+\* Under `--resolve-all` they carry into the pack's `## Reply-only` section instead ([`resolve-all.md`](./resolve-all.md)); the label is unchanged.
 
 ## Decision flow
 

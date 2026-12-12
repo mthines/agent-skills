@@ -20,7 +20,7 @@ GitHub or purely local and filesystem-only, and is safe to run any time.
   or any other write. `pick-review-sha` and `thread-outcomes.mjs` are both
   self-tested to contain no GitHub mutation verb in their own source (the
   `--self-test` "Read-only surface" case in each file).
-- Every dispatch in the matrix carries `--dry-run --isolated`. `--dry-run`
+- Every dispatch in the matrix carries `--dry-run --review-sha`. `--dry-run`
   means **zero GitHub writes** — `finalize.mjs` refuses to write a
   `write-plan.json` for a historical context without it (D9), and
   `execute-write-plan.mjs` refuses to execute a plan marked `dry_run: true`
@@ -69,7 +69,7 @@ entries. Every entry names its arm's worktree definition by **absolute path**,
 agent by name (dispatching by name resolves the symlinked-installed copy,
 not this worktree's edited one, which is the entire point of an A/B on a
 branch that changes the reviewer) — and the exact flags
-`--dry-run --isolated --review-sha <40-hex>`.
+`--dry-run --review-sha <40-hex>`.
 
 ### 3. Dispatch (the paid step — requires explicit authorization)
 

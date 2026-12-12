@@ -91,7 +91,7 @@ Skills live in `skills/` as standard SKILL.md files. Agents live in `agents/`.
 
 ### Agent-invokable skills (model can `Skill()`-invoke without a slash command)
 
-- `autonomous-workflow` — Phase-based orchestrator [3 paragraphs]
+- `bug-pipeline` — Phase-based orchestrator [3 paragraphs]
 - `confidence` — [paragraph]
 - ... [55 entries]
 ```

@@ -4,17 +4,17 @@
      No HTML comment inside the region: a reader cannot see one. Delete this comment when writing the file.
      Row grammar (parsed by parseIntent, no model):
        | <status>&nbsp;[🚀&nbsp;]AC‑n | <criterion text> | <kind>[:<target>] · <witnesses> · <links> |
-       | 🛡️&nbsp;G‑n | <guardrail, verbatim from the brief> | guardrail |
-       | | **<promise: the brief requirement these criteria cover>** | |      (a group row: no ID, so no parser reads it)
-     - One group row per brief requirement that has criteria, in the brief's order, then `| | **Guardrails** | |`.
-       Criteria that cover no requirement come first, under no group row. No brief → no group rows.
+       | 🛡️&nbsp;G‑n | <guardrail, verbatim from intent.md> | guardrail |
+       | | **<promise: the requirement these criteria cover>** | |      (a group row: no ID, so no parser reads it)
+     - One group row per requirement that has criteria, in intent.md's order, then `| | **Guardrails** | |`.
+       Criteria that cover no requirement come first, under no group row. No requirement → no group rows.
      - The last column is `Proven by`: `<kind>[:<target>]`, then how it was observed, in words
        (`seen in the browser`, `read from its trace`, `test: fails → passes`). Keep the legend line as it is.
      - The ID uses a non-breaking hyphen (U+2011) so it never wraps; `&nbsp;` joins mark and ID.
      - First publication: every AC starts ⬜ (not run). Later runs change only the leading mark (✅ ❌ ⏭️, 🚀)
        through `--marks`, which also refreshes the counts in the summary. Never reword a row.
      - Proof starts with `<kind>:<target>` for every kind (ui:/settings, api:PUT /api/x, worker:<component>,
-       telemetry:<span>), so the production watch and the draft contract read the target. An `/aw` brief's
+       telemetry:<span>), so the production watch and the draft contract read the target. A sealed region's
        untagged criterion reads `check` until a run finds its surface.
      - Proof links are Dash0 deep links (traces explorer or trace), SHA-pinned test-file links, or screenshots.
      - Escape a literal | in a cell as \|. -->
@@ -28,7 +28,7 @@
 | | **{{promise 2}}** | |
 | ⬜&nbsp;AC‑3 | {{criterion}} | telemetry:notification.saved · {{witnesses}} · {{links}} |
 | | **Guardrails** | |
-| 🛡️&nbsp;G‑1 | {{guardrail, verbatim from the brief}} | guardrail |
+| 🛡️&nbsp;G‑1 | {{guardrail, verbatim from intent.md}} | guardrail |
 
 <sub>**Proven by** reads: where the criterion lives (`ui:` a page, `api:` an endpoint, `worker:` a background script, `telemetry:` a recorded signal, `check` no surface of its own), then how it was observed; for a test, its result on the base, then on the branch. [How criteria are written](https://github.com/mthines/agent-skills/blob/main/skills/testing/aw-verify/rules/intent.md#step-3--write-acceptance-criteria-sources-2-and-3-only)</sub>
 

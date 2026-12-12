@@ -35,7 +35,7 @@ test.use({
 
 type Target = {
   id: string;                               // MP-NN
-  spec: string;                             // Spec-N whose route reaches the animation
+  spec: string;                             // AC-N whose route reaches the animation
   reach: (page: Page) => Promise<void>;     // navigate from a fresh page to just before the trigger
   trigger: (page: Page) => Promise<void>;   // the one action that starts the animation
   settleMs: number;                         // animation duration + 300 ms
@@ -61,10 +61,10 @@ async function profile(page: Page, t: Target) {
 // ───────────────────────────── TARGETS ─────────────────────────────
 // Replace the worked example with one test() per target in plan.md.
 
-test('MP-01 Spec-1: open the filter drawer', async ({ page }) =>
+test('MP-01 AC-1: open the filter drawer', async ({ page }) =>
   profile(page, {
     id: 'MP-01',
-    spec: 'Spec-1',
+    spec: 'AC-1',
     reach: async (p) => { await p.goto('/dashboards'); await p.getByRole('heading', { name: 'Dashboards' }).waitFor(); },
     trigger: async (p) => { await p.getByRole('button', { name: 'Filters' }).click(); },
     settleMs: 600,

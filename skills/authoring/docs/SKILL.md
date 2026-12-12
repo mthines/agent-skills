@@ -50,8 +50,8 @@ A second token of `--auto` is a cross-cutting modifier (see below).
 | `readme`  |         | "readme", "write a README", "audit the README", or `$ARGUMENTS == "readme"`.          |
 | `audit`   |         | "audit", "review the docs", "doc health check", or `$ARGUMENTS == "audit"`.            |
 
-**`--auto` modifier** — append to any mode token to enable the autonomous-workflow guardrails.
-Always passed by `autonomous-workflow` Phase 5 as `Skill("docs", "update --auto")`.
+**`--auto` modifier** — append to any mode token to enable the non-interactive guardrails.
+A non-interactive caller passes it as `Skill("docs", "update --auto")`.
 When `--auto` is present, also load [`auto-update-loop.md`](./rules/auto-update-loop.md) before executing the mode's phases.
 
 Disambiguation rule when no mode token is passed:
@@ -89,7 +89,7 @@ Then add the rule files specific to the mode:
 | `readme` | [`readme.md`](./rules/readme.md)                                                                                          |
 | `audit`  | All of the above, plus [`maintenance.md`](./rules/maintenance.md) for CI lint stack guidance.                             |
 
-When invoked from a non-interactive caller (`autonomous-workflow` Phase 5) — passed as `--auto` — also load [`auto-update-loop.md`](./rules/auto-update-loop.md).
+When invoked from a non-interactive caller (an autonomous run) — passed as `--auto` — also load [`auto-update-loop.md`](./rules/auto-update-loop.md).
 That rule adds four non-negotiable gates (hot-path budget, recurrence threshold ≥ 2, removed-rules ledger, optional ablation) plus the JSON run-summary contract the caller logs.
 
 ---

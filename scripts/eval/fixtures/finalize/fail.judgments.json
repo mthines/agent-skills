@@ -84,18 +84,6 @@
     }
   ],
   "gates": {
-    "gate1": {
-      "status": "WARN",
-      "details": "Claims `nx affected` is green; not true at this SHA."
-    },
-    "gate5": {
-      "status": "PASS",
-      "details": "The change is documented well enough to follow."
-    }
-  },
-  "memory": {
-    "relevance_rules": [],
-    "lessons_used": []
   },
   "threads": [],
   "lenses": {

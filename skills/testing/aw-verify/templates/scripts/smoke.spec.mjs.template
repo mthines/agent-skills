@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // smoke.spec.mjs.template — a compiled production smoke replay.
-// Written by aw-verify (rules/smoke-compile.md), never by hand: it is the [smoke]-tagged
-// spec's own steps, with the exact locators aw-verify resolved against the preview, replayed
+// Written by aw-verify (rules/smoke-compile.md), never by hand: it is a passing, read-only
+// ui criterion's route, with the exact locators aw-verify resolved against the preview, replayed
 // headless against production. Not run directly — deployment-verify's probe.mjs spawns it as a
 // `command` probe (rules/probes.md § Smoke probes) after a no-flag deploy, and judges it with
 // no model tokens; an agent is woken only on the exceptions below.
@@ -32,15 +32,15 @@ const REFRESH_COMMAND = process.env.AW_PROBE_REFRESH_COMMAND || "";
 const TAG_NAME = process.env.AW_PROBE_TAG_HEADER_NAME;
 const TAG_VALUE = process.env.AW_PROBE_TAG_HEADER_VALUE;
 
-// CUSTOMIZE — aw-verify fills START and STEPS from the [smoke] spec's own run against the
-// preview: the same Start path, the same must-follow actions, the same locators it actually
+// CUSTOMIZE — aw-verify fills START and STEPS from the criterion's passing run against the
+// preview: the same start route, the same actions, the same locators it actually
 // resolved (role + accessible name only — never a CSS selector, nth-child, or XPath).
 
-const START = "/dashboards"; // the spec's Start, with every {placeholder} already resolved to a value safe in production
+const START = "/dashboards"; // the criterion's [ui:<route>], with every {placeholder} already resolved to a value safe in production
 const STEPS = [
-  // One entry per [must-follow] step, in order. action: "click" | "fill" | "expect-visible".
+  // One entry per route action, in order. action: "click" | "fill" | "expect-visible".
   { action: "click", role: "link", name: "Dashboards" },
-  { action: "expect-visible", role: "heading", name: "Dashboards" }, // the Expected outcome the spec names
+  { action: "expect-visible", role: "heading", name: "Dashboards" }, // the outcome the criterion names
 ];
 
 function parseLocator(raw) {

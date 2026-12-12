@@ -19,7 +19,7 @@
 //   node merge-gate.mjs --pr <n|url>                          files, body, and CI via gh
 //   node merge-gate.mjs --pr <n|url> --early                  the contract, and a verify report in the template shape; no CI read,
 //                                                             no --proven (atelier's early gate after Build)
-//   node merge-gate.mjs --pr <n|url> --contract-only          the contract half only (decision-log's user_visible fill)
+//   node merge-gate.mjs --pr <n|url> --contract-only          the contract half only (review mode)
 //   node merge-gate.mjs --files "a.tsx,b.md" --body-file <f> (--rollup-file <json> | --early | --contract-only)   offline;
 //                                                             add --comments-file <json array of bodies> for a report in a comment
 //                                                             add --threads-file <json> (threads.mjs's saved graphql response) for the threads half
@@ -92,7 +92,7 @@ export async function threadsFromResponse(json, { expectedHead = null } = {}) {
 }
 
 const THREADS_HOW = {
-	open: "Record this on Ready (failed), then run /atelier <pr> again: --next returns ready, and Ready runs prepare, whose implement-suggestion --resolve-all applies and resolves the threads. A thread only a human can answer: record Ready hold with Needs you: <thread link>, never merge past it.",
+	open: "Record this on Ready (failed), then run /atelier <pr> again: --next returns ready, and Ready runs review-loop, whose implement-suggestion --resolve-all applies and resolves the threads. A thread only a human can answer: record Ready hold with Needs you: <thread link>, never merge past it.",
 	pending: "The head moved while the gate read it: run the gate again on the new head.",
 };
 
@@ -124,7 +124,7 @@ export function gitDiffFiles(repoDir) {
 export function decideProof(problems, { ui = false, early = false, verifier = "aw-verify" } = {}) {
 	if (!problems?.length) return null;
 	const more = problems.length > 1 ? ` (+${problems.length - 1} more)` : "";
-	const run = ui ? "/aw-verify run preview <pr>: a UI diff" : "/aw-verify run checks <pr>: no UI file, so recorded test runs prove each criterion";
+	const run = ui ? "/aw-verify run preview <pr>: a UI diff" : "atelier prove --run <pr>: each sealed test command proves its criterion, and /aw-verify run local <pr> proves one that needs a running app";
 	const how = verifier === "aw-verify"
 		? [
 			early ? `Still in Build: run ${run.split(":")[0]} now (${run}),` : `Record this on Ready (failed), then run /aw-verify on <pr> (${run}),`,
@@ -591,9 +591,15 @@ export const flagRemovableWarning = (flag) => `a human verified this change dire
 // `<!-- atelier:no-flag — <class>: <why> -->` (`already-flagged <flag>: <why>` names the flag): the author's word that
 // this change needs no rollout. Returns the parts; whether they are acceptable is noFlagProblem()'s call.
 export const NO_FLAG_RE = /<!--\s*atelier:no-flag\b\s*[—–-]*\s*([\s\S]*?)\s*-->/;
+// The sealed intent region's `Door:` line states the same decision, so it stands in for a missing marker:
+// `Door: two-way — <why>` reads as a no-flag marker of class two-way, `Door: one-way:<tier> — <why>` as a one-way one.
+const INTENT_DOOR = /<!-- intent:v1 -->[\s\S]*?^Door:\s*(two-way|one-way:([A-Za-z-]+))\s+[—–-]\s+(.+)$[\s\S]*?<!-- \/intent -->/m;
 export function parseNoFlag(body) {
 	const match = (body || "").match(NO_FLAG_RE);
-	if (!match) return null;
+	if (!match) {
+		const door = (body || "").match(INTENT_DOOR);
+		return door?.[1] === "two-way" ? { class: "two-way", flag: "", reason: door[3].trim() } : null;
+	}
 	const parts = match[1].trim().match(/^([A-Za-z][A-Za-z0-9-]*)(?:[ \t]+([^\s:]+))?[ \t]*(?::\s*([\s\S]*))?$/);
 	return parts ? { class: parts[1].toLowerCase(), flag: parts[2] || "", reason: (parts[3] || "").trim() } : { class: "", flag: "", reason: "" };
 }
@@ -630,10 +636,13 @@ export const ONE_WAY_TIERS = { "flag-contained": "one-way-flag-contained", outwa
 export const ONE_WAY_RE = /<!--\s*atelier:one-way(?::([A-Za-z-]+))?\s*[—–-]*\s*([\s\S]*?)\s*-->/;
 export function parseOneWay(body) {
 	let strongest = null;
-	for (const match of (body || "").matchAll(new RegExp(ONE_WAY_RE, "g"))) {
-		const suffix = match[1]?.toLowerCase() ?? null;
+	const door = (body || "").match(INTENT_DOOR);
+	const found = [...(body || "").matchAll(new RegExp(ONE_WAY_RE, "g"))].map((m) => [m[1], m[2]]);
+	if (door?.[2]) found.push([door[2], door[3]]);
+	for (const [rawSuffix, reason] of found) {
+		const suffix = rawSuffix?.toLowerCase() ?? null;
 		const tier = suffix ? (ONE_WAY_TIERS[suffix] ?? "invalid") : "one-way-outward";
-		const marker = { reason: match[2].trim(), tier, suffix };
+		const marker = { reason: reason.trim(), tier, suffix };
 		if (tier === "invalid") return marker;
 		if (!strongest || maxTier(strongest.tier, tier) === tier) strongest = marker;
 	}
@@ -1035,7 +1044,7 @@ async function fromGh(pr, { contractOnly, early = false }) {
 	return { files, body, comments, ci, threads, head, approval: mergeApproval(reviews, head), stats: diffStats(entries) };
 }
 
-// A complete checks-only verify report (aw-verify's checksReport over its fixtures), and a green CI rollup.
+// A complete checks-only verify report, and a green CI rollup.
 const PROOF_BODY = readFileSync(new URL("./fixtures/proof-body.md", import.meta.url), "utf8");
 const GREEN_ROLLUP = JSON.parse(readFileSync(new URL("./fixtures/green-rollup.json", import.meta.url), "utf8"));
 
@@ -1159,7 +1168,7 @@ async function selfTest() {
 	// The proof half (aw-verify's --check): a merge needs every criterion proven in the PR's verify report.
 	const greenCi = await ciFromRollup(GREEN_ROLLUP);
 	r = await gate({ files: ["docs/guide.md"], body: "no report", repoDir: empty, ci: greenCi, comments: [] });
-	t("green CI with no verify report refuses on proof", r.decision === "refuse" && r.refused_by === "proof" && /no intent region/.test(r.reason) && /\/aw-verify run checks/.test(r.how), JSON.stringify(r));
+	t("green CI with no verify report refuses on proof", r.decision === "refuse" && r.refused_by === "proof" && /no intent region/.test(r.reason) && /prove --run/.test(r.how), JSON.stringify(r));
 	r = await gate({ files: ["docs/guide.md"], body: PROOF_BODY, repoDir: empty, ci: greenCi, comments: [] });
 	t("green CI with a complete checks-only report passes", r.decision === "pass" && r.refused_by === null && r.proof === "report complete" && /every criterion proven/.test(r.reason), JSON.stringify(r));
 	// The threads half: every review thread resolved on the head CI was read at.
@@ -1195,9 +1204,8 @@ async function selfTest() {
 	t("a verify report in a comment counts", r.decision === "pass", JSON.stringify(r));
 	r = await gate({ files: ["docs/guide.md"], body: PROOF_BODY, repoDir: empty, ci: { ...greenCi, head: "deadbeef00" }, comments: [] });
 	t("a report run on an older commit than the CI head refuses on proof", r.refused_by === "proof" && /abc1234/.test(r.reason) && /deadbee/.test(r.reason), JSON.stringify(r));
-	const { checksReport, withBlock, splice } = await import(pathToFileURL(join(skillDir("aw-verify", "testing", "AW_VERIFY_DIR"), "scripts", "verify-comment.mjs")).href);
-	const fx = (f) => readFileSync(join(skillDir("aw-verify", "testing", "AW_VERIFY_DIR"), "scripts", "fixtures", "checks", f), "utf8");
-	const failed = checksReport(fx("plan.md"), JSON.parse(fx("runs-fail.json")));
+	const { withBlock, splice } = await import(pathToFileURL(join(skillDir("aw-verify", "testing", "AW_VERIFY_DIR"), "scripts", "verify-comment.mjs")).href);
+	const failed = JSON.parse(readFileSync(join(skillDir("aw-verify", "testing", "AW_VERIFY_DIR"), "scripts", "fixtures", "reports", "bad.json"), "utf8"));
 	r = await gate({ files: ["docs/guide.md"], body: withBlock("t", splice(splice("", "intent", failed.intent), "aggregate", failed.report)), repoDir: empty, ci: greenCi, comments: [] });
 	t("a complete but ❌ Not verified report refuses on proof", r.refused_by === "proof" && /AC-2/.test(r.reason) && r.proof.some((p) => /Not verified/.test(p)), JSON.stringify(r));
 	r = await gate({ files: ["docs/guide.md"], body: PROOF_BODY.replace(/✅&nbsp;AC‑2/, "⬜&nbsp;AC‑2"), repoDir: empty, ci: greenCi, comments: [] });
@@ -1350,6 +1358,9 @@ async function selfTest() {
 	const mark = (text) => `x\n<!-- atelier:no-flag — ${text} -->`;
 	const small = stats({ [HDR]: ["MODIFIED", 3, 2] });
 	t("parseNoFlag: class, flag and reason", JSON.stringify(parseNoFlag(mark("already-flagged newHeader: behind the live flag"))) === JSON.stringify({ class: "already-flagged", flag: "newHeader", reason: "behind the live flag" }) && parseNoFlag(mark("copy: fix a typo")).reason === "fix a typo" && parseNoFlag("no marker") === null);
+	const sealedDoor = (d) => `<!-- intent:v1 -->\nDone when: x.\nDoor: ${d}\n- AC-1 [ui:/x] y — proof: ui\n<!-- /intent -->`;
+	t("a sealed Door: two-way line stands in for the no-flag marker", JSON.stringify(parseNoFlag(sealedDoor("two-way — a plain revert restores it"))) === JSON.stringify({ class: "two-way", flag: "", reason: "a plain revert restores it" }) && noFlagProblem(parseNoFlag(sealedDoor("two-way — a plain revert restores it"))) === null && parseNoFlag("Door: two-way — outside any region") === null);
+	t("a sealed Door: one-way line is a one-way declaration, and never a no-flag pass", parseOneWay(sealedDoor("one-way:irreversible — drops a column")).tier === "one-way-irreversible" && parseNoFlag(sealedDoor("one-way:outward — emails users")) === null);
 	t("parseNoFlag: a class with a digit (a11y) parses and passes its class check", parseNoFlag(mark("a11y: add an aria-label")).class === "a11y" && noFlagProblem(parseNoFlag(mark("a11y: add an aria-label"))) === null);
 	t("diffStats: takes the gh object form and the bare array alike", JSON.stringify(diffStats({ files: [{ path: "a.tsx", additions: 1, deletions: 0, changeType: "MODIFIED" }] })) === JSON.stringify(diffStats([{ path: "a.tsx", additions: 1, deletions: 0, changeType: "MODIFIED" }])));
 	t("noFlagProblem: an unlisted class is open by default (reversibility, not an enum), missing reason, and already-flagged with no flag", noFlagProblem(parseNoFlag(mark("tweak: x"))) === null && /no reason/.test(noFlagProblem(parseNoFlag(mark("copy")))) && /needs the flag key/.test(noFlagProblem(parseNoFlag(mark("already-flagged: x")))) && noFlagProblem(parseNoFlag(mark("bugfix: x"))) === null);

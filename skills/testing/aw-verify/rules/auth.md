@@ -33,7 +33,7 @@ An app can be gated by two independent walls; clear whichever are present.
 | `bypass-header` | Outer wall only | `bypass_header: { name, env }` |
 | `storage-state` | Inner wall (add `bypass_header` for both walls) | `storage_state`, `authed_check`, `refresh: { when, env, command, timeout_seconds }`, `identity` |
 | `sso-click-through` | Inner wall is Google SSO (Clerk, Auth.js, or custom), and the test account's Google session already lives in a persistent browser profile on this machine (add `bypass_header` for both walls) | `storage_state`, `authed_check`, `sso_profile`, `sso_account`, `refresh: { when, env, command, timeout_seconds }` — see [§ Google SSO click-through](#google-sso-click-through-zero-credentials) |
-| `manual` | Hardware MFA, mandatory CAPTCHA, SSO with no test mode | — ; `aw-tester` marks authed specs `skipped (auth.strategy: manual)` |
+| `manual` | Hardware MFA, mandatory CAPTCHA, SSO with no test mode | — ; `aw-tester` marks authed criteria `skipped (auth.strategy: manual)` |
 | `bearer` | An API called with a token, under `identities.<role>` only (a `deployment-verify` probe) | `token: { env }` or `token: { command, ttl_seconds }`, `header` (default `Authorization`), `check` — specified by the `deployment-verify` skill's `rules/probes.md` |
 
 ```yaml
@@ -65,7 +65,7 @@ A second login location drifts from the one the repo maintains. Probe in order; 
    Use it only when `git check-ignore -q <file>` exits 0 (gitignored); a tracked credentials file is a finding, never a login source.
    Reference it in `refresh.command`, which passes its fields to the login script as `E2E_EMAIL` and `E2E_PASSWORD` in that command's environment only; never print, log, echo, or copy the file or a value from it.
    Such a `refresh.command` is run by the user or a scheduler; the agent, `ui-verify`'s runner, and `aw-tester` run it only under [Pre-authorized sign-in](#pre-authorized-sign-in), host rule included.
-   Otherwise the agent and the runner stop at `blocked (auth: <state_file> expired)`, and `aw-tester` marks each authed spec `skipped` with reason `auth-refresh-not-authorized`.
+   Otherwise the agent and the runner stop at `blocked (auth: <state_file> expired)`, and `aw-tester` marks each authed criterion `skipped` with reason `auth-refresh-not-authorized`.
 
 Scaffold only when nothing is found.
 
@@ -138,11 +138,11 @@ environments:
 ## Confirm a session — `authed_check`
 
 A state file existing does not prove a valid session: a stale one renders the login page on a `200`.
-`authed_check` is a locator present only when signed in (account menu, avatar, sign-out), in the spec locator grammar.
+`authed_check` is a locator present only when signed in (account menu, avatar, sign-out), as a single-braces locator (`{role: "button", name: "Account"}`).
 
 1. **Setup** runs `refresh.command` once and waits for `authed_check` before declaring the environment `ok`.
 2. **The login script** waits for it after submitting.
-3. **`aw-tester`** checks it before authed specs; absent → run `refresh.command`, retry once.
+3. **`aw-tester`** checks it before authed criteria; absent → run `refresh.command`, retry once.
 
 No stable element → omit it; the run falls back to "URL is not the login page".
 
@@ -156,7 +156,7 @@ No stable element → omit it; the run falls back to "URL is not the login page"
 ## The agent reads a session; it does not type the login
 
 The fixture test user's login is run by the [login hook](#the-login-hook-autonomous-sign-in), the user (`!` command), or a scheduler, never typed by the agent, unless the personal config sets `sign_in_host` for that environment ([below](#pre-authorized-sign-in)).
-A missing or expired state file, or `refresh.when: always` → ask the hook first; only when it prints `LOGIN: no-hook` or `LOGIN: failed — …` is the run `blocked (auth: <state_file> expired)` plus the command below; after the user runs it, check the file's modified time changed and `authed_check` is visible.
+A missing or expired state file, or `refresh.when: always` → [sign in through `login-hook.mjs`](#the-login-hook-autonomous-sign-in) first; only when it prints `LOGIN: failed — …` is the run `blocked (auth: <state_file> expired)` plus the command below; after the user runs it, check the file's modified time changed and `authed_check` is visible.
 
 ```text
 ! cd <repo> && AUTH_CREDENTIALS_PROVIDER=<provider> AUTH_CREDENTIALS_ITEM="<item>" AUTH_LOGIN_URL="<login_url>" AUTH_STORAGE_STATE=<state_file> AUTH_POST_LOGIN_URL_PATTERN='^(?!.*/sign-in)' node .agents/aw/scripts/auth/login-credentials.mjs
@@ -165,7 +165,7 @@ A missing or expired state file, or `refresh.when: always` → ask the hook firs
 - **Source:** `credentials.provider` (`env` | `bitwarden` | `1password`) is personal, in `~/.agents/aw/config.yml`; the item name is `auth.credentials.item`. Bitwarden needs `BW_SESSION` and a fresh `bw sync` (an item added since the last sync is invisible). A locked vault is `unconfirmed (unlock <provider> and re-run)`.
 - **`auth.login_url` carries the org param** (`…/sign-in?org=<org>`). Without it a multi-org app bounces to a sign-in page for an org the user is not in, and the post-login check times out.
 - **A failed login** prints `final page:` and `page errors:` and saves `<state_file>.fail.png`. "Incorrect password" → the stored item is wrong; another org in the URL → `login_url` lacks the org.
-- **A missing Chromium** (`refresh.command` fails with Playwright's own "Executable doesn't exist … playwright install" text) is recognized by the login hook and reported as `blocked (browser: Chromium not installed)` with the install command (`npx playwright install chromium`), never a bare exit code and never a silent reroute to checks mode.
+- **A missing Chromium** (`refresh.command` fails with Playwright's own "Executable doesn't exist … playwright install" text) is recognized by the login hook and reported as `blocked (browser: Chromium not installed)` with the install command (`npx playwright install chromium`), never a bare exit code and never a silent skip.
 - **Unattended:** [`aw-refresh-auth.sh.template`](../templates/scripts/aw-refresh-auth.sh.template) and [`.plist.template`](../templates/scripts/aw-refresh-auth.plist.template) refresh the file every 6 h under the user's account (needs `bw unlock --raw > ~/.config/aw/bw-session`, `chmod 600`; use a vault that holds only the fixture user). The wrapper is untested; the login script is tested.
 
 **Google SSO, typed:** scripted Google *logins* — typing an email or password into Google's own form — are blocked; Google's own bot detection returns `Error 400` on it, and this rule never bypasses that. Use a password-capable test account against the app's own form, a pre-captured state a human refreshes on a schedule, or `sso-click-through` below (clicking through a session the profile already holds, never typing into Google); with none of those, authed specs are `skipped` with the reason — never a faked pass.
@@ -196,8 +196,8 @@ Available only under the same personal gate as [Pre-authorized sign-in](#pre-aut
 
 ## The login hook (autonomous sign-in)
 
-A run that needs a fresh session asks a Claude Code hook to sign in, so no human waits and the agent never holds a credential.
-The hook, [`scripts/login-hook.mjs`](../scripts/login-hook.mjs), runs after every Bash or Write call; it does nothing unless a marker exists.
+A run that needs a fresh session signs in through [`scripts/login-hook.mjs`](../scripts/login-hook.mjs), so no human waits and the agent never holds a credential: the script reads them in its own process and prints only a status line.
+It works on every harness with no setup beyond the credentials file; an optional hook only starts it a few seconds sooner.
 
 1. **Ask.** In one Bash call, clear the last result and write the marker with the environment and its resolved URL:
 
@@ -206,16 +206,18 @@ The hook, [`scripts/login-hook.mjs`](../scripts/login-hook.mjs), runs after ever
    printf '{"env":"preview","url":"%s"}\n' "$PREVIEW_URL" > "$V/needs-login"
    ```
 
-2. **Wait, bounded.** The hook runs synchronously when that call returns, so the next call reads its result; the wait covers a hook still running in another session:
+2. **Sign in, bounded.** `--wait` returns a hook's result, or signs in itself when no hook took the marker within 5 seconds:
 
    ```bash
    node "${AW_VERIFY_DIR:-$HOME/.claude/skills/aw-verify}/scripts/login-hook.mjs" --wait "$V" --timeout <auth.refresh.timeout_seconds + 60>
    ```
 
+   A session is per host: the hook keeps a gitignored copy per preview host and reuses one under 30 minutes old when you switch back to that host (`LOGIN: ok` says `reused`); add `fresh: true` to the marker to force a real sign-in.
+   A real sign-in can take 90 s or more; when your shell tool returns before that, leave the command running and poll it for the `LOGIN:` line, never start a second `--wait`.
+
    | Last line | Do |
    | --- | --- |
    | `LOGIN: ok` | The `storage_state` file was rewritten by this login; confirm `authed_check` and continue |
-   | `LOGIN: no-hook — …` | No hook picked the marker up (it is removed): the `!` command below, as before |
    | `LOGIN: failed — <reason>` | `blocked (auth: <reason>)` plus the `!` command; a `url refused` reason means the URL is not this environment's (fix the URL, never the config) |
 
 3. **What the hook does.** It runs `environments.<env>.auth.refresh.command` from the committed config, from the checkout root, with the variables of `.agents/aw/.env.test-user` and `PREVIEW_URL` in that command's environment only.
@@ -231,7 +233,7 @@ Only the hook reads it. A run that needs its contents has the wrong design: writ
 ✓ write needs-login → login-hook.mjs --wait → LOGIN: ok
 ```
 
-### Install the hook (once per machine)
+### Provide the credentials (once per repo)
 
 The repo keeps the credentials in `.agents/aw/.env.test-user` (gitignored; add `.agents/aw/.env.test-user` to `.gitignore` first):
 
@@ -241,28 +243,13 @@ TESTING_PASSWORD=<the fixture test user's password>
 ```
 
 Reference them in `refresh.command`, e.g. `E2E_EMAIL="$TESTING_USERNAME" E2E_PASSWORD="$TESTING_PASSWORD" … node .agents/aw/scripts/auth/login-credentials.mjs`.
-A new worktree needs the file too: copy it with the repo's worktree setup (it copies ignored config), or set `AW_TEST_USER_ENV_FILE` in the hook command to an absolute path.
-Then paste into `~/.claude/settings.json` (all repos) or the repo's `.claude/settings.local.json`; `timeout` must exceed the longest `refresh.timeout_seconds`:
+A new worktree without the file uses the first other worktree of the repo that has it; `AW_TEST_USER_ENV_FILE` (an absolute path) overrides both.
+An installed hook is optional: a Claude Code `PostToolUse` hook (`"matcher": "Bash|Write"`, command `node "$HOME/.claude/skills/aw-verify/scripts/login-hook.mjs"`, `timeout` above the longest `refresh.timeout_seconds`) starts the login as soon as the marker is written.
 
-```json
-{
-  "hooks": {
-    "PostToolUse": [
-      {
-        "matcher": "Bash|Write",
-        "hooks": [
-          { "type": "command", "command": "node \"$HOME/.claude/skills/aw-verify/scripts/login-hook.mjs\"", "timeout": 600 }
-        ]
-      }
-    ]
-  }
-}
-```
-
-The user installs it; an agent never edits its own hook settings.
+The user installs a hook; an agent never edits its own hook settings.
 Only a fixture or e2e test user goes in the file, never a real person's account.
 A host that already exports `TESTING_USERNAME`/`TESTING_PASSWORD` as real process env vars (CI, a sandbox that injects them directly) needs no file: the hook reads `process.env` instead, since `refresh.command` inherits it either way — `AW_TEST_USER_ENV_VARS` (comma-separated) names other vars for a repo whose convention differs.
-Only when **neither** the file **nor** every named var is present does the hook report `LOGIN: failed — no credentials: no .agents/aw/.env.test-user, and TESTING_USERNAME/TESTING_PASSWORD not set in the environment`: a specific, actionable reason, never read as "no sign-in configured" when credentials exist somewhere the hook has not been told to look, and never silently treated as a license to skip verification ([`checks-mode.md` § Required means verify or fail](./checks-mode.md#required-means-verify-or-fail)).
+Only when **neither** the file **nor** every named var is present does the hook report `LOGIN: failed — no credentials: no .agents/aw/.env.test-user, and TESTING_USERNAME/TESTING_PASSWORD not set in the environment`: a specific, actionable reason, never read as "no sign-in configured" when credentials exist somewhere the hook has not been told to look, and never silently treated as a license to skip verification: a runtime criterion with no sign-in ends the run `⛔ blocked (auth: …)`.
 
 
 ## Pre-authorized sign-in

@@ -29,7 +29,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import {
   TIERS, TIER_GLYPH, VERDICT_GLYPH, VERDICTS, SHA7, GATE_DETAILS_MAX, TITLE_MAX,
-  worstTier, tierTally, footerLine, fixButton, anchor, assertPostable,
+  worstTier, tierTally, footerLine, anchor, assertPostable,
   assertNoStructure, sentenceCount, assertPlain as spineAssertPlain, CONV_PREFIXES, CLAIM_PREFIXES,
   worklistCounts,
 } from "./comment-spine.mjs";
@@ -44,18 +44,16 @@ const NOTE_PREFIXES = CONV_PREFIXES.filter((p) => !CLAIM_PREFIXES.includes(p));
 const CODE_REVIEW_REASON_RE = /^\d+ (?:non-)?blocking findings?\b/u;
 
 const VALID_STATUS = new Set(["✅", "⚠️", "❌", "⏭️"]);
-/** The five graded gates in report order: label, payload key prefix, the static ✅ Details, strip label. */
+/** The three graded gates in report order: label, payload key prefix, the static ✅ Details, strip label. */
 const GATES = [
-  ["Description vs. code", "GATE_DESCRIPTION", "The description matches what the diff does.", "Description"],
   ["Prior review feedback", "GATE_PRIOR", "Earlier review comments are resolved.", "Prior feedback"],
-  ["Documentation", "GATE_DOCS", "The change is documented well enough to follow.", "Docs"],
   ["Self-review signals", "GATE_SELFREVIEW", "No debug logs, leftover TODOs, or unreviewed stubs.", "Self-review"],
   ["Code review", "GATE_CODEREVIEW", "The multi-lens review found no blocking issues.", "Code review"],
 ];
 /** The one-line gate strip: every gate, in report order, `<glyph> <strip label>` joined by ` · `. */
-const GATE_STRIP_RE = /^(?:✅|⚠️|❌|⏭️) Description · (?:✅|⚠️|❌|⏭️) Prior feedback · (?:✅|⚠️|❌|⏭️) Docs · (?:✅|⚠️|❌|⏭️) Self-review · (?:✅|⚠️|❌|⏭️) Code review$/mu;
-/** Gates whose ⚠️ is a merge to-do (the description, other reviewers' threads), not a code problem. */
-const HOUSEKEEPING_GATES = new Set(["GATE_DESCRIPTION", "GATE_PRIOR"]);
+const GATE_STRIP_RE = /^(?:✅|⚠️|❌|⏭️) Prior feedback · (?:✅|⚠️|❌|⏭️) Self-review · (?:✅|⚠️|❌|⏭️) Code review$/mu;
+/** Gates whose ⚠️ is a merge to-do (other reviewers' threads), not a code problem. */
+const HOUSEKEEPING_GATES = new Set(["GATE_PRIOR"]);
 const VALID_MODES = new Set(["full", "incremental", "incremental-quick", "zero-delta"]);
 // Phase C tiers. `mode` stays the parseable grammar field reviewer-report-ingest.md keys on;
 // `tier` is the routing decision that produced it, and the two are checked against each other
@@ -82,21 +80,19 @@ const WARN_GLYPH = /[\u26a0\u274c]|\u{1F534}/u;
 // sentence that actually needs judgment.
 const REQUIRED_SCALARS = [
   "VERDICT", "SUMMARY",
-  "GATE_DESCRIPTION_STATUS", "GATE_DESCRIPTION_DETAILS",
   "GATE_PRIOR_STATUS", "GATE_PRIOR_DETAILS",
-  "GATE_DOCS_STATUS", "GATE_DOCS_DETAILS",
   "GATE_SELFREVIEW_STATUS", "GATE_SELFREVIEW_DETAILS",
   "GATE_CODEREVIEW_STATUS", "GATE_CODEREVIEW_DETAILS",
-  "MEMORIES_SUMMARY", "QUALITY", "INTEGRATIONS",
+  "QUALITY", "INTEGRATIONS",
   "STANDARDS_LOG", "MEASURABILITY_LOG", "SKIPPED_FILES",
 ];
 // OPTIMALITY_LOG is legacy: the optimality lens was removed, so it is optional and rendered only
 // when a caller still supplies it.
 const OPTIONAL_SCALARS = ["CI_NOTE", "VERIFIED_NOTE", "QUALITY_DROPPED", "RUN_NOTE", "RUN_ANOMALY",
-  "FIX_ALL_URL", "REVIEW_URL", "LOOP_URL", "OPTIMALITY_LOG", "LENSES"];
+  "OPTIMALITY_LOG", "LENSES"];
 
 // Structured slots. Each is an object or an array; the renderer turns it into markdown.
-const STRUCTURED = ["RUN", "PARTIAL_REVIEW", "RESOLVED_SINCE", "MEMORIES_USED",
+const STRUCTURED = ["RUN", "PARTIAL_REVIEW", "RESOLVED_SINCE",
   "FINDINGS", "FAIL_REASONS", "WARN_REASONS",
   "OPEN_THREADS", "NOTES", "ADDITIONAL_FINDINGS", "LOW_CONFIDENCE_FINDINGS", "OPTIMALITY_CARDS",
   "IMPACT", "IMPACT_IMAGE", "WITHHELD", "COVERAGE", "ROUNDS"];
@@ -115,7 +111,6 @@ const SHAPES = {
   RUN: ["mode", "sha", "prior_sha", "delta_lines", "at", "tier", "depth", "thoroughness", "scaled"],
   PARTIAL_REVIEW: ["calls", "scanned", "total"],
   RESOLVED_SINCE: ["count", "sha"],
-  "MEMORIES_USED[]": ["key", "url", "note", "kind", "evidence"],
   "OPEN_THREADS[]": ["path", "line", "url", "ask", "blocking", "author", "is_bot", "own"],
   "NOTES[]": ["path", "line", "url", "prefix", "body", "confidence"],
   "ADDITIONAL_FINDINGS[]": ["path", "line", "url", "prefix", "body", "confidence"],
@@ -417,17 +412,19 @@ function main() {
   const known = new Set([...REQUIRED_SCALARS, ...OPTIONAL_SCALARS, ...STRUCTURED]);
   const unknown = Object.keys(data).filter((k) => !known.has(k));
   if (unknown.length) {
+    const RETIRED = ["MEMORIES_SUMMARY", "MEMORIES_USED"];
     const V1 = ["MEMORIES", "FOOTER_LINE", "RUN_MODE", "OPEN_THREADS_COUNT",
       "OPEN_THREADS_SUFFIX", "NOTES_COUNT", "ADDITIONAL_COUNT", "LOW_CONFIDENCE_COUNT", "OPTIMALITY_COUNT",
       "BUDGET_CALLS", "BUDGET_SCANNED", "BUDGET_TOTAL", "PARTIAL_BANNER"];
     const V2 = ["HEADLINE", "TIER_TALLY"];
-    const hint = unknown.some((k) => V2.includes(k))
+    const hint = unknown.some((k) => RETIRED.includes(k))
+      ? " — the Memories row is retired: the reviewer no longer reads relevance rules or lessons"
+      : unknown.some((k) => V2.includes(k))
       ? " — these look like v2 slots: HEADLINE is replaced by VERDICT + FINDINGS + SUMMARY (the"
         + " glyph, the count and the blocking subset are derived), and TIER_TALLY is derived from"
         + " FINDINGS[].tier so a tally can no longer disagree with the findings it counts"
       : unknown.some((k) => V1.includes(k))
-      ? " — these look like v1 slots: counts are now derived from array length, MEMORIES split into"
-        + " MEMORIES_SUMMARY + MEMORIES_USED, and FOOTER_LINE/RUN_MODE are derived from RUN"
+      ? " — these look like v1 slots: counts are now derived from array length, and FOOTER_LINE/RUN_MODE are derived from RUN"
       : "";
     fail(`unknown payload key(s): ${unknown.join(", ")}${hint}`);
   }
@@ -708,72 +705,6 @@ function main() {
       resolvedSince = ` <sup>${r.count} resolved since \`${r.sha}\`</sup>`;
     }
   }
-
-  const MEMORY_KINDS = ["knowledge", "hotspot", "rule", "lesson"];
-  const kindCounts = { knowledge: 0, hotspot: 0, rule: 0, lesson: 0 };
-  const memoriesUsed = arr("MEMORIES_USED").map((m, i) => {
-    const where = `MEMORIES_USED[${i}]`;
-    if (!isPlainObject(m)) fail(`${where} must be an object {key, url, note, kind, evidence}`);
-    if (!m.key || String(m.key).trim() === "") fail(`${where}.key is required`);
-    assertPlain(`${where}.key`, m.key);
-    if (m.note !== undefined) assertPlain(`${where}.note`, m.note, { allowCode: true });
-    if (m.kind !== undefined && m.kind !== null) {
-      if (!MEMORY_KINDS.includes(String(m.kind))) {
-        fail(`${where}.kind must be one of ${MEMORY_KINDS.join(" | ")} — got ${JSON.stringify(m.kind)}`);
-      }
-      kindCounts[String(m.kind)] += 1;
-    }
-    // `evidence` is the PR numbers a relevance rule accumulated. A rule that suppresses a finding
-    // must be able to name where that preference came from — memory.md § Where suppression
-    // applies makes an unevidenced suppression a bug, and this is where that becomes visible.
-    let evidence = "";
-    if (m.evidence !== undefined && m.evidence !== null) {
-      if (!Array.isArray(m.evidence)) fail(`${where}.evidence must be an array of PR numbers`);
-      for (const pr of m.evidence) {
-        if (!Number.isInteger(pr) || pr <= 0) {
-          fail(`${where}.evidence entries must be positive integers (PR numbers), got ${JSON.stringify(pr)}`);
-        }
-      }
-      if (String(m.kind) === "rule" && m.evidence.length === 0) {
-        fail(`${where} is a rule with an empty evidence list — a rule that cannot name its`
-          + " evidence PRs is a bug, not a preference (memory.md)");
-      }
-      if (m.evidence.length) evidence = ` <sup>evidence ${m.evidence.map((n) => `#${n}`).join(" ")}</sup>`;
-    }
-    const label = `\`${m.key}\``;
-    const kindTag = m.kind ? `**${m.kind}** ` : "";
-    const head = m.url ? `- ${kindTag}[${label}](${m.url})` : `- ${kindTag}${label}`;
-    if (m.url && !/^https?:\/\//.test(String(m.url))) {
-      fail(`${where}.url must be http(s), got ${JSON.stringify(m.url)}`);
-    }
-    return (m.note ? `${head} — ${m.note}` : head) + evidence;
-  }).join("\n");
-  const kindBreakdown = MEMORY_KINDS
-    .filter((k) => kindCounts[k] > 0)
-    .map((k) => `${kindCounts[k]} ${k}${kindCounts[k] === 1 ? "" : k === "knowledge" ? "" : "s"}`)
-    .join(" · ");
-
-  // `<N> used` was the last hand-written count left standing over a derived list, so it was the
-  // last one that could disagree with what it counts. The model supplies the indexed half only.
-  const memoriesUsedCount = arr("MEMORIES_USED").length;
-  const memoriesSummary = String(data.MEMORIES_SUMMARY).trim();
-  const indexed = memoriesSummary.match(/^(\d+) indexed$/);
-  if (/\bused\b/.test(memoriesSummary)) {
-    fail("MEMORIES_SUMMARY carries its own used count — supply the indexed half only"
-      + ` (\`<N> indexed\`, or \`not connected\`); \`· <N> used\` is derived from MEMORIES_USED`
-      + ` (got: ${memoriesSummary})`);
-  }
-  if (!indexed && memoriesUsedCount > 0) {
-    fail(`MEMORIES_SUMMARY is ${JSON.stringify(memoriesSummary)} but MEMORIES_USED has`
-      + ` ${memoriesUsedCount} entr${memoriesUsedCount === 1 ? "y" : "ies"} — a run that applied a`
-      + " memory must report how many it indexed");
-  }
-  if (indexed && memoriesUsedCount > Number(indexed[1])) {
-    fail(`MEMORIES_SUMMARY reports ${indexed[1]} indexed but MEMORIES_USED has`
-      + ` ${memoriesUsedCount} entries — indexed is always >= used`);
-  }
-  let memoriesLine = indexed ? `${memoriesSummary} · ${memoriesUsedCount} used` : memoriesSummary;
-  if (kindBreakdown) memoriesLine += ` (${kindBreakdown})`;
 
   const cards = arr("OPTIMALITY_CARDS");
   cards.forEach((c, i) => {
@@ -1261,10 +1192,6 @@ function main() {
       + ` across the last ${opens.length} reviews`;
   }
 
-  // `Memories` — neutral wording: a run that had no memory store, or no earlier state to read, did
-  // nothing wrong, and a bare `not connected` read as a failure.
-  const memoriesCell = memoriesLine === "not connected" ? "Not connected for this run" : memoriesLine;
-
   // The Run table — how the review ran, what it covered, and what it found, one labelled row each.
   // The Mode row comes first because it is the line reviewer-report-ingest.md keys on.
   /** @type {[string, string][]} */
@@ -1284,7 +1211,6 @@ function main() {
   if (lens.SKIPPED_FILES) runRows.push(lens.SKIPPED_FILES);
   if (lens.INTEGRATIONS) runRows.push(lens.INTEGRATIONS);
   if (data.CI_NOTE) runRows.push(["CI", String(data.CI_NOTE).trim()]);
-  runRows.push(["Memories", memoriesCell]);
   const runTable = runRows.map(([label, value]) => `| ${label} | ${cellText(value)} |`).join("\n");
 
   // The footnote. Fixed order, so two runs with the same quiet lenses render the same line.
@@ -1340,7 +1266,7 @@ function main() {
   };
   if (verdict === "FAIL" && arr("FAIL_REASONS").length === 0) {
     fail("VERDICT FAIL with no FAIL_REASONS — a failing gate names why in one noun phrase"
-      + " (report-rendering.md § Headlines)");
+      + " (render-report.mjs verdict headline)");
   }
   if (arr("FAIL_REASONS").length > failing) {
     fail(`FAIL_REASONS has ${arr("FAIL_REASONS").length} phrases but only ${failing} gate(s) are ❌`
@@ -1348,7 +1274,7 @@ function main() {
   }
   if (verdict === "WARN" && arr("WARN_REASONS").length === 0) {
     fail("VERDICT WARN with no WARN_REASONS — a warning gate names why in one noun phrase"
-      + " (report-rendering.md § Headlines)");
+      + " (render-report.mjs verdict headline)");
   }
   // The same cross-check FAIL_REASONS gets, and for the same reason: the reasons line is a count
   // stated twice, once as a list and once as the gate strip below it. `reasonList` truncates the
@@ -1435,38 +1361,6 @@ function main() {
       + " *Less certain* below.</sub>"
     : "";
 
-  // The report's Agent0 buttons, one row: Fix all | Re-review | Loop. Each renders only when its URL
-  // slot is supplied; finalize/fix-links.mjs builds all three (agent0-fix-links.md § Report buttons).
-  // Labels are the assets' own rendered text and nothing else — a count in the alt that no sighted
-  // reader can see fails WCAG 2.2 SC 2.5.3 (Label in Name); the count is in the heading above.
-  // Markup, host validation, and the light/dark variant pair all come from the spine, so the
-  // report's buttons and the inline one cannot drift into different chips.
-  const buttonSlot = (/** @type {string} */ key) => {
-    const v = data[key];
-    return v !== undefined && v !== null && String(v).trim() !== "" ? String(v) : null;
-  };
-  const buttons = [];
-  for (const [key, kind, needsWork] of /** @type {const} */ ([
-    ["FIX_ALL_URL", "all", true], ["REVIEW_URL", "review", false], ["LOOP_URL", "loop", true],
-  ])) {
-    const url = buttonSlot(key);
-    if (!url) continue;
-    // Zero findings and no CI note means there is nothing to fix or converge, and a button that
-    // hands Agent0 an empty worklist invites a click that spends a run discovering it has no work.
-    // The one legitimate zero-finding case is the CI-only template (`agent0-fix-links.md § Fix all
-    // — CI-only`), which requires a CI note to exist. Re-review is the exception: it is the answer
-    // to "is it clean now?", so it stays on a clean report.
-    if (needsWork && n === 0 && !data.CI_NOTE) {
-      fail(`${key} with 0 findings and no CI_NOTE — there is nothing to fix; omit the button`
-        + " (agent0-fix-links.md § Fix all — CI-only)");
-    }
-    try {
-      buttons.push(fixButton({ kind, url }));
-    } catch (e) { fail(`${key}: ${e.message}`); }
-  }
-  // One line, space-separated: a blank line between inline HTML blocks would stack them.
-  const actionButtons = buttons.join(" ");
-
   // ── IMPACT_IMAGE → the picture above the findings ─────────────────────────────────────────────
   //
   // The impact-map diagram as light and dark PNGs, uploaded as GitHub user-attachments so they
@@ -1522,7 +1416,6 @@ function main() {
     ADVISORY_LINE: advisoryLine,
     IMPACT_IMAGE: impactImage,
     FINDINGS_INDEX: findingsIndex,
-    ACTION_BUTTONS: actionButtons,
     // One footer, both surfaces, and outside the accordion so a reader of the collapsed report can
     // still see who reviewed what. `run` and `at` are the report's own additions; an inline comment
     // passes neither, so the two footers differ only by what only the report knows.
@@ -1530,7 +1423,6 @@ function main() {
     // the object that is the review, not repeated on every inline finding (`comment-spine.mjs`).
     FOOTER_SUP: footerLine({ sha: run.sha, run: footer, at: updatedAt, docs: true }),
     RUN_ROWS: runTable,
-    MEMORIES_LIST: memoriesUsed,
     NOTHING_TO_REPORT: nothingToReport,
     OPEN_THREADS: openBullets,
     OPEN_THREADS_COUNT: openThreads.length || "",

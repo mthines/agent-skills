@@ -24,8 +24,9 @@ This file does not restate those — it only names the buckets and says which ki
 ## Contents
 
 - [The kinds](#the-kinds)
-- [The `review*` trio (the confusing one)](#the-review-trio-the-confusing-one)
-- [Master table — all 20 buckets](#master-table--all-20-buckets)
+- [Retired reviewer buckets](#retired-reviewer-buckets)
+- [Fast lane (`loop::lessons`)](#fast-lane-looplessons)
+- [Master table](#master-table)
 - [First-class properties in LoreKit (`kind` + `host`)](#first-class-properties-in-lorekit-kind--host)
 - [Why the tags are not kind-prefixed](#why-the-tags-are-not-kind-prefixed)
 - [See also](#see-also)
@@ -35,7 +36,7 @@ This file does not restate those — it only names the buckets and says which ki
 ## The kinds
 
 The names encode the **host** (which skill or agent owns the bucket), not the **kind**.
-That is the one thing to internalize: a name like `reviewer-comment-relevance` tells you the host, so you must look up the kind here.
+That is the one thing to internalize: a name like `ci-auto-fix-lessons` tells you the host, so you must look up the kind here.
 There are three **learned** kinds, plus **state records**, which are a different shape of thing entirely.
 
 | Kind | What it holds | Lifetime | Read cadence | Changes behavior? |
@@ -51,27 +52,46 @@ The three **Bus** buckets and the single **Signal** bucket are tagged `loop::…
 
 ---
 
-## The `review*` trio (the confusing one)
+## Retired reviewer buckets
 
-Three buckets start with "review…" and are one pipeline, not three variants:
-
-```
-review-outcomes            reviewer-lessons
-(raw per-comment verdicts) ──distilled at──▶ (how to review better)
-   Bus · volatile 30d       promotion time     Lessons · durable 90d
-
-reviewer-comment-relevance
-(which comment patterns get fixed vs. ignored, per repo)
-   Signal · durable 60d · read on every review
-```
-
-- **`review-outcomes`** is the **Bus**: `implement-suggestion` appends a verdict (applied / rejected / reverted) per comment; it is consumed only when promotion distills it into `reviewer-lessons`.
-- **`reviewer-lessons`** are the **Lessons**: procedural review wisdom, read by `reviewer` and `pr-reviewer` at the start of every run.
-- **`reviewer-comment-relevance`** is the **Signal**: a per-repo record of which comment *patterns* authors act on vs. ignore, read every run to suppress noise and reinforce reliable findings.
+The `review-outcomes` Bus, the `reviewer-lessons` Lessons, and the `reviewer-comment-relevance` Signal are retired: nothing in this repository reads them, so do not add a writer for them.
+The reviewer's learned memory is the [fast lane](#fast-lane-looplessons) only: it reads `reviewer::` lessons and writes none; the `pr-review-state` state record below is its only write.
+A repository that wants the reviewer to stop raising a class of finding for good adds a `filters:` entry to `.agents/review/config.yaml` (`/pr-review remember` prints the diff).
 
 ---
 
-## Master table — all 20 buckets
+## Fast lane (`loop::lessons`)
+
+A lesson is written on one deterministic failure event, read on the next related run, and then either promoted into a repo file by atelier's [promotion step](../../../skills/workflow/atelier/rules/promote.md) and archived, or left to expire.
+Repo files (`AGENTS.md`, `.agents/review/lenses/`, `.agents/intent/profiles/`, `.review.yaml` `filters:`) are the slow lane and always win: a read drops archived keys and every key listed in `.agents/memory/promoted.txt`.
+
+Tag `loop::lessons` plus `lessons::<prefix>`, key `<prefix>::<sig>` (`reviewer::<finder>:<class>@<dir>/**`, `aw-verify::<profile>:<item>@<dir>/**`, `ci::<job>:<error-code>`), `kind: lesson`, `host` = the writing skill, scope `repo::{owner}/{repo}`, `ttl_days: 60` on every write, JSON value ≤ 400 bytes with a lesson ≤ 200 chars.
+
+[`agents/shared/scripts/lessons.mjs`](../scripts/lessons.mjs) owns the key, the value, the filter, and the arms; never build a call by hand.
+Agents run it as `$AGENT_SUPPORT/shared/scripts/lessons.mjs`; skills set `L="$(cd -P "${CLAUDE_SKILL_DIR}/../../.." && pwd)/agents/shared/scripts/lessons.mjs"`.
+
+| Arm | When | What the script does |
+| --- | --- | --- |
+| `off` | `AW_MEMORY=off`, no lorekit tools, no `repo::` scope, or a missing stub | prints `LESSONS: arm=off loaded=0` or `LESSON: skip`; the run continues |
+| `file` | `EVAL_LOREKIT_STUB=<memories.jsonl>` | reads that file; appends writes and archives to `ops.jsonl` beside it |
+| `on` | otherwise | prints one `CALL mcp__lorekit__<tool> <json>`; make that call, then for a read rerun the command with `--result <saved result>` |
+
+Every call is best-effort: a failed call, a missing tool, or a missing script is skipped silently and never stops a run.
+
+| Skill | Reads (`search`, one call, ≤ 5 records, ≤ 1 KB) | Writes (`write`, one per event) |
+| --- | --- | --- |
+| `branch-reviewer`, `pr-reviewer` | `reviewer`, with the changed files, before the finders; amplify lessons brief the finders, suppress lessons go only to `finalize.mjs --lessons` | — |
+| `implement-suggestion`, `review-loop` local mode | — | `reviewer` `suppress` on a declined verified finding (`trigger: declined`) |
+| `scripts/record-comment-relevance.mjs --human-comment` | — | `reviewer` `amplify` on a defect a human found that the reviewer missed (`trigger: missed`) |
+| `intent`, `aw` | `aw-verify` (`aw`: `aw-verify,ci`), with the files the change will touch, before the first `--check` | — |
+| `aw-verify` | — | `aw-verify` when a criterion failed, then passed after a fix commit (`trigger: verify-fail-fixed`) |
+| `ci-auto-fix`, `prepare` (through it), `atelier` Build | `ci`, before the first edit | `ci` after a red check went green on a fix that touched no test source (`trigger: ci-fix`) |
+
+`lessons.mjs applied --lessons <search out> --artifacts <files>` computes `memory.applied` from the run's artifacts, never from the model's say-so.
+
+---
+
+## Master table
 
 ### Lessons (`loop::<host>-lessons`, key `<host>-lessons::<slug>`)
 
@@ -84,45 +104,18 @@ hosts and silently halve every usage roll-up.
 
 | Bucket | Host | Read → Write | Scope default | Notes |
 | --- | --- | --- | --- | --- |
-| `aw-lessons` | `aw` (dispatcher, shared with `aw-executor`) | dispatcher start → on friction | `global` \| `repo::` | Universal loop hoisted to the dispatcher; promotes to `diagnose`. |
+| `aw-lessons` | `aw` | run start → on friction | `global` \| `repo::` | Promotes to `diagnose`; schema in [`self-improvement-loop.md`](./self-improvement-loop.md). |
 | `aw-tester-lessons` | `aw-tester` | spec run start → on spec-verify friction | `global` \| `repo::` | UI-verification lessons. Also read by `ui-verify` at author time (cross-bucket read). |
-| `ui-verify-lessons` | `ui-verify` | `author` (read) → `run` on spec-navigation friction (write) | `global` \| `repo::` | Spec-quality / navigation lessons for PR-preview verification. The author also reads `aw-tester-lessons`; the runner writes navigation friction here, locator friction goes to `aw-tester-lessons`. |
-| `fix-bug-lessons` | `fix-bug` | Phase 0.5 → Phase 5·7·8 | `global` \| `repo::` | Diagnostic-phase lessons; inherits `aw-lessons` via its in-session Phase 6. |
-| `reviewer-lessons` | `reviewer` (agent: `pr-reviewer`) | Step 0.7 / Step 1.0 → post-merge promotion only | `global` \| `repo::` | Distilled from the `review-outcomes` bus at promotion time. `pr-reviewer` NEVER writes in-run — writes come from `outcome-learning.md` after the PR closes. |
-| `implement-suggestion-lessons` | `implement-suggestion` | Phase 3 → Phase 7 + `--watch` | `global` \| `repo::` | Classification, gate calibration, lane selection. |
+| `ui-verify-lessons` | `ui-verify` | `run`: reads at start, writes on spec-navigation friction | `global` \| `repo::` | Spec-quality / navigation lessons for PR-preview verification. The runner writes navigation friction here, locator friction goes to `aw-tester-lessons`. |
 | `ci-auto-fix-lessons` | `ci-auto-fix` | Phase 3 → Phase 8·9 | **`repo::`** | More conservative: `seen_count ≥ 5` promotion; regression lessons `volatile`, 30d. |
 | `ideate-lessons` | `ideate` | Phase 0 → Phase 7 | `global` \| `repo::` | Mechanics only — divergence runs lessons-blind. |
 | `improve-lessons` | `improve` | `discover` / `validate` start → on a pattern that held across hypotheses | **`repo::`** | Never one hypothesis's numbers: those are the `improve-hypotheses` bus. |
-
-### Bus (`loop::review-outcomes`, key `review-outcomes::<fingerprint-slug>`)
-
-| Bucket | Owner rule | Producer → Consumer | Lifetime | Never |
-| --- | --- | --- | --- | --- |
-| `review-outcomes` | [`review-outcomes.md`](./review-outcomes.md) | `implement-suggestion` (Phase 7 + `--watch`) → promotion in [`outcome-learning.md`](./outcome-learning.md) | volatile 30d (`.agents/review/config.yaml` `outcome-ttl`) | **Never loaded into a per-review run.** Fingerprint = `category:claim-gist:code-pattern`, reused from `prior-comment-awareness.md` 2.5b. |
-
-### Bus (`loop::quality-finding-outcomes`, key `quality-finding-outcomes::<pr>:<fp>`)
-
-| Bucket | Owner rule | Producer → Consumer | Lifetime | Never |
-| --- | --- | --- | --- | --- |
-| `quality-finding-outcomes` | [`finding-outcomes.md`](../../../skills/workflow/autonomous-workflow/rules/finding-outcomes.md) | `scripts/finding-outcomes.mjs --record`, run at merge time by whoever merges → `finding-outcomes.mjs --precision` | 180d (`repo::{owner}/{repo}`) | **Never loaded into a run, and never gates yet.** `kind: bus`, `host: aw`, set explicitly; one event per quality-pass finding, outcome from human action only. |
-
-### Bus (`loop::atelier-decisions`, key `atelier-decisions::pr-<n>-<stage>-<decision>-<sha7>` and `atelier-decisions::pr-<n>-outcome`)
-
-| Bucket | Owner rule | Producer → Consumer | Lifetime | Never |
-| --- | --- | --- | --- | --- |
-| `atelier-decisions` | [`atelier/rules/decision-log.md`](../../../skills/workflow/atelier/rules/decision-log.md) | `atelier` (after every stage decision, and the outcome sweep at run start) → `atelier`'s own outcome sweep, and a later promotion step | 90d, scope `branch::{owner}/{repo}::{head-branch}`, `kind: bus` and `host: atelier` set explicitly | **Never read to decide a stage.** Outcomes are only human decisions, `decide.mjs` verdicts, and reverts or hotfixes. |
 
 ### Bus (`loop::improve-hypotheses`, key `improve-hypotheses::<id>`)
 
 | Bucket | Owner rule | Producer → Consumer | Lifetime | Never |
 | --- | --- | --- | --- | --- |
 | `improve-hypotheses` | [`improve/rules/bus.md`](../../../skills/workflow/improve/rules/bus.md) | `improve` (`discover` writes `proposed`; `bus.mjs --apply` moves it) → `improve verify`, which judges each deployed record against its baseline | 90d, refreshed on write, scope `repo::{owner}/{repo}`, `kind: bus` and `host: improve` set explicitly; also tagged `skill::improve` and `status::<state>` | **Never injected as advice and never gates a stage.** One key per hypothesis, bounded by `max_open`; JSON value, written with `expected_version`. |
-
-### Signal (`loop::reviewer-comment-relevance`, key `reviewer-comment-relevance::<category>:<claim-gist>`)
-
-| Bucket | Owner rule | Producer → Consumer | Lifetime | Read |
-| --- | --- | --- | --- | --- |
-| `reviewer-comment-relevance` | [`comment-relevance-memory.md`](./comment-relevance-memory.md) | GH Action `reviewer-comment-relevance.yml` (committed — see below) + `implement-suggestion` + `reviewer`/`pr-reviewer` post-merge fallback → `reviewer`/`pr-reviewer` | durable 60d | Every review run (`reviewer` Step 0.7 / `pr-reviewer` Step 1.0); applied **after** verification. |
 
 ### Signal (`deployment-verify-autonomy`, key `deployment-verify-autonomy::<risk class>`)
 
@@ -137,27 +130,22 @@ It is advisory: it shapes an `AUTO` / `HUMAN` recommendation printed beside a ho
 
 | Bucket | Owner rule | Producer → Consumer | Lifetime | Read |
 | --- | --- | --- | --- | --- |
-| `codebase-knowledge` (symbol) | [`pr-reviewer/rules/memory.md`](../../pr-reviewer/rules/memory.md) | `pr-reviewer` **Step 4d**, deep tier only (a verified finding, or a confirmed invariant) → `pr-reviewer` finders, and every code-changing host at its plan/apply seam | durable 90d | When a changed symbol matches — never wholesale. |
-| `codebase-knowledge` (hotspot) | [`pr-reviewer/rules/memory.md`](../../pr-reviewer/rules/memory.md) | `pr-reviewer` **Step 4d** (a confirmed finding on the file) + `scripts/record-comment-relevance.mjs` (`human-comment`, `deploy-regression`) → depth routing and finder priority, and every code-changing host at its plan/apply seam | durable 90d | When a changed path matches. |
+| `codebase-knowledge` (symbol) | [`codebase-knowledge.md`](./codebase-knowledge.md) | any host that verifies a fact about a symbol → every code-changing host at its plan/apply seam | durable 90d | When a changed symbol matches — never wholesale. |
+| `codebase-knowledge` (hotspot) | [`codebase-knowledge.md`](./codebase-knowledge.md) | any host that confirms a defect in the file → every code-changing host at its plan/apply seam | durable 90d | When a changed path matches. |
 
-**Both rows name a step, and that is the point of naming it.** These two buckets had a read rule, a
-match table, a TTL and a write budget, and — for the symbol record — no producer anywhere in the
-tree: neither the agent body nor the recorder wrote one. The read side passed every check it had,
-because a read against an empty bucket is indistinguishable from a read against a repository that
-happens to know nothing. Step 4d is the write site; a bucket in this taxonomy whose Producer column
-cannot name a step or a script is unimplemented, whatever its rule file says.
+**A bucket in this taxonomy whose Producer column cannot name a step or a script is unimplemented, whatever its rule file says.** A read against an empty bucket is indistinguishable from a read against a repository that happens to know nothing.
 
 Both are **`signal`** kind and **`reviewer`** host, set explicitly — LoreKit infers `kind`/`host` from a `loop::` tag only, and these are tagged `codebase-knowledge`.
-They are the cross-branch, cross-author half of the memory layer: keyed by **symbol** and by **path**, not by branch or by PR, so what one author's PR taught the reviewer about `retryRequest` is available on the next author's PR that touches it.
+They are the cross-branch, cross-author half of the memory layer: keyed by **symbol** and by **path**, not by branch or by PR, so what one author's PR taught a host about `retryRequest` is available on the next author's PR that touches it.
 Neither is a lesson and neither is advice — a symbol record holds a fact about the code (a checked invariant, a caller that depends on a signature, a defect this symbol produced before) and a hotspot record holds counters (`missed`, `confirmed`, `regressed`).
 
 Two properties keep them safe to read on every run:
 
-- **They raise priority, never lower a tier and never suppress.** A hotspot cannot silence a finding, and an empty hotspot record is not evidence of safety. Suppression lives entirely in `reviewer-comment-relevance`, behind verification.
+- **They raise priority, never lower a tier and never suppress.** A hotspot cannot silence a finding, and an empty hotspot record is not evidence of safety. Suppression, where a host needs it, belongs behind verification, never here.
 - **They are surfaced only once earned.** A hotspot shows to a reader at `confirmed >= 2`, or `missed > 0`, or `regressed > 0`; a docs file with only doc-sync findings is never recorded. Both gates are in-process (no extra read or write), see [`codebase-knowledge.md`](./codebase-knowledge.md).
 - **They are keyed to something structural.** A record keyed by prose re-keys on every re-phrasing and accumulates nothing; `knowledge::<symbol>@<path>` and `hotspot::<path>` survive a rename of the finding but not a rename of the code, which is the correct sensitivity.
 
-**`codebase-knowledge` is the one shared cross-loop bucket, read *and* written by many hosts.** Because these records are keyed by symbol and path rather than by loop, they are the one bucket every host reads across the tag boundary. `pr-reviewer` **Step 4d** is the primary writer — it traces symbols and confirms findings on a full review, so it produces the richest facts — but the bucket is **multi-writer**: `aw`, `implement-suggestion`, `fix-bug`, and `ci-auto-fix` each read it at their plan/apply seam (the moment they hold the concrete file/symbol list they will change), match `hotspot::<path>` / `knowledge::<symbol>@<path>` against those paths and symbols, and plan with that history in hand rather than blind. A host that itself *verifies* a structural fact contributes it back, so the layer compounds across every loop in the repo. Multi-writer is safe only behind the write contract in [`codebase-knowledge.md`](./codebase-knowledge.md): a structural key, `verified_at_sha` and `source_agent` on every fact, only what the run verified, merge-never-clobber, raise-care-never-suppress. The read is the sanctioned exception to bucket isolation — permitted precisely because the key is structural (`symbol@path`), the match is bounded to the plan, and it raises care without suppressing anything. It does **not** license wholesale cross-reads of another host's `loop::<host>-lessons`, which stay siloed by tag.
+**`codebase-knowledge` is the one shared cross-loop bucket, read *and* written by many hosts.** Because these records are keyed by symbol and path rather than by loop, they are the one bucket every host reads across the tag boundary. The bucket is **multi-writer**: `aw`, `implement-suggestion`, and `ci-auto-fix` each read it at their plan/apply seam (the moment they hold the concrete file/symbol list they will change), match `hotspot::<path>` / `knowledge::<symbol>@<path>` against those paths and symbols, and plan with that history in hand rather than blind. A host that itself *verifies* a structural fact contributes it back, so the layer compounds across every loop in the repo. Multi-writer is safe only behind the write contract in [`codebase-knowledge.md`](./codebase-knowledge.md): a structural key, `verified_at_sha` and `source_agent` on every fact, only what the run verified, merge-never-clobber, raise-care-never-suppress. The read is the sanctioned exception to bucket isolation — permitted precisely because the key is structural (`symbol@path`), the match is bounded to the plan, and it raises care without suppressing anything. It does **not** license wholesale cross-reads of another host's `loop::<host>-lessons`, which stay siloed by tag.
 
 ### State records (`ci::<host>-state`, key `ci-state::<slug>`)
 
@@ -200,7 +188,6 @@ Three things about it are load-bearing and easy to get wrong:
   that agent's `tools:` grant, so a reviewer can never delete a memory as a side effect of
   reviewing.
 
-> **The GH Action producer is committed and live.** `.github/workflows/reviewer-comment-relevance.yml` is a reusable workflow in this repo, so the `uses: mthines/agent-skills/.github/workflows/reviewer-comment-relevance.yml@main` reference in [`plugins/pr-relevance-memory/templates/pr-relevance-caller.yml`](../../../plugins/pr-relevance-memory/templates/pr-relevance-caller.yml) resolves. It runs four modes — `thread-resolved`, `pr-merged`, `human-comment` (a missed-detection hotspot signal), and `deploy-regression` (§ 4.8.5 of the redesign proposal; the caller supplies the telemetry comparison, the workflow holds no credentials) — and it sparse-checks out **two** paths, because `scripts/record-comment-relevance.mjs` imports the fingerprint grammar from `agents/pr-reviewer/scripts/fingerprint.mjs` rather than carrying a second copy. This note previously said the workflow had not been committed; that was wrong for as long as it stood, and three write defects were documented as "latent" on the strength of it while they were in fact live. Verify with `ls .github/workflows/` rather than trusting any prose here, this sentence included.
 
 ---
 
@@ -211,7 +198,7 @@ Three things about it are load-bearing and easy to get wrong:
 | Property | Values | Meaning |
 | --- | --- | --- |
 | `kind` | `lesson` \| `bus` \| `signal` | The memory's role — the three kinds above. |
-| `host` | kebab slug (`aw`, `reviewer`, `fix-bug`, `ci-auto-fix`, `ideate`, … ; `review` for the shared **bus**, `reviewer` for the **signal** — see the inference table below) | The owning skill or agent. |
+| `host` | kebab slug (`aw`, `reviewer`, `ci-auto-fix`, `ideate`, … ; `review` for the shared **bus**, `reviewer` for the **signal** — see the inference table below) | The owning skill or agent. |
 
 A loop's `memory.write` may set `kind` and `host` explicitly; when omitted, LoreKit infers them from the `loop::<host>-lessons` tag (below), so a tagged write records them without extra arguments. The `loop::<host>-lessons` **tags stay** — they remain the cross-tool read filter and the back-compat contract — so the property is additive, not a rename.
 
@@ -222,8 +209,6 @@ The mapping `inferKindHost` applies at write time:
 | Tag | Inferred `kind` | Inferred `host` |
 | --- | --- | --- |
 | `loop::<x>-lessons` | `lesson` | `<x>` |
-| `loop::review-outcomes` | `bus` | `review` |
-| `loop::reviewer-comment-relevance` | `signal` | `reviewer` |
 
 **What the property unlocks:**
 
@@ -237,13 +222,12 @@ The mapping `inferKindHost` applies at write time:
 
 ## Why the tags are not kind-prefixed
 
-It is tempting to rename these to a kind-first scheme (`lesson::reviewer`, `bus::review-outcomes`, `signal::comment-relevance`) so the kind is legible at a glance.
+It is tempting to rename these to a kind-first scheme (`lesson::aw`, `signal::deployment-verify-autonomy`) so the kind is legible at a glance.
 Do not, unless the whole ecosystem moves together.
 
 The bucket names are a **cross-tool contract**, not internal identifiers:
 
 - The `loop::<host>-lessons` tag convention is defined by the external `lorekit-setup` and `lorekit-memory` skills — renaming forks from it.
-- `reviewer-comment-relevance` is written verbatim by `scripts/record-comment-relevance.mjs`, by the caller template in `plugins/pr-relevance-memory/`, and by the committed `reviewer-comment-relevance.yml` GitHub Action those two are built around. A rename would have to land in the shipped script, the template, and the workflow together.
 - Nothing in the evals pins the bucket names or the `loop::…` tag strings, so no check catches a rename; grep the repo for the old name before you land one.
 - LoreKit keys memories by `scope` + `key`; a rename orphans every memory already written under the old name — it does not migrate them.
 
@@ -256,8 +240,5 @@ If a tag rename is ever undertaken anyway, it must land in one change across the
 ## See also
 
 - [`write-pipeline.md § Lesson-scope entries`](../../../skills/authoring/persistent-memory/rules/write-pipeline.md#lesson-scope-entries) — the shared record schema (a markdown body led by an **Applies when** line, with `seen_count`, `ttl_days`, and the `status::<value>` / `source::<trigger>` tags carried as first-class `memory.write` fields rather than in the body).
-- [`review-outcomes.md`](./review-outcomes.md) — the Bus schema, fingerprint, TTL, and consolidation.
-- [`comment-relevance-memory.md`](./comment-relevance-memory.md) — the Signal read/apply/write contract.
-- [`outcome-learning.md`](./outcome-learning.md) — how the Bus is distilled into Lessons at promotion time.
 - [`self-improvement-evidence.md`](../references/self-improvement-evidence.md) — the evidence for why this taxonomy is worth the wiring: one fully-recorded ten-run episode, the four lessons that were re-derived because nothing carried them, the one that was not, and the failure modes on the other side.
 - `lorekit-setup` skill, `rules/ci-state-records.md` (external) — the state-record contract: cardinality, the JSON envelope, TTL-as-liveness-guard, and the guards that replace the entrenchment ones.

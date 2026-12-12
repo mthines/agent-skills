@@ -52,8 +52,7 @@ export function skillDir(name, category, envVar) {
 // `preflight.mjs`'s loud up-front check (rules/step0.md § Script paths) never drift apart on
 // what "a companion atelier needs" means.
 export const COMPANION_SKILLS = {
-	aw: ["workflow/autonomous-workflow", "aw", "AW_DISPATCHER_DIR"],
-	"autonomous-workflow": ["workflow", "autonomous-workflow", "AW_SKILL_DIR"],
+	aw: ["workflow", "aw", "AW_DIR"],
 	ticket: ["delivery", "ticket", "TICKET_DIR"],
 	"create-pr": ["delivery", "create-pr", "CREATE_PR_DIR"],
 	prepare: ["delivery", "prepare", "PREPARE_DIR"],
@@ -136,19 +135,13 @@ export function makeTester(label) {
 const COMPANION_ALIASES = {
 	"review-loop": /\b(review-loop|branch-reviewer|pr-reviewer|local review)\b/i,
 	"create-pr": /\bcreate-pr\b/i,
-	// Not bare `ux`: the quality pass skips its UX lane by design on a diff with no UI.
-	"quality-pass": /\b(quality[ -]pass|fit|reuse)\b/i,
 	"aw-verify": /\b(aw-verify|ui-verify|aw-tester)\b/i,
 };
 
-// The companions a Build must have run: every tier opens its PR through create-pr, whose local
-// review-loop reviews it; Lite and Full add the quality pass, and aw-verify on a user-visible diff.
-export function requiredCompanions({ tier = "Full" } = {}) {
-	const out = ["review-loop", "create-pr"];
-	if (tier !== "Micro") out.push("quality-pass");
-	// Every Lite/Full PR proves its criteria with aw-verify; verify-env.mjs --tier picks checks, local, or preview.
-	if (tier !== "Micro") out.push("aw-verify");
-	return out;
+// The companions a Build must have run, whatever its size: a local review, a PR opened by create-pr, and proof of
+// every intent criterion (a sealed test command proves itself; aw-verify proves the runtime ones).
+export function requiredCompanions() {
+	return ["review-loop", "create-pr", "aw-verify"];
 }
 
 // aw's hand-back: the tier and the `Degraded:` items, from the block or the one-line Micro/Lite form.
@@ -188,15 +181,23 @@ export function parseDegraded(text) {
 // The Build decision for companions: `hold` with `skipped: <names>` when a required one did not run
 // and the user did not accept that skip (`--accept-skip <name>[,<name>]`); `proceed` otherwise.
 // No `Degraded:` line at all is a hold too: a hand-back that hides what ran proves nothing ran.
-export function companionDecision(text, { accept = [], deferredReview = false } = {}) {
+export function companionDecision(text, { accept = [] } = {}) {
 	const d = parseDegraded(text);
-	const required = requiredCompanions({ tier: d.tier ?? "Full" });
+	const required = requiredCompanions();
 	if (!d.found) return { decision: "hold", reason: "skipped: unknown — no Degraded: line in aw's hand-back", missing: required, accepted: [] };
-	const deferred = deferredReview && d.items.includes("review-loop deferred to external Ready review");
+	// Ready always runs review-loop, so a review aw deferred to it is not skipped.
+	const deferred = d.items.includes("review-loop deferred to external Ready review");
 	const missing = d.skipped.filter((n) => required.includes(n) && !(deferred && n === "review-loop"));
 	const accepted = missing.filter((n) => accept.includes(n));
 	const open = missing.filter((n) => !accept.includes(n));
-	if (open.length) return { decision: "hold", reason: `skipped: ${open.join(", ")}`, missing: open, accepted };
+	if (open.length) {
+		// A companion the environment stopped (sign-in, a missing browser or config) is a blocked-env hold, not a decision.
+		const ENV = /\b(?:sign-in|sign in|log ?in|LOGIN:|auth|credential|browser|Chromium|environments\.yml|no local port|fix-env)\b/i;
+		const why = d.items.find((i) => open.some((n) => i.includes(n)) && ENV.test(i))
+			?? (/Needs you:[^\n]*\bfix-env\b/.test(String(text)) ? "aw asked to fix the environment" : null);
+		const reason = `skipped: ${open.join(", ")}${why ? ` (blocked-env: ${why.slice(0, 120)})` : ""}`;
+		return { decision: "hold", reason, missing: open, accepted };
+	}
 	return { decision: "proceed", reason: accepted.length ? `accepted skip: ${accepted.join(", ")} (user)` : "", missing: [], accepted };
 }
 

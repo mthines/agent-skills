@@ -57,7 +57,7 @@ Trigger on any of:
 
 Do **not** run Diagnose Mode for:
 
-- Routine bugs in the user's product code unrelated to a skill's gaps — use `/fix-bug` instead.
+- Routine bugs in the user's product code unrelated to a skill's gaps — build the fix with `aw` instead.
 - Failures in-progress mid-workflow — use the target skill's own stuck-loop or `confidence(analysis)` instead.
 - Diagnosis of a skill whose source is not on the local checkout — Diagnose Mode needs to be able to resolve the source path to write a unified diff.
 
@@ -75,7 +75,7 @@ Or via `Skill()`:
 Skill("create-skill", "diagnose <target-skill-name>")
 ```
 
-`<target-skill-name>` is the directory name under `skills/` (e.g. `autonomous-workflow`, `fix-bug`) **or** the basename of an agent under `agents/` without the `.md` suffix (e.g. `pr-reviewer`, `branch-reviewer`). Step 1 disambiguates by checking both locations.
+`<target-skill-name>` is the directory name under `skills/` (e.g. `ci-auto-fix`, `ui-verify`) **or** the basename of an agent under `agents/` without the `.md` suffix (e.g. `pr-reviewer`, `branch-reviewer`). Step 1 disambiguates by checking both locations.
 If omitted, ask the user — do not guess.
 
 ### Optional flags
@@ -107,7 +107,7 @@ Both resolve through the same procedure — only the source-root path differs.
 Resolve the target's diagnostic surface by trying paths in this fixed order, stopping at the first match. **Skills in this repo live under a category directory (`skills/<category>/<name>/`), so a flat `skills/<name>/` lookup alone will miss them — the glob in step 2 is what makes resolution work here.**
 
 1. **Flat skill candidate** — if `skills/<target-name>/` exists (flat layout / other repos), the target is a skill. Source root: `skills/<target-name>/`.
-2. **Category-nested skill candidate** — else glob `skills/*/<target-name>/` (one category level, this repo's layout). If **exactly one** directory matches, that is the source root (e.g. `skills/workflow/fix-bug/`). If **more than one** matches, list them and ask the user which to target — do not guess.
+2. **Category-nested skill candidate** — else glob `skills/*/<target-name>/` (one category level, this repo's layout). If **exactly one** directory matches, that is the source root (e.g. `skills/testing/ui-verify/`). If **more than one** matches, list them and ask the user which to target — do not guess.
 3. **Installed skill candidate** — else if the target is installed but not in the current checkout, try the flat install paths `~/.claude/skills/<target-name>/` then `~/.agents/skills/<target-name>/`, and `readlink -f` to the real source root (the cross-tool symlink chain `~/.claude/skills/...` → `~/.agents/skills/...` → repo resolves to a possibly-nested repo path).
 4. **Agent candidate** — else if `agents/<target-name>.md` exists, the target is an agent. Source root: `agents/`. Surface path: `agents/<target-name>/rules/diagnostic-surface.md` (the rules directory sits next to the single-file agent body).
 5. **None** — refuse and ask the user to clarify; do not guess. Print every path/glob checked.
@@ -131,13 +131,13 @@ Gather every observable that describes what happened:
 1. The **user's symptom description** (from `--symptom` or the conversation).
 2. The **target skill name** plus its source path resolved in Step 1.
 3. The current **branch name** and worktree path of the failing session.
-4. Any **artifacts** the target skill produced (`plan.md`, `walkthrough.md`, transcripts, logs) — names declared in the diagnostic surface.
+4. Any **artifacts** the target skill produced (`intent.md`, `findings.jsonl`, transcripts, logs) — names declared in the diagnostic surface.
 5. The **invocation log** of any companions / sub-steps the target ran (when, with what outcome).
 6. Any **diff** between the produced output and what the user says was correct.
 7. The **transcript** of any tests, lint runs, CI runs, or judgments that "passed" while the bug was present.
 8. **Episodic lessons** — if the surface declares a `## Lessons scope` (the skill's fast-tier self-improvement store), load it from LoreKit with `memory.list { scope: "global", tags: ["loop::<skill>-lessons"] }` (and `repo::{owner}/{repo}`) and pull the entries whose **Applies when** line matches this failure, **prioritising promotion-eligible ones (the store's own `seen_count >= 3`, or the `status::structural` tag)**. A lesson that already recurred N times is the strongest possible evidence that this is a real, recurring class — not a one-off — and it often already names the fix in its *"Do this instead"* line and the phase in its *"Promotion target"* line. Cite the matched lesson keys and their `seen_count` in the report's Evidence section. Skip with one report line if no scope is declared or LoreKit's `memory.*` tools are not connected.
 
-If the target ran in a degraded mode (e.g. autonomous-workflow Lite, fix-bug `--analyse-only`) and produced fewer artifacts, note that fact explicitly — it is a contributing factor and the report must call it out.
+If the target ran in a degraded mode (e.g. ui-verify `--no-screenshots`) and produced fewer artifacts, note that fact explicitly — it is a contributing factor and the report must call it out.
 
 ### Step 3 — Failure classification
 

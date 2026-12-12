@@ -45,4 +45,4 @@ The verdict says what broke, not why.
 After `ROLLED_BACK`, write the evidence (the contract, every step's stats and verdict, the windows, the query) into the report, then:
 
 - When the telemetry MCP server exposes `runTask` (Dash0 Agent0), ask it for the cause of errors on `root_spans` in the failing window and quote its answer with its thread link.
-- End the report with the next command: `/fix-bug <PR URL> — failing window <from>..<to>`.
+- End the report with the next command: `/aw fix the regression from <PR URL> — failing window <from>..<to>`, which builds the fix with `aw`.

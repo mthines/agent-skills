@@ -1,13 +1,17 @@
 #!/usr/bin/env node
-// intent.mjs — reads the shared intent contract (rules/region-format.md) and decides two questions:
-//   --check                      is the intent region well formed, and which criteria need a person?
+// intent.mjs — reads the shared intent contract (rules/region-format.md) and decides every question about it:
+//   --check [--since <sha>]      is the region well formed, still as sealed, and does it cover every task profile that applies?
+//   --seal                       seal the criteria in --body-file, so a later edit fails --check
+//   --publish --pr <url>         put --body-file's region into the PR description, refusing to change sealed criteria
+//   --run --head <sha> [--write] run every sealed test command; --write records the rows in <!-- intent-report:v1 -->
 //   --affected --since <sha>     which criteria must a loop prove again (rules/re-proof.md)?
 // Whether a criterion is proven is the configured verifier's job (atelier's prove.mjs judges it), never this script's.
 // Input: --body-file <path> (a PR body or .agent/<branch>/intent.md) or --pr <url> (read with gh).
 // Exit: 0 yes, 1 no, 2 usage or IO error. Stdlib only.
 
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -34,19 +38,49 @@ export const DEFAULT_SHARED = [
 	".tool-versions",
 ];
 
-const ROW = /^- (?:\[[ xX]\] )?(AC-\d+)\s+\[([a-z]+):([^\]]*)\](?:\{([^}]*)\})?\s+(.*?)\s+—\s+proof:\s*(\S+)\s*$/;
+// Methods a running app decides: the verifier needs a stack, a browser, or telemetry for them.
+export const RUNTIME_METHODS = ["ui", "api", "telemetry"];
+
+const ROW = /^- (?:\[[ xX]\] )?(AC-\d+)\s+\[([a-z]+):([^\]]*)\](?:\{([^}]*)\})?\s+(.*?)\s+—\s+proof:\s*(\S+)(?:\s+`([^`]+)`)?\s*$/;
 const CRITERION_LIKE = /^(?:[*+]|\d+[.)])?\s*(?:\[[ xX]\]\s*)?AC-\d+\b/;
+const SEAL = /^Sealed:\s*(\S*)$/i;
+// The door decision, made from the request before Build: it decides flag, contract, or a person's approval.
+const DOOR = /^Door:\s*(two-way|one-way:(?:flag-contained|outward|irreversible))\s+—\s+\S/;
+const COVERS = /^Covers ([a-z0-9-]+):\s*(.*)$/;
+const OPEN = "<!-- intent:v1 -->";
+const CLOSE = "<!-- /intent -->";
 
 // A marker counts only on a line of its own, so one quoted in prose or backticks never opens a region.
 const region = (body) => {
 	const lines = body.split("\n").map((l) => l.trim());
-	const opens = lines.flatMap((l, i) => (l === "<!-- intent:v1 -->" ? [i] : []));
+	const opens = lines.flatMap((l, i) => (l === OPEN ? [i] : []));
 	if (!opens.length) return { found: false };
 	if (opens.length > 1) return { found: true, error: "more than one intent region" };
-	const end = lines.findIndex((l, i) => i > opens[0] && l === "<!-- /intent -->");
+	const end = lines.findIndex((l, i) => i > opens[0] && l === CLOSE);
 	if (end === -1) return { found: true, error: "the intent region has no closing <!-- /intent --> marker" };
-	return { found: true, lines: lines.slice(opens[0] + 1, end).filter(Boolean) };
+	return { found: true, start: opens[0], end, lines: lines.slice(opens[0] + 1, end).filter(Boolean) };
 };
+
+// The seal covers what a criterion means: the Done line and each row without its checkbox. Prose does not count.
+export function sealOf({ done, criteria }) {
+	const text = [done, ...criteria.map((c) => `${c.id} [${c.kind}:${c.target}]{${c.owned.join(",")}} ${c.statement} — ${c.proof}${c.command ? ` ${c.command}` : ""}`)].join("\n");
+	return createHash("sha256").update(text).digest("hex").slice(0, 12);
+}
+
+// `states=AC-3; motion=n/a — no animation` → { states: "AC-3", motion: "n/a — no animation" }.
+// A `;` splits items only before `<item>=`, so a reason may contain one.
+function parseCovers(s) {
+	// `Covers ui-component: n/a — copy-only label fix` waives the whole profile.
+	if (/^n\/a\b/i.test(s.trim())) return { "*": s.trim() };
+	const out = {};
+	// `a11y,tokens,motion=n/a — <why>` names several items that share one value.
+	for (const part of s.split(/;(?=\s*[a-z][a-z0-9-]*(?:\s*,\s*[a-z][a-z0-9-]*)*\s*=)/i).map((x) => x.trim()).filter(Boolean)) {
+		const i = part.indexOf("=");
+		const value = i > 0 ? part.slice(i + 1).trim() : "";
+		for (const key of (i > 0 ? part.slice(0, i) : part).split(",").map((k) => k.trim()).filter(Boolean)) out[key] = value;
+	}
+	return out;
+}
 
 const list = (s) => (s ?? "").split(",").map((x) => x.trim()).filter((x) => x && x !== "none");
 
@@ -59,7 +93,29 @@ export function parseIntent(body) {
 	const problems = [];
 	const criteria = [];
 	let done = null;
+	let sealed = null;
+	const covers = {};
+	let door = null;
 	for (const line of r.lines) {
+		if (/^Door:/i.test(line)) {
+			const d = line.match(DOOR);
+			if (door !== null) problems.push("more than one Door: line");
+			else if (!d) problems.push("Door: must be two-way or one-way:<flag-contained|outward|irreversible>, then — <why>");
+			door = d?.[1] ?? "";
+			continue;
+		}
+		const cv = line.match(COVERS);
+		if (cv) {
+			if (covers[cv[1]]) problems.push(`more than one Covers ${cv[1]}: line`);
+			covers[cv[1]] = parseCovers(cv[2]);
+			continue;
+		}
+		const s = line.match(SEAL);
+		if (s) {
+			if (sealed !== null) problems.push("more than one Sealed: line");
+			sealed = s[1];
+			continue;
+		}
 		if (/^Done when:/i.test(line)) {
 			if (done !== null) problems.push("more than one Done when: line");
 			done = line.replace(/^Done when:/i, "").trim();
@@ -75,18 +131,123 @@ export function parseIntent(body) {
 			problems.push(`unparsable row: ${line.slice(0, 80)}`);
 			continue;
 		}
-		const [, id, kind, target, owned, statement, proof] = m;
+		const [, id, kind, target, owned, statement, proof, command] = m;
 		if (criteria.some((c) => c.id === id)) problems.push(`duplicate id ${id}`);
 		if (!SURFACE_KINDS.includes(kind)) problems.push(`${id}: unknown surface kind "${kind}" (${SURFACE_KINDS.join("|")})`);
 		if (!target.trim()) problems.push(`${id}: empty surface target`);
 		if (!PROOF_METHODS.includes(proof)) problems.push(`${id}: unknown proof method "${proof}" (${PROOF_METHODS.join("|")})`);
 		if (!statement.trim()) problems.push(`${id}: empty statement`);
-		criteria.push({ id, kind, target: target.trim(), owned: list(owned), statement, proof });
+		if (command && proof !== "test") problems.push(`${id}: only a test proof takes a command`);
+		criteria.push({ id, kind, target: target.trim(), owned: list(owned), statement, proof, ...(command ? { command: command.trim() } : {}) });
 	}
 	if (done === null) problems.unshift("missing Done when: line");
 	else if (!done) problems.unshift("empty Done when: line");
 	if (!criteria.length && !problems.length) problems.push("no criteria");
-	return { done, criteria, problems };
+	// A sealed region whose criteria changed was edited after Build started: a person reseals it, never the agent.
+	if (sealed !== null && !problems.length) {
+		const now = sealOf({ done, criteria });
+		if (sealed !== now) {
+			// Rows appended after the seal, with every sealed row intact, only add proof: --seal may extend it.
+			const k = criteria.findIndex((_, i) => i > 0 && sealOf({ done, criteria: criteria.slice(0, i) }) === sealed);
+			if (k > 0) problems.push(`${criteria.slice(k).map((c) => c.id).join(",")} added after sealing; the sealed rows are intact, so --seal extends the seal`);
+			else problems.push(`criteria changed after sealing (Sealed: ${sealed || "empty"}, now ${now}); a person reviews the change and runs --seal`);
+		}
+	}
+	return { done, criteria, problems, sealed, covers, door };
+}
+
+// The closed fold a new region sits in: a reviewer reads the criteria in the verify report, the gates read these lines.
+export const FOLD_OPEN = "<details><summary>Sealed criteria (read by the merge gate)</summary>";
+
+// Puts `region` (the full <!-- intent:v1 --> … <!-- /intent --> block) into `body`: replaces the one there, else
+// appends it inside a closed FOLD_OPEN … </details> block.
+export function upsertRegion(body, block) {
+	const lines = String(body ?? "").split("\n");
+	const trimmed = lines.map((l) => l.trim());
+	const start = trimmed.indexOf(OPEN);
+	const end = start === -1 ? -1 : trimmed.indexOf(CLOSE, start);
+	if (start === -1 || end === -1) return `${String(body ?? "").replace(/\s*$/, "")}${body ? "\n\n" : ""}${FOLD_OPEN}\n\n${block}\n\n</details>\n`;
+	return [...lines.slice(0, start), block, ...lines.slice(end + 1)].join("\n");
+}
+
+// The region exactly as written in `body`, markers included.
+function regionText(body) {
+	const r = region(body);
+	if (!r.found || r.error) return null;
+	return body.split("\n").slice(r.start, r.end + 1).join("\n").trim();
+}
+
+// An existing seal may only be extended: every sealed row intact, new rows after them. Anything else is a person's --reseal.
+function seal(body, { reseal = false } = {}) {
+	const intent = parseIntent(body.replace(/^\s*Sealed:.*$/gim, ""));
+	if (intent.problems.length) return { problem: intent.problems[0] };
+	const old = body.split("\n").map((l) => l.trim().match(SEAL)).find(Boolean)?.[1];
+	if (old && !reseal) {
+		const n = intent.criteria.length;
+		const intact = Array.from({ length: n }, (_, i) => i + 1).some((k) => sealOf({ done: intent.done, criteria: intent.criteria.slice(0, k) }) === old);
+		if (!intact) return { problem: `sealed criteria changed (Sealed: ${old}); only new rows may be added — a person reviews the change and runs --seal --reseal` };
+	}
+	if (!intent.door) return { problem: "missing Door: line (two-way — <why>, or one-way:<tier> — <why>); decide it from the request before sealing" };
+	const bare = intent.criteria.find((c) => c.proof === "test" && !c.command);
+	if (bare) return { problem: `${bare.id}: a test proof needs its command in backticks before sealing` };
+	const hash = sealOf(intent);
+	const lines = body.split("\n").filter((l) => !SEAL.test(l.trim()));
+	const at = lines.findIndex((l) => /^\s*Done when:/i.test(l));
+	lines.splice(at + 1, 0, `Sealed: ${hash}`);
+	return { hash, body: lines.join("\n") };
+}
+
+// ─────────────── The proof rows: <!-- intent-report:v1 -->, written only from a run, a person's word, or git ───────────────
+
+export const REPORT_OPEN = "<!-- intent-report:v1 -->";
+export const REPORT_CLOSE = "<!-- /intent-report -->";
+const REPORT_ROW = /^- (AC-\d+) (pass|fail) @([0-9a-f]{7,40}) — (.+)$/;
+
+// The report region's rows by id. A marker counts only on a line of its own.
+export function parseReport(body) {
+	const lines = String(body ?? "").split("\n").map((l) => l.trim());
+	const start = lines.indexOf(REPORT_OPEN);
+	if (start === -1) return { rows: new Map(), problems: [] };
+	const end = lines.indexOf(REPORT_CLOSE, start);
+	if (end === -1) return { rows: new Map(), problems: ["the intent-report region has no closing marker"] };
+	const rows = new Map();
+	const problems = [];
+	for (const line of lines.slice(start + 1, end).filter(Boolean)) {
+		const m = line.match(REPORT_ROW);
+		if (!m) problems.push(`unparsable report row: ${line.slice(0, 80)}`);
+		else if (rows.has(m[1])) problems.push(`two report rows for ${m[1]}`);
+		else rows.set(m[1], { verdict: m[2], sha: m[3], evidence: m[4] });
+	}
+	return { rows, problems };
+}
+
+// The body with these rows set (replacing each id's row), in id order; the region opens after the intent region.
+export function writeRows(body, set) {
+	const { rows, problems } = parseReport(body);
+	if (problems.length) throw new Error(problems[0]);
+	for (const [id, r] of set) rows.set(id, r);
+	const text = [...rows.entries()].sort(([a], [b]) => Number(a.slice(3)) - Number(b.slice(3))).map(([id, r]) => `- ${id} ${r.verdict} @${r.sha} — ${r.evidence}`).join("\n");
+	const block = `${REPORT_OPEN}\n${text}\n${REPORT_CLOSE}`;
+	const lines = body.split("\n");
+	const at = lines.findIndex((l) => l.trim() === REPORT_OPEN);
+	if (at !== -1) {
+		const end = lines.findIndex((l, i) => i > at && l.trim() === REPORT_CLOSE);
+		return [...lines.slice(0, at), block, ...lines.slice(end + 1)].join("\n");
+	}
+	const close = lines.findIndex((l) => l.trim() === CLOSE);
+	if (close === -1) throw new Error("the body has no intent region to report on");
+	return [...lines.slice(0, close + 1), "", block, ...lines.slice(close + 1)].join("\n");
+}
+
+// Runs every test criterion's own sealed command once at `head`; a non-zero exit is a fail. Returns the rows.
+export function runTests({ criteria, head, only = null, exec }) {
+	const set = new Map();
+	for (const c of criteria) {
+		if (!c.command || (only && !only.includes(c.id))) continue;
+		const code = exec(c.command, { INTENT_AC: c.id, INTENT_PROOF: c.proof, INTENT_KIND: c.kind, INTENT_TARGET: c.target, INTENT_HEAD: head });
+		set.set(c.id, { verdict: code === 0 ? "pass" : "fail", sha: head, evidence: `run: ${c.command} exit ${code === 0 ? 0 : 1}` });
+	}
+	return set;
 }
 
 // Minimal glob: ** spans directories, * and ? stay within one segment.
@@ -130,6 +291,86 @@ export function affected({ criteria, changed, failed = [], shared = DEFAULT_SHAR
 	return { ids, all: false, reason: ids.length ? ids.map((id) => `${id} ${why.get(id)}`).join("; ") : "no criterion's files changed" };
 }
 
+// ─────────────── Task profiles: the criteria a kind of task always needs (rules/profiles.md) ───────────────
+
+const BUILTIN_PROFILES = join(dirname(fileURLToPath(import.meta.url)), "..", "profiles");
+const PROFILE_ITEM = /^- `([a-z0-9-]+)` — (.+?) — proof: ([a-z|]+)\s*$/;
+
+function repoRoot(cwd) {
+	try {
+		return execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+	} catch {
+		return cwd;
+	}
+}
+
+// One profile file: frontmatter `surfaces:`, `targets:` (regexes over `<kind>:<target>`), and `applies-to:` (comma lists), then `- \`item\` — what — proof: methods` rows.
+export function parseProfile(text, name) {
+	const fm = text.match(/^---\n([\s\S]*?)\n---/);
+	const field = (k) => list(fm?.[1].match(new RegExp(`^${k}:\\s*(.*)$`, "m"))?.[1]);
+	const items = text.split("\n").map((l) => l.match(PROFILE_ITEM)).filter(Boolean).map(([, id, what, proof]) => ({ id, what, proof }));
+	return { name, surfaces: field("surfaces"), targets: field("targets"), appliesTo: field("applies-to"), items };
+}
+
+// Built-in profiles first, then the repo's .agents/intent/profiles/; a repo file of a built-in's name replaces it.
+export function loadProfiles(dirs) {
+	const byName = new Map();
+	for (const [i, dir] of dirs.entries()) {
+		if (!existsSync(dir)) continue;
+		for (const f of readdirSync(dir).filter((x) => x.endsWith(".md") && x !== "README.md").sort()) {
+			const name = f.slice(0, -3);
+			byName.set(name, { ...parseProfile(readFileSync(join(dir, f), "utf8"), name), path: join(dir, f), repo: i > 0 });
+		}
+	}
+	return [...byName.values()];
+}
+
+// A profile applies when a criterion has one of its surfaces or matches one of its targets, or a changed file matches its applies-to.
+// A sealed region that already covers a profile is judged by what it sealed: items the profile gained since are notes.
+export function profileProblems({ criteria, covers = {}, sealed = null }, profiles, changed = []) {
+	const problems = [];
+	const applied = [];
+	const notes = [];
+	for (const p of profiles) {
+		let res;
+		try {
+			res = p.targets.map((t) => new RegExp(t));
+		} catch (e) {
+			problems.push(`profile ${p.name}: bad targets regex (${e.message.split("\n")[0]})`);
+			continue;
+		}
+		const bySurface = criteria.find((c) => p.surfaces.includes(c.kind) || res.some((r) => r.test(`${c.kind}:${c.target}`)));
+		const byFile = p.appliesTo.length ? changed.find((f) => matches(f, p.appliesTo)) : null;
+		if (!bySurface && !byFile) continue;
+		applied.push(p.repo ? `${p.name} (repo)` : p.name);
+		const why = bySurface ? `${bySurface.id} [${bySurface.kind}:${bySurface.target}]` : `${byFile} changed`;
+		const have = covers[p.name] ?? {};
+		if ("*" in have) {
+			if (!/^n\/a\s*—\s*\S/i.test(have["*"])) problems.push(`Covers ${p.name}: n/a needs a reason (n/a — <why>)`);
+			continue;
+		}
+		const missing = p.items.filter((i) => !(i.id in have)).map((i) => i.id);
+		if (missing.length && sealed !== null && p.name in covers) {
+			notes.push(`${p.name} gained ${missing.join(", ")} after the seal`);
+		} else if (missing.length) {
+			problems.push(`profile ${p.name} applies (${why}); add criteria for ${missing.join(", ")} and a "Covers ${p.name}:" line (read ${p.path})`);
+			continue;
+		}
+		for (const [item, ref] of Object.entries(have)) {
+			if (!p.items.some((i) => i.id === item)) (sealed !== null ? notes : problems).push(sealed !== null ? `${p.name} no longer has ${item}` : `Covers ${p.name}: unknown item "${item}" (${p.items.map((i) => i.id).join("|")})`);
+			else if (/^n\/a\b/i.test(ref)) {
+				if (!/^n\/a\s*—\s*\S/i.test(ref)) problems.push(`Covers ${p.name}: ${item}=n/a needs a reason (n/a — <why>)`);
+			} else {
+				const ids = list(ref.replace(/\s+/g, ","));
+				const bad = ids.find((id) => !criteria.some((c) => c.id === id));
+				if (!ids.length || bad) problems.push(`Covers ${p.name}: ${item}=${ref || "nothing"} names no criterion in the region`);
+			}
+		}
+	}
+	for (const name of Object.keys(covers)) if (!profiles.some((p) => p.name === name)) problems.push(`Covers ${name}: no such profile`);
+	return { problems, applied, notes };
+}
+
 // --no-renames lists a moved file under its old path too, so the criterion that owned it is re-proven.
 function gitChanged(since, head, cwd) {
 	const out = execFileSync("git", ["diff", "--name-only", "--no-renames", `${since}..${head}`], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
@@ -148,10 +389,54 @@ function parseArgs(argv) {
 	return a;
 }
 
-export function run(argv, { cwd = process.cwd(), readPr } = {}) {
+export function run(argv, { cwd = process.cwd(), readPr, writePr, exec, profileDirs } = {}) {
 	const a = parseArgs(argv);
-	const modes = ["check", "affected"].filter((m) => a[m]);
-	if (modes.length !== 1) return { code: 2, err: "intent: pass exactly one of --check, --affected --since <sha>" };
+	const modes = ["check", "seal", "publish", "run", "affected"].filter((m) => a[m]);
+	if (modes.length !== 1) return { code: 2, err: "intent: pass exactly one of --check, --seal, --publish, --run, --affected --since <sha>" };
+	if (a.seal) {
+		if (typeof a["body-file"] !== "string") return { code: 2, err: "intent: --seal needs --body-file <path>" };
+		let text;
+		try {
+			text = readFileSync(a["body-file"], "utf8");
+		} catch (e) {
+			return { code: 2, err: `intent: cannot read the body: ${e.message.split("\n")[0]}` };
+		}
+		const s = seal(text, { reseal: !!a.reseal });
+		if (s.problem) return { code: 1, out: `INTENT: invalid — ${s.problem}` };
+		// The first seal comes before the first source edit, so every test command must fail now: one that passes
+		// already proves nothing (a test filter that matches no test exits 0). --after-build: the change is already in.
+		const first = !text.split("\n").some((l) => SEAL.test(l.trim()));
+		if (first && !a.reseal && !a["after-build"]) {
+			const ex = exec ?? ((c, env) => spawnSync(c, { cwd, shell: true, stdio: "ignore", env: { ...process.env, ...env } }).status);
+			const vacuous = parseIntent(s.body).criteria.filter((c) => c.command && ex(c.command, { INTENT_AC: c.id }) === 0).map((c) => c.id);
+			if (vacuous.length) return { code: 1, out: `INTENT: invalid — ${vacuous.join(",")} already pass${vacuous.length === 1 ? "es" : ""} before the change, so ${vacuous.length === 1 ? "its command checks" : "their commands check"} nothing (a test filter that matches no test exits 0); make each fail on the unchanged code, or pass --after-build when the change is already in the checkout` };
+		}
+		writeFileSync(a["body-file"], s.body);
+		return { code: 0, out: `SEALED: ${s.hash}` };
+	}
+	if (a.publish) {
+		if (typeof a["body-file"] !== "string" || typeof a.pr !== "string") return { code: 2, err: "intent: --publish needs --body-file <path> and --pr <url>" };
+		let local, prBody;
+		try {
+			local = readFileSync(a["body-file"], "utf8");
+			prBody = (readPr ?? ((pr) => execFileSync("gh", ["pr", "view", pr, "--json", "body", "-q", ".body"], { encoding: "utf8" })))(a.pr);
+		} catch (e) {
+			return { code: 2, err: `intent: cannot read the body: ${e.message.split("\n")[0]}` };
+		}
+		const mine = parseIntent(local);
+		if (mine.problems.length) return { code: 1, out: `INTENT: invalid — ${mine.problems[0]}` };
+		if (mine.sealed === null) return { code: 1, out: "INTENT: invalid — not sealed; run --seal before publishing" };
+		const theirs = parseIntent(prBody);
+		// The PR already holds sealed criteria that differ: a person edited them, or this is another run's intent.
+		if (theirs.sealed && theirs.sealed !== mine.sealed) return { code: 1, out: `INTENT: invalid — the PR holds other sealed criteria (${theirs.sealed}); a person decides which stand` };
+		const next = upsertRegion(prBody, regionText(local));
+		try {
+			(writePr ?? ((pr, body) => execFileSync("gh", ["pr", "edit", pr, "--body-file", "-"], { input: body, encoding: "utf8" })))(a.pr, next);
+		} catch (e) {
+			return { code: 2, err: `intent: cannot write the PR body: ${e.message.split("\n")[0]}` };
+		}
+		return { code: 0, out: `PUBLISHED: ${mine.criteria.length} criteria (Sealed: ${mine.sealed})` };
+	}
 	let body;
 	try {
 		if (typeof a["body-file"] === "string") body = readFileSync(a["body-file"], "utf8");
@@ -162,9 +447,40 @@ export function run(argv, { cwd = process.cwd(), readPr } = {}) {
 	}
 	const intent = parseIntent(body);
 	if (intent.problems.length) return { code: 1, out: `INTENT: invalid — ${intent.problems[0]}` };
+	if (a.run) {
+		if (intent.sealed === null) return { code: 1, out: "INTENT: invalid — not sealed; run --seal before --run" };
+		if (typeof a.head !== "string" || !/^[0-9a-f]{7,40}$/i.test(a.head)) return { code: 2, err: "intent: --run needs --head <sha>" };
+		const only = typeof a.only === "string" ? list(a.only) : null;
+		const set = runTests({ criteria: intent.criteria, head: a.head, only, exec: exec ?? ((c, env) => spawnSync(c, { cwd, shell: true, stdio: "ignore", env: { ...process.env, ...env } }).status) });
+		if (!set.size) return { code: 0, out: "RUN: nothing to run — no test criterion carries a command" };
+		if (a.write) {
+			try {
+				const next = writeRows(body, set);
+				if (typeof a["body-file"] === "string") writeFileSync(a["body-file"], next);
+				else (writePr ?? ((pr, b) => execFileSync("gh", ["pr", "edit", pr, "--body-file", "-"], { input: b, encoding: "utf8" })))(a.pr, next);
+			} catch (e) {
+				return { code: 2, err: `intent: cannot write the proof rows: ${e.message.split("\n")[0]}` };
+			}
+		}
+		const fails = [...set].filter(([, r]) => r.verdict === "fail").map(([id]) => id);
+		return { code: fails.length ? 1 : 0, out: `RUN: ${[...set].map(([id, r]) => `${id} ${r.verdict}`).join(" · ")}${fails.length ? ` — failing: ${fails.join(",")}` : ""}` };
+	}
 	if (a.check) {
+		const given = a["changed-file"].filter((f) => typeof f === "string");
+		let changed = given;
+		if (!given.length && typeof a.since === "string") {
+			try {
+				changed = gitChanged(a.since, typeof a.head === "string" ? a.head : "HEAD", cwd);
+			} catch (e) {
+				return { code: 2, err: `intent: git diff failed: ${e.message.split("\n")[0]}` };
+			}
+		}
+		const prof = profileProblems(intent, loadProfiles(profileDirs ?? [BUILTIN_PROFILES, join(repoRoot(cwd), ".agents", "intent", "profiles")]), changed);
+		if (prof.problems.length) return { code: 1, out: `INTENT: invalid — ${prof.problems[0]}` };
 		const humans = intent.criteria.filter((c) => c.proof === "human").map((c) => c.id);
-		return { code: 0, out: `INTENT: ok — ${intent.criteria.length} criteria (${humans.length} need a human${humans.length ? `: ${humans.join(",")}` : ""})` };
+		const runtime = intent.criteria.filter((c) => RUNTIME_METHODS.includes(c.proof)).map((c) => c.id);
+		const seal = intent.sealed === null ? "unsealed" : `sealed ${intent.sealed}`;
+		return { code: 0, out: `INTENT: ok — ${intent.criteria.length} criteria (${humans.length} need a human${humans.length ? `: ${humans.join(",")}` : ""}; ${runtime.length} need a runtime${runtime.length ? `: ${runtime.join(",")}` : ""}; ${seal})${intent.door ? ` · door: ${intent.door}` : ""}${prof.applied.length ? ` · profiles: ${prof.applied.join(", ")}` : ""}${prof.notes.length ? ` · note: ${prof.notes.join("; ")}` : ""}` };
 	}
 	if (typeof a.since !== "string" || !a.since.trim()) return { code: 2, err: "intent: --affected needs --since <sha>" };
 	if (typeof a.head === "string" && !a.head.trim()) return { code: 2, err: "intent: --head must not be empty" };
@@ -186,7 +502,7 @@ function selfTest() {
 	const fx = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
 	let failed = 0;
 	const t = (name, argv, want, code, opts) => {
-		const r = run(argv, opts);
+		const r = run(argv, { profileDirs: [], exec: () => 1, ...opts });
 		const text = r.out ?? r.err ?? "";
 		const ok = (want instanceof RegExp ? want.test(text) : text === want) && r.code === code;
 		if (!ok) failed++;
@@ -195,7 +511,7 @@ function selfTest() {
 	const f = (n) => join(fx, n);
 	const owned = ["--body-file", f("owned.md")];
 
-	t("valid body names the human criterion", ["--check", "--body-file", f("valid.md")], "INTENT: ok — 3 criteria (1 need a human: AC-3)", 0);
+	t("valid body names the human and runtime criteria", ["--check", "--body-file", f("valid.md")], "INTENT: ok — 3 criteria (1 need a human: AC-3; 1 need a runtime: AC-1; unsealed)", 0);
 	t("duplicate id is invalid", ["--check", "--body-file", f("duplicate-id.md")], /^INTENT: invalid — duplicate id AC-2$/, 1);
 	t("unknown proof method is invalid", ["--check", "--body-file", f("bad-proof.md")], /unknown proof method "manual"/, 1);
 	t("missing Done line is invalid", ["--check", "--body-file", f("no-done.md")], "INTENT: invalid — missing Done when: line", 1);
@@ -205,7 +521,169 @@ function selfTest() {
 	t("a criterion line that is not a - row is invalid", ["--check", "--body-file", f("star-row.md")], /^INTENT: invalid — unparsable row: \* AC-2/, 1);
 	t("two intent regions are invalid", ["--check", "--body-file", f("two-regions.md")], "INTENT: invalid — more than one intent region", 1);
 	t("two Done lines are invalid", ["--check", "--body-file", f("two-done.md")], "INTENT: invalid — more than one Done when: line", 1);
-	t("✗ a marker quoted in prose is not a second region", ["--check", "--body-file", f("quoted-marker.md")], "INTENT: ok — 1 criteria (0 need a human)", 0);
+	t("✗ a marker quoted in prose is not a second region", ["--check", "--body-file", f("quoted-marker.md")], /^INTENT: ok — 1 criteria \(0 need a human; /, 0);
+
+	// Seal, tamper, publish: a scratch copy, since --seal writes the file.
+	{
+		const dir = mkdtempSync(join(tmpdir(), "intent-seal-"));
+		try {
+			const body = (rows) => `intro\n<!-- intent:v1 -->\nDone when: the docs say x.\nDoor: two-way — docs only\n${rows}\n<!-- /intent -->\n`;
+			const p = join(dir, "intent.md");
+			writeFileSync(p, body("- AC-1 [docs:README.md]{README.md} README says x — proof: test `grep -q x README.md`"));
+			t("a test row with a command parses", ["--check", "--body-file", p], /^INTENT: ok — 1 criteria \(0 need a human; 0 need a runtime; unsealed\) · door: two-way$/, 0);
+			t("--seal writes the seal", ["--seal", "--body-file", p], /^SEALED: [0-9a-f]{12}$/, 0);
+			const hash = readFileSync(p, "utf8").match(/Sealed: (\S+)/)[1];
+			t("a sealed region checks as sealed", ["--check", "--body-file", p], `INTENT: ok — 1 criteria (0 need a human; 0 need a runtime; sealed ${hash}) · door: two-way`, 0);
+			t("--seal is idempotent", ["--seal", "--body-file", p], `SEALED: ${hash}`, 0);
+			const sealedText = readFileSync(p, "utf8");
+			writeFileSync(join(dir, "prose.md"), sealedText.replace("intro", "changed prose").replace("<!-- /intent -->", "A note inside the region.\n<!-- /intent -->"));
+			t("prose edits keep the seal", ["--check", "--body-file", join(dir, "prose.md")], /sealed /, 0);
+			writeFileSync(join(dir, "box.md"), sealedText.replace("- AC-1", "- [x] AC-1"));
+			t("ticking a checkbox keeps the seal", ["--check", "--body-file", join(dir, "box.md")], /sealed /, 0);
+			writeFileSync(join(dir, "weak.md"), sealedText.replace("README says x", "README mentions x"));
+			t("✗ rewording a sealed criterion fails", ["--check", "--body-file", join(dir, "weak.md")], /^INTENT: invalid — criteria changed after sealing/, 1);
+			writeFileSync(join(dir, "cmd.md"), sealedText.replace("grep -q x README.md", "true"));
+			t("✗ swapping a sealed command for `true` fails", ["--check", "--body-file", join(dir, "cmd.md")], /criteria changed after sealing/, 1);
+			writeFileSync(join(dir, "drop.md"), sealedText.replace("Done when: the docs say x.", "Done when: the docs say x.\n- AC-2 [docs:README.md]{README.md} README says y — proof: test `grep -q y README.md`"));
+			t("✗ adding a criterion after sealing fails", ["--check", "--body-file", join(dir, "drop.md")], /criteria changed after sealing/, 1);
+			writeFileSync(join(dir, "bare.md"), body("- AC-1 [lib:x]{x/**} X works — proof: test"));
+			t("✗ a test proof with no command cannot be sealed", ["--seal", "--body-file", join(dir, "bare.md")], /AC-1: a test proof needs its command/, 1);
+			writeFileSync(join(dir, "uicmd.md"), body("- AC-1 [ui:/x]{x/**} X shows — proof: ui `true`"));
+			t("✗ a command on a ui proof is invalid", ["--check", "--body-file", join(dir, "uicmd.md")], /only a test proof takes a command/, 1);
+
+			let written = null;
+			const pr = "https://github.com/a/b/pull/1";
+			const io = (prBody) => ({ readPr: () => prBody, writePr: (_, b) => { written = b; } });
+			t("--publish adds the region to a PR body", ["--publish", "--pr", pr, "--body-file", p], /^PUBLISHED: 1 criteria \(Sealed: /, 0, io("## Summary\nDoes x.\n"));
+			const ok1 = written?.startsWith(`## Summary\nDoes x.\n\n${FOLD_OPEN}\n\n<!-- intent:v1 -->`) && written.trimEnd().endsWith("</details>") && written.includes(`Sealed: ${hash}`) && !written.includes("intro");
+			if (!ok1) failed++;
+			console.log(`${ok1 ? "PASS" : "FAIL"}: --publish keeps the PR's prose and copies only the region, folded`);
+			t("--publish replaces an unsealed region in place", ["--publish", "--pr", pr, "--body-file", p], /^PUBLISHED/, 0, io("a\n<!-- intent:v1 -->\nDone when: old.\n- AC-1 [lib:x] old — proof: test\n<!-- /intent -->\nb\n"));
+			const ok2 = written?.startsWith("a\n<!-- intent:v1 -->") && written.endsWith("<!-- /intent -->\nb\n") && !written.includes("old");
+			if (!ok2) failed++;
+			console.log(`${ok2 ? "PASS" : "FAIL"}: --publish replaces the region and keeps the text around it`);
+			written = null;
+			t("✗ --publish refuses to overwrite other sealed criteria", ["--publish", "--pr", pr, "--body-file", p], /the PR holds other sealed criteria/, 1, io(sealedText.replace(hash, "000000000000").replace("README says x", "README says z")));
+			const ok3 = written === null;
+			if (!ok3) failed++;
+			console.log(`${ok3 ? "PASS" : "FAIL"}: a refused publish writes nothing`);
+			{
+				let n = 0;
+				const ex = (code) => ({ exec: () => (n++, code) });
+				t("✗ --run refuses an unsealed region", ["--run", "--head", "abc1234", "--body-file", join(dir, "bare.md")], /not sealed/, 1, ex(0));
+				t("--run reports a passing command", ["--run", "--head", "abc1234", "--body-file", p], "RUN: AC-1 pass", 0, ex(0));
+				t("--run reports a failing command and exits 1", ["--run", "--head", "abc1234", "--body-file", p], "RUN: AC-1 fail — failing: AC-1", 1, ex(3));
+				const before = readFileSync(p, "utf8");
+				t("--run without --write leaves the body alone", ["--run", "--head", "abc1234", "--body-file", p], /pass/, 0, ex(0));
+				const unchanged = readFileSync(p, "utf8") === before;
+				t("--run --write records the row after the region", ["--run", "--write", "--head", "abc1234", "--body-file", p], "RUN: AC-1 pass", 0, ex(0));
+				const after = readFileSync(p, "utf8");
+				const ok = unchanged && /<!-- \/intent -->\n\n<!-- intent-report:v1 -->\n- AC-1 pass @abc1234 — run: grep -q x README\.md exit 0\n<!-- \/intent-report -->/.test(after) && parseIntent(after).problems.length === 0;
+				if (!ok) failed++;
+				console.log(`${ok ? "PASS" : "FAIL"}: the written row matches what prove.mjs judges, and the seal still holds`);
+				t("--run --write again replaces the row", ["--run", "--write", "--head", "def5678", "--body-file", p], "RUN: AC-1 fail — failing: AC-1", 1, ex(1));
+				const rows = parseReport(readFileSync(p, "utf8")).rows;
+				const ok2 = rows.size === 1 && rows.get("AC-1").verdict === "fail" && rows.get("AC-1").sha === "def5678";
+				if (!ok2) failed++;
+				console.log(`${ok2 ? "PASS" : "FAIL"}: a re-run replaces the row, never appends`);
+			}
+			t("✗ --publish refuses an unsealed body", ["--publish", "--pr", pr, "--body-file", join(dir, "bare.md")], /not sealed/, 1, io(""));
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	}
+
+	// Task profiles: a profile applies by surface or by a changed file, and the region must cover every item.
+	{
+		const dir = mkdtempSync(join(tmpdir(), "intent-profiles-"));
+		try {
+			const builtin = join(dir, "builtin"), repo = join(dir, "repo");
+			mkdirSync(builtin);
+			mkdirSync(repo);
+			writeFileSync(join(builtin, "ui-x.md"), "---\nsurfaces: ui\napplies-to: **/*.tsx\n---\n- `states` — renders states — proof: ui\n- `motion` — reduced motion — proof: ui\n");
+			writeFileSync(join(builtin, "api-x.md"), "---\nsurfaces: api\n---\n- `errors` — errors are typed — proof: test\n");
+			writeFileSync(join(repo, "tools.md"), "---\ntargets: ^api:(POST|PUT|PATCH|DELETE) , ^data:\n---\n- `tool` — the agent has a tool for it — proof: test\n");
+			const P = { profileDirs: [builtin, repo] };
+			const body = (extra, rows = "- AC-1 [ui:/x]{x/**} X shows its states — proof: ui") => {
+				const f = join(dir, `b${Math.random().toString(36).slice(2)}.md`);
+				writeFileSync(f, `<!-- intent:v1 -->\nDone when: x.\n${rows}\n${extra}\n<!-- /intent -->\n`);
+				return ["--check", "--body-file", f];
+			};
+			t("✗ a ui criterion without Covers fails, naming every missing item", body(""), /^INTENT: invalid — profile ui-x applies \(AC-1 \[ui:\/x\]\); add criteria for states, motion/, 1, P);
+			t("a ui criterion whose region covers the profile passes and names it", body("Covers ui-x: states=AC-1; motion=n/a — no animation"), /^INTENT: ok — 1 criteria .*· profiles: ui-x$/, 0, P);
+			t("✗ n/a without a reason fails", body("Covers ui-x: states=AC-1; motion=n/a"), /motion=n\/a needs a reason/, 1, P);
+			t("a reason may contain a semicolon", body("Covers ui-x: states=AC-1; motion=n/a — no animation; the rail is static"), /^INTENT: ok — /, 0, P);
+			t("items sharing one n/a reason are grouped with commas", body("Covers ui-x: states,motion=n/a — moves where the tooltip opens; nothing else changes"), /^INTENT: ok — /, 0, P);
+			t("✗ a grouped entry still needs every item: one missing fails", body("Covers ui-x: motion=n/a — none"), /states/, 1, P);
+			t("✗ a grouped entry with an unknown item fails", body("Covers ui-x: states,vibes=n/a — none; motion=AC-1"), /unknown item "vibes"/, 1, P);
+			t("✗ a Covers entry naming a criterion not in the region fails", body("Covers ui-x: states=AC-9; motion=n/a — none"), /states=AC-9 names no criterion/, 1, P);
+			t("✗ an unknown item fails", body("Covers ui-x: states=AC-1; motion=n/a — none; vibes=AC-1"), /unknown item "vibes"/, 1, P);
+			t("✗ Covers for a profile that does not exist fails", body("Covers ui-x: states=AC-1; motion=n/a — none\nCovers nope: a=AC-1"), /Covers nope: no such profile/, 1, P);
+			t("a whole profile is waived with one reasoned n/a", body("Covers ui-x: n/a — copy-only label fix"), /^INTENT: ok .*profiles: ui-x$/, 0, P);
+			t("✗ a whole-profile n/a without a reason fails", body("Covers ui-x: n/a"), /Covers ui-x: n\/a needs a reason/, 1, P);
+			t("✗ a write endpoint applies a targets profile", body("", "- AC-1 [api:POST /views]{x/**} Creates a view — proof: test `true`"), /profile tools applies \(AC-1 \[api:POST \/views\]\); add criteria for tool/, 1, { profileDirs: [repo] });
+			t("a read endpoint does not apply it", body("", "- AC-1 [api:GET /views]{x/**} Lists views — proof: test `true`"), /^INTENT: ok/, 0, { profileDirs: [repo] });
+			t("✗ a data criterion applies it too", body("", "- AC-1 [data:views]{x/**} Views persist — proof: test `true`"), /profile tools applies \(AC-1 \[data:views\]\)/, 1, { profileDirs: [repo] });
+			t("a lib-only region needs no ui profile", body("", "- AC-1 [lib:x]{x/**} X works — proof: test `true`"), /^INTENT: ok — 1 criteria \(0 need a human; 0 need a runtime; unsealed\)$/, 0, P);
+			t("✗ a changed .tsx applies the ui profile to a lib-only region", [...body("", "- AC-1 [lib:x]{x/**} X works — proof: test `true`"), "--changed-file", "src/Button.tsx"], /profile ui-x applies \(src\/Button\.tsx changed\)/, 1, P);
+			// A profile that grows after the seal does not invalidate the criteria already sealed against it.
+			{
+				const grown = join(dir, "grown");
+				mkdirSync(grown);
+				writeFileSync(join(grown, "ui-x.md"), "---\nsurfaces: ui\n---\n- `states` — renders states — proof: ui\n- `layout` — no overlap — proof: ui\n");
+				const sealedBody = (cov) => {
+					const args = body(`Door: two-way — test\n${cov}`);
+					if (run(["--seal", "--body-file", args[2]], { exec: () => 1 }).code !== 0) throw new Error("seal failed");
+					return args;
+				};
+				t("a sealed region keeps checking after its profile gains and drops items", sealedBody("Covers ui-x: states=AC-1; motion=AC-1"), /^INTENT: ok .*· note: ui-x gained layout after the seal; ui-x no longer has motion$/, 0, { profileDirs: [grown] });
+				t("✗ a sealed region with no Covers line for a profile that now applies still fails", sealedBody(""), /^INTENT: invalid — profile ui-x applies/, 1, { profileDirs: [grown] });
+				t("✗ an unsealed region gets no such grace", body("Covers ui-x: states=AC-1; motion=AC-1"), /^INTENT: invalid — profile ui-x applies .*add criteria for layout/, 1, { profileDirs: [grown] });
+			}
+			writeFileSync(join(repo, "ui-x.md"), "---\nsurfaces: ui\n---\n- `states` — repo version — proof: ui\n");
+			t("a repo profile of a built-in's name replaces it, and the output says it came from the repo", body("Covers ui-x: states=AC-1"), /^INTENT: ok .*profiles: ui-x \(repo\)$/, 0, P);
+			const shipped = loadProfiles([BUILTIN_PROFILES]);
+			const okShipped = shipped.length > 0 && shipped.every((p) => p.items.length && p.items.every((i) => i.proof.split("|").every((m) => PROOF_METHODS.includes(m))));
+			if (!okShipped) failed++;
+			console.log(`${okShipped ? "PASS" : "FAIL"}: every shipped profile has items with known proof methods (${shipped.map((p) => `${p.name}:${p.items.length}`).join(", ")})`);
+			// Append-only seal: the build may add criteria, never change sealed ones.
+			const sp = join(dir, "seal.md");
+			writeFileSync(sp, "<!-- intent:v1 -->\nDone when: x.\nDoor: two-way — a revert undoes it\n- AC-1 [lib:x]{x/**} X works — proof: test `true`\n<!-- /intent -->\n");
+			t("✗ the first seal refuses a test command that already passes", ["--seal", "--body-file", sp], /^INTENT: invalid — AC-1 already passes before the change/, 1, { exec: () => 0 });
+			t("--after-build seals a region written after the change", ["--seal", "--after-build", "--body-file", sp], /^SEALED: /, 0, { exec: () => 0 });
+			rmSync(sp);
+			writeFileSync(sp, "<!-- intent:v1 -->\nDone when: x.\nDoor: two-way — a revert undoes it\n- AC-1 [lib:x]{x/**} X works — proof: test `true`\n<!-- /intent -->\n");
+			run(["--seal", "--body-file", sp], { exec: () => 1 });
+			const sealed = readFileSync(sp, "utf8");
+			writeFileSync(sp, sealed.replace("<!-- /intent -->", "- AC-2 [lib:y]{y/**} Y works — proof: test `true`\n<!-- /intent -->"));
+			t("a row appended after the seal is flagged as an addition", ["--check", "--body-file", sp], /AC-2 added after sealing; the sealed rows are intact, so --seal extends the seal/, 1);
+			t("--seal extends the seal over an appended row, without a base run (the change may be in by now)", ["--seal", "--body-file", sp], /^SEALED: /, 0, { exec: () => 0 });
+			t("the extended seal checks clean", ["--check", "--body-file", sp], /^INTENT: ok — 2 criteria .*sealed /, 0);
+			writeFileSync(sp, readFileSync(sp, "utf8").replace("X works", "X mostly works"));
+			t("✗ --seal refuses to reseal an edited sealed row", ["--seal", "--body-file", sp], /only new rows may be added/, 1);
+			t("--seal --reseal is a person's override", ["--seal", "--reseal", "--body-file", sp], /^SEALED: /, 0);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	}
+
+	{
+		const dir = mkdtempSync(join(tmpdir(), "intent-door-"));
+		try {
+			const d = (door) => {
+				const f = join(dir, `${Math.random().toString(36).slice(2)}.md`);
+				writeFileSync(f, `<!-- intent:v1 -->\nDone when: x.\n${door}\n- AC-1 [lib:x]{x/**} X works — proof: test \`true\`\n<!-- /intent -->\n`);
+				return f;
+			};
+			t("✗ --seal refuses a region with no Door line", ["--seal", "--body-file", d("")], /missing Door: line/, 1);
+			t("a one-way door with a tier seals and --check names it", ["--seal", "--body-file", d("Door: one-way:irreversible — drops the views table")], /^SEALED: /, 0);
+			t("--check prints the door", ["--check", "--body-file", d("Door: one-way:outward — sends email")], /· door: one-way:outward$/, 0);
+			t("✗ a door with no reason is invalid", ["--check", "--body-file", d("Door: two-way")], /Door: must be two-way or one-way/, 1);
+			t("✗ an unknown tier is invalid", ["--check", "--body-file", d("Door: one-way:maybe — x")], /Door: must be/, 1);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	}
 
 	t("an empty --since is a usage error", ["--affected", "--since", "", ...owned], /needs --since/, 2);
 	t("unowned changed file widens to all", ["--affected", "--since", "aaaaaaa", ...owned, "--changed-file", "docs/unrelated.md"], "AFFECTED: all — docs/unrelated.md is owned by no criterion", 0);

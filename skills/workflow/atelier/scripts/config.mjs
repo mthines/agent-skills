@@ -227,7 +227,7 @@ function installed(name, category, envVar) {
 	}
 }
 
-const awIsInstalled = () => installed("aw", "workflow/autonomous-workflow", "AW_DISPATCHER_DIR");
+const awIsInstalled = () => installed("aw", "workflow", "AW_DIR");
 
 // merge.yml's value at legacyPath when the repo's atelier.yml does not set atelierPath (or does not exist), so an
 // atelier.yml written by hand never silently drops a legacy safety setting; undefined otherwise.

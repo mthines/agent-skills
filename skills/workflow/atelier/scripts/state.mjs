@@ -40,7 +40,7 @@
 //                                                          (no `.agents/aw/environments.yml`, unless `merge.yml` sets
 //                                                          `stage_requirements.proof: always`), the same read Build's own gate
 //                                                          and merge-gate.mjs use (rules/merge-gate.md § Proof)
-//                  [--memory "lorekit=ok,lessons_used=2,bus_failed=0"]   memory counts for the run's trace
+//                  [--memory "lessons_used=2"]   memory counts for the run's trace
 // --next, --companions, and --record also mark the run's telemetry (telemetry.mjs): the stage that opens,
 // the companions check, and the decision; a decision that ends the run exports it. Telemetry writes go
 // to the ledger and stderr only, never to stdout, and never change the exit code.
@@ -67,10 +67,6 @@
 //                                                          (rules/flag-policy.md § Human-verified)
 //   node state.mjs --parse  [--body-file <f>]               prints the state JSON, or null
 //   node state.mjs --needs-you --kind <hold kind>   prints `NEEDS_YOU: decide|approve|fix-env|review|none`
-//   node state.mjs --build-tier [--body-file <f>]           prints `TIER: Micro|Lite|Full|unknown`, the tier aw's hand-back
-//                                                          named when Build was recorded proceed (stored on the entry so a
-//                                                          later Ready, in the same run or a resumed one, can size its own
-//                                                          proof to it: verify-env.mjs --tier, rules/ready.md § Proof)
 //   node state.mjs --fetch  --pr <url|n>                    prints the existing comment body via gh (empty when none)
 //   node state.mjs --upsert --pr <url|n> --body-file <f>    edits the sticky comment in place, or creates it (gh)
 // --fetch/--upsert take owner/repo from a PR URL; with a bare number they use cwd's `origin`,
@@ -147,6 +143,7 @@ const KIND_BY_REASON = [
 	[/^(?:fix|revert) PR \S/, "waiting-pipeline"],
 	[/^THREADS: open\b/, "needs-review"],
 	[/^review:/, "needs-review"],
+	[/^(?:COMPANIONS: hold — )?skipped:[^(]*\(blocked-env:/, "blocked-env"],
 	[/^(?:COMPANIONS: hold — )?skipped:/, "needs-decision"],
 	[/^intake:/, "needs-decision"],
 	[/^EXTERNAL_REVIEW: pending\b/, "waiting-check"],
@@ -156,11 +153,9 @@ const KIND_BY_REASON = [
 	[/^PROOF: human\b/, "needs-review"],
 	[/^PROOF: (?:incomplete|fail)\b/, "needs-decision"],
 ];
-const AW_BUDGET_BLOCK = /^BLOCKED: AW budget (?:unknown|exhausted \(\d+\/\d+\))/;
 
 export function holdKindFromReason(reason) {
 	const r = String(reason ?? "").trim();
-	if (AW_BUDGET_BLOCK.test(r)) return "needs-decision";
 	return KIND_BY_REASON.find(([re]) => re.test(r))?.[1] ?? null;
 }
 
@@ -292,13 +287,13 @@ export function isAwHandback(text, pr = null) {
 export const USER_SUPPLIED_SUFFIX = "(created after run start — user-supplied)";
 const USER_SUPPLIED_FLAG = "**Flag:** ⚠️ Build skipped on a PR created after this run's journal started and handed in via `/atelier <pr-url>` — user-supplied code; aw's sentinel and early gate did not run on it.";
 
-// aw's brief for a branch, in any listed worktree (cwd first): `.agent/<branch>/plan.md`. Pure — the
+// aw's sealed criteria for a branch, in any listed worktree (cwd first): `.agent/<branch>/intent.md`. Pure — the
 // caller passes `git worktree list --porcelain` text and an exists check — so a test drives it offline.
 export function findAwPlan(porcelain, branch, exists = existsSync, cwd = null) {
 	if (!branch) return null;
 	const roots = [cwd, ...String(porcelain || "").split("\n").filter((l) => l.startsWith("worktree ")).map((l) => l.slice(9).trim())].filter(Boolean);
 	for (const root of roots) {
-		const plan = join(root, ".agent", branch, "plan.md");
+		const plan = join(root, ".agent", branch, "intent.md");
 		if (exists(plan)) return plan;
 	}
 	return null;
@@ -311,7 +306,6 @@ export function record(state, { stage, decision, head, reason = "", pr = null, c
 	if (!ENDINGS[stage].includes(outcomeOf(decision))) throw new Error(`${stage} cannot be ${decision} (want ${DECISIONS.filter((d) => ENDINGS[stage].includes(outcomeOf(d))).join("|")})`);
 	if (stage === "deliver" && state?.stages?.merge?.decision !== "proceed") throw new Error("deliver needs a merge recorded proceed first");
 	if (stage === "build" && !backfill) {
-		if (AW_BUDGET_BLOCK.test(reason) && decision !== "hold") throw Object.assign(new Error("A blocked AW attempt budget needs Build hold. Record the budget line so the user can grant an allowance."), { frictionCode: "budget_requires_hold" });
 		if (earlyGate || (decision === "failed" && /^proof:/.test(reason)) || (decision === "refuse" && /^MERGE_GATE:/.test(reason))) {
 			if (!earlyGate || earlyGate.early_gate?.pr !== pr || !head || !sameSha(earlyGate.early_gate?.head, head)) {
 				throw Object.assign(new Error("Record a Build gate stop from the final merge-gate.mjs --pr <pr-url> --early output for this PR and exact head using --gate-file. Resume Build on a pass."), { frictionCode: "evidence_mismatch" });
@@ -334,7 +328,7 @@ export function record(state, { stage, decision, head, reason = "", pr = null, c
 	// on a PR created after the run started it means a session died inside Build, so either refuses.
 	const existingPrSkip = stage === "build" && decision === "skipped" && !backfill && /existing pr/i.test(reason);
 	if (existingPrSkip && awPlan && (provenance === "HANDED_IN_AFTER_START" || provenance === "CREATED_DURING_RUN")) {
-		throw new Error(`Build cannot be skipped as "existing PR": aw left a brief for this branch at ${awPlan}, so this PR came out of aw's Build, finished or not. Run Skill("aw", "continue") once in that worktree: with the PR open it resumes at the first unfinished step (none, when aw already finished) and prints its AW RUN COMPLETE block; record Build proceed from that hand-back (rules/build.md § After Build returns step 1), never a skip.`);
+		throw new Error(`Build cannot be skipped as "existing PR": aw left a brief for this branch at ${awPlan}, so this PR came out of aw's Build, finished or not. Run Skill("aw", "continue --defer-review-to-ready") once in that worktree (Ready runs the review): with the PR open it resumes at the first unfinished step (none, when aw already finished) and prints its AW RUN COMPLETE block; record Build proceed from that hand-back (rules/build.md § After Build returns step 1), never a skip.`);
 	}
 	if (existingPrSkip && provenance === "BUILT_BY_THIS_RUN") {
 		throw new Error(`Build cannot be skipped as "existing PR": this run's own journal shows it built this exact PR — that is a completed Build, not a pre-existing one. Record Build proceed from aw's own hand-back (--aw-file), never skipped.`);
@@ -390,24 +384,14 @@ export function record(state, { stage, decision, head, reason = "", pr = null, c
 	if (pr) s.pr = pr;
 	if (preflight) s.preflight = preflight;
 	const entry = { decision, at, sha: head || null, reason, ...(holdKind ? { kind: holdKind } : {}), ...(repeat > 1 ? { repeat } : {}), ...(backfill ? { backfilled: true } : {}), ...(userSupplied ? { flag: "user-supplied" } : {}) };
-	// Build's own hand-back already named its tier (aw's `- Tier: …` line); keep it on the entry so a later
-	// Ready — in this run or a resumed one, possibly a different session — can size its own proof to it
-	// instead of treating every PR as Full (rules/ready.md § Proof, verify-env.mjs --tier).
-	if (stage === "build" && decision === "proceed" && aw) {
-		const tier = parseDegraded(aw).tier;
-		if (tier) entry.tier = tier;
-	}
-	if (stage === "build" && decision === "proceed" && handback) {
-		entry.tier ??= handback.tier;
-		entry.adapter = handback.adapter;
-	}
+	if (stage === "build" && decision === "proceed" && handback) entry.adapter = handback.adapter;
 	if (ci) entry.ci = { state: ci.state, ran: ci.ran, head: ci.head, basis: ci.basis, ran_checks: (ci.ran_checks || []).slice(0, 5), reason: ci.reason, ...(noCi && isNoCiEvidence(ci) ? { no_ci: true } : {}) };
 	if (threads) entry.threads = { state: threads.state, head: threads.head, count: threads.count ?? 0, reason: threads.reason };
 	if (proof) entry.proof = { state: proof.required === false ? "not_required" : proof.problems?.length ? "incomplete" : "complete", head: proof.head ?? head ?? null, problems: (proof.problems || []).slice(0, 5) };
 	// Open review threads are unfinished review: Ready `proceed` needs threads.mjs evidence that is clear on this head.
 	if (stage === "ready" && decision === "proceed" && !threadsEvidenceOk(entry, head)) {
 		const got = threads ? `THREADS: ${threads.state} at ${String(threads.head || "?").slice(0, 7)} — ${threads.reason}` : "no --threads-file";
-		throw new Error(`Ready proceed needs THREADS: clear at ${String(head || "?").slice(0, 7)} (prepare's threads.mjs --pr <url> --head <sha> > threads.json; --threads-file threads.json): run prepare (implement-suggestion --resolve-all), or record hold with Needs you: for a thread a human must answer; got ${got}`);
+		throw new Error(`Ready proceed needs THREADS: clear at ${String(head || "?").slice(0, 7)} (prepare's threads.mjs --pr <url> --head <sha> > threads.json; --threads-file threads.json): rerun Ready (review-loop → implement-suggestion --resolve-all), or record hold with Needs you: for a thread a human must answer; got ${got}`);
 	}
 	// Skipped CI proves nothing: Ready `proceed` is written only with ci-ran.mjs evidence that is green on this head.
 	if (stage === "ready" && decision === "proceed" && !readyEvidenceOk(entry, head)) {
@@ -421,7 +405,7 @@ export function record(state, { stage, decision, head, reason = "", pr = null, c
 	// why). A repo that never configured aw-verify (proofRequired() false) is exempt, same as Build's own rule.
 	if (stage === "ready" && decision === "proceed" && !proofEvidenceOk(entry, head)) {
 		const got = entry.proof ? `proof: ${entry.proof.state} at ${String(entry.proof.head || "?").slice(0, 7)}${entry.proof.problems?.length ? ` — ${entry.proof.problems[0]}` : ""}` : "no proof check ran";
-		throw new Error(`Ready proceed needs the PR's verify report complete at ${String(head || "?").slice(0, 7)}: run /aw-verify (run preview|checks <pr>) until \`verify-comment.mjs --pr <pr> --check --proven\` prints "report complete", then record again; got ${got}`);
+		throw new Error(`Ready proceed needs the PR's verify report complete at ${String(head || "?").slice(0, 7)}: run atelier prove --run <pr> and, for a criterion that needs a running app, /aw-verify run <local|preview> <pr>, until \`verify-comment.mjs --pr <pr> --check --proven\` prints "report complete", then record again; got ${got}`);
 	}
 	s.stages[stage] = entry;
 	// An earlier stage recorded again means something moved since a later stage held: that hold's count starts over.
@@ -531,9 +515,7 @@ function actionBlock(state) {
 		passed,
 		esc && `Held ${e.repeat} times on \`${e.sha.slice(0, 7)}\`, so atelier will not run this stage again by itself.`,
 	].filter(Boolean).join(" ");
-	const then = e.decision === "hold" && AW_BUDGET_BLOCK.test(e.reason)
-		? `Grant AW an explicit attempt allowance, then re-run${esc ? " with --retry" : ""}:`
-		: esc ? "Push a fix (a new commit resumes the run), or, once the cause is gone, re-run with `--retry`:" : info?.then ?? "Then re-run:";
+	const then = esc ? "Push a fix (a new commit resumes the run), or, once the cause is gone, re-run with `--retry`:" : info?.then ?? "Then re-run:";
 	const cmd = command(state, esc ? "--retry" : "");
 	if (isHandoff(e)) return quote("NOTE", [
 		`**${title(state.stage)} needs your input.**`, "",
@@ -785,8 +767,8 @@ function selfTest() {
 	// records, flagged user-supplied.
 	t("✗ Build skipped \"existing PR\" is refused when the PR was created during this run and not handed in", (() => { try { record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance: "CREATED_DURING_RUN" }); return false; } catch (e) { return /this PR was created after this run started/.test(e.message) && /Needs you: if you opened <pr> yourself, run \/atelier <pr-url> to hand it in/.test(e.message) && /never re-run it on your own/.test(e.message); } })());
 	t("✗ Build skipped \"existing PR\" is refused when this run's journal says it built this exact PR", (() => { try { record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance: "BUILT_BY_THIS_RUN" }); return false; } catch (e) { return /this run's own journal shows it built this exact PR/.test(e.message); } })());
-	t("✗ Build skipped \"existing PR\" on HANDED_IN_AFTER_START with aw's brief on disk is refused toward aw continue", (() => { try { record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance: "HANDED_IN_AFTER_START", awPlan: "/w/.agent/feat/plan.md" }); return false; } catch (e) { return /aw left a brief for this branch at \/w\/\.agent\/feat\/plan\.md/.test(e.message) && /Skill\("aw", "continue"\)/.test(e.message); } })());
-	t("✓ findAwPlan finds .agent/<branch>/plan.md in a listed worktree and returns null otherwise", findAwPlan("worktree /a\nHEAD x\n\nworktree /b\n", "feat", (p) => p === join("/b", ".agent", "feat", "plan.md")) === join("/b", ".agent", "feat", "plan.md") && findAwPlan("worktree /a\n", "feat", () => false) === null && findAwPlan("worktree /a\n", null, () => true) === null);
+	t("✗ Build skipped \"existing PR\" on HANDED_IN_AFTER_START with aw's brief on disk is refused toward aw continue", (() => { try { record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance: "HANDED_IN_AFTER_START", awPlan: "/w/.agent/feat/intent.md" }); return false; } catch (e) { return /aw left a brief for this branch at \/w\/\.agent\/feat\/intent\.md/.test(e.message) && /Skill\("aw", "continue --defer-review-to-ready"\)/.test(e.message); } })());
+	t("✓ findAwPlan finds .agent/<branch>/intent.md in a listed worktree and returns null otherwise", findAwPlan("worktree /a\nHEAD x\n\nworktree /b\n", "feat", (p) => p === join("/b", ".agent", "feat", "intent.md")) === join("/b", ".agent", "feat", "intent.md") && findAwPlan("worktree /a\n", "feat", () => false) === null && findAwPlan("worktree /a\n", null, () => true) === null);
 	t("✓ Build skipped \"existing PR\" on HANDED_IN_AFTER_START records, flagged user-supplied, with the reason suffix", (() => { const b = record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance: "HANDED_IN_AFTER_START" }).stages.build; return b.decision === "skipped" && b.flag === "user-supplied" && b.reason === `existing PR ${USER_SUPPLIED_SUFFIX}`; })());
 	t("✓ the user-supplied suffix is never doubled on a re-record", record(null, { stage: "build", decision: "skipped", head: "a1", reason: `existing PR ${USER_SUPPLIED_SUFFIX}`, provenance: "HANDED_IN_AFTER_START" }).stages.build.reason === `existing PR ${USER_SUPPLIED_SUFFIX}`);
 	t("✓ a flagged Build renders the Flag: line in the sticky comment, an unflagged one does not", render(record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance: "HANDED_IN_AFTER_START" })).includes(USER_SUPPLIED_FLAG) && !render(record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance: "NOT_THIS_RUN" })).includes("**Flag:**"));
@@ -803,25 +785,20 @@ function selfTest() {
 	t("Build records only the live gate problem", record(null, { ...gateStop, earlyGate: proofGate }).stages.build.reason === "proof: no intent region");
 	t("a passing gate, other head, other PR or contract refusal cannot become a proof failure", [{ decision: "pass" }, { early_gate: { ...proofGate.early_gate, head: "old" } }, { early_gate: { ...proofGate.early_gate, pr: "different" } }, { refused_by: "contract" }].every((change) => throws(() => record(null, { ...gateStop, earlyGate: { ...proofGate, ...change } }))));
 	t("a repeated contract refusal records the gate's reason", record(null, { ...gateStop, decision: "refuse", earlyGate: { ...proofGate, refused_by: "contract", reason: "missing contract" } }).stages.build.reason === "MERGE_GATE: refuse — missing contract");
-	const budgetStop = { ...gateStop, reason: "BLOCKED: AW budget exhausted (30/30)" };
-	t("an exhausted or unknown repair budget asks for an allowance", throws(() => record(null, budgetStop)) && [budgetStop.reason, "BLOCKED: AW budget unknown"].every((reason) => render(record(null, { ...budgetStop, reason, decision: "hold" })).includes("Grant AW an explicit attempt allowance")));
 	t("✗ Build proceed with no aw hand-back is refused (implemented directly, recorded by hand)", (() => { try { record(null, { stage: "build", decision: "proceed", head: "a1" }); return false; } catch (e) { return /aw's own hand-back/.test(e.message) && /--aw-file/.test(e.message); } })());
 	t("✗ Build proceed with unrelated text is still refused — the marker, not just any file, proves aw ran", (() => { try { record(null, { stage: "build", decision: "proceed", head: "a1", aw: "did the work myself, tests pass" }); return false; } catch { return true; } })());
 	t("✓ Build proceed with aw's real hand-back records", record(null, { stage: "build", decision: "proceed", head: "a1", aw: AW_OK }).stages.build.decision === "proceed");
-	t("Build proceed stores the tier aw's hand-back named, for Ready's proof step to size itself to", record(null, { stage: "build", decision: "proceed", head: "a1", aw: AW_OK }).stages.build.tier === "Full");
 	{
 		const P = "https://github.com/o/r/pull/7";
-		const sess = { v: 1, adapter: "session", tier: "Lite", pr: P, head: "abc1234", evidence: [{ kind: "review", ref: "x" }, { kind: "pr", ref: "y" }, { kind: "quality", ref: "z" }, { kind: "proof", ref: "w" }], degraded: [] };
+		const sess = { v: 1, adapter: "session", pr: P, head: "abc1234", evidence: [{ kind: "review", ref: "x" }, { kind: "pr", ref: "y" }, { kind: "proof", ref: "w" }], degraded: [] };
 		const rec = (o) => record(null, { stage: "build", decision: "proceed", head: "abc1234", pr: P, ...o });
-		t("✓ a session hand-back records Build proceed in a session repo, storing adapter and tier", (() => { const b = rec({ handback: sess, buildAdapter: "session" }).stages.build; return b.adapter === "session" && b.tier === "Lite"; })());
+		t("✓ a session hand-back records Build proceed in a session repo, storing the adapter", rec({ handback: sess, buildAdapter: "session" }).stages.build.adapter === "session");
 		t("✗ a session hand-back in an aw repo is refused (a hand-built PR is not an aw Build)", (() => { try { rec({ handback: sess, buildAdapter: "aw" }); return false; } catch (e) { return /builds with aw/.test(e.message); } })());
 		t("✗ a hand-back for another PR is refused", (() => { try { rec({ handback: { ...sess, pr: "https://github.com/o/r/pull/8" }, buildAdapter: "session" }); return false; } catch (e) { return /not https/.test(e.message); } })());
-		const awHb = { v: 1, adapter: "aw", tier: "Full", pr: P, head: "abc1234", evidence: [], degraded: [], aw: AW_OK.replace("https://x/pull/7", P) };
-		t("✓ an aw hand-back file records like --aw-file, keeping aw's tier", rec({ handback: awHb }).stages.build.tier === "Full");
+		const awHb = { v: 1, adapter: "aw", pr: P, head: "abc1234", evidence: [], degraded: [], aw: AW_OK.replace("https://x/pull/7", P) };
+		t("✓ an aw hand-back file records like --aw-file", rec({ handback: awHb }).stages.build.decision === "proceed");
 		t("✗ an aw hand-back whose block names another PR is still refused", (() => { try { rec({ handback: { ...awHb, aw: AW_OK } }); return false; } catch (e) { return /hand-back is for/.test(e.message); } })());
 	}
-	t("a Micro build stores Micro, not a default Full", record(null, { stage: "build", decision: "proceed", head: "a1", aw: "AW RUN COMPLETE — Micro, PR https://x/pull/7, Degraded: none, Needs you: nothing" }).stages.build.tier === "Micro");
-	t("a backfilled Build proceed stores no tier (no aw file to read it from)", record(null, { stage: "build", decision: "proceed", head: "a1", reason: "ran", backfill: true }).stages.build.tier === undefined);
 	t("✓ a backfilled Build proceed needs no aw file (a merge that already happened)", record(null, { stage: "build", decision: "proceed", head: "a1", reason: "ran", backfill: true }).stages.build.decision === "proceed");
 	let s = record(null, { stage: "build", decision: "proceed", head: "a1", pr: "https://x/pull/7", at: "2026-01-01T00:00:00Z", aw: AW_OK });
 	let body = render(s);
@@ -941,12 +918,13 @@ function selfTest() {
 	const held = companionDecision(block("review-loop skipped (context budget)"));
 	t("✓ Degraded: review-loop skipped → hold", held.decision === "hold" && held.reason === "skipped: review-loop", JSON.stringify(held));
 	const many = parseDegraded(block("create-pr skipped (opened with gh, to save context); /fit and /ux skipped, lorekit unreachable"));
-	t("several skips split on ; and commas outside parentheses", many.skipped.join() === "create-pr,quality-pass" && many.items.length === 3, JSON.stringify(many));
+	t("several skips split on ; and commas outside parentheses", many.skipped.join() === "create-pr" && many.items.length === 3, JSON.stringify(many));
 	t("a non-companion degradation does not hold", companionDecision(block("lorekit unreachable — lessons skipped")).decision === "proceed");
 	t("the one-line Micro form parses", companionDecision("AW RUN COMPLETE — Micro, PR https://x/pull/2, Degraded: none, Needs you: nothing").decision === "proceed");
-	t("Micro requires no quality pass", companionDecision("AW RUN COMPLETE — Micro, PR https://x/pull/2, Degraded: fit skipped, Needs you: nothing").decision === "proceed");
+	t("a skipped quality pass no longer holds", companionDecision(block("fit skipped")).decision === "proceed");
+	t("✓ a block with no Tier line still holds a skipped proof", companionDecision("AW RUN COMPLETE\n- Delivered: https://x/pull/2\n- Degraded: aw-verify skipped (no stack)\n- Needs you: nothing").decision === "hold");
 	t("aw-verify is required on a UI and a non-UI diff alike", companionDecision(block("aw-verify skipped (no browser)")).decision === "hold" && companionDecision(block("aw-verify skipped (no browser)"), { uiDiff: true }).decision === "hold");
-	t("required companions by tier", requiredCompanions({ tier: "Micro", uiDiff: true }).join() === "review-loop,create-pr" && requiredCompanions({ tier: "Lite", uiDiff: true }).join() === "review-loop,create-pr,quality-pass,aw-verify" && requiredCompanions({ tier: "Lite", uiDiff: false }).join() === "review-loop,create-pr,quality-pass,aw-verify");
+	t("every build needs review, a PR, and proof", requiredCompanions().join() === "review-loop,create-pr,aw-verify");
 	const acc = companionDecision(block("review-loop skipped (context budget)"), { accept: ["review-loop"] });
 	t("--accept-skip from the user proceeds and says so", acc.decision === "proceed" && acc.reason === "accepted skip: review-loop (user)");
 	t("no Degraded: line holds", companionDecision("AW RUN COMPLETE\n- Tier: Full").decision === "hold");
@@ -1003,7 +981,7 @@ function selfTest() {
 		"APPROVAL_WAIT: pending — policy-bot is still running": "waiting-approval", "APPROVAL_WAIT: manual — changes were requested: a person has to review": "needs-review",
 		"CHECKS: hold — profile-verify: too few samples": "waiting-check", "CHECKS: human — openapi-drift: drift — a person decides; continue with --accept-skip openapi-drift": "needs-decision", "PIPELINE: cancelled — run 12 was cancelled": "waiting-pipeline", "PIPELINE: pending — run 12": "waiting-pipeline", "verifying — step 2 of 4": "waiting-pipeline", "VERIFY: hold — verifying — step 2 of 4": "waiting-pipeline",
 		"VERIFY: hold — INCONCLUSIVE: too little traffic": "needs-decision", "VERIFY: hold — verifying — deployment-verify IN PROGRESS (hold) — step 10%: HOLD": "needs-decision", "verifying — deployment-verify IN PROGRESS (step) — step 50%": "waiting-pipeline", "fix PR https://github.com/acme/web/pull/42": "waiting-pipeline", "revert PR https://github.com/acme/web/pull/43": "waiting-pipeline",
-		"THREADS: open — 2 unresolved at 5c786a5": "needs-review", "review: Stop reason: cap-reached": "needs-review", "skipped: review-loop": "needs-decision", "intake: door unclear": "needs-decision", "proof: sign-in — LOGIN: no-hook": "blocked-env",
+		"THREADS: open — 2 unresolved at 5c786a5": "needs-review", "review: Stop reason: cap-reached": "needs-review", "skipped: review-loop": "needs-decision", "COMPANIONS: hold — skipped: aw-verify (blocked-env: aw-verify not run: LOGIN: failed — no credentials)": "blocked-env", "intake: door unclear": "needs-decision", "proof: sign-in — LOGIN: failed — no credentials": "blocked-env",
 		"APPROVAL_WAIT: moved — head moved: expected abc1234, PR is at def5678": "needs-decision", "MERGE_GATE: refuse — CI pending at abc1234: 1 check still running": "waiting-ci",
 		"MERGE_GATE: refuse — CI not run at abc1234: every required check skipped (4)": "blocked-env", "no pipeline run for abc1234": "needs-decision", "MERGE_GATE: refuse — user-visible diff, a flag is required: src/app/page.tsx": "needs-decision", "COMPANIONS: hold — skipped: review-loop": "needs-decision", "revert needs a human (policies.rollback: ask)": "needs-decision",
 	};
@@ -1127,7 +1105,6 @@ async function main() {
 			if (!HOLD_KINDS.includes(a.kind)) throw new Error(`--needs-you needs --kind <${HOLD_KINDS.join("|")}>`);
 			console.log(`NEEDS_YOU: ${needsYou(a.kind) ?? "none"}`);
 		}
-		else if (a["build-tier"]) console.log(`TIER: ${parse(readBody(a))?.stages?.build?.tier ?? "unknown"}`);
 		else if (a.checkpoint) {
 			const path = checklistPath(a.pr);
 			const aw = typeof a["aw-file"] === "string" ? readFileSync(a["aw-file"], "utf8") : null;
@@ -1148,22 +1125,17 @@ async function main() {
 		else if (a.next) console.log(await runNext(parse(readBody(a)), { head: a.head, retry: !!a.retry, pr: typeof a.pr === "string" ? a.pr : null }));
 		else if (a.companions) {
 			const accept = typeof a["accept-skip"] === "string" ? a["accept-skip"].split(",").map((x) => x.trim()) : [];
-			const ready = (await readRepoConfig(a["repo-dir"] ?? process.cwd()))?.stages?.ready;
-			const deferredReview = ready?.build_review === "defer";
 			const pr = typeof a.pr === "string" ? a.pr : null;
 			let d;
-			let tier;
 			if (typeof a["handback-file"] === "string") {
 				const h = JSON.parse(readFileSync(a["handback-file"], "utf8"));
-				d = handbackDecision(h, { accept, deferredReview, pr });
+				d = handbackDecision(h, { accept, pr });
 				if (d.decision === "invalid") throw new Error(`--handback-file: ${d.reason}`);
-				tier = h.tier;
 			} else {
-				d = companionDecision(readFileSync(a["aw-file"], "utf8"), { accept, deferredReview });
-				tier = parseDegraded(readFileSync(a["aw-file"], "utf8")).tier;
+				d = companionDecision(readFileSync(a["aw-file"], "utf8"), { accept });
 			}
 			console.log(`COMPANIONS: ${d.decision}${d.reason ? ` — ${d.reason}` : ""}`);
-			await markCompanions({ decision: d.decision, tier, skipped: d.missing, accepted: d.accepted, pr, author: prAuthor(pr) });
+			await markCompanions({ decision: d.decision, skipped: d.missing, accepted: d.accepted, pr, author: prAuthor(pr) });
 		}
 		else if (a.record) {
 			const ci = typeof a["ci-file"] === "string" ? JSON.parse(readFileSync(a["ci-file"], "utf8").replace(/\n?CI: .*\s*$/, "")) : null;
@@ -1209,7 +1181,7 @@ async function main() {
 			// refused above instead of silently accepted.
 			if (a.stage === "build" && a.decision === "proceed" && !a.backfill && a.pr) markBuilt(journalPath(), a.pr);
 			process.stdout.write(`${render(s)}\n`);
-			// Deliver is display-only in the state; its telemetry is the bus event rules/deliver.md names.
+			// Deliver is display-only in the state and records no telemetry stage.
 			if (STAGES.includes(a.stage) && !a.backfill) {
 				const pr = typeof a.pr === "string" ? a.pr : s.pr;
 				// The PR author, else — only once it is merged and still unknown — the merge commit's author.
@@ -1225,7 +1197,7 @@ async function main() {
 			const prior = parse(readBody(a));
 			const s = a.clear ? clearHumanVerified(prior) : recordHumanVerified(prior, { by: a.by, head: a.head, note: typeof a.note === "string" ? a.note : "" });
 			process.stdout.write(`${render(s)}\n`);
-		} else throw new Error("pass one of --init, --next, --record, --companions, --checkpoint, --resume-step, --human-verified, --parse, --build-tier, --fetch, --upsert, --self-test");
+		} else throw new Error("pass one of --init, --next, --record, --companions, --checkpoint, --resume-step, --human-verified, --parse, --fetch, --upsert, --self-test");
 	} catch (e) {
 		if (a.record && e.frictionCode) await markFriction({ pr: a.pr, kind: "mismatch", code: e.frictionCode });
 		console.error(`state: ${e.message}`);

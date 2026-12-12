@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/mthines/agent-skills/main/skills/testing/aw-verify/ui.schema.json",
   "title": "Browser witness configuration (.agents/aw/ui.yml)",
-  "description": "Says how the browser witness checks a UI change in this repo: which changed files count as UI, which browser driver runs, what it captures, the adversarial pass, the layout check, and which environment proves a diff. `/aw-verify setup` writes this file and is its only writer; it is committed, so every teammate and agent reads the same values. Readers: ui-verify (rules/runner.md, adversarial.md, layout-check.md, memory.md) and the aw-tester sub-agent through its aw-target file; ui-verify's scripts/is-ui-diff.mjs and atelier's scripts/merge-gate.mjs read `surface`; aw-verify's scripts/verify-env.mjs reads `verify`. Every key is optional; a missing key or a missing file means the default named on that key. A per-person overlay in ~/.agents/aw/config.yml → repos.<owner>/<name>.ui is deep-merged over this file: maps merge key by key, a list or a scalar replaces. The file is parsed with a YAML subset (deployment-verify's and aw-verify's yaml-lite.mjs): block and flow maps and lists, quoted strings, numbers, booleans and comments. Do not use anchors, aliases, tags, multi-line strings (`|`, `>`) or a flow list that spans several lines.",
+  "description": "Says how the browser witness checks a UI change in this repo: which changed files count as UI, which browser driver runs, what it captures, the layout check, and which environment proves a diff. `/aw-verify setup` writes this file and is its only writer; it is committed, so every teammate and agent reads the same values. Readers: ui-verify (rules/runner.md, layout-check.md, surface.md) and the aw-tester sub-agent through its aw-target file; ui-verify's scripts/is-ui-diff.mjs and atelier's scripts/merge-gate.mjs read `surface`; aw-verify's scripts/verify-env.mjs reads `verify`. Every key is optional; a missing key or a missing file means the default named on that key. A per-person overlay in ~/.agents/aw/config.yml → repos.<owner>/<name>.ui is deep-merged over this file: maps merge key by key, a list or a scalar replaces. The file is parsed with a YAML subset (deployment-verify's and aw-verify's yaml-lite.mjs): block and flow maps and lists, quoted strings, numbers, booleans and comments. Do not use anchors, aliases, tags, multi-line strings (`|`, `>`) or a flow list that spans several lines.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -18,7 +18,10 @@
       "properties": {
         "mode": {
           "description": "How this surface combines with the built-in defaults. extend: each list is added to the default list. replace: the defaults are dropped and only the lists given here apply (a list not given is empty).",
-          "enum": ["extend", "replace"],
+          "enum": [
+            "extend",
+            "replace"
+          ],
           "default": "extend"
         },
         "extensions": {
@@ -77,106 +80,64 @@
         }
       },
       "examples": [
-        { "mode": "replace", "include": ["components/ui/**"] },
-        { "include": ["apps/web/**", "packages/ui/**"], "exclude": ["**/*.test.tsx"] }
+        {
+          "mode": "replace",
+          "include": [
+            "components/ui/**"
+          ]
+        },
+        {
+          "include": [
+            "apps/web/**",
+            "packages/ui/**"
+          ],
+          "exclude": [
+            "**/*.test.tsx"
+          ]
+        }
       ]
     },
     "driver": {
-      "description": "Which browser runner ui-verify uses. auto: the Chrome extension when it is connected, else Playwright. chrome: the aw-tester-chrome skill in your own browser, never Playwright. playwright: the headless aw-tester sub-agent (CI, remote hosts, no extension). The `--driver` flag wins over this key.",
-      "enum": ["auto", "chrome", "playwright"],
+      "description": "Which driver the aw-tester browser worker uses. auto: Playwright MCP when its tools are present and the target has no bypass header, else the Playwright probe script. mcp: Playwright MCP. playwright: the probe script (Agent0, CI). chrome: the Chrome extension in your own browser. The `--driver` flag wins over this key.",
+      "enum": [
+        "auto",
+        "mcp",
+        "playwright",
+        "chrome"
+      ],
       "default": "auto"
     },
     "screenshots": {
-      "description": "Whether ui-verify asks the runner for full-page screenshots of every spec. `--no-screenshots` wins over this key.",
+      "description": "Whether the worker saves a screenshot of every criterion, cropped to its target.",
       "type": "boolean",
       "default": true
     },
     "recording": {
-      "description": "Whether ui-verify asks the runner to record a video of every spec. `--no-recording` wins over this key.",
+      "description": "Whether the worker records a video of every criterion. `--no-recording` wins over this key.",
       "type": "boolean",
       "default": true
     },
     "constraints": {
-      "description": "Run limits copied into aw-tester's target file (.agent/<branch>/aw-target.<env>.yml) and read by aw-tester.",
+      "description": "Run limits copied into aw-tester's target file (.agent/<branch>/verify/target.<env>.yml) and read by aw-tester.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "parallelism": {
-          "description": "How many specs aw-tester runs at the same time.",
+          "description": "How many criteria aw-tester runs at the same time.",
           "type": "integer",
           "minimum": 1,
           "default": 1
         },
         "reset_between_specs": {
-          "description": "true: every spec starts in a new browser context, and a spec that uses `continues-from` is skipped. false: one browser context for the batch.",
+          "description": "true: every criterion starts in a new browser context. false: one browser session for the run.",
           "type": "boolean",
           "default": false
         }
       }
     },
     "adversarial": {
-      "description": "Settings for ui-verify's adversarial pass, which tries to break a change after its specs pass (ui-verify rules/adversarial.md § Configuration). Missing: the defaults on each key.",
       "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "enabled": {
-          "description": "false skips the adversarial pass for this repo, the same as `--no-adversarial`.",
-          "type": "boolean",
-          "default": true
-        },
-        "max_probes": {
-          "description": "Most probes per run. Each probed spec gets max_probes divided by the number of probed specs, rounded up.",
-          "type": "integer",
-          "minimum": 1,
-          "default": 24
-        },
-        "time_budget_minutes": {
-          "description": "Wall-clock limit for the whole pass, in minutes.",
-          "type": "number",
-          "exclusiveMinimum": 0,
-          "default": 10
-        },
-        "allowed_origins": {
-          "description": "Origins, besides the preview itself, that may receive a mutating request: the app's own API. aw-tester also reads this list from its target file. Default: none.",
-          "type": "array",
-          "default": [],
-          "items": {
-            "description": "One origin: scheme, host and optional port, no path. Example: https://api.staging.example.com.",
-            "type": "string",
-            "pattern": "^https?://[^/\\s]+$"
-          }
-        },
-        "deny_actions": {
-          "description": "Extra accessible-name patterns the pass never activates, added to the built-in destructive pattern (delete, pay, send, publish and similar). Default: none.",
-          "type": "array",
-          "default": [],
-          "items": {
-            "description": "One pattern in /regex/flags form, such as \"/reset workspace/i\".",
-            "type": "string",
-            "minLength": 1
-          }
-        },
-        "mock_endpoints": {
-          "description": "Requests answered with a stub that never reaches the backend. The Chrome driver cannot stub, so with this list set it skips every probe that activates a mutating action. Default: none.",
-          "type": "array",
-          "default": [],
-          "items": {
-            "description": "An HTTP method, a space, and a path glob. Example: \"POST /api/invites/**\".",
-            "type": "string",
-            "pattern": "^[A-Z]+ \\S+$"
-          }
-        },
-        "mask_testids": {
-          "description": "data-testid values masked in every adversarial screenshot, to hide personal data. Default: none.",
-          "type": "array",
-          "default": [],
-          "items": {
-            "description": "One data-testid value, such as user-avatar.",
-            "type": "string",
-            "minLength": 1
-          }
-        }
-      }
+      "description": "Ignored. Edge cases are sealed ui-component profile criteria now; kept so existing configs still validate."
     },
     "layout": {
       "description": "Settings for ui-verify's layout check (overlap, overflow and clipped text at several widths; ui-verify rules/layout-check.md). The check is always on for a UI diff; the only way off is `enabled: false` together with `reason`.",
@@ -194,19 +155,31 @@
           "minLength": 1
         },
         "viewports": {
-          "description": "The widths the check measures each spec at. Missing: mobile 375, tablet 768, desktop 1440.",
+          "description": "The widths the check measures each criterion at. Missing: mobile 375, tablet 768, desktop 1440.",
           "type": "array",
           "minItems": 1,
           "default": [
-            { "name": "mobile", "width": 375 },
-            { "name": "tablet", "width": 768 },
-            { "name": "desktop", "width": 1440 }
+            {
+              "name": "mobile",
+              "width": 375
+            },
+            {
+              "name": "tablet",
+              "width": 768
+            },
+            {
+              "name": "desktop",
+              "width": 1440
+            }
           ],
           "items": {
             "description": "One viewport.",
             "type": "object",
             "additionalProperties": false,
-            "required": ["name", "width"],
+            "required": [
+              "name",
+              "width"
+            ],
             "properties": {
               "name": {
                 "description": "A short name used in the report and file names, such as mobile.",
@@ -226,12 +199,6 @@
               }
             }
           }
-        },
-        "max_specs": {
-          "description": "Most passing specs the check measures per run (most recently changed route first); each is measured at every viewport.",
-          "type": "integer",
-          "minimum": 1,
-          "default": 6
         },
         "min_intersection_ratio": {
           "description": "Share of the smaller element's area two boxes must overlap before the overlap counts, from 0 to 1.",
@@ -270,32 +237,61 @@
             "description": "One path rule.",
             "type": "object",
             "additionalProperties": false,
-            "required": ["paths", "env"],
+            "required": [
+              "paths",
+              "env"
+            ],
             "properties": {
               "paths": {
                 "description": "Path globs this rule covers. `**` crosses directories (and matches zero of them); `*` and `?` stay inside one segment; braces match nothing. A directory is written dir/**, never a bare dir. A single string is read as a list of one.",
                 "oneOf": [
-                  { "type": "string", "minLength": 1 },
-                  { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/glob" } }
+                  {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "$ref": "#/$defs/glob"
+                    }
+                  }
                 ],
-                "examples": [["apps/web/**", "packages/ui/**"]]
+                "examples": [
+                  [
+                    "apps/web/**",
+                    "packages/ui/**"
+                  ]
+                ]
               },
-              "env": { "$ref": "#/$defs/env" },
-              "when": { "$ref": "#/$defs/when" }
+              "env": {
+                "$ref": "#/$defs/env"
+              },
+              "when": {
+                "$ref": "#/$defs/when"
+              }
             }
           }
         },
         "default": {
           "description": "The environment used when no rule covers the diff, or when there are no rules. Takes no `paths`. Write either a bare env name or {env, when}. Example: { env: checks }.",
           "oneOf": [
-            { "$ref": "#/$defs/env" },
+            {
+              "$ref": "#/$defs/env"
+            },
             {
               "type": "object",
               "additionalProperties": false,
-              "required": ["env"],
+              "required": [
+                "env"
+              ],
               "properties": {
-                "env": { "$ref": "#/$defs/env" },
-                "when": { "$ref": "#/$defs/when" }
+                "env": {
+                  "$ref": "#/$defs/env"
+                },
+                "when": {
+                  "$ref": "#/$defs/when"
+                }
               }
             }
           ]
@@ -304,10 +300,24 @@
       "examples": [
         {
           "rules": [
-            { "paths": ["apps/web/**", "packages/ui/**"], "env": "preview", "when": "after-pr" },
-            { "paths": ["services/**"], "env": "local" }
+            {
+              "paths": [
+                "apps/web/**",
+                "packages/ui/**"
+              ],
+              "env": "preview",
+              "when": "after-pr"
+            },
+            {
+              "paths": [
+                "services/**"
+              ],
+              "env": "local"
+            }
           ],
-          "default": { "env": "checks" }
+          "default": {
+            "env": "checks"
+          }
         }
       ]
     }
@@ -319,12 +329,19 @@
       "minLength": 1
     },
     "env": {
-      "description": "The environment that proves the diff. preview: a browser run on the PR's preview deployment. local: the full local run (the stack, each criterion through the local UI and API, and the telemetry), even when no changed file is UI. checks: recorded test runs (aw-verify rules/checks-mode.md). Any other value makes verify-env.mjs exit with an error.",
-      "enum": ["preview", "local", "checks"]
+      "description": "The environment that proves the diff. preview: a browser run on the PR's preview deployment. local: the full local run (the stack, each criterion through the local UI and API, and the telemetry), even when no changed file is UI. checks: the sealed test commands alone, so a criterion that needs a running app still runs local. Any other value makes verify-env.mjs exit with an error.",
+      "enum": [
+        "preview",
+        "local",
+        "checks"
+      ]
     },
     "when": {
       "description": "When the run happens. before-pr: before the PR is opened. after-pr: the PR opens first, because the run needs the PR's own deployment. Missing: after-pr for preview, before-pr for local and checks.",
-      "enum": ["before-pr", "after-pr"]
+      "enum": [
+        "before-pr",
+        "after-pr"
+      ]
     }
   }
 }

@@ -17,10 +17,9 @@
 //   the proof      EVIDENCE[] (or UNVERIFIED, never both)
 //   the patch      FENCE {lang, code}
 //   the identity   FP, SHA
-//   the affordance FIX_URL
 //
 // Everything a reader sees as structure — the label, the glyph, the decoration and its position,
-// the evidence line's separators, the fingerprint marker, the button markup, the footer — is
+// the evidence line's separators, the fingerprint marker, the footer — is
 // derived here, from `comment-spine.mjs`, which the report renderer imports too. That shared import
 // is the whole mechanism: a change to the vocabulary cannot land on one surface only.
 //
@@ -35,11 +34,11 @@ import { marker, isFingerprintV2 } from "./fingerprint.mjs";
 import {
   TIERS, TIER_GLYPH, CONV_PREFIXES, CLAIM_PREFIXES,
   TITLE_MAX, PROSE_MAX, EVIDENCE_MAX, EVIDENCE_REFS_MAX, EVIDENCE_NOTE_MAX_WORDS, FENCE_MAX_LINES, SHA7, UNVERIFIED_MAX,
-  footerLine, fixButton, anchor, assertPlain, assertNoStructure, assertAbsent, sentenceCount,
+  footerLine, anchor, assertPlain, assertNoStructure, assertAbsent, sentenceCount,
   assertPostable,
 } from "./comment-spine.mjs";
 
-const SCALARS = ["PREFIX", "TIER", "TITLE", "BODY", "BLOCKING", "PSEUDO", "FP", "FIX_URL", "SHA",
+const SCALARS = ["PREFIX", "TIER", "TITLE", "BODY", "BLOCKING", "PSEUDO", "FP", "SHA",
   "UNVERIFIED", "LENS"];
 const STRUCTURED = ["EVIDENCE", "FENCE"];
 const KNOWN = new Set([...SCALARS, ...STRUCTURED]);
@@ -74,7 +73,7 @@ function build(data) {
   if (!isPlainObject(data)) bad("payload must be a JSON object");
 
   // Unknown keys are an error, not a no-op: a typo'd slot would otherwise render nothing and
-  // silently drop the evidence line, the patch, or the button.
+  // silently drop the evidence line or the patch.
   const unknown = Object.keys(data).filter((k) => !KNOWN.has(k));
   if (unknown.length) {
     bad(`unknown payload key(s): ${unknown.join(", ")} — allowed: ${[...KNOWN].join(", ")}`);
@@ -288,15 +287,6 @@ function build(data) {
       + ` ${JSON.stringify(data.SHA)}`);
   }
 
-  // ── the affordance ─────────────────────────────────────────────────────────────────────────────
-  let button = null;
-  if (data.FIX_URL !== undefined && data.FIX_URL !== null && String(data.FIX_URL).trim() !== "") {
-    if (!isClaim) bad(`FIX_URL on a ${prefix}: — there is nothing for Agent0 to fix`);
-    try {
-      button = fixButton({ kind: "this", url: String(data.FIX_URL) });
-    } catch (err) { bad(`FIX_URL: ${err.message}`); }
-  }
-
   // ── assembly ───────────────────────────────────────────────────────────────────────────────────
   //
   // Line 1 stays machine-shaped: the Conventional-Comments prefix, then the tier in parentheses,
@@ -333,7 +323,6 @@ function build(data) {
     blocks.push(`\`\`\`${fence.lang}\n${fence.code}\n\`\`\``);
     if (data.PSEUDO === true) blocks.push("_Pseudo-code — verify before applying._");
   }
-  if (button) blocks.push(button);
   blocks.push(footerLine({ sha: String(data.SHA), lens: data.LENS ? String(data.LENS) : null }));
   if (fpMarker) blocks.push(fpMarker);
 
@@ -456,14 +445,6 @@ function selfTest() {
   t("praise takes no decoration", () =>
     !renderComment({ PREFIX: "praise", BODY: "Nice — the union makes exhaustiveness free.",
       SHA: "7389036" }).includes("(non-blocking)"));
-  t("a theme-aware button renders both variants", () => {
-    const out = renderComment({ ...ISSUE, FIX_URL: "https://app.dash0.com/goto/agent0?x=1" });
-    return out.includes("prefers-color-scheme: dark") && out.includes("fix-this-agent0-light.svg")
-      && out.includes("fix-this-agent0-dark.svg");
-  });
-  t("a dev-environment button host is accepted", () =>
-    renderComment({ ...ISSUE, FIX_URL: "https://app.dash0-dev.com/goto/agent0?x=1" })
-      .includes("app.dash0-dev.com"));
   t("an over-long evidence line is trimmed, not rejected", () => {
     const long = "src/a/very/deeply/nested/path/that/goes/on/and/on/forever/module".repeat(1);
     const out = renderComment({ ...ISSUE, EVIDENCE: [
@@ -513,10 +494,6 @@ function selfTest() {
   rejects("an unknown tier", { ...ISSUE, TIER: "urgent" }, "TIER must be one of");
   rejects("an unknown prefix", { ...ISSUE, PREFIX: "thought" }, "PREFIX must be one of");
   rejects("a typo'd slot", { ...ISSUE, TITEL: "x" }, "unknown payload key");
-  rejects("a non-Agent0 button host",
-    { ...ISSUE, FIX_URL: "https://evil.example.com/goto/agent0" }, "app.dash0.com");
-  rejects("an unencoded button url",
-    { ...ISSUE, FIX_URL: "https://app.dash0.com/goto/agent0?p=fix(this)" }, "must be bare");
   // Parity with render-report.mjs's FINDINGS[].title, which validates the same string with
   // allowCode. Both routes to naming a dotted symbol were closed before: the backticked form as
   // markup, the bare form on the dot.
@@ -538,9 +515,6 @@ function selfTest() {
     { ...ISSUE, PREFIX: "suggestion", BLOCKING: false, EVIDENCE: [],
       UNVERIFIED: "the upstream release notes are unreachable from this runner and no cached copy exists" },
     "over the 40-char cap");
-  rejects("a button on a nitpick",
-    { PREFIX: "nitpick", BODY: "x.", SHA: "7389036", FIX_URL: "https://app.dash0.com/g?x=1" },
-    "nothing for Agent0 to fix");
 
   const total = pass + fails.length;
   if (fails.length) {

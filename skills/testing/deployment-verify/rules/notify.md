@@ -49,7 +49,7 @@ For each entry whose `on` lists the outcome, once per outcome per rollout (`stat
 | Target | How |
 | --- | --- |
 | `slack` | The connected Slack tool whose name ends in `send_message`. Message: outcome, PR title and link, the failing step's verdict line, and the report comment's link. Mentions: `pr_author` and each `codeowners` login of the changed paths, through `people`; an unmapped login is written as plain text, never guessed |
-| `linear` | The connected Linear tool that creates issues: title `Rolled back: <PR title>`, body = the report, the `/fix-bug` line, and the PR link |
+| `linear` | The connected Linear tool that creates issues: title `Rolled back: <PR title>`, body = the report, the `next:` line, and the PR link |
 | `run` | The command with `{pr}`, `{outcome}`, `{report}` (a temp file holding the report) |
 
 A target whose tool is missing or fails → write `notify <target>: failed (<reason>)` into the PR comment and continue with the rest.

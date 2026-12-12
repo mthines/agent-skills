@@ -3,7 +3,7 @@
 //
 // The agent asks for a session by writing a marker, `.agent/<branch>/verify/needs-login`:
 //   {"env":"preview","url":"https://shop-git-feat-x.vercel.app"}
-// This script, run by a Claude Code PostToolUse hook after every Bash or Write call, finds the marker and
+// This script, run by the agent's `--wait` (or sooner by an optional PostToolUse hook), finds the marker and
 // runs that environment's `auth.refresh.command` from the committed `.agents/aw/environments.yml`, with
 // the variables of the gitignored `.agents/aw/.env.test-user` (TESTING_USERNAME, TESTING_PASSWORD) and
 // PREVIEW_URL in the command's environment only. When that file is absent — a host (CI, a sandbox) that
@@ -24,7 +24,9 @@
 // must never block the agent's tool call; the outcome is in login-result.
 //   node login-hook.mjs
 // Agent side, after the call that wrote the marker (bounded; polls in Node, no shell sleep):
-//   node login-hook.mjs --wait .agent/<branch>/verify [--timeout <seconds>]   → last line LOGIN: ok|failed — …|no-hook
+//   node login-hook.mjs --wait .agent/<branch>/verify [--timeout <seconds>]   → last line LOGIN: ok|failed — …
+// With no hook installed, --wait signs in itself once the marker sits untouched past a short grace, so a
+// hook only starts the login sooner; the agent still never sees a credential, only the status line.
 // Manual run over one checkout: node login-hook.mjs --repo <dir>      Self-test: node login-hook.mjs --self-test
 //
 // The URL is checked before anything runs: a preview URL must be https and its host must match the
@@ -32,7 +34,7 @@
 // The marker is written by an agent that reads untrusted pages, so it never chooses where the
 // credentials are typed: the committed config does.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, mkdirSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -43,6 +45,7 @@ const RUNNING = "needs-login.running";
 const RESULT = "login-result";
 const LOG = "login-hook.log";
 export const ENV_FILE = ".agents/aw/.env.test-user";
+export const REUSE_MS = 30 * 60 * 1000;
 // Names `handle` checks in `process.env` when `ENV_FILE` (or `AW_TEST_USER_ENV_FILE`) does not exist,
 // so a host that already exports the fixture user's credentials as real env vars is not treated as
 // having none. Overridable (comma-separated) with `AW_TEST_USER_ENV_VARS`, for a repo whose convention
@@ -77,8 +80,8 @@ export function parseMarker(text) {
   if (s.startsWith("{")) return JSON.parse(s);
   const o = {};
   for (const l of s.split("\n")) {
-    const m = l.match(/^\s*(env|url)\s*[:=]\s*(.+?)\s*$/);
-    if (m) o[m[1]] = m[2];
+    const m = l.match(/^\s*(env|url|fresh)\s*[:=]\s*(.+?)\s*$/);
+    if (m) o[m[1]] = m[1] === "fresh" ? m[2] === "true" : m[2];
   }
   return o;
 }
@@ -128,6 +131,12 @@ const gitRoot = (cwd) => {
   catch { return cwd; }
 };
 const gitIgnored = (root, rel) => spawnSync("git", ["check-ignore", "-q", rel], { cwd: root }).status === 0;
+// A new worktree often lacks the gitignored env file: use the first other worktree of this repo that has it.
+const inWorktrees = (root, rel) => {
+  const out = spawnSync("git", ["worktree", "list", "--porcelain"], { cwd: root, encoding: "utf8" }).stdout || "";
+  return out.split("\n").filter((l) => l.startsWith("worktree ")).map((l) => l.slice(9))
+    .find((w) => w !== root && existsSync(join(w, rel)));
+};
 const mtime = (p) => { try { return statSync(p).mtimeMs; } catch { return 0; } };
 
 // One marker → one login attempt. Returns the result it wrote.
@@ -155,13 +164,15 @@ export function handle(root, verifyDir, { envFile = process.env.AW_TEST_USER_ENV
   const bad = urlProblem(req.env, envCfg, req.url);
   if (bad) return write("failed", `url refused: ${bad}`, { env: req.env });
 
-  const envPath = isAbsolute(envFile) ? envFile : join(root, envFile);
+  let envRoot = root;
+  if (!isAbsolute(envFile) && !existsSync(join(root, envFile))) envRoot = inWorktrees(root, envFile) ?? root;
+  const envPath = isAbsolute(envFile) ? envFile : join(envRoot, envFile);
   const testUserVars = (process.env.AW_TEST_USER_ENV_VARS || DEFAULT_TEST_USER_VARS.join(","))
     .split(",").map((v) => v.trim()).filter(Boolean);
   let creds = {};
   if (existsSync(envPath)) {
-    const inRepo = !relative(root, envPath).startsWith("..");
-    if (inRepo && !gitIgnored(root, relative(root, envPath))) return write("failed", `${envFile} is not gitignored; refusing to read it`, { env: req.env });
+    const inRepo = !relative(envRoot, envPath).startsWith("..");
+    if (inRepo && !gitIgnored(envRoot, relative(envRoot, envPath))) return write("failed", `${envFile} is not gitignored; refusing to read it`, { env: req.env });
     creds = parseDotenv(readFileSync(envPath, "utf8"));
   } else {
     // No file — the credentials may already be real env vars on this host (CI, a sandbox that injects
@@ -172,6 +183,18 @@ export function handle(root, verifyDir, { envFile = process.env.AW_TEST_USER_ENV
   }
 
   const state = envCfg.auth?.storage_state ? join(root, envCfg.auth.storage_state) : null;
+  // A session is per host: keep a copy per host and reuse one under REUSE_MS old, so moving between a base and a
+  // head preview signs in once per host, not on every switch. `fresh: true` on the marker forces a real sign-in.
+  const host = (() => { try { return new URL(req.url).host; } catch { return null; } })();
+  // Only a gitignored copy is kept, so a session never lands in a commit. The copy is reused only when it differs
+  // from the session in use: an identical one is the session that just failed, and handing it back would loop.
+  const candidate = state && host ? state.replace(/(\.json)?$/, `@${host}$1`) : null;
+  const perHost = candidate && gitIgnored(root, relative(root, candidate)) ? candidate : null;
+  const same = () => existsSync(state) && readFileSync(state).equals(readFileSync(perHost));
+  if (perHost && !req.fresh && existsSync(perHost) && Date.now() - mtime(perHost) < REUSE_MS && !same()) {
+    copyFileSync(perHost, state);
+    return write("ok", `reused this host's session from ${Math.round((Date.now() - mtime(perHost)) / 60000)} min ago`, { env: req.env, storage_state: envCfg.auth.storage_state, reused: true });
+  }
   const before = state ? mtime(state) : 0;
   const timeout = (Number(refresh.timeout_seconds) || 300) * 1000;
   const run = spawnSync("sh", ["-c", String(refresh.command)], {
@@ -191,6 +214,7 @@ export function handle(root, verifyDir, { envFile = process.env.AW_TEST_USER_ENV
     return write("failed", reason, { env: req.env });
   }
   if (state && mtime(state) <= before) return write("failed", `${envCfg.auth.storage_state} was not refreshed`, { env: req.env });
+  if (perHost) copyFileSync(state, perHost);
   return write("ok", "signed in", { env: req.env, storage_state: envCfg.auth?.storage_state ?? null });
 }
 
@@ -199,8 +223,8 @@ export function runHook(cwd, opts) {
   return findMarkers(root).map((dir) => handle(root, dir, opts)).filter(Boolean);
 }
 
-// The agent's bounded wait: the result, else `no-hook` when the marker sat untouched past a short grace.
-export async function waitFor(verifyDir, timeoutS = 360, graceMs = NO_HOOK_GRACE_MS) {
+// The agent's bounded wait: the result; a marker no hook took within the grace is handled here, in this process.
+export async function waitFor(verifyDir, timeoutS = 360, graceMs = NO_HOOK_GRACE_MS, root = gitRoot(verifyDir)) {
   const start = Date.now();
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   for (;;) {
@@ -211,8 +235,9 @@ export async function waitFor(verifyDir, timeoutS = 360, graceMs = NO_HOOK_GRACE
     }
     const elapsed = Date.now() - start;
     if (existsSync(join(verifyDir, MARKER)) && !existsSync(join(verifyDir, RUNNING)) && elapsed >= graceMs) {
-      rmSync(join(verifyDir, MARKER), { force: true });
-      return "LOGIN: no-hook — the marker was not picked up; use the ! command (auth.md)";
+      const r = handle(root, verifyDir);
+      if (r) return r.status === "ok" ? "LOGIN: ok" : `LOGIN: failed — ${r.reason}`;
+      continue; // a late hook took the marker: wait for its result
     }
     if (!existsSync(join(verifyDir, MARKER)) && !existsSync(join(verifyDir, RUNNING))) return "LOGIN: failed — no marker and no result";
     if (elapsed >= timeoutS * 1000) return `LOGIN: failed — no result after ${timeoutS}s`;
@@ -249,7 +274,8 @@ async function selfTest() {
     writeFileSync(join(dir, ENV_FILE), "TESTING_USERNAME=e2e@x.dev\nTESTING_PASSWORD='s3cret pw'\n");
     const vd = join(dir, ".agent/feat/x/verify");
     mkdirSync(vd, { recursive: true });
-    const mark = (o) => { rmSync(join(vd, RESULT), { force: true }); writeFileSync(join(vd, MARKER), JSON.stringify(o)); };
+    // `fresh: true` by default, so a test about the sign-in itself never passes through a reused session.
+    const mark = (o) => { rmSync(join(vd, RESULT), { force: true }); writeFileSync(join(vd, MARKER), JSON.stringify({ fresh: true, ...o })); };
     const result = () => JSON.parse(readFileSync(join(vd, RESULT), "utf8"));
 
     t("no marker: the hook does nothing", runHook(dir).length === 0 && !existsSync(join(vd, RESULT)));
@@ -261,6 +287,22 @@ async function selfTest() {
     t("the log is redacted", !log.includes("s3cret pw") && !log.includes("e2e@x.dev") && log.includes("***"));
     t("the result holds no secret", !readFileSync(join(vd, RESULT), "utf8").includes("s3cret"));
     t("--wait reads ok", (await waitFor(vd, 2)) === "LOGIN: ok");
+
+    // One session per host: switching back to a host reuses its copy; the same host, or fresh: true, signs in again.
+    const statePath = join(dir, ".auth/preview.json");
+    const hostX = "https://shop-git-feat-x.vercel.app", hostA = "https://shop-git-a.vercel.app";
+    mark({ env: "preview", url: hostA }); runHook(dir);
+    const sessionA = readFileSync(statePath, "utf8");
+    mark({ env: "preview", url: hostX, fresh: false }); runHook(dir);
+    t("switching to a host signed in earlier reuses its session", result().reused === true && readFileSync(statePath, "utf8") === readFileSync(join(dir, ".auth/preview@shop-git-feat-x.vercel.app.json"), "utf8") && readFileSync(statePath, "utf8") !== sessionA);
+    mark({ env: "preview", url: hostX, fresh: false }); runHook(dir);
+    t("asking again for the host whose session is in use signs in for real (that session just failed)", result().status === "ok" && !result().reused);
+    mark({ env: "preview", url: hostA, fresh: true }); runHook(dir);
+    t("fresh: true signs in even when another session is cached", result().status === "ok" && !result().reused);
+    writeFileSync(join(dir, ".gitignore"), ".agent/\n.agents/aw/.env.test-user\n.auth/preview.json\n.auth/local.json\n");
+    mark({ env: "preview", url: "https://shop-git-b.vercel.app" }); runHook(dir);
+    t("a per-host copy is never written where git would not ignore it", result().status === "ok" && !existsSync(join(dir, ".auth/preview@shop-git-b.vercel.app.json")));
+    writeFileSync(join(dir, ".gitignore"), ".agent/\n.agents/aw/.env.test-user\n.auth/\n");
 
     mark({ env: "preview", url: "https://evil.example.com/login" });
     const before = statSync(join(dir, ".auth/preview.json")).mtimeMs;
@@ -328,6 +370,21 @@ async function selfTest() {
     // Restore the file: the tests below assume it exists.
     writeFileSync(join(dir, ENV_FILE), Object.entries(fixtureCreds).map(([k, v]) => `${k}=${v}`).join("\n") + "\n");
 
+    // A new linked worktree has no copy of the gitignored env file: the hook finds it in another worktree.
+    git("add", ".gitignore", ".agents/aw/environments.yml");
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "--no-verify", "-qm", "x"], { cwd: dir, stdio: "ignore" });
+    const wt = realpathSync(dir) + "-wt";
+    git("worktree", "add", "-q", wt);
+    try {
+      const wvd = join(wt, ".agent/feat/x/verify");
+      mkdirSync(wvd, { recursive: true });
+      writeFileSync(join(wvd, MARKER), JSON.stringify({ env: "preview", url: "https://shop-git-feat-x.vercel.app" }));
+      const [w] = runHook(wt);
+      t("a new worktree without the env file signs in with another worktree's copy", w?.status === "ok" && existsSync(join(wt, ".auth/preview.json")));
+    } finally {
+      rmSync(wt, { recursive: true, force: true });
+    }
+
     // A refresh.command that fails because Playwright's Chromium is missing gets a specific, actionable
     // reason (install command named), never a bare "exited 7; see login-hook.log".
     mark({ env: "chromium", url: "http://localhost:4000" });
@@ -335,7 +392,11 @@ async function selfTest() {
     t("a refresh.command that fails on a missing Chromium names the install command", result().status === "failed" && /playwright install chromium/.test(result().reason) && /Chromium is not installed/.test(result().reason));
 
     mark({ env: "preview", url: "https://shop-git-feat-x.vercel.app" });
-    t("--wait with no hook installed: no-hook, marker removed", (await waitFor(vd, 2, 0)).startsWith("LOGIN: no-hook") && !existsSync(join(vd, MARKER)));
+    rmSync(join(dir, ".auth/preview.json"), { force: true });
+    t("--wait with no hook installed signs in itself", (await waitFor(vd, 30, 0, dir)) === "LOGIN: ok" && existsSync(join(dir, ".auth/preview.json")) && !existsSync(join(vd, MARKER)));
+    mark({ env: "preview", url: "https://evil.example.com" });
+    t("✗ --wait with no hook still refuses a URL off the environment's hosts", (await waitFor(vd, 30, 0, dir)).startsWith("LOGIN: failed — url refused"));
+    rmSync(join(vd, RESULT), { force: true });
     writeFileSync(join(vd, RUNNING), "{}");
     t("--wait while the hook runs: bounded by the timeout", (await waitFor(vd, 0.3)).includes("no result after"));
     rmSync(join(vd, RUNNING), { force: true });

@@ -15,10 +15,10 @@ A config file and a setup command per tool drift apart and make every new repo a
 It sits under `.agents/` rather than `.claude/` because every agent tool reads it, not only Claude Code.
 Personal values (a dataset only you export to, the MCP server key, your policies) stay in `~/.agents/aw/config.yml`, so the committed files never fork per developer.
 
-## One spec contract
+## One list of criteria
 
-`/aw`, `ui-verify`, and `aw-verify` all read `.agent/{branch}/specs.md` in the intent format, the only one that can say "the route may vary, the outcome may not" — what lets one file run on localhost during development and on the preview after the PR opens.
-`aw-verify` reuses an `/aw` brief instead of deriving its own, so the acceptance criteria, sealed checks, specs, and report share `AC-{n}` IDs.
+The browser worker reads the sealed `ui` rows themselves: a row already says the route, the target, the outcome, and the base behavior, and the worker explores rather than following fixed steps, so "the route may vary, the outcome may not" needs no spec file.
+The criteria, the verdict, and the report share `AC-{n}` IDs, and nothing restates a row.
 
 ## No repo presets
 
@@ -31,8 +31,8 @@ A public skill cannot carry one company's component map, ports, login flow, or d
 
 ## One criteria list, two writers
 
-`/aw` opens the PR before `aw-verify` can post, so both publish the same `intent` region: `/aw` from the brief (`--from-plan`, statuses from `run-checks.mjs`), `aw-verify` from what it observed (surfaces, Proof, final statuses).
-One renderer for a brief means the text is byte-identical whoever publishes it, and a status means "as of the last run": a run starts by republishing `⬜` and ends by ticking every row, so a crash never leaves a tick from an older head.
+The builder opens the PR before `aw-verify` can post, so both publish the same criteria: the builder seals and publishes the `intent:v1` region with `intent.mjs`, and `aw-verify` renders it into its report with what it observed (surfaces, Proof, final statuses).
+One renderer means the text is byte-identical whoever publishes it, and a status means "as of the last run": a run starts by republishing `⬜` and ends by ticking every row, so a crash never leaves a tick from an older head.
 A criterion with no surface of its own (a CLI exit code, an internal rule) is `check`, which production verification reports as not watched instead of inventing a route.
 
 ## A ui: criterion needs the browser

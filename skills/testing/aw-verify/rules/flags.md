@@ -16,8 +16,8 @@ The repo declares the mechanism ([`config.md § flags`](./config.md#flags)); thi
 
 ## When it applies
 
-- A criterion, edge row, or fault row needs a flag on or off (`flag off` is a Compatibility row in the edge-case matrix, [`edge-cases.md`](./edge-cases.md)).
-- [`intent.md` test 4](./intent.md#step-3b--lint-every-criterion-and-map-the-surfaces) found a flag missing on `<env>`.
+- A criterion needs a flag on or off.
+- A criterion fails the reachable test in the `intent` skill's `rules/criterion-quality.md` because a flag is missing on `<env>`.
 
 Do nothing for a flag already in the needed state; read it with `verify` first.
 [Protocol step 0](#protocol) is the exception: it runs on every `local` run, whether or not a criterion needs a flag, because it only puts back what an earlier run changed.

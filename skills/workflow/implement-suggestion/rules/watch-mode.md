@@ -1,147 +1,57 @@
-# Watch Mode (`--watch`)
+# Watch mode (`--watch`)
 
-Detailed rule for the `--watch` flag of `/implement-suggestion`.
-Loaded only when `--watch` is present in `$ARGUMENTS`; normal invocations skip this file.
-
-`--watch` turns the single-pass apply into a **feedback loop on one PR**: after each apply-and-push, wait for the repo's review bots (and humans) to re-review the new commit, then apply the next round of actionable comments — repeating until the reviewers go quiet or an iteration cap is hit.
-
-Run it on purpose when a PR is waiting on reviewers who comment after the automated passes — `create-pr` no longer backgrounds it (its `review-loop` already applies and resolves every open thread, from any author, on every iteration).
-
-**Contents:** [Preconditions](#preconditions-and-parameters) · [The loop](#the-loop) · [Lesson capture](#lesson-capture-on-re-flag) · [Waiting](#waiting-for-new-review-activity) · [CI state](#ci-state-is-a-stop-reason-not-a-fix) · [Outcome emit](#outcome-emit-per-iteration) · [Report](#report-watch-mode) · [Hard rules](#hard-rules-in-addition-to-the-skills-global-hard-rules)
+Loaded only when `--watch` is in `$ARGUMENTS`.
+`--watch` repeats the single pass on **one PR**: after each push it waits for reviewers to respond to the new commit, then applies the next round, until they go quiet or the cap is hit.
+Run it on purpose for reviewers who comment after the automated passes; `create-pr`'s `review-loop` already applies every open thread on every iteration.
 
 ## Preconditions and parameters
 
-- **Exactly one PR.** `--watch` operates on a single PR. If `$ARGUMENTS` resolves to more than one PR, refuse: print `--watch operates on a single PR; pass exactly one.` and exit. With empty `$ARGUMENTS`, use the active-PR auto-detection (mode rule #4).
-- The PR must be `OPEN`. A `MERGED` / `CLOSED` PR refuses as usual.
+- Exactly one `OPEN` PR. More than one: print `--watch operates on a single PR; pass exactly one.` and exit. Empty `$ARGUMENTS` uses the active-PR detection.
 
-Defaults (override via flags):
-
-| Parameter        | Flag                  | Default |
-| ---------------- | --------------------- | ------- |
-| Max iterations   | `--max-iters <n>`     | `5`     |
-| Poll interval    | `--interval <secs>`   | `300` (5 min); **clamped to `540`** — above that the harness kills the call before the loop's own bound fires |
-
-Hard cap: `--max-iters` may not exceed `10`. Clamp silently.
+| Parameter | Flag | Default |
+| --- | --- | --- |
+| Max iterations | `--max-iters <n>` | `5`; clamped silently to `10` |
+| Poll interval | `--interval <secs>` | `300`; clamped to `540`, because the harness kills a longer call before the loop's own bound fires |
 
 ## The loop
 
 ```text
-resolve PR  →  baseline = HEAD sha + current UTC timestamp
-iter = 0
-while iter < max-iters:
-    iter++
-    wait for new review activity (shared poll, up to <interval> — see below)
-    if no NEW actionable comment since `baseline.timestamp` AND iter > 1:
-        stop  → reason "reviewers quiet"
-    run ONE standard single-pass (Phases 1–7) scoped to comments newer than baseline.timestamp
-    baseline = new HEAD sha + new UTC timestamp        # so next round only sees fresh feedback
-    read CI state once (stateless, no watch)           # pending / unregistered => "unread"
-    if any check is failing:
-        stop  → reason "ci red — <check names>"        # report only; never fixes CI
-    if the pass applied 0 changes AND surfaced 0:
-        stop  → reason "nothing actionable left"
-stop  → reason "iteration cap (<max-iters>)"
+baseline = HEAD sha + current UTC timestamp
+for iter in 1..max-iters:
+    outcome = review-activity poll (below)
+    if outcome == POLL_ERROR:                      stop "poll error"   # never read a broken probe as quiet
+    if outcome == NO_FEEDBACK and iter > 1:        stop "reviewers quiet"
+    run ONE single pass (Phases 1–7) over comments newer than baseline.timestamp
+    baseline = new HEAD sha + new UTC timestamp    # the next round sees only fresh feedback
+    CI = read check state once at the head          # classified per review-loop rules/ci.md
+    if CI == red:                                   stop "ci red — <check names>"
+    if CI == error:                                 stop "ci error — <verbatim>"
+    if the pass applied 0 and surfaced 0:           stop "nothing actionable left"
+stop "iteration cap (<max-iters>)"
 
-# EVERY stop above passes through here first. The read inside the loop happens seconds
-# after that iteration's own push, so it is almost always "unread" — stopping on it
-# would report a CI state no check had reached.
-before reporting any stop reason:
-    if CI state is still "unread":
-        read CI state once more at the current head
-        if any check is failing:
-            stop reason = "ci red — <check names>"     # overrides the reason above
+before reporting ANY stop: if the recorded CI state is pending or unread, read it once more at the
+current head with the same classification; a red there overrides the stop reason with "ci red — <check names>"
 ```
 
-Key invariants:
-
-- **Only process comments newer than the last processed timestamp.** Each iteration advances `baseline.timestamp` to "now" *after* the pass, so the next iteration sees only feedback the bots posted in response to the latest push. This is what prevents re-applying the same comment in a churn loop.
-- **Resolved threads are skipped at fetch time** (inherited from Phase 2). A comment the worker addressed and the bot then resolves will not reappear.
-- **The two-gate validation (`/critical` + `/confidence`) runs every iteration.** Watch mode never lowers the bar; a low-confidence comment is surfaced, not force-applied, on every pass.
-- **One commit per applied comment, every iteration** (inherited from the per-comment commit rule).
-  Each iteration applies, commits per comment, pushes, then resolves the threads it addressed — so an iteration that lands 2 fixes leaves 2 commits and 2 newly-resolved threads.
-  This is also why the next iteration sees fewer open comments: threads resolved in a prior iteration are skipped at fetch time.
-
-## Lesson capture on re-flag
-
-Watch mode surfaces the loop's **strongest self-improvement signal**: a reviewer
-re-commenting on a location or topic that a **prior iteration already applied**
-means that earlier apply was wrong or incomplete. When an iteration's new
-feedback overlaps (same file:line region or same topic + reviewer source) a
-comment an earlier iteration tagged `apply`, write an
-`implement-suggestion-lessons` lesson (LoreKit tag
-`loop::implement-suggestion-lessons`, via `memory.write`) for that reviewer
-source + topic before running the pass — this is the `Watch re-flag` write point
-in
-[`self-improvement-loop.md#write-lessons`](./self-improvement-loop.md#write-lessons).
-The lesson is advisory (it biases the next run's Phase 3 / Phase 4); it never
-changes the current iteration's gates.
+- Iteration 1 runs a pass even on `NO_FEEDBACK`: feedback posted before the watch started still counts.
+- Each pass judges its comments exactly as Phase 4 does; a surfaced comment stays surfaced on every later pass.
+- Resolved threads are filtered at fetch, so a comment an earlier iteration addressed does not come back.
 
 ## Waiting for new review activity
 
-Run the shared [review-activity poll](../../../../agents/shared/rules/review-activity-poll.md#the-poll).
-That file is the owner of the procedure — call it, never restate it. Issue its
-Bash call with the tool parameter `timeout: 600000`, and clamp `--interval` to
-540 as the parameter table above states.
+Run the shared [review-activity poll](../../../../agents/shared/rules/review-activity-poll.md#the-poll); it owns the procedure.
+Issue its Bash call with the tool parameter `timeout: 600000`.
+Its outcomes map onto the loop above: `NEW_FEEDBACK` runs the pass, `NO_FEEDBACK` stops after iteration 1, `POLL_ERROR` reports the stderr and stops.
+The poll decides only whether to run a pass; Phases 2–4 decide what to apply.
 
-Map its [caller-neutral outcomes](../../../../agents/shared/rules/review-activity-poll.md#outcomes-caller-neutral)
-onto this loop:
+## CI is a stop reason, never a fix
 
-| Poll outcome | Watch mode does |
-| ------------ | --------------- |
-| `NEW_FEEDBACK` | Run the pass |
-| `NO_FEEDBACK` | On iteration 1, still run one pass (there may be feedback that predates the loop, e.g. a bot that reviewed before the watch started); on later iterations, stop with reason `reviewers quiet` |
-| `POLL_ERROR` | `gh` failed; report the stderr and escalate. **Never** treat a broken probe as an absence of feedback |
+Read and classify check state exactly as [`review-loop`'s `rules/ci.md`](../../../quality/review-loop/rules/ci.md) does (green, pending, red, error, and the registration poll for a head with no checks yet), but act differently: watch mode dispatches no `ci-auto-fix`, pushes no CI fix, and spends none of its handoffs.
+On a red stop, name the failing checks and the next step: `ci-auto-fix`, or `review-loop`, which composes both.
 
-The poll is a *liveness probe* (did anyone post?). The actual actionable/nit
-classification and filtering still happens in Phases 2–4 of the pass — the probe
-only decides whether to run a pass, not what to apply.
+## Report
 
-## CI state is a stop reason, not a fix
-
-Watch mode **never fixes CI**. Fixing red CI belongs to `ci-auto-fix`, and
-composing the two belongs to [`review-loop`](../../../quality/review-loop/SKILL.md)
-— see [Hard Rules](../SKILL.md#hard-rules).
-
-But continuing to apply comment after comment on a branch whose CI is already red
-wastes iterations and buries the real blocker under a pile of fix commits. So after
-each iteration's push, read the check state once — stateless, current head, no watch:
-
-```bash
-gh pr checks <pr-number> --repo <owner>/<repo>
-```
-
-Classify the result exactly as [`phase-7-ci-gate.md` Step 1](../../../workflow/autonomous-workflow/rules/phase-7-ci-gate.md#step-1-identify-the-pr--initial-watch) does — "no checks reported" is three different states, and a bare `gh pr checks` **exits non-zero while merely pending**, printing to stdout, so non-zero with empty stderr means "registered and running", not an error.
-
-| Check state | Watch mode does |
-| ----------- | --------------- |
-| All terminal and passing | Continue the loop |
-| Any still pending | Continue the loop — never wait here. Record the state as **unread**, not green (see the re-read below) |
-| Any check failing | **Stop** with reason `ci red — <check names>`. Surface the failing checks in the report and name `ci-auto-fix` (or `review-loop`, which composes both) as the next step |
-| Query errored (exit 127, or stderr naming auth / network / rate limit) | Tooling failure, not "no CI". Report and escalate — the same rule as `POLL_ERROR` |
-| Nothing reported, query succeeded, and this iteration just pushed | Not registered yet. Run the shared [registration poll](../../../delivery/create-pr/rules/registration-poll.md#the-poll) and re-classify from its outcome; `no-ci` means this repo genuinely has no CI and counts as green |
-
-**Re-read before you stop, or the `ci red` stop never fires.** This read runs
-seconds after the iteration's own push, when every check is pending or not yet
-registered, so a single post-push read almost always classifies as "continue" and
-the red arrives during the next wait. So: whenever the recorded state is `unread`
-(pending, or the registration poll came back still-pending), read it **once more**
-at the current head immediately before the loop stops — for any stop reason, cap
-included — and classify with the same table. Never report a CI state you did not
-read at the head you are stopping on.
-
-This is **reporting, not fixing**: watch mode dispatches nothing, pushes no CI fix,
-and spends none of the `ci-auto-fix` handoff budget that
-[`create-pr` Step 8](../../../delivery/create-pr/SKILL.md) and `phase-7-ci-gate.md`
-own. It stops early and hands off cleanly.
-
-## Outcome emit per iteration
-
-After each iteration's Phase 7 report, run [`outcome-emit.md`](./outcome-emit.md) for every comment processed in that iteration — both the `review-outcomes` bus write and the `reviewer-comment-relevance` memory write, append-only and non-blocking.
-This captures a `reverted-after-ci` verdict in the iteration where the CI failure is detected.
-
-## Report (watch mode)
-
-Replace the single Phase 7 table with a per-iteration roll-up, then the standard final state:
+Replace the Phase 7 table with a per-iteration roll-up:
 
 ```markdown
 ## Implement-Suggestion (watch) — <owner>/<repo>#<n>
@@ -149,23 +59,17 @@ Replace the single Phase 7 table with a per-iteration roll-up, then the standard
 | Iter | New feedback | Applied | Surfaced | Skipped | Commits | Pushed | Resolved |
 |------|--------------|---------|----------|---------|---------|--------|----------|
 | 1    | 4            | 3       | 1        | 0       | abc1234, def5678, 9a0bcde | ✓ | 3/3 |
-| 2    | 1            | 1       | 0        | 0       | c0ffee1 | ✓ | 1/1 |
-| 3    | 0            | —       | —        | —       | —       | —      | —   |
+| 2    | 0            | —       | —        | —       | —       | —      | —   |
 
-Stopped: reviewers quiet after 3 iterations.
-Head commit: def5678
+Stopped: reviewers quiet after 2 iterations.
+Head commit: 9a0bcde
 Surfaced (needs you): <one line per surfaced comment across all iterations, or "none">
 ```
 
-`Stopped:` is one of: `reviewers quiet`, `nothing actionable left`, `ci red — <check names>`, `iteration cap (<n>)`, `poll error`.
+`Stopped:` is one of `reviewers quiet`, `nothing actionable left`, `ci red — <check names>`, `ci error — <verbatim>`, `iteration cap (<n>)`, or `poll error`.
 
-On a `ci red` stop, list the failing check names and name the handoff (`ci-auto-fix`, or `review-loop` which composes both) — the loop fixes no CI itself.
+## Hard rules
 
-## Hard rules (in addition to the skill's global Hard Rules)
-
-- **Never exceed the iteration cap.** The loop is bounded; a runaway bot conversation must terminate.
-- **Never undraft the PR.** Watch mode applies and pushes; it never marks the PR ready-for-review. The user decides readiness.
-- **Never lower the confidence gate to "make progress".** A surfaced comment stays surfaced across every iteration.
-- **Never re-apply a comment already processed in an earlier iteration.** Advance the baseline timestamp after each pass.
-- **Never `--force` push.** Inherited; watch mode pushes fast-forward only.
-- **Never fix CI.** Watch mode reads check state to decide whether to *stop*; it dispatches no `ci-auto-fix`, pushes no CI fix, and spends none of the 2-handoff budget owned by `create-pr` Step 8 / `phase-7-ci-gate.md`.
+- **Never exceed the iteration cap.** A runaway bot conversation must terminate.
+- **Never undraft the PR.** The user decides readiness.
+- **Never re-apply a comment an earlier iteration processed.** Advance the baseline after each pass.

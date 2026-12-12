@@ -1,0 +1,11 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+  body { font-family: sans-serif; margin: 0; padding: 24px; }
+  /* A scroll container clips its rows: rows below its box are not seen, so they overlap nothing. */
+  .list { height: 60px; overflow: auto; }
+  .list div { height: 20px; }
+  .footer { margin: 0; }
+</style></head><body>
+  <div class="list"><div>Row one</div><div>Row two</div><div>Row three</div><div>Row four</div><div>Row five</div><div>Row six</div></div>
+  <p class="footer" style="margin-top:-60px; position: relative; top: 60px">Footer text under the list</p>
+</body></html>

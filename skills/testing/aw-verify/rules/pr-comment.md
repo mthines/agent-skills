@@ -23,7 +23,7 @@ tags:
 
 `--to body` or `--to comment` overrides the choice; the default is `--to auto`.
 Each marker counts only on a line of its own, so a description that quotes them inline holds no report; a report a fork author planted in their description is never adopted, the same trust rule the comment path applies.
-In the body, the script replaces only its region and keeps every character outside it, so the author's text, the ui-verify spec, and the media region stay.
+In the body, the script replaces only its region and keeps every character outside it, so the author's text and the media region stay.
 An own PR that already has a verify comment moves it once: the comment's regions and history seed the body, and the comment becomes a one-line pointer, first line `<!-- verify:moved -->`.
 The comment takes the report instead when the body would pass GitHub's 65,536-character limit, or when the body edit is refused (HTTP 403 or 404); it starts from the body's report, and past the limit the body drops its copy. Any other GitHub failure exits `2`.
 
@@ -48,7 +48,7 @@ Everything a skill writes into the PR description is readable by a reviewer and 
 - [Where the report lives](#where-the-report-lives)
 - [Regions and owners](#regions-and-owners)
 - [When to post](#when-to-post)
-- [Layout: verdict, media, criteria, then the footer](#layout-verdict-media-criteria-then-the-footer)
+- [Layout: verdict, criteria, media, then Details](#layout-verdict-criteria-media-then-details)
 - [Before/after capture](#beforeafter-capture)
 - [Media](#media)
 - [Media provenance](#media-provenance)
@@ -59,7 +59,7 @@ Everything a skill writes into the PR description is readable by a reviewer and 
 
 | Region | Owner | Written when |
 | --- | --- | --- |
-| `intent` | `aw-verify`, and `/aw` when it opens the PR (`--from-plan`) | Every run with a PR, on the same trust rules as the report ([§ When to post](#when-to-post)), before the first probe; the criteria are a living checklist: each run changes only the leading status of each line through `--marks` (`⬜ ✅ ❌ ⏭️`, and `🚀` from `deployment-verify`), so `--replace-all` keeps it, it never folds as an older run, it never enters **Previous runs**, and once the PR is merged an existing one is frozen ([`intent.md § Step 6`](./intent.md#step-6--publish-the-criteria-on-the-pr)) |
+| `intent` | `aw-verify`, and `/aw` when it opens the PR (`--from-plan`) | Every run with a PR, on the same trust rules as the report ([§ When to post](#when-to-post)), before the first probe; the criteria are a living checklist: each run changes only the leading status of each line through `--marks` (`⬜ ✅ ❌ ⏭️`, and `🚀` from `deployment-verify`), so `--replace-all` keeps it, it never folds as an older run, it never enters **Previous runs**, and once the PR is merged an existing one is frozen ([`intent.md § Step 6`](./intent.md#step-4--publish-the-criteria-on-the-pr)) |
 | `aggregate` | `aw-verify` | Every run with a PR, on your own PRs and trusted bots' PRs without asking, on anyone else's after a yes — `policies.pr_comment` never suppresses it; `--replace-all` drops the other regions, because the aggregate already holds the browser, adversarial, and telemetry proof |
 | `ui` | `ui-verify` | A standalone `run` or `verify` with a PR |
 | `telemetry` | `telemetry-verify` | A standalone run with a PR |
@@ -88,11 +88,11 @@ Take the first row that applies.
 
 | Condition | Result |
 | --- | --- |
-| `ui-verify` with `--post-findings` and a PR | Post, whatever `--no-comment` or the policy says: `review-loop --ui` reads the region's status lines |
+| `ui-verify` with `--post-findings` and a PR | Post, whatever `--no-comment` or the policy says |
 | `aw-verify`'s `aggregate` region, a PR resolves, and [the PR is trusted](#whose-pr-posts-automatically) | Post automatically, without asking. `pr_comment` does not apply; `--no-comment` only defers it to the caller's `report <pr-url>` (`comment: deferred (--no-comment)`) |
 | `aw-verify`'s `aggregate` region, a PR resolves, the PR is not trusted (an unknown viewer trusts only `trusted_bots`), and `--no-comment` was not passed | Do not post. Write `report.md`, print `comment: not posted (not your PR — ask)`, and ask the user once whether to post; on a yes, run the same `verify-comment.mjs` command (§ Write the region) |
 | `--no-comment` was passed | `comment: not posted (--no-comment)` |
-| No PR resolves (a local `specs-path`, no PR for the branch) | `comment: not posted (no PR)` |
+| No PR resolves (no PR for the branch) | `comment: not posted (no PR)` |
 | `policies.pr_comment: never` | `comment: not posted (pr_comment: never)` |
 | `policies.pr_comment: own-prs` and the viewer is unknown (`gh api graphql -f query='{ viewer { login } }' --jq .data.viewer.login` fails or is empty) | `comment: not posted (pr_comment: own-prs, identity unknown)` |
 | `policies.pr_comment: own-prs` and [the PR is not trusted](#whose-pr-posts-automatically) (the author differs from the viewer after the same normalization, and is not in `trusted_bots`) | `comment: not posted (pr_comment: own-prs, not your PR)` |
@@ -112,26 +112,42 @@ This holds when the run was driven by hand (a Chrome session, a single probe, a 
 Never `gh pr comment` or `gh pr edit` a hand-written body, and never use `attach-media --to comment` for proof; upload the screenshot, put its URL in the media strip, and let the script write the comment.
 When a hand-written comment already exists, post the real one first, then delete the hand-written one, but only when it does not start with `<!-- verify:report -->` and its URL differs from the one the script printed: the script edits a marked comment in place, so a marked one may now be the real comment.
 
-**A parent never lets a child post.** `aw-verify` passes `--no-comment` to every `ui-verify` and `telemetry-verify` call, `ui-verify` passes it to every `telemetry-verify` call, and so does every other skill or agent that calls `telemetry-verify` for its own receipt (`verify-behavior`, `measurable`, `fix-bug`, `pr-reviewer`); the parent posts the child's proof inside its own region.
+**A parent never lets a child post.** `aw-verify` passes `--no-comment` to every `telemetry-verify` call, and so does every other skill or agent that calls `telemetry-verify` for its own receipt (`verify-behavior`, `measurable`, `pr-reviewer`); the parent posts the child's proof inside its own region.
 
 ```text
 ✗ the same call without --no-comment
-  # ui-verify posts its own region, then aw-verify's aggregate replaces it — two writes, one wasted
-✓ Skill("ui-verify", "run .agent/<branch>/specs.md --env local --url <url> --no-telemetry --no-comment")
+  # telemetry-verify posts its own region, then aw-verify's aggregate replaces it — two writes, one wasted
+✓ Skill("telemetry-verify", "--env local --windows … --no-comment")
 ```
 
-## Layout: verdict, media, criteria, then the footer
+## Layout: verdict, criteria, media, then Details
 
 A reviewer reads top-down and stops once they trust the result, so the report opens with the verdict and one sentence, shows what needs a person, then the proof grouped by promise.
 A **promise** is one requirement of the brief and the criteria that cover it (`(covers: R-n)`); the criteria table and the proof use the same promise names, in the same order.
-The acceptance criteria sit once, under the verdict, in the collapsed `intent` region ([`intent.md § Step 6`](./intent.md#step-6--publish-the-criteria-on-the-pr)); the report never repeats them.
-The metadata line closes the report, in the footer the script writes.
-Every state, rendered as GitHub shows it: [`scripts/fixtures/report/README.md`](../scripts/fixtures/report/README.md); after changing what the script writes, rebuild it with `node scripts/gallery.mjs`.
+The acceptance criteria sit once, open, between the verdict and the proof, in the `intent` region ([`intent.md § Step 6`](./intent.md#step-4--publish-the-criteria-on-the-pr)); the report never repeats them.
+The script writes the aggregate's proof after the criteria (the footer), and the metadata line, which only the gates read, as the last line inside Details.
 
 ```markdown
 ## ✅ Verified — a saved view can be renamed in place
 
 Renaming a view saves on Enter, cancels on Escape, and survives a reload. **Nothing needs your attention.**
+
+<details open><summary>📋 Acceptance criteria — 4 criteria · 4 ✅ · 1 guardrail</summary>
+
+| | Criterion | Proven by |
+| :-- | :-- | :-- |
+| | **A view can be renamed in place** | |
+| ✅&nbsp;AC‑1 | When the user presses Enter in a view's name field, the list shall show the new name. | ui:/views · seen in the browser |
+| ✅&nbsp;AC‑2 | When the user presses Escape while renaming, the list shall keep the old name. | ui:/views · seen in the browser |
+| | **The new name survives a reload** | |
+| ✅&nbsp;AC‑3 | When the page is reloaded after a rename, the list shall show the new name. | ui:/views · seen in the browser |
+| ✅&nbsp;AC‑4 | When a rename is saved, `PUT /api/views/:id` shall return 200 with the stored name. | api:PUT /api/views/:id · read from its trace |
+| | **Guardrails** | |
+| 🛡️&nbsp;G‑1 | Keep unchanged: the order of the views list. | guardrail |
+
+<sub>**Proven by** reads: where the criterion lives, then how it was observed. …</sub>
+
+</details>
 
 ▶️ ✅ <b>The whole flow: rename a view, then reload</b> → the new name stays <sup> · AC-1,AC-3 · 3e8b1d2</sup>
 
@@ -155,26 +171,9 @@ https://github.com/user-attachments/assets/…
 
 …
 
-</details>
-
-<details><summary>📋 Acceptance criteria — 4 criteria · 4 ✅ · 1 guardrail</summary>
-
-| | Criterion | Proven by |
-| :-- | :-- | :-- |
-| | **A view can be renamed in place** | |
-| ✅&nbsp;AC‑1 | When the user presses Enter in a view's name field, the list shall show the new name. | ui:/views · seen in the browser |
-| ✅&nbsp;AC‑2 | When the user presses Escape while renaming, the list shall keep the old name. | ui:/views · seen in the browser |
-| | **The new name survives a reload** | |
-| ✅&nbsp;AC‑3 | When the page is reloaded after a rename, the list shall show the new name. | ui:/views · seen in the browser |
-| ✅&nbsp;AC‑4 | When a rename is saved, `PUT /api/views/:id` shall return 200 with the stored name. | api:PUT /api/views/:id · read from its trace |
-| | **Guardrails** | |
-| 🛡️&nbsp;G‑1 | Keep unchanged: the order of the views list. | guardrail |
-
-<sub>**Proven by** reads: where the criterion lives, then how it was observed. …</sub>
-
-</details>
-
 <sub>`3e8b1d2` · preview · 0 findings · updated {{UPDATED}}</sub>
+
+</details>
 ```
 
 ### Visible parts, in this order
@@ -188,7 +187,7 @@ https://github.com/user-attachments/assets/…
 | 4 | Proof by promise | A run with media: the whole-flow recording, then one heading per promise with its screenshots under it (§ Media strip). A run without media: the promise table (§ Promise table) | Both in one report; a screenshot whose promise the reader has to work out |
 | 5 | Skipped line | `⏭️ *Not checked <where>: <what>; <what covers it instead>.*`; omitted when nothing was skipped | A skipped item as its own row |
 | 6 | Details | One closed `<details><summary>Details</summary>` (§ Details) | A second collapsed block beside it |
-| 7 | Metadata | Last in the file, one `<sub>` line on its own: seven-character head SHA in backticks, environment, finding count (`<n> findings (<k> fixed)` after a fix loop), `updated {{UPDATED}}` (the script stamps it and moves the line to the report's footer) | A URL, a time the agent typed, a CI state, or a second whole-line `<sub>` above it |
+| 7 | Metadata | The last line inside Details, one `<sub>` line on its own: seven-character head SHA in backticks, environment, finding count (`<n> findings (<k> fixed)` after a fix loop), `updated {{UPDATED}}` (the script stamps it; a reviewer never sees it) | A URL, a time the agent typed, a CI state, or a second whole-line `<sub>` above it |
 
 ### Promise table
 
@@ -208,7 +207,7 @@ A report with no screenshot or recording shows one row per promise, so a reviewe
 4. The last row is `🛡️ | Guardrails | <n> declared · <the G ids>`, omitted when the brief has none.
 5. Criteria that cover no listed requirement form one row named `All criteria` (alone) or `Other criteria`, listed first.
 
-`verify-comment.mjs --checks` writes this table itself ([`checks-mode.md`](./checks-mode.md)); never hand-write one for a run that has media.
+`verify-comment.mjs` renders this table; never hand-write one for a run that has media.
 
 ### Attention line
 
@@ -398,10 +397,10 @@ None → the line `No impact map on this PR (/impact-map <pr> --body draws one).
 
 ## Media
 
-1. **Collect** every screenshot and recording the run produced: finding evidence first, by severity, then acceptance specs, then edge and adversarial probes.
+1. **Collect** every screenshot and recording the run produced: finding evidence first, by severity, then the criteria, in row order.
    Cap at 12 images and 4 recordings; past the cap, keep the findings' media and say `+<k> more not attached (cap)`.
 2. **Recordings are `.mp4`.** Both runners record through `screencast`; a `.gif` (the Chrome runner's fallback) is converted before upload: `ffmpeg -i x.gif -movflags +faststart -vf "scale=1280:-2,format=yuv420p" -c:v libx264 -crf 28 -an x.mp4`.
-   Open each video's `<id>.sheet.png` first and drop a video whose frames do not show the spec.
+   Open each video's `<id>.sheet.png` first and drop a video whose frames do not show the criterion.
 3. **Upload.** `verify-comment.mjs` uploads any local path left in the region when it writes, so a report that embeds `shots/a.png` as a markdown image is never posted with a path. Look at every file first (no secrets). To choose captions and get the cap and re-encode handling, upload in one call before writing:
 
    ```text

@@ -1,4 +1,4 @@
-# Fixture for verify-env.mjs --tier: only its existence is read.
+# Fixture for verify-env.mjs --runtime: only its existence is read.
 version: 1
 environments:
   local:

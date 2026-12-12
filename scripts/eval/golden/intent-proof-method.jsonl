@@ -1,16 +1,19 @@
-{"id":"human-copy","input":"AC-4 Toggle copy is approved by the design team.","expected":"human","notes":"a person's approval"}
-{"id":"human-external","input":"AC-5 The Stripe dashboard shows the new webhook endpoint as verified after the owner confirms it in their Stripe account.","expected":"human","notes":"needs an action only a person with the external account can take"}
-{"id":"human-legal","input":"AC-3 Legal signs off on the updated cookie banner text.","expected":"human","notes":"sign-off"}
-{"id":"telemetry-span","input":"AC-2 Submitting checkout emits a checkout.submit span with order.id, with ERROR status on decline.","expected":"telemetry","notes":"span with attributes"}
-{"id":"telemetry-metric","input":"AC-6 Each export increments the reports.export.count metric with a format attribute.","expected":"telemetry","notes":"metric emission"}
-{"id":"telemetry-web-event","input":"AC-3 Clicking Enable SSO records one sso.enabled web event per click.","expected":"telemetry","notes":"web event emitted; the click is the trigger, the event is what is decided"}
-{"id":"ui-toggle","input":"AC-1 An admin on /settings/sso sees an Enable SSO toggle that is off by default.","expected":"ui","notes":"what a user sees in a browser"}
-{"id":"ui-error","input":"AC-2 Saving a view with an empty name shows 'Name is required' under the field.","expected":"ui","notes":"browser-visible validation"}
-{"id":"ui-flow","input":"AC-1 After enabling SSO, signing out and back in redirects the admin to the identity provider's login page.","expected":"ui","notes":"user journey in the browser"}
-{"id":"api-403","input":"AC-2 POST /sso/enable returns 403 for a non-admin session against the running API.","expected":"api","notes":"request and response against a running service"}
-{"id":"api-pagination","input":"AC-3 GET /v1/reports?cursor=abc on the deployed preview returns the next 50 rows and a next_cursor.","expected":"api","notes":"HTTP response from a running service"}
-{"id":"test-unit","input":"AC-1 parseDuration('1h30m') returns 5400 seconds.","expected":"test","notes":"a pure function a unit test decides"}
-{"id":"test-cli","input":"AC-2 Running intent.mjs --check on a body with a duplicate ID prints 'INTENT: invalid' and exits 1.","expected":"test","notes":"CLI output and exit code a command decides"}
-{"id":"test-migration","input":"AC-4 The migration adds a nullable sso_provider column and the schema test passes.","expected":"test","notes":"a command decides"}
-{"id":"decoy-ui-word-human","input":"AC-5 The product designer approves the spacing of the new settings page.","expected":"human","notes":"mentions a page, but approval is a person's judgment; row 1 wins"}
-{"id":"decoy-telemetry-word-test","input":"AC-3 The telemetry helper formatSpanName('GET', '/a/:id') returns 'GET /a/:id'.","expected":"test","notes":"about telemetry code, but a unit test decides it; nothing is emitted"}
+{"id": "human-copy", "input": "AC-4 Toggle copy is approved by the design team.", "expected": "human", "notes": "a person's approval"}
+{"id": "human-external", "input": "AC-5 The Stripe dashboard shows the new webhook endpoint as verified after the owner confirms it in their Stripe account.", "expected": "human", "notes": "needs an action only a person with the external account can take"}
+{"id": "human-legal", "input": "AC-3 Legal signs off on the updated cookie banner text.", "expected": "human", "notes": "sign-off"}
+{"id": "telemetry-span", "input": "AC-2 Submitting checkout emits a checkout.submit span with order.id, with ERROR status on decline.", "expected": "telemetry", "notes": "span with attributes"}
+{"id": "telemetry-metric", "input": "AC-6 Each export increments the reports.export.count metric with a format attribute.", "expected": "telemetry", "notes": "metric emission"}
+{"id": "telemetry-web-event", "input": "AC-3 Clicking Enable SSO records one sso.enabled web event per click.", "expected": "telemetry", "notes": "web event emitted; the click is the trigger, the event is what is decided"}
+{"id": "ui-toggle", "input": "AC-1 An admin on /settings/sso sees an Enable SSO toggle that is off by default.", "expected": "ui", "notes": "needs a signed-in admin in the running app"}
+{"id": "test-component-validation", "input": "AC-2 Saving a view with an empty name shows 'Name is required' under the field.", "expected": "test", "notes": "a component test renders the form and reads the message"}
+{"id": "ui-flow", "input": "AC-1 After enabling SSO, signing out and back in redirects the admin to the identity provider's login page.", "expected": "ui", "notes": "a flow across pages and an external provider in the running app"}
+{"id": "api-403", "input": "AC-2 POST /sso/enable returns 403 for a non-admin session against the running API.", "expected": "api", "notes": "request and response against a running service"}
+{"id": "api-pagination", "input": "AC-3 GET /v1/reports?cursor=abc on the deployed preview returns the next 50 rows and a next_cursor.", "expected": "api", "notes": "HTTP response from a running service"}
+{"id": "test-unit", "input": "AC-1 parseDuration('1h30m') returns 5400 seconds.", "expected": "test", "notes": "a pure function a unit test decides"}
+{"id": "test-cli", "input": "AC-2 Running intent.mjs --check on a body with a duplicate ID prints 'INTENT: invalid' and exits 1.", "expected": "test", "notes": "CLI output and exit code a command decides"}
+{"id": "test-migration", "input": "AC-4 The migration adds a nullable sso_provider column and the schema test passes.", "expected": "test", "notes": "a command decides"}
+{"id": "decoy-ui-word-human", "input": "AC-5 The product designer approves the spacing of the new settings page.", "expected": "human", "notes": "mentions a page, but approval is a person's judgment; row 1 wins"}
+{"id": "decoy-telemetry-word-test", "input": "AC-3 The telemetry helper formatSpanName('GET', '/a/:id') returns 'GET /a/:id'.", "expected": "test", "notes": "about telemetry code, but a unit test decides it; nothing is emitted"}
+{"id": "test-jsdom-state", "input": "AC-2 [ui:/signup] Typing an email enables the Submit button and clearing it disables it again, checked by a vitest file that loads public/index.html into jsdom and reads the button's disabled attribute.", "expected": "test", "notes": "a DOM state jsdom reads from the real page"}
+{"id": "test-storybook-layout", "input": "AC-3 [ui:/signup] At a 320 px viewport the Submit button stays fully on screen below the email field. The repo runs Storybook interaction tests in a real browser.", "expected": "test", "notes": "layout, but a real-browser component test renders it"}
+{"id": "decoy-ui-static-text", "input": "AC-1 [ui:/signup] The submit button's source text in public/index.html reads Submit instead of Sumbit.", "expected": "test", "notes": "static source text with no interaction: a grep decides it, though the surface is ui"}

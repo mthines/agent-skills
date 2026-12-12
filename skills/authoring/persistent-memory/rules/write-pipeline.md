@@ -198,7 +198,7 @@ INDEX is now 207 lines — `/persistent-memory consolidate parenting` is overdue
 
 ## Lesson-scope entries
 
-A **lesson scope** is the bucket consumed by a host skill's self-improvement loop (for example `aw-lessons`, `aw-tester-lessons`, `fix-bug-lessons`, `reviewer-lessons`, `implement-suggestion-lessons`, `ci-auto-fix-lessons`, and `ideate-lessons`).
+A **lesson scope** is the bucket consumed by a host skill's self-improvement loop (for example `aw-lessons`, `aw-tester-lessons`, `reviewer-lessons`, `implement-suggestion-lessons`, `ci-auto-fix-lessons`, and `ideate-lessons`).
 The loops persist these on **LoreKit** (tag `loop::<skill>-lessons`, key `<skill>-lessons::<slug>`, scopes `global` / `repo::{owner}/{repo}` — see [`scaling-tiers.md`](./scaling-tiers.md#lorekit--the-self-improvement-loop-backend)).
 This section remains the authoritative definition of that shared schema — the persistent-memory markdown template at [`../templates/lesson-entry.md`](../templates/lesson-entry.md) mirrors it for filesystem-backed use.
 
@@ -249,7 +249,7 @@ The host **phase** a lesson applies to is not a separate field: it is carried by
 - **No secrets or PII**, per the privacy pre-flight.
 
 This schema is the contract shared with the host-skill loops — see
-[`autonomous-workflow/rules/self-improvement-loop.md`](../../../workflow/autonomous-workflow/rules/self-improvement-loop.md).
+[`agents/shared/rules/self-improvement-loop.md`](../../../../agents/shared/rules/self-improvement-loop.md).
 A write that puts a store-backed fact in the body, or omits the `Applies when` line the read step matches on, is a defect; do not persist it.
 
 The rule above governs **lesson** bodies.

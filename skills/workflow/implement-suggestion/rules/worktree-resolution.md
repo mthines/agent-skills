@@ -10,8 +10,8 @@ tags:
 
 # Worktree Resolution
 
-Each PR is processed in its own worktree so multiple PRs in one run never
-interleave commits, edits, or pushes on each other's branches.
+Each PR is processed in its own worktree so multiple PRs in one run never interleave commits, edits, or pushes on each other's branches.
+Skip this file when the caller passed `--worktree <path>` (`SKILL.md` § Phase 1).
 
 ## Procedure
 
@@ -65,9 +65,7 @@ If either check fails:
 
 ### Step 4 — Record the path
 
-Maintain a map `{ prNumber → worktreePath }` for use in Phase 5. Phase 4 does
-not need the worktree path (it only reads metadata and source already fetched
-to memory), but Phase 5's `Edit` / `Write` / `git commit` calls all require it.
+Maintain a map `{ prNumber → worktreePath }`: Phase 4 reads the code there, and Phase 6 edits, commits, and pushes there.
 
 ## Hard rules
 

@@ -26,7 +26,7 @@ A failed call is one `Degraded: improve …` line; it never holds or fails a sta
    If atelier stops before a PR exists, leave the record `approved` and print the `Needs you:` line.
 
 ```text
-✗ Agent(subagent_type="aw-executor", …) for a hypothesis        (skips atelier's gates and the marker)
+✗ Skill("aw", …) directly for a hypothesis       (skips atelier's gates and the marker)
 ✓ Skill("atelier", "… --improve api-orders-p95-1")
 ```
 

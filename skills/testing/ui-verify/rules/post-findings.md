@@ -10,10 +10,8 @@ tags:
 
 # Post findings
 
-`run --post-findings` writes the run's blocking results to the PR as **file-level review threads**, and its summary lines to the `ui` region of the PR's one verify comment.
-A thread is the one shape every fix loop in this repo already consumes: `implement-suggestion` applies it, replies, and resolves it, and `review-loop` counts it toward convergence.
-This is how the `review-loop --ui` lane (`review-loop/rules/ui-lane.md`) hands its findings to the loop from a parallel session.
-Without the flag, `run` posts no threads; it still posts its `ui` region per [`runner.md § Step 5a`](./runner.md#step-5a-post-the-ui-region).
+On someone else's PR, `aw-verify` fixes nothing: it posts the run's blocking results as **file-level review threads**.
+A thread is the one shape every fix loop in this repo already consumes: `implement-suggestion` applies it, replies, and resolves it, and the next `review-loop` counts it toward convergence.
 
 ## Contents
 
@@ -22,17 +20,16 @@ Without the flag, `run` posts no threads; it still posts its `ui` region per [`r
 - [The finding body](#the-finding-body)
 - [Dedupe by fingerprint](#dedupe-by-fingerprint)
 - [Write calls by access path](#write-calls-by-access-path)
-- [The summary lines](#the-summary-lines)
 - [Report line](#report-line)
 
 ## What is posted
 
 | Result | Posted as a thread |
 | --- | --- |
-| A spec with `result: fail` | Yes, severity `high` — the happy path the PR promises is broken |
-| An adversarial finding rated `critical` or `high` | Yes, at its own severity |
+| A criterion with `result: fail` | Yes, severity `high`: the outcome the PR promises is broken |
+| A layout finding | Yes, at `high` |
 | A `telemetry-verify` finding rated `critical` or `high` (`crash`, `telemetry-error`, `performance`, `missing-signal`, `unlinked`) | Yes, at its own severity |
-| An adversarial or telemetry finding rated `medium` or `low` | No — the `ui` region only |
+| A telemetry finding rated `medium` or `low` | No, the verify report only |
 | `skipped`, `inconclusive`, `NOT RUN`, `unconfirmed`, a probe error | No — none is a defect in the PR |
 
 The bar matches the loop's: a thread is a request to change code, so only what a reviewer would block on becomes one.
@@ -42,7 +39,7 @@ The bar matches the loop's: a thread is a request to change code, so only what a
 A file-level thread needs a path from the PR's changed files.
 Pick the first that resolves:
 
-1. The file that defines the spec's `**Changed:**` target — search the PR's changed files for the component, route, or handler it names.
+1. The file that defines the criterion's target, or a file matching the row's `{globs}` — search the PR's changed files for the component, route, or handler it names.
 2. For a telemetry `missing-signal` finding, the file whose added line emits the signal (its `file:line` is in the finding's evidence).
 3. The first changed file `scripts/is-ui-diff.mjs` classifies as UI.
 4. The first changed file.
@@ -51,12 +48,12 @@ Pick the first that resolves:
 
 ```markdown
 <!-- ui-verify:finding id=<fingerprint> head=<head-sha> -->
-**ui-verify · <spec fail | adversarial <oracle> | telemetry <kind>> · <severity>**
+**ui-verify · <criterion fail | layout <kind> | telemetry <kind>> · <severity>**
 
 <one line: what is wrong, as an observable fact>
 
-**Steps:** <numbered steps from the spec or probe>
-**Expected:** <the Expected item, or the oracle's expectation>
+**Criterion:** <the sealed row, verbatim>
+**Route:** <the verdict's route, numbered>
 **Actual:** <what the run observed>
 **Evidence:** <uploaded screenshot / recording lines, and the trace or event link>
 
@@ -74,8 +71,8 @@ Every key part is a stable identifier; never hash `Actual` or any other prose th
 
 | Kind | Key |
 | --- | --- |
-| spec fail | `spec\|<spec id>\|<1-based index of the first failing Expected item>` |
-| adversarial | `adversarial\|<the finding's spec>\|<oracle>` — never the `ADV-NN` id, which is numbered per run |
+| criterion fail | `criterion\|<AC id>\|<the first failing outcome id>` |
+| layout | `layout\|<AC id>\|<kind>\|<viewport>` |
 | telemetry | `telemetry\|<kind>\|<service>\|<operation, signal name, or route>` |
 
 Read the PR's review threads (resolved and open) before posting.
@@ -90,7 +87,7 @@ When several threads carry the fingerprint, judge only the **newest** one: an ol
 
 ## Write calls by access path
 
-Resolve the path per [`SKILL.md` Step 0](../SKILL.md#step-0-resolve-your-github-access-path).
+Resolve the path per [`agents/shared/rules/github-access.md`](../../../../agents/shared/rules/github-access.md).
 
 | Path | Call per finding |
 | --- | --- |
@@ -100,25 +97,6 @@ Resolve the path per [`SKILL.md` Step 0](../SKILL.md#step-0-resolve-your-github-
 
 A failed write is reported verbatim, never retried in a loop and never dropped silently.
 
-## The summary lines
-
-The run's summary lives in the `ui` region of the PR's one verify comment (first line `<!-- verify:report -->`, region `<!-- verify:section=ui -->` … `<!-- /verify:section=ui -->`), written by [`runner.md § Step 5a`](./runner.md#step-5a-post-the-ui-region).
-Under this flag the region always posts, and its status lines are the lane's contract:
-
-```markdown
-**ui-verify** · head `<head-sha>` · <preview-url> · driver <driver>
-
-- verdict: <green | red | inconclusive> (<pass>/<total> specs)
-- adversarial: <the summary line>
-- telemetry: <each window's `findings:` line and `[receipt] verdict:`>
-- threads: <N> posted, <D> deduped, <X> declined | failed (<reason>)
-- finished: <UTC ISO-8601>
-```
-
-Write `threads: failed (<reason>)` whenever any thread write failed, so a caller that only reads this region can tell a red run that posted nothing from one with nothing to post.
-
-`head` and `finished` are what a parallel caller polls for: the `ui` region for head `<sha>` with a `finished:` line means the run on that head is done.
-
 ## Report line
 
-Print `posted: <N> threads, <D> deduped, <X> declined, summary <comment-url>` once Step 5a has posted the region, or `posted: failed (<reason>)`; `<comment-url>` is the verify comment holding the `ui` region.
+Print `posted: <N> threads, <D> deduped, <X> declined`, or `posted: failed (<reason>)`.

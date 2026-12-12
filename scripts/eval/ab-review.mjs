@@ -26,7 +26,7 @@
  *     (default: the same worktree), so an A/B compares two revisions of the agent with one
  *     identical prompt, `subagent_type: "general-purpose"` (never the
  *     installed `pr-reviewer` agent by name — D11's whole point), and the exact flags
- *     `--dry-run --isolated --review-sha <40-hex>`. A manifest entry with no valid
+ *     `--dry-run --review-sha <40-hex>`. A manifest entry with no valid
  *     40-hex `review_sha` is skipped by name, never silently dropped. This script never
  *     dispatches anything itself — the caller (a top-level session holding the Agent/
  *     Task tool) reads `matrix.json` and issues the dispatches.
@@ -170,28 +170,22 @@ async function runPickReviewSha(/** @type {Record<string,string|boolean>} */ opt
  * `general-purpose` only, and the installed `pr-reviewer` agent is never named as a
  * dispatch type (the prompt text below never places the literal words "dispatch type"
  * or "subagent_type" directly adjacent to "pr-reviewer").
- * `thoroughness` is the A/B round 2/3 sweep knob (`--thoroughness <0..1>`, `agents/pr-reviewer/rules/depth-routing.md
- * § Thoroughness budget`): omitted or the literal string `"default"` reproduces round 1's flags exactly
- * (no override — each PR routes its own tier default), any other value appends `--thoroughness <n>`
- * to every dispatch in this matrix, uniformly across arms and PRs — one `plan` invocation is one
- * sweep point, run three times (t=0.3, default, 1.0) to draw the recall-vs-wall-clock curve.
  * Every arm gets the same prompt; only the worktree it reads the agent from differs (`worktreeB`
  * for arm B, defaulting to `worktree`). The arms used to differ by prompt — arm B ran the
  * removed `/pr-review --fanout` orchestration — which compared two topologies rather than two
  * revisions of one reviewer.
- * @param {{ entries: any[], worktree: string, worktreeB?: string, arms: string[], runs: number, thoroughness?: string }} args
+ * @param {{ entries: any[], worktree: string, worktreeB?: string, arms: string[], runs: number }} args
  */
-export function buildMatrix({ entries, worktree, worktreeB, arms, runs, thoroughness }) {
+export function buildMatrix({ entries, worktree, worktreeB, arms, runs }) {
   const usable = entries.filter((e) => /^[0-9a-f]{40}$/.test(e.review_sha || ""));
   const skipped = entries.length - usable.length;
-  const thoroughnessFlag = thoroughness && thoroughness !== "default" ? ` --thoroughness ${thoroughness}` : "";
   /** @type {any[]} */
   const dispatches = [];
 
   for (const entry of usable) {
     for (const arm of arms) {
       for (let run = 1; run <= runs; run++) {
-        const flags = `--dry-run --isolated --review-sha ${entry.review_sha}${thoroughnessFlag}`;
+        const flags = `--dry-run --review-sha ${entry.review_sha}`;
         const armWorktree = arm === "B" && worktreeB ? worktreeB : worktree;
         const prompt = `Act as the reviewer agent defined at ${armWorktree}/agents/pr-reviewer.md, read by absolute path. `
           + `Run as a general-purpose agent — never resolve to the installed reviewer agent by name. `
@@ -258,13 +252,12 @@ async function runPlan(/** @type {Record<string,string|boolean>} */ opts) {
   const outDir = /** @type {string} */ (opts.out);
   if (!existsSync(outDir)) mkdirSync(outDir, { recursive: true });
 
-  const thoroughness = opts.thoroughness !== undefined ? String(opts.thoroughness) : undefined;
-  const { dispatches, skipped } = buildMatrix({ entries: manifest.entries ?? [], worktree, worktreeB, arms, runs, thoroughness });
+  const { dispatches, skipped } = buildMatrix({ entries: manifest.entries ?? [], worktree, worktreeB, arms, runs });
   const matrixPath = join(outDir, "matrix.json");
   writeFileSync(matrixPath, JSON.stringify({ dispatches }, null, 2));
   console.log(
     `plan: ${dispatches.length} dispatch(es) across ${arms.length} arm(s) x ${runs} run(s)`
-      + `${thoroughness && thoroughness !== "default" ? ` at thoroughness=${thoroughness}` : ""}, `
+      + ", "
       + `${skipped} manifest entrie(s) skipped (no valid review_sha) -> ${matrixPath}`,
   );
   process.exit(0);
@@ -274,7 +267,7 @@ async function runPlan(/** @type {Record<string,string|boolean>} */ opts) {
 
 /**
  * @param {any} judgments
- * @param {any} proseDispositions - { [fp]: "clear"|"defer"|"drop"|"suppressed"|"verdict:<X>" }
+ * @param {any} proseDispositions - { [fp]: "clear"|"defer"|"drop"|"verdict:<X>" }
  * @param {any} explained - { [fp]: string } — non-empty rationale per disagreement
  * @param {any} [context] - the REAL review-context.json (real diff patches) for a live shadow
  *   run; the self-test below passes a synthetic one-line-per-candidate stand-in instead of a
@@ -291,7 +284,7 @@ export function compareShadow(judgments, proseDispositions, explained, context) 
   };
   // The same options the live CLI passes (finalize.mjs main): a captured context's reviewConfig
   // replays at the profile and bars the run used, never at a silent `balanced`.
-  const { payload, inline, deferred, suppressed, anchorless, dedupeDropped, confidenceDropped, verdict } =
+  const { payload, inline, deferred, anchorless, dedupeDropped, confidenceDropped, verdict } =
     finalizeReview({ context: ctx, judgments, ...reviewConfigOptions(ctx), skipGates: false });
   void payload;
 
@@ -299,7 +292,6 @@ export function compareShadow(judgments, proseDispositions, explained, context) 
   const finalizeDisposition = new Map();
   for (const c of inline) finalizeDisposition.set(fpOf(c), "clear");
   for (const c of deferred) finalizeDisposition.set(fpOf(c), "defer");
-  for (const c of suppressed) finalizeDisposition.set(fpOf(c), "suppressed");
   for (const c of anchorless) finalizeDisposition.set(fpOf(c), "anchorless");
   for (const c of dedupeDropped) finalizeDisposition.set(fpOf(c), "dedupe-dropped");
   for (const c of confidenceDropped) finalizeDisposition.set(fpOf(c), "drop");
@@ -782,8 +774,8 @@ async function selfTest() {
     check("buildMatrix emits arms x runs dispatches for each usable entry", dispatches.length === 6);
     check("buildMatrix names the worktree by absolute path and general-purpose in every dispatch",
       dispatches.every((d) => JSON.stringify(d).includes("/abs/worktree") && d.subagent_type === "general-purpose"));
-    check("buildMatrix's flags carry --dry-run --isolated --review-sha <sha> on every dispatch",
-      dispatches.every((d) => /--dry-run/.test(d.flags) && /--isolated/.test(d.flags) && /--review-sha [0-9a-f]{40}/.test(d.flags)));
+    check("buildMatrix's flags carry --dry-run --review-sha <sha> on every dispatch",
+      dispatches.every((d) => /--dry-run/.test(d.flags) && /--review-sha [0-9a-f]{40}/.test(d.flags)));
     check("buildMatrix never names the installed reviewer agent as a dispatch type (subagent_type ... pr-reviewer)",
       dispatches.every((d) => !/subagent_type\W+pr-reviewer/.test(JSON.stringify(d))));
     const twoRevs = buildMatrix({ entries, worktree: "/abs/a", worktreeB: "/abs/b", arms: ["A", "B"], runs: 1 }).dispatches;
@@ -793,22 +785,6 @@ async function selfTest() {
         && armB.worktree === "/abs/b" && armA.prompt.replace("/abs/a", "X") === armB.prompt.replace("/abs/b", "X"));
     check("no arm's prompt names the removed --fanout orchestration",
       dispatches.every((d) => !d.prompt.includes("--fanout")));
-  }
-
-  // buildMatrix thoroughness sweep (A/B round 2/3)
-  {
-    const entries = [{ repo: "o/r", number: 1, review_sha: "2222222222222222222222222222222222222222" }];
-    const noOverride = buildMatrix({ entries, worktree: "/w", arms: ["A"], runs: 1 });
-    check("buildMatrix with no thoroughness given carries no --thoroughness flag (round 1 unchanged)",
-      noOverride.dispatches.every((d) => !d.flags.includes("--thoroughness")));
-    const defaultLiteral = buildMatrix({ entries, worktree: "/w", arms: ["A"], runs: 1, thoroughness: "default" });
-    check("buildMatrix with thoroughness:'default' carries no --thoroughness flag either",
-      defaultLiteral.dispatches.every((d) => !d.flags.includes("--thoroughness")));
-    const swept = buildMatrix({ entries, worktree: "/w", arms: ["A"], runs: 1, thoroughness: "0.3" });
-    check("buildMatrix with an explicit thoroughness appends --thoroughness <n> to every dispatch's flags",
-      swept.dispatches.every((d) => d.flags.includes("--thoroughness 0.3")));
-    check("the thoroughness flag rides alongside --dry-run --isolated --review-sha, not instead of them",
-      swept.dispatches.every((d) => /--dry-run/.test(d.flags) && /--isolated/.test(d.flags) && /--review-sha [0-9a-f]{40}/.test(d.flags)));
   }
 
   // scoreArm reviewed_sha exclusion + mean tokens/wall-clock (D13, AC-22)
@@ -911,7 +887,7 @@ async function selfTest() {
 function usage() {
   console.error(
     "usage: ab-review.mjs pick-review-sha --manifest <m> [--write]"
-      + " | plan --manifest <m> --worktree <abs> [--worktree-b <abs>] --arms A,B --runs 3 [--thoroughness 0..1|default] --out <dir>"
+      + " | plan --manifest <m> --worktree <abs> [--worktree-b <abs>] --arms A,B --runs 3 --out <dir>"
       + " | record-meta --matrix <matrix.json> --index <i> --runs <dir> --tokens <n> --wall-clock-ms <n>"
       + " | shadow-report <dir>"
       + " | score --manifest <m> --runs <dir> --labels <dir> [--out <json>] [--lorekit-out <json>]"

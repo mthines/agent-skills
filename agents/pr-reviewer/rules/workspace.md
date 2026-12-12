@@ -211,18 +211,7 @@ git -C "$WORKDIR" rev-parse HEAD         # must equal $HEAD_SHA
 
 Never `git checkout <branch>` in the user's main worktree to reach the PR's head — that mutates their working state without consent. A worktree, or a rung below.
 
-**Reuse is keyed to the run under `--isolated` (A/B round 2 item 1(b)).** [`prepare-review.mjs`](../scripts/prepare-review.mjs)'s
-own executable form of rung 0 (its `materializeWorkspace()`) checks `git worktree list --porcelain`
-for an existing detached worktree at `$HEAD_SHA` *before* fetching and creating one — a retry, a
-second pass, or an ordinary re-review of the same head reuses what an earlier invocation already
-made, rather than leaking one registered worktree per invocation. Under `--isolated`, D10 (A/B
-round 2) observed a run reuse a worktree ANOTHER run had created — `git worktree list` has no
-notion of which run made which, so any prior invocation's checkout at the same head was fair game,
-breaking `--isolated`'s own independence promise. Every worktree a run may create now lands under
-one run-scoped scratch directory generated fresh per invocation, and `isReusableWorktreeDir()`
-(pure, self-tested) refuses a candidate outside it whenever `isolated` is true — a directory
-outside `runScratchDir` is refused even when it is a lookalike prefix, and a null `runScratchDir`
-fails closed to "never reuse", never to "reuse anything".
+[`prepare-review.mjs`](../scripts/prepare-review.mjs)'s `materializeWorkspace()` reuses an existing detached worktree at `$HEAD_SHA` before fetching and creating one, so a retry or a re-review of the same head does not leak a registered worktree per invocation.
 
 ### `--no-hooks` is not optional here
 
@@ -288,7 +277,7 @@ Two forms must never appear once `MERGE_BASE` is empty, and they are the whole r
 The observed failure took the first form and recovered by improvising the API patches — the right destination, reached by a path this file had no rule for, so nothing guaranteed the next run would land there rather than on the two-dot form.
 That recovery is now the table's last row.
 
-**Say it in the report.** The delta arrived from a different source than usual, which is a caveat about what the run compared, so it goes in `RUN_ANOMALY` (never `RUN_NOTE` — [`report-rendering.md § Run slots`](./report-rendering.md)):
+**Say it in the report.** The delta arrived from a different source than usual, which is a caveat about what the run compared, so it goes in `RUN_ANOMALY` (never `RUN_NOTE`):
 
 ```text
 RUN_ANOMALY: local clone has no shared history with the base — delta taken from the PR's per-file patches
@@ -337,7 +326,7 @@ Pass it as `RUN.depth` in the `REPORT_BODY` payload; the renderer appends ` · d
 incremental · 84 lines in delta · tier standard · depth tarball (no git history)
 ```
 
-The renderer rejects `depth: diff-only` paired with `tier: deep`, because a deep review is not obtainable without a checkout — see [`report-rendering.md`](./report-rendering.md#runtier-and-rundepth--the-depth-declaration).
+The renderer rejects `depth: diff-only` paired with `tier: deep`, because a deep review is not obtainable without a checkout — `render-report.mjs` enforces it.
 
 This is the line a maintainer reads to know how much the review's silence is worth.
 A report that omits it is asserting full capability by default, which is exactly the failure the phase exists to fix.

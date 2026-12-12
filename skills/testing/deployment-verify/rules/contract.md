@@ -27,15 +27,15 @@ The controller also reads an older bare fence.
 A PR with no contract yet and not merged: `node ${CLAUDE_SKILL_DIR}/scripts/tick.mjs --draft-contract --pr <n>` prints a contract built from its `api:` criteria (`root_spans`), with `service` left as `<service.name>`.
 Review it, fill the placeholders, add `flag` and `cohort` when a flag exists, and write it into the PR body before the merge; the script never writes it, and refuses a merged PR.
 
-Before the criteria are on the PR, draft from the `/aw` brief: `--draft-contract --from-plan .agent/<branch>/plan.md` (add `--pr <n>` to prefer the PR's criteria and keep the merged-PR refusal).
-It reads the brief's `[api:…]` criteria, and prefills `flag.key` only when the brief's `## Requirements`, `## Acceptance Criteria`, and `## Guardrails` name exactly one flag as a backticked key in one of three shapes: `` `checkoutV2` feature flag `` (or `` feature flag `checkoutV2` ``), `` behind the `checkoutV2` flag ``, or `` flag key `checkoutV2` ``.
+Before the criteria are on the PR, draft from the sealed intent file: `--draft-contract --from-intent .agent/<branch>/intent.md` (add `--pr <n>` to prefer the PR's criteria and keep the merged-PR refusal).
+It reads the region's `[api:…]` criteria, and prefills `flag.key` only when the file's `## Requirements` and `## Guardrails` and its criteria name exactly one flag as a backticked key in one of three shapes: `` `checkoutV2` feature flag `` (or `` feature flag `checkoutV2` ``), `` behind the `checkoutV2` flag ``, or `` flag key `checkoutV2` ``.
 An acceptance criterion also names a flag as `` `flag.key` is `checkoutV2` ``, `` the `checkoutV2` flag on `` (or `off`), `` when flag `checkoutV2` `` (or after `with`, `if`, `while`, `unless`, `the`, `a`; never the verb `` shall flag `x` ``), or `` read `checkoutV2` `` on a line that says "flag".
 A bare `` the `archived` flag `` is a record field and never counts, nor does a key with a dot, slash, or space; in `## Guardrails`, which name flags the change must not touch, only the "behind" shape counts, and never on a line that keeps, leaves, or forbids something.
 
 ```text
 ✗ - Leave the code behind the `legacyCart` flag untouched.          (Guardrails → prefills legacyCart)
 ✓ - Ship only behind the `newCart` flag.                              (Guardrails → newCart)
-✓ - [ ] AC-6 — the contract's `flag.key` is `enableAutomationProposeFlow`.   (Acceptance Criteria → enableAutomationProposeFlow)
+✓ - AC-6 [api:POST /x] the contract's `flag.key` is `enableAutomationProposeFlow`. — proof: api   (criterion → enableAutomationProposeFlow)
 ```
 
 Zero or several such keys → no `flag`, and stderr says which; a prefilled flag still needs `flag.provider` and `cohort` filled.
@@ -43,7 +43,7 @@ Zero or several such keys → no `flag`, and stderr says which; a prefilled flag
 ```text
 ✗ tick.mjs --draft-contract on a merged PR, then pasting its output (thresholds chosen after the numbers)
 ✓ tick.mjs --draft-contract --pr 214   # before the merge → edit → add to the PR body
-✓ tick.mjs --draft-contract --from-plan .agent/feat-x/plan.md   # before the criteria are published
+✓ tick.mjs --draft-contract --from-intent .agent/feat-x/intent.md   # before the criteria are published
 ```
 
 ## Every value is real, or the stage blocks

@@ -25,7 +25,6 @@ The shared rule's substitutions still leave the Step 0 precondition **passing**:
 - [Install on demand when the marker is absent](#install-on-demand-when-the-marker-is-absent)
 - [Sub-step A — workers first, then a `general` reviewer pointed at the bundle](#sub-step-a--workers-first-then-a-general-reviewer-pointed-at-the-bundle)
 - [Where each other sub-step reads its procedure](#where-each-other-sub-step-reads-its-procedure)
-- [What still cannot run on this host](#what-still-cannot-run-on-this-host)
 - [What this rule does not do](#what-this-rule-does-not-do)
 
 ---
@@ -54,7 +53,7 @@ The block installs only on an Agent0 host. The prepared-sandbox marker and the u
 Five properties of the block are load-bearing:
 
 - **It runs the setup script, not a second installer.** One install procedure, so an on-demand install and a prepared sandbox cannot drift apart. The script comes from the repository this skill is published from, at `main`, which is also the setup script's own default `PIN`.
-- **It passes `WITH_PLAYWRIGHT=0`.** The install then takes seconds rather than minutes. `ui-verify` at Step 1.6 tops the browser up itself — its own on-demand browser install (`SKILL.md § On-demand browser install — run and verify`) runs when `UI_VERIFY_BROWSER != ok`, bounded to its own budget and capped at one attempt per sandbox, so a slow or failed top-up never affects convergence: Step 1.6 stays report-only either way.
+- **It passes `WITH_PLAYWRIGHT=0`.** The install then takes seconds rather than minutes; nothing this loop runs needs a browser.
 - **It leaves `/tmp/workspace/AGENTS.md` as it found it.** The setup script writes one for sessions that load it at start. Written mid-run it would change the instructions of every sub-agent dispatched afterwards, and nothing here needs it: sub-step A's prompt names `RUN-CONSTRAINTS.md`, and every writing sub-agent is handed `CONSTRAINTS.md` in its prompt.
 - **It needs an Agent0 signal, and `/tmp/workspace` is not required to exist.** The opencode import tree identifies an unprepared sandbox on its own, so the skill works out of the box after a flat import; a machine with none of the signals never gets an install into `/tmp`.
 - **The marker is the only success test.** The setup script writes `env.sh` before its own verification, so a failed exit removes it; otherwise the next run in the same sandbox would take row 2 on an install that never verified.
@@ -68,13 +67,12 @@ The reviewer is one level deep and cannot dispatch, so the loop, which holds the
 1. **Prepare once,** in the loop's context, into a fresh `<dir>` under `/tmp/workspace/`, and read the topology:
 
    ```bash
-   node /tmp/workspace/pr-reviewer/pr-reviewer/scripts/prepare-review.mjs --pr <PR-URL> --out <dir>/context.json && jq -r '.budget.topology, (.budget.finderPasses // 1)' <dir>/context.json
+   node /tmp/workspace/pr-reviewer/pr-reviewer/scripts/prepare-review.mjs --pr <PR-URL> --out <dir>/context.json && jq -r '.budget.topology' <dir>/context.json
    ```
 
    A non-zero exit: dispatch step 3's prompt with its `Start from the prepared context` line replaced by `Start from Step 0; prepare your own context.` (the reviewer then runs every finder itself), and skip steps 2 and 4.
 2. **On `hybrid`, send the workers in one message,** never with the reviewer: the intent worker and the other-finders worker, each a `general` sub-agent with the prompt [`agents/pr-reviewer/rules/agent0-runtime.md` § Phase D](../../../../agents/pr-reviewer/rules/agent0-runtime.md#phase-d-two-workers-in-one-message-never-expect-a-second-rung) lists, writing `<dir>/intent/intent.json` and `<dir>/others/others.json` (plus `<dir>/others/others.trace.json`).
    Before the message, run `mkdir -p <dir>/intent <dir>/others && date +%s | tee <dir>/intent/dispatched_at > <dir>/others/dispatched_at`.
-   When `finderPasses` is `2`, add `intent-2` and `other-finders-2` to the same message, writing `<dir>/pass2/intent.json` and `<dir>/pass2/others.json`.
    On `in-context`, send no workers.
 3. **When every worker has returned, dispatch the reviewer:**
 
@@ -115,23 +113,13 @@ When it fails, continue at step 2 with the same `<dir>`; never prepare a second 
 
 | Sub-step | `SKILL.md` call | Agent0 file |
 | --- | --- | --- |
-| B + C | One apply worker ([`apply-worker.md`](./apply-worker.md)) running `implement-suggestion --resolve-all` then `polish simplify` | `general` sub-agent given the prompt's Agent0 lines: it reads `$AGENT_SKILLS_ROOT/skills/implement-suggestion/SKILL.md` and `$AGENT_SKILLS_ROOT/skills/polish/SKILL.md` (which reads `$AGENT_SKILLS_ROOT/skills/polish/rules/simplify.md`), with `/tmp/workspace/agent-skills/CONSTRAINTS.md` as its standing constraints |
+| B + C | One apply worker ([`apply-worker.md`](./apply-worker.md)) running `implement-suggestion --resolve-all`, plus `polish simplify` in the run's first worker only | `general` sub-agent given the prompt's Agent0 lines: it reads `$AGENT_SKILLS_ROOT/skills/implement-suggestion/SKILL.md` and `$AGENT_SKILLS_ROOT/skills/polish/SKILL.md` (which reads `$AGENT_SKILLS_ROOT/skills/polish/rules/simplify.md`), with `/tmp/workspace/agent-skills/CONSTRAINTS.md` as its standing constraints |
 | D | `ci-auto-fix` sub-agent | `general` sub-agent told to read `$AGENT_SKILLS_ROOT/skills/ci-auto-fix/SKILL.md`, with `/tmp/workspace/agent-skills/CONSTRAINTS.md` named in its prompt as its standing constraints — it pushes, and `AGENTS.md` may not load into a sub-agent |
-| 1.6 | `ui-verify run` | `$AGENT_SKILLS_ROOT/skills/ui-verify/SKILL.md`, which follows [its own Agent0 rule](../../../testing/ui-verify/rules/agent0-runtime.md) — Playwright via a `general` `aw-tester`, one level deep from this loop |
 
 Each runs one dispatch level below the loop and needs no dispatch of its own: `implement-suggestion` applies in its own context for one PR, and `polish simplify` dispatches nothing.
-
-## What still cannot run on this host
-
-| Dispatch | Owner | Outcome |
-| --- | --- | --- |
-| Chromium | Step 1.6, when the setup script could not install it | `not run (playwright browser unavailable in this sandbox: <reason>)` — Step 1.6 is report-only, so convergence is unaffected |
-
-The outcome is reported by name, because a skip that reads as a pass is the self-concealing degradation this repo's `F6`/`F7` doctrine exists to catch.
 
 ## What this rule does not do
 
 - It does not change any exit condition, cap, or the `--merge` gate, and it adds no stop reason beyond `reviewer-refused` and the install-failed skip. The loop is the loop.
-- It does not install a browser on demand. An automation that wants Step 1.6 to run Playwright uses the setup script as its `sandbox.setupScript`.
 - It does not let the loop review in its own context. Sub-step A is always a dispatch.
 - It does not restate the reviewer's Agent0 rule. The reviewer's host facts, bundle, and prepared context are owned by [`agents/pr-reviewer/rules/agent0-runtime.md`](../../../../agents/pr-reviewer/rules/agent0-runtime.md).

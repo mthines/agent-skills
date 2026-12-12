@@ -9,7 +9,7 @@ Adds `github.check_run` to the trigger-kind union but leaves four keyed registri
 
 <sub>1 advisory finding below the confidence bar — see *Less certain* below.</sub>
 
-⚠️ Description · ❌ Prior feedback · ✅ Docs · ✅ Self-review · ⏭️ Code review
+❌ Prior feedback · ✅ Self-review · ⏭️ Code review
 
 | | Finding | Where |
 |:-:|---|---|
@@ -46,7 +46,6 @@ Adds `github.check_run` to the trigger-kind union but leaves four keyed registri
 **Gates**
 
 - ❌ **Prior review feedback** — 1 unresolved review thread(s) — see the thread list below
-- ⚠️ **Description vs. code** — Claims `nx affected` is green; not true at this SHA.
 - ⏭️ **Code review** — not evaluated this run
 
 **Open review threads (1)**
@@ -63,7 +62,6 @@ Adds `github.check_run` to the trigger-kind union but leaves four keyed registri
 | Optimality | ran · 4 judged · 3 optimal · 1 proposal(s) · 0 inline pointer(s) · 0 withheld |
 | Skipped files | packages/legacy/** |
 | CI | `Integration smoke (local Supabase)` is red on `POST /memories/list` (expected 200, got 500) — the open thread above. Reported, not blocking. |
-| Memories | Not connected for this run |
 
 <sup>Nothing to report — standards (skipped), measurability (skipped), integrations (skipped).</sup>
 

@@ -212,7 +212,7 @@ A run with `Receipt drops: 5` out of 8 behavioral claims is healthy — those fi
 - **Claims about deleted lines** (`-`-prefix in the diff).
   Deleted code is not in the changed file; receipts only apply to claims about the post-diff state.
 - **Claims about files not in the diff.**
-  Those are system-fit claims handled by `holistic-review.md` (Step 2.4 / 2.4b), not this rule.
+  Those are system-fit claims, which the consumer-impact finder checks, not this rule.
 
 ---
 

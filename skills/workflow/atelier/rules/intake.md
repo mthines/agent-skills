@@ -13,7 +13,7 @@ It reads state each time, so a re-run repeats nothing done and keeps no checkpoi
 1. **Criteria.** `node "${INTENT_DIR:-$HOME/.claude/skills/intent}/scripts/intent.mjs" --check --pr <pr-url>`.
    An `intent:v1` region already on the PR is kept as is; continue.
    `INTENT: invalid — no intent region …` → publish the region per the `intent` skill (§ Write the region), through the configured verifier's criteria step when it has one ([`verification.md`](./verification.md#who-verifies)), sourcing rows from the PR description, its ticket, or the author.
-2. **Unconfirmed criteria.** Rows derived from the diff alone (`INTENT: diff only`, or nothing but the diff to source them) → Build `hold`, reason `intake: criteria derived from the diff alone`, `Needs you: confirm or edit the AC rows on <pr-url> (or ask the author what it should do), then re-run /atelier <pr-url>`.
+2. **Unconfirmed criteria.** Rows derived from the diff alone (`INTENT: derived`, or nothing but the diff to source them) → Build `hold`, reason `intake: criteria derived from the diff alone`, `Needs you: confirm or edit the AC rows on <pr-url> (or ask the author what it should do), then re-run /atelier <pr-url>`.
    Only the user's `--accept-gaps` continues; the Build reason then carries `accepted: unconfirmed criteria (user)`.
 3. **Door.** With `stages.merge.flags: false`, write no marker; mark only a one-way change no file pattern catches, with `<!-- atelier:one-way:irreversible|outward — <why> -->` ([No flags](./flag-policy.md#no-flags)), and skip to step 4.
    Otherwise decide the door from the diff with [flag policy § Two-way and one-way doors](./flag-policy.md#two-way-and-one-way-doors) and write the marker yourself; never default to a human.

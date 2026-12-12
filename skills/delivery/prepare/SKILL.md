@@ -7,7 +7,7 @@ description: >
   gate passes. Triggers on "get this PR green", "prepare this PR",
   "make the stack mergeable", "fix and merge", "/prepare".
 disable-model-invocation: false
-argument-hint: '[<pr-url>|#<n>] [--merge] [--single]'
+argument-hint: '[<pr-url>|#<n>] [--merge] [--single] [--no-threads]'
 license: MIT
 metadata:
   author: mthines
@@ -30,6 +30,7 @@ Parse `$ARGUMENTS`: the first non-flag token is the PR, everything else is a fla
 | `<pr-url\|#n>` | the current branch's PR (`gh pr view --json url -q .url`) | The bottom PR of the job. |
 | `--merge` | off | After the fixes, squash-merge bottom to top behind explicit gates. Read and follow [`rules/merge.md`](./rules/merge.md). |
 | `--single` | off | Only this PR; skip the stack walk. |
+| `--no-threads` | off | Skip Step 2 row 3: the caller runs `review-loop` next, which applies and resolves the threads itself (atelier Ready passes it). |
 
 ## Step 0: Resolve scope
 
@@ -80,7 +81,7 @@ Skip every step that does not apply:
 | --- | --- | --- |
 | 1 | Merge conflicts | Start the update, then `Skill("resolve-conflicts")` (below) |
 | 2 | Failing CI | `Skill("ci-auto-fix", "<pr-url>")` |
-| 3 | Unresolved review threads | `Skill("implement-suggestion", "<pr-url> --resolve-all")` |
+| 3 | Unresolved review threads, without `--no-threads` | `Skill("implement-suggestion", "<pr-url> --resolve-all")` |
 
 `resolve-conflicts` only resolves a merge or rebase that is already in progress, and previews against `origin/main` otherwise.
 So for row 1, start the update against the PR's own base first, so a stacked PR is compared with its real base:
@@ -93,6 +94,7 @@ git rebase origin/<baseRefName>   # stops on conflicts; resolve-conflicts takes 
 Once the rebase finishes, `git push --force-with-lease`.
 
 If a `Skill()` call is refused, apply that skill's contract inline rather than skipping the step.
+Row 2's fast-lane `ci` read (before the first edit) and `ci-fix` write (after the green run on the pushed head) belong to `ci-auto-fix`; when you apply its contract inline, run both of them too.
 A push to a lower PR can create conflicts or red CI above it, so after every push re-run Step 1 for the PRs above.
 Do not stop after the first PR, even when it was already green.
 

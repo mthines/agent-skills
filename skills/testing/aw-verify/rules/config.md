@@ -24,7 +24,7 @@ It is committed, so a teammate who clones the repo runs `/aw-verify` with no set
 | Path | Committed | Read by | Holds | Schema |
 | --- | --- | --- | --- | --- |
 | `.agents/aw/environments.yml` | yes | every skill in the suite | Per environment (`local`, `preview`): URL, stack, login, fixtures | [`environments.schema.json`](../environments.schema.json) |
-| `.agents/aw/ui.yml` | yes | `ui-verify`, `aw-tester` | What counts as a UI change, driver, screenshots, recording, the adversarial pass | [`ui.schema.json`](../ui.schema.json) |
+| `.agents/aw/ui.yml` | yes | `ui-verify`, `aw-tester` | What counts as a UI change, driver, screenshots, recording, the layout check | [`ui.schema.json`](../ui.schema.json) |
 | `.agents/aw/telemetry.yml` | yes | `telemetry-verify` | Backend, dataset and service per environment, web SDK events, thresholds | [`telemetry.schema.json`](../telemetry.schema.json) |
 | `.agents/aw/notes.md` | yes | every skill in the suite | Repo facts: login quirks, test commands, commit format, which telemetry server is right | — |
 | `.agents/aw/ux.md` | yes | `ux` (via `aw`'s quality pass) | The house UX rubric: `when <situation>, we <do X>, not <Y>` lines; format in the `ux` skill's `rules/house-rubric.md` | — |
@@ -129,8 +129,8 @@ environments:
 ```
 
 `auth` fields: [`auth.md`](./auth.md). `auth` and `fixtures` keep the field meanings `aw-tester` reads.
-At run time the caller writes `aw-tester`'s target file from one environment to `.agent/{branch}/aw-target.<env>.yml` (`name: <env>`, `base_url: <resolved url>`, plus that environment's `auth` with `identities` dropped, `fixtures`, and `ui.yml`'s `constraints`); that file is never committed.
-With `--as <role>` the file is `.agent/{branch}/aw-target.<env>.<role>.yml` and its `auth` is the environment's `auth` with `identities.<role>` merged over it, `identities` dropped ([`auth.md § Several identities`](./auth.md#several-identities)); `aw-tester` always reads a flat `auth`.
+At run time the caller writes `aw-tester`'s target file from one environment to `.agent/{branch}/verify/target.<env>.yml` (`name: <env>`, `base_url: <resolved url>`, plus that environment's `auth` with `identities` dropped, `fixtures`, and `ui.yml`'s `constraints`); that file is never committed.
+With `--as <role>` the file is `.agent/{branch}/verify/target.<env>.<role>.yml` and its `auth` is the environment's `auth` with `identities.<role>` merged over it, `identities` dropped ([`auth.md § Several identities`](./auth.md#several-identities)); `aw-tester` always reads a flat `auth`.
 
 ### `flags`
 
@@ -167,25 +167,16 @@ version: 1
 surface:                              # what counts as a UI change (is-ui-diff); absent → the script's defaults
   include: ['apps/web/**', 'packages/ui/**']
   exclude: ['**/*.test.tsx']
-driver: auto                          # auto | chrome | playwright
+driver: auto                          # auto | mcp | playwright | chrome
 screenshots: true
 recording: true
 constraints: { parallelism: 1, reset_between_specs: false }
-adversarial:
-  enabled: true
-  max_probes: 24
-  time_budget_minutes: 10
-  allowed_origins: [https://api.staging.example.com]
-  deny_actions: ['/reset workspace/i']
-  mock_endpoints: ['POST /api/invites/**']
-  mask_testids: [user-avatar]
 layout:                               # overlap/overflow/clipped-text check — ui-verify's rules/layout-check.md
   enabled: true                       # the only way off is enabled: false with a reason (see layout-check.md § Opt-out)
   viewports:
     - { name: mobile, width: 375 }
     - { name: tablet, width: 768 }
     - { name: desktop, width: 1440 }
-  max_specs: 6
   min_intersection_ratio: 0.15
   overflow_tolerance_px: 1
   exclude_selectors: ['[data-decorative-badge]']
@@ -204,17 +195,17 @@ A monorepo proves a web change on the PR preview and a service change on the loc
 | --- | --- |
 | `rules` | Ordered list of `{paths, env, when}`. The **first** rule whose `paths` globs cover **every** changed file wins; a diff that spans two rules matches neither. Globs take `**`, `*`, and `?` only: no braces (`*.{ts,tsx}` matches nothing), and a directory is `apps/web/**`, never bare `apps/web` |
 | `default` | `{env, when}` (or a bare env name), used when no rule matches or there are no `rules`; it takes no `paths` |
-| `env` | `preview` (browser run on the PR preview), `local` (the full local run: the stack, each criterion through the local UI and API, and the telemetry, even when no changed file is UI), `checks` (recorded test runs, [`checks-mode.md`](./checks-mode.md)) |
-| `when` | `before-pr` or `after-pr`; the default is `after-pr` for `preview` (a preview exists only once the PR does) and `before-pr` otherwise. `after-pr`: the run needs the PR's own deployment, so the PR opens first (the `autonomous-workflow` skill's *Lite verify*) |
+| `env` | `preview` (browser run on the PR preview), `local` (the full local run: the stack, each criterion through the local UI and API, and the telemetry, even when no changed file is UI), `checks` (the sealed test commands prove the change; a criterion that needs a running app still runs `local`) |
+| `when` | `before-pr` or `after-pr`; the default is `after-pr` for `preview` (a preview exists only once the PR does) and `before-pr` otherwise. `after-pr`: the run needs the PR's own deployment, so the PR opens first |
 
-No `verify:` block, or rules that match nothing with no `default` → `VERIFY_ENV: none`: the caller keeps today's routing (`is-ui-diff.mjs`, then `local` or `checks`).
+No `verify:` block, or rules that match nothing with no `default` → `VERIFY_ENV: none`.
 Callers never read the block themselves; they run [`verify-env.mjs`](../scripts/verify-env.mjs) and read its last line.
-With `--tier` it also decides the run that tier takes, on the line after `VERIFY_ENV:`: Micro always `checks`; Lite and Full `local` or `preview` when the rule says so and `environments.yml` exists, `checks` when it is missing; with `none`, `local` on a UI diff and `checks` otherwise:
+With `--runtime yes|no` (whether `intent.mjs --check` named a criterion that needs a runtime) it also decides the run, on the line after `VERIFY_ENV:`: `none` with no runtime criterion; otherwise `preview` or `local` as the rule says, `local` for a `checks` rule or no rule, and `blocked` when `environments.yml` is missing:
 
 ```bash
 V="${AW_VERIFY_DIR:-$HOME/.claude/skills/aw-verify}/scripts/verify-env.mjs"
 node "$V" --base origin/main                                    # VERIFY_ENV: preview after-pr | … | none
-node "$V" --base origin/main --tier lite --ui-diff no           # VERIFY_RUN: local before-pr | checks before-pr | preview after-pr
+node "$V" --base origin/main --runtime yes                      # VERIFY_RUN: none | local before-pr | preview after-pr | blocked
 ```
 
 ```yaml

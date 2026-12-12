@@ -64,6 +64,7 @@ With `--out`, append one JSON line per finding in the `aw-verify` skill's findin
 
 A degraded pipe never yields `contradicts`: absence on a broken pipe is not proof.
 Findings are reported beside the verdict and never change it.
+With no `telemetry:` criterion, a `missing-signal` finding is `severity: low`, `in_scope: false`: no criterion asked for that signal, so it informs and never caps the run's verdict.
 
 ## Output
 

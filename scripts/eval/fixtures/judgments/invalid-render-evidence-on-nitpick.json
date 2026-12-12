@@ -91,14 +91,6 @@
     }
   ],
   "gates": {
-    "gate1": {
-      "status": "PASS",
-      "details": "PR description accurately reflects the diff's scope."
-    },
-    "gate5": {
-      "status": "PASS",
-      "details": "CLAUDE.md and the touched rule files were updated alongside the code change."
-    },
     "gate4": {
       "precandidate_dispositions": [
         {
@@ -134,12 +126,7 @@
     "optimality_cards": [],
     "optimality_log": "skipped \u2014 no approach-level change in this diff",
     "standards_log": "ran \u2014 no findings against CLAUDE.md or .claude/rules/*.md",
-    "measurability_log": "skipped \u2014 no web/mobile/api/worker path with new observable behaviour",
-    "holistic_log": "ran \u2014 no cross-file intent mismatches found"
+    "measurability_log": "skipped \u2014 no web/mobile/api/worker path with new observable behaviour"
   },
-  "summary": "One blocking null-deref fix needed; one nitpick; one dependency bump flagged as unverifiable due to a network error.",
-  "memory": {
-    "relevance_rules": [],
-    "lessons_used": []
-  }
+  "summary": "One blocking null-deref fix needed; one nitpick; one dependency bump flagged as unverifiable due to a network error."
 }

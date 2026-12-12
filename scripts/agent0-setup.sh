@@ -40,9 +40,9 @@
 #           Step 3 probes the Playwright CDN and the apt mirror first and falls
 #           back to storage.googleapis.com and archive.ubuntu.com, which
 #           trusted_only allows; see its output.
-# envVars:  PIN, REPO, PR_REVIEWER_LOGIN, PR_REVIEWER_AGENT0_ORG, SRC_DIR (a local checkout; no download),
+# envVars:  PIN, REPO, PR_REVIEWER_LOGIN, SRC_DIR (a local checkout; no download),
 #           WITH_PLAYWRIGHT, REQUIRE_PLAYWRIGHT. Run-telemetry export settings reach a
-#           run only through $DASH0_AGENT_ENV (agents/pr-reviewer/rules/run-telemetry-export.md).
+#           run only through $DASH0_AGENT_ENV.
 
 set -uo pipefail
 
@@ -99,7 +99,6 @@ echo "repo=$REPO pin=$PIN commit=$COMMIT"
 # 2. The reviewer install, delegated — one install procedure, never two.
 # ---------------------------------------------------------------------------
 SRC_DIR="$SRC" PIN="$COMMIT" REPO="$REPO" PR_REVIEWER_LOGIN="${PR_REVIEWER_LOGIN:-}" \
-  PR_REVIEWER_AGENT0_ORG="${PR_REVIEWER_AGENT0_ORG:-}" \
   bash "$SRC/agents/pr-reviewer/scripts/agent0-setup.sh" \
   || fail "the pr-reviewer install failed; see its output above."
 
@@ -150,8 +149,7 @@ to commit, push, or post on that pull request. Both follow this file.
 ## You may
 - Do exactly what the procedure you were given writes: for review-loop, commit
   to and push the PR's own head branch, reply to and resolve threads, and edit
-  the PR description once on convergence; for ui-verify author, edit the PR
-  description's ui-verify block.
+  the PR description once on convergence.
 
 ## Never
 - Never force-push, and never push to any branch other than the PR's head.
@@ -212,17 +210,16 @@ check "review-loop agent0"    "$S/review-loop/rules/agent0-runtime.md"
 check "implement-suggestion"  "$S/implement-suggestion/SKILL.md"
 check "polish"                "$S/polish/SKILL.md"
 check "polish simplify"       "$S/polish/rules/simplify.md"
+check "intent re-proof"       "$S/intent/scripts/intent.mjs"
 check "ci-auto-fix"           "$S/ci-auto-fix/SKILL.md"
 check "review-activity-poll"  "$ROOT/shared/rules/review-activity-poll.md"
 check "description contract"  "$S/create-pr/rules/description-contract.md"
 check "ui-verify"             "$S/ui-verify/SKILL.md"
 check "ui-verify agent0"      "$S/ui-verify/rules/agent0-runtime.md"
-check "ui-verify runner"      "$S/ui-verify/rules/runner.md"
-check "ui-verify adversarial" "$S/ui-verify/rules/adversarial.md"
-check "adversarial harness"   "$S/ui-verify/templates/adversarial-probes.spec.ts.template"
 check "is-ui-diff"            "$S/ui-verify/scripts/is-ui-diff.mjs"
-check "aw-tester definition"  "$S/autonomous-workflow/templates/aw-tester.agent.md"
-check "spec-run contract"     "$S/autonomous-workflow/rules/spec-run-contract.md"
+check "aw-tester definition"  "$S/ui-verify/agents/aw-tester.agent.md"
+check "criterion-run"         "$S/ui-verify/rules/criterion-run.md"
+check "probe"                 "$S/ui-verify/rules/probe.md"
 check "constraints"           "$HOST/CONSTRAINTS.md"
 check "playwright installer"  "$HOST/agent0-playwright.sh"
 . "$T/playwright.env"

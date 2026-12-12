@@ -36,6 +36,6 @@
 {{RECORDINGS_LINE}}
 Re-run: `/aw-verify run {{ENV}} {{PR_LINK}}`
 
-</details>
-
 <sub>`{{HEAD_SHA7}}` · {{ENV}} · {{FINDING_COUNT}} · updated {{UPDATED}}</sub>
+
+</details>

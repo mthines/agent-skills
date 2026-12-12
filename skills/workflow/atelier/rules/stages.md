@@ -14,7 +14,7 @@ During Build the builder owns its own feedback loop; run Ready's proof and the q
 | Stage | Delegation | Decide |
 | --- | --- | --- |
 | **build** | the configured builder with the [build suffix](./build-suffix.md), then the [after-Build checklist](./build.md#after-build-returns) | [`build.md#decide`](./build.md#decide) |
-| **ready** | [orb preview](./orb-preview.md#when-it-runs) when opted in; unless `--keep-draft`, `gh pr ready <pr-url>` on a draft and [wait for the fresh CI](./ready.md#after-undrafting); `Skill("prepare", "<pr-url> --single")`; the [review](./ready.md#review), [CI evidence](./ready.md#ci-evidence), [repo checks](./ready.md#repo-checks), and [proof](./ready.md#proof) | [`ready.md#decide`](./ready.md#decide) |
+| **ready** | [orb preview](./orb-preview.md#when-it-runs) when opted in; unless `--keep-draft`, `gh pr ready <pr-url>` on a draft and [wait for the fresh CI](./ready.md#after-undrafting); `Skill("prepare", "<pr-url> --single --no-threads")`; the [review](./ready.md#review), [CI evidence](./ready.md#ci-evidence), [repo checks](./ready.md#repo-checks), and [proof](./ready.md#proof) | [`ready.md#decide`](./ready.md#decide) |
 | **merge** | `node "$A/atelier.mjs" gate --pr <pr-url> > gate.json; echo $? > gate.exit` on the live head (`GATED`), then [wait for approval](./merge.md#waiting-for-approval), then `Skill("prepare", "<pr-url> --merge --single")` with the gated SHA | [`merge.md#decide`](./merge.md#decide) |
 | **deliver** | [after the merge](./deliver.md#after-the-merge), unless `--no-deliver` | [`deliver.md#decide`](./deliver.md#decide) |
 
@@ -33,15 +33,14 @@ After every stage decision, in this order:
    | Stage or decision | Also pass |
    | --- | --- |
    | a `hold` with a free-text reason | `--kind <kind>` ([`state.md` § Hold kinds](./state.md#hold-kinds)); a script's own line decides it |
-   | Build | `--memory "lorekit=<ok\|unreachable>,lessons_used=<n>"` ([`telemetry.md` § What you add](./telemetry.md#what-you-add)) |
+   | Build | `--memory "lessons_used=<n>"` ([`telemetry.md` § What you add](./telemetry.md#what-you-add)) |
    | a repeated Build early-gate refusal | `--gate-file gate.json` from the last repair check on this head |
    | Ready `proceed` | `--ci-file ci.json --threads-file threads.json`; without green CI and clear threads at `--head`, `state` exits 2 |
 
-2. Write one `bus` event ([`decision-log.md`](./decision-log.md)).
-3. On a `proceed` with a ticket: `Skill("ticket", "move <TICKET> <stage>")`; on Build also `Skill("ticket", "link <TICKET> <pr-url>")`.
+2. On a `proceed` with a ticket: `Skill("ticket", "move <TICKET> <stage>")`; on Build also `Skill("ticket", "link <TICKET> <pr-url>")`.
    A tracker failure is one `Degraded:` line, never a stage outcome.
 
-A run that picks up an existing PR records the Build `skipped` baseline first ([Step 0](./step0.md) item 7).
+A run that picks up an existing PR records the Build `skipped` baseline first ([Step 0](./step0.md) item 5).
 A stage the run did but did not record is written afterwards with `--record … --backfill`, carrying only checkable facts (head, `ci.json`, `threads.json`, merge commit), and named under `Degraded:` (`state recorded after the fact: <stages>`).
 The merge gate never accepts a backfilled Ready, so a backfill is only for a merge that already happened.
 
@@ -52,7 +51,7 @@ The merge gate never accepts a backfilled Ready, so a backfill is only for a mer
 
 ## A failing gate line
 
-Pass every failing gate line (`PROOF: fail`, `CI: red`, a `review: Stop reason:` line, a `MERGE_GATE: refuse` line) verbatim to `atelier.mjs next --failure-line "<the line>"` before applying the stage's Decide ([`loops.md`](./loops.md#ask-the-driver)).
+Pass every failing gate line (`PROOF: fail`, `CI: red`, a `review: Stop reason:` line, a `MERGE_GATE: refuse` line) verbatim to `atelier.mjs next --failure-line "<the line>" --out next.md` (the full call is in loops.md) before applying the stage's Decide ([`loops.md`](./loops.md#ask-the-driver)).
 `NEXT: loop …` → record the decision and run the stage it names now; `NEEDS_YOU:` or `HOLD:` → record the hold and end the run.
 A decision of `refuse`, `hold`, `failed`, or `ask` ends the run with the terminal contract.
 `--next` printing `escalated` ends it too, with nothing recorded ([`state.md` § Hold kinds](./state.md#hold-kinds)).

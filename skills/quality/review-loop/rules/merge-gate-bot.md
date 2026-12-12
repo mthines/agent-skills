@@ -17,7 +17,7 @@ Schema: [`merge-gate-bot.schema.json`](../merge-gate-bot.schema.json) — every 
 A written config starts with `# yaml-language-server: $schema=https://raw.githubusercontent.com/mthines/agent-skills/main/skills/quality/review-loop/merge-gate-bot.schema.json`.
 
 A merge-gate bot is any external approver or review bot a repo trusts as a merge gate — it posts its own approve/decline verdict on a PR, separate from the ordinary review comments `pr-reviewer` and human teammates leave.
-This file adds it to the loop as **one more feedback source**, the same way the `--ui` lane adds `ui-verify`'s findings ([`rules/ui-lane.md`](./ui-lane.md)): it never fixes code itself, and the fix always runs through the two-gate validation (`/critical` + `/confidence`) `implement-suggestion` already applies to every other comment — the one thing that keeps a fix "good on its own merits" rather than a change made only to satisfy the bot.
+This file adds it to the loop as **one more feedback source**: it never fixes code itself, and the fix always runs through `implement-suggestion`'s Phase 4 judgment for a third-party comment (`/critical` + `/confidence`), which keeps every applied change good on its own merits rather than made only to satisfy the bot.
 
 ## Contents
 
@@ -97,7 +97,7 @@ if GATE_BOT_CONFIG != none and GATE_BOT_DONE == false:
                 GATE_BOT_DONE   = true                # nothing this bot's feedback gave was gate-cleared; looping again would not change that
 ```
 
-`GATE_BOT_DONE` stops only this sub-step. The rest of the loop — ordinary review threads, CI, `--ui` — converges on its own schedule; a bot that needs a human for one protected path does not block fixing an unrelated typo a reviewer flagged.
+`GATE_BOT_DONE` stops only this sub-step. The rest of the loop — ordinary review threads and CI — converges on its own schedule; a bot that needs a human for one protected path does not block fixing an unrelated typo a reviewer flagged.
 
 ## Reading the verdict
 
@@ -132,7 +132,7 @@ Skill("implement-suggestion", "<PR-URL>#issuecomment-<id>|#pullrequestreview-<id
 
 Use whichever anchor the matched `source` produced (`#issuecomment-<id>` for `comment`, `#pullrequestreview-<id>` for `review`).
 This is the **same** `commentFilter` mechanism [`comment-fetching.md`](../../../workflow/implement-suggestion/rules/comment-fetching.md) already documents for scoping a run to one comment "regardless of author" — nothing here is new to `implement-suggestion`.
-Its own Phase 3 classification and Phase 4 two-gate validation (`/critical` + `/confidence`) decide, exactly as for a human or `pr-reviewer` comment, which of the bot's asks are `actionable`/`nit` and clear the confidence bar; everything else is `surface`d or `skip`ped, never applied.
+Its Phase 3 classification and Phase 4 judgment (`/critical` + `/confidence`, as for any third-party comment) decide which of the bot's asks clear the bar; everything else is `surface`d, `decline`d, or `skip`ped, never applied.
 **This is the mechanism that keeps every applied change "good on its own merits."** A decline whose reasoning is pure risk-scoring prose with no imperative ask (a track-record or blast-radius narrative, say) classifies as `discussion` under [`comment-classification.md`](../../../workflow/implement-suggestion/rules/comment-classification.md) and clears nothing — `applied` comes back `0`, which is exactly [A decline with nothing to apply](#a-decline-with-nothing-to-apply), not a reason to force a change.
 
 Read its Phase 7 report for `Applied` (the count of comments this call committed and pushed); `run_fixable_decline` returns that count.
@@ -140,7 +140,7 @@ This call commits and pushes on its own — sub-step E spends no separate push.
 
 ```text
 ✗ Wrong — paraphrasing the bot's decline into a hand-written patch so the round "does something"
-✓ Right — the decline's own text is the only input; implement-suggestion's gates decide what, if anything, is worth applying
+✓ Right — the decline's own text is the only input; implement-suggestion's judgment decides what, if anything, is worth applying
 ```
 
 ## A human-required decline
@@ -177,14 +177,14 @@ Sub-step E never participates in the clean-convergence check directly — `GATE_
 A round that pushed sets `NEW_FINDINGS = true` for that iteration, which is what keeps the loop from converging over an unvalidated push — identical in spirit to a `ci-auto-fix` handoff.
 A `needs-human`, `declined-no-fix`, or round-cap halt sets `GATE_BOT_DONE`, never `STOP_REASON` — unlike sub-step D's dedicated `ci-red`/`ci-error` values, deliberately: the bot needing a human for one protected path must not stop the loop from still resolving an unrelated reviewer thread. The report's own `Merge-gate bot:` line is the one place this state is surfaced; `--merge` is the one place it blocks.
 
-**The no-progress guard** ([`SKILL.md`](../SKILL.md#step-1-loop--review--applyresolve--simplify)) must also treat a round that applied something as progress: add "dispatched a gate-bot fixable-decline round that applied ≥ 1 change" to its progress conditions, the same way a `ci-auto-fix` handoff already counts.
+**The no-progress guard** ([`SKILL.md`](../SKILL.md#step-1-loop--review--applyresolve--simplify)) counts a round that applied ≥ 1 change as progress, as it counts a `ci-auto-fix` handoff.
 
 **`--merge`** ([`rules/merge.md`](./merge.md)) refuses to merge while `GATE_BOT_STATE` is `needs-human` or `declined-no-fix`, independent of CI and the approval gate: `not merged (merge-gate bot needs a human: <GATE_BOT_REASON>)`.
 `approved`, `declined-fixed` (mid-run; a later read may still move it to `approved`), and `unknown` (the bot never posted) do not block `--merge` on their own — a repo whose branch protection makes the bot's check required still blocks the merge through the ordinary CI-green gate.
 
 ## Report line
 
-Add one line to Step 3's report, after `UI lane:`:
+Add one line to Step 3's report, after `CI at exit:`:
 
 ```text
 Merge-gate bot: <not configured | configured, no verdict yet | approved at <sha7> | <N> round(s) of <max_rounds>: fixed (<M> applied, re-requested) | needs you: "<reason, trimmed>" | declined, nothing to fix: "<reason, trimmed>">

@@ -54,12 +54,12 @@ To add a case whenever a new gap is found:
 
 [`scripts/holds.test.mjs`](../scripts/holds.test.mjs) holds one named case per acceptance criterion for hold kinds, escalation, the go before a merge, and advisory UI counts, each through a script's exports or its command line.
 `node holds.test.mjs <case>` runs one case, so a PR's proof names the exact command for a criterion; with no argument, or `--self-test`, it runs them all, and `G114` runs it on every PR.
-A case lives outside the script it tests so that `aw-verify`'s checks mode can lay the file over the base and show the case failing there.
+A case lives outside the script it tests so that a sealed `test` criterion can run it on the base and show the case failing there.
 
 ## Layer 3 (deferred) — scheduled end-to-end runs
 
-A third layer is designed but not built: scheduled, full end-to-end Atelier runs against a throwaway sandbox repository, seeded with 4–8 fixed tasks (a mix of Micro, Lite, and Full requests, chosen to exercise each stage and at least one deliberately awkward case per tier) repeated 2–3 times each, so a flaky step shows up as a flaky step rather than a one-off.
-Each run is scored from its own evidence, the same two sources a human reviewer already reads: the run's LoreKit decision-log entries ([`rules/decision-log.md`](../rules/decision-log.md)) and the PR's sticky `<!-- atelier:v1 -->` state comment, checking that every stage recorded `proceed` (or an honestly-reasoned `hold`/`refuse`), that no shortcut from Layer 2 appears in a real run's history, and that the terminal contract's `Stages:` line matches what the comment says happened.
+A third layer is designed but not built: scheduled, full end-to-end Atelier runs against a throwaway sandbox repository, seeded with 4–8 fixed tasks (a mix of docs-only, code-with-tests, and UI requests, chosen to exercise each stage and at least one deliberately awkward case per proof depth) repeated 2–3 times each, so a flaky step shows up as a flaky step rather than a one-off.
+Each run is scored from its own evidence, the same two sources a human reviewer already reads: the run's telemetry trace and the PR's sticky `<!-- atelier:v1 -->` state comment, checking that every stage recorded `proceed` (or an honestly-reasoned `hold`/`refuse`), that no shortcut from Layer 2 appears in a real run's history, and that the terminal contract's `Stages:` line matches what the comment says happened.
 
 This is real money, not CI time: each full run drives actual `aw` builds, actual CI, and actual LLM calls across 4–8 tasks times 2–3 repeats, estimated at roughly $100–300 per full run.
 It is deferred for budget reasons, not because it is less valuable than Layers 1 and 2 — a static check and a unit-level shortcut test can prove the scripts refuse a bad input, but only a real run proves the *procedure* holds up over a whole session, the way the baseline benchmark below did once, by hand.

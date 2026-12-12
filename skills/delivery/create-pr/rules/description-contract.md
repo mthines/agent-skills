@@ -34,13 +34,35 @@ A reviewer should read the entire description in **under 30 seconds**. Concretel
 
 If you can't fit the change inside this budget, the PR is probably too big — stop and offer the user `/create-pr --split` instead of expanding the description.
 
-**One region is exempt: the UI verification spec block.** When the PR has a ui-verify block — `<!-- ui-verify:v2 -->` … `<!-- /ui-verify:v2 -->`, or the `v1` / legacy `preview-spec:v1` pair on an older PR (see [UI verification spec](#ui-verification-spec-optional)) — everything between those markers does **not** count toward the ≤ 25 / 40 budget — it is collapsed and machine-oriented, not reviewer-facing prose.
-
-**The media region is exempt too.** Everything between `<!-- attach-media:v1 -->` and `<!-- /attach-media:v1 -->` (see [Media](#media-screenshots-and-recordings)) is uploaded screenshots and recordings, not prose.
-
-**So is the quality-notes block.** When `.agent/{branch}/quality-notes.md` exists (`aw`'s report-only quality pass), the body ends with one closed block between `<!-- aw:quality-notes -->` and `<!-- /aw:quality-notes -->`; see [Quality notes](#quality-notes-optional).
+**The media region is exempt.** Everything between `<!-- attach-media:v1 -->` and `<!-- /attach-media:v1 -->` (see [Media](#media-screenshots-and-recordings)) is uploaded screenshots and recordings, not prose.
 
 **So is the verify report.** On the author's own PR, `aw-verify` keeps its report at the end of the body, between `<!-- verify:report -->` and `<!-- /verify:report -->`; only its script writes that region (the `aw-verify` skill's `rules/pr-comment.md`).
+
+## Page order — what a reviewer sees
+
+The body reads top to bottom as what, why, and then the proof; nothing is stated twice.
+
+| # | Part | Shown | Written by |
+| --- | --- | --- | --- |
+| 1 | The narrative: the template's summary, or Why and What changed | open | you |
+| 2 | One metadata table when the template has one: ticket, preview, flag | open | you |
+| 3 | The verify report: verdict, open items, criteria table, media, then a closed Details block | open, Details closed | `verify-comment.mjs` |
+| 4 | The sealed criteria, `<!-- intent:v1 -->` | closed fold, last | `intent.mjs --publish` |
+
+- Put the ticket in the metadata table as a `Ticket` row, `Part of [AI-123](<url>)` (or `Closes …`), never as a loose line; the words stay, because the tracker reads them.
+- Deep-link the preview row to the page the change touches, `[Open /<route>](<preview>/<route>)`, the route of the first `ui:` criterion.
+- Never write a door, verify, or not-covered paragraph: the door lives in the sealed region, the verify steps and what was not checked in the report.
+
+```markdown
+<!-- ❌ WRONG — loose ticket line, bare preview, a door paragraph the sealed region already holds -->
+Part of AI-3854
+| Preview link | https://app-git-x.preview.com |
+Door: two-way. One placement prop…
+
+<!-- ✅ RIGHT -->
+| Ticket       | Part of [AI-3854](https://linear.app/acme/issue/AI-3854) |
+| Preview link | [Open /agent0](https://app-git-x.preview.com/agent0)      |
+```
 
 ## Core principles
 
@@ -121,42 +143,6 @@ One worked example of each branch — plus a bug fix and a **bad** verbose one t
 
 Aim for **2–4 bullets** under "What changed". If you have 6+, the PR is too big or you're enumerating files instead of concepts.
 
-## UI verification spec (optional)
-
-When the diff touches the UI, the PR body can carry a **collapsed, machine-findable UI verification spec** — a Markdown description of the steps and expected outcomes an agent runs against the PR's live preview deployment.
-`create-pr` authors it by delegating to `ui-verify`; it is not part of the narrative body a reviewer reads.
-
-- **Author it by delegation**, never by hand: `Skill("ui-verify", "author <pr-url>")`. That skill owns the spec grammar, the marker contract, and the authoring memory loop. `create-pr` decides *whether* to call it (UI diff, flag unset); `ui-verify` decides *what* the spec says.
-- **The block is a single owned region**, delimited by `<!-- ui-verify:v2 -->` … `<!-- /ui-verify:v2 -->` (or a `ui-verify:v1` / `preview-spec:v1` pair on an older PR). There is at most one per PR, of any version.
-- **It is exempt from the length budget** (see above) and **preserved verbatim on refresh** (see Step 5 and the refresh note below).
-- Full contract: [`skills/testing/ui-verify/rules/spec-format.md`](../../../testing/ui-verify/rules/spec-format.md).
-
-**On refresh (the `review-loop` case):** carry the whole `attach-media:v1` region, the whole `aw:quality-notes` region, the whole ui-verify region — whichever marker version it uses — and the whole `<!-- verify:report -->` … `<!-- /verify:report -->` region forward unchanged, markers included.
-The refresh rewrites narrative sections only; re-authoring the spec is `ui-verify author`'s job, not the refresh's.
-
-## Quality notes (optional)
-
-Write this block only when `.agent/{branch}/quality-notes.md` exists; never author its rows yourself.
-
-- **One owned region**, at most once per PR, delimited by `<!-- aw:quality-notes -->` … `<!-- /aw:quality-notes -->`, holding a closed `<details>` block.
-- **At most 6 visible lines inside it:** the `<summary>` line with the counts, then up to 5 rows, `High` first, one line each; the rest is `+<n> more in walkthrough.md` on Full, and on Lite, which writes no walkthrough, `+<n> more — rerun /fit --inventory`.
-- **Exempt from the length budget** and **preserved verbatim on refresh**, like the media region.
-
-```markdown
-<!-- ❌ WRONG — an open table of every inventory row in the narrative -->
-## Reuse
-| Item | Verdict | … (14 rows)
-
-<!-- ✅ RIGHT — collapsed, counted, capped -->
-<!-- aw:quality-notes -->
-<details><summary>Quality notes — reuse: 1 reuse, 1 extend, 4 new · ux: 2 findings (rubric: .agents/aw/ux.md)</summary>
-
-- High · reuse · `component SaveBar` → `src/ui/ActionBar.tsx:8`
-- Medium · ux · delete uses `window.confirm()`, house rule is `ConfirmDialog` · `src/Projects/Row.tsx:41`
-</details>
-<!-- /aw:quality-notes -->
-```
-
 ## Media (screenshots and recordings)
 
 Screenshots and recordings reach the body only through `Skill("attach-media", …)`, which uploads each file to GitHub and writes one owned region.
@@ -186,7 +172,7 @@ Screenshots and recordings reach the body only through `Skill("attach-media", �
 
 ## Step 5: Length self-check (before writing the body)
 
-Count the rendered lines of the body, **skipping any `<!-- attach-media:v1 -->` region, any `<!-- aw:quality-notes -->` region, any `<!-- verify:report -->` region (its `intent` criteria included, which review-loop's refresh keeps verbatim), and any ui-verify region (`<!-- ui-verify:v2 -->` … `<!-- /ui-verify:v2 -->`, or its `v1` / `preview-spec:v1` pair)** — that block is exempt (see [UI verification spec](#ui-verification-spec-optional)). If the remaining body is over 25, cut. Common cuts:
+Count the rendered lines of the body, **skipping any `<!-- attach-media:v1 -->` region, any `<!-- verify:report -->` region, and any `<!-- intent:v1 -->` region** — each is written by a script and kept verbatim on refresh. If the remaining body is over 25, cut. Common cuts:
 
 - **Collapse "Notes for reviewers"** unless it flags a real risk or judgment call. "We chose X because Y" usually belongs in a code comment.
 - **Drop "internal narration"** — explanations of memo deps, useEffect timing, and other implementation detail that a reviewer will read in the diff anyway.

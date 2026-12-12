@@ -30,17 +30,5 @@ git branch -q --set-upstream-to=origin/main 2>/dev/null || true
 
 node --test >/dev/null 2>&1 || { echo "scaffold: fixture tests are red" >&2; exit 1; }
 
-# macOS only: /usr/bin/git is an xcrun shim, and the eval's Bash sandbox can neither read the Xcode /
-# Command Line Tools directory it forwards to nor write xcrun's cache under the user TMPDIR, so every
-# git call inside the run fails ("Failed to locate 'git'"). Copy that git into the run's HOME (which
-# the sandbox can read) and put it first on PATH through the shell rc files the Bash tool sources.
-# Linux, or a macOS with a non-shim git, is untouched.
-if [ "$(uname)" = Darwin ] && [ "$(command -v git)" = /usr/bin/git ] && DEV=$(xcode-select -p 2>/dev/null) && [ -x "$DEV/usr/bin/git" ]; then
-  EG="$HOME/.eval-git"
-  mkdir -p "$EG/bin" "$EG/libexec" "$EG/share"
-  cp "$DEV/usr/bin/git" "$EG/bin/git"
-  cp -R "$DEV/usr/libexec/git-core" "$EG/libexec/git-core"
-  [ -d "$DEV/usr/share/git-core" ] && cp -R "$DEV/usr/share/git-core" "$EG/share/git-core"
-  RC="export PATH=\"$EG/bin:\$PATH\" GIT_EXEC_PATH=\"$EG/libexec/git-core\" GIT_TEMPLATE_DIR=\"$EG/share/git-core/templates\" GIT_CONFIG_NOSYSTEM=1"
-  for f in .zshenv .zshrc .bashrc .bash_profile .profile; do echo "$RC" >> "$HOME/$f"; done
-fi
+# macOS: a real git in the eval session's own HOME, never the real one.
+. "$(cd "$(dirname "$0")" && pwd)/../eval-home.sh"

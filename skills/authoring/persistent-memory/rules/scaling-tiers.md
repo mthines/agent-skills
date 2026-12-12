@@ -204,7 +204,7 @@ When personal markdown stops fitting the deployment. Examples:
 
 ## LoreKit — the self-improvement loop backend
 
-The **self-improvement loops** in this repo (`autonomous-workflow`, `fix-bug`,
+The **self-improvement loops** in this repo (`aw`,
 `implement-suggestion`, `ci-auto-fix`,
 `ideate`, and the `pr-reviewer`
 agent) run their fast tier on **LoreKit**, a Tier-4 managed
@@ -263,10 +263,10 @@ LoreKit's partition axis is repo/branch/global, not named buckets like
 `aw-lessons`. Each loop keeps its lessons separate with a **tag** and a **key
 namespace**:
 
-- Tag: `loop::<skill>-lessons` (e.g. `loop::fix-bug-lessons`). Reads filter by
+- Tag: `loop::<skill>-lessons` (e.g. `loop::ci-auto-fix-lessons`). Reads filter by
   it; writes always include it.
 - Key: `<skill>-lessons::<kebab-slug>` (e.g.
-  `fix-bug-lessons::async-repro-flake`). Same `scope` + `key` overwrites in
+  `ci-auto-fix-lessons::flaky-test-rerun`). Same `scope` + `key` overwrites in
   place — the mechanism behind recurrence counting.
 
 ### Read / write shape

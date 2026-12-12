@@ -52,7 +52,7 @@ Use `telemetry.mjs diagnose` and [Export precedence](./telemetry.md#export) to f
 ## Verify
 
 1. Automatic first-use initialization skips smoke: report `configured, smoke not run` and offer an explicit `/atelier init`.
-2. Explicit `init` with an endpoint selected → ask permission to send one synthetic run and outcome marked `atelier.smoke=true`.
+2. Explicit `init` with an endpoint selected → ask permission to send one synthetic run marked `atelier.smoke=true`.
    Declined → report `configured, smoke not run`.
 3. On consent, run `node "$A/telemetry.mjs" smoke` once and read its JSON: report export verified only when both `exported` and `outcome_exported` are `true`.
    No JSON, or either field false → unverified: report the error, keep the configuration, and offer a focused repair, never a blind credential rotation.

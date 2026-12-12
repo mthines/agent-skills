@@ -86,9 +86,36 @@ Such an AC never shows `✅ pass`; its Proof cell in the criteria table names th
 ✓ Telemetry: ambiguous (4 of 5 signals; AC-4 signal missing)
 ```
 
+## Results file
+
+`results.json` is the only report a run writes; `verify-comment.mjs --results` renders both PR regions from it and derives the verdict, so never write the verdict by hand.
+
+| Key | Required | Value |
+| --- | --- | --- |
+| `headline` | yes | One line: what the change does, as the user sees it |
+| `summary` | yes | One or two sentences in the open: what was checked and what held |
+| `approach` | yes | How it was tested: witness, environment, widths, identity |
+| `env`, `head` | yes | `local` or `preview`, and the commit the run checked |
+| `url`, `pr` | no | The URL probed, and the PR (for the re-run line) |
+| `criteria` | yes | `{"AC-n": {"status": "✅", "how": "<how it was observed>"}}` for every runtime criterion; one left out stays `⬜` and caps the verdict at `⚠️` |
+| `open` | no | One line per item that needs a human: an open finding, an unreproduced base claim |
+| `blocked` | no | The reason the run could not check its criteria; the verdict becomes `⛔` |
+| `telemetry` | no | The telemetry verdict line, or step 4's `not read (…)` line |
+| `notes`, `media` | no | Lines for the Notes list; screenshot paths, uploaded by the call |
+| `media` items | no | `{file, ac, caption}`; `video: true` for a recording whose URL has no extension; `width` for an uploaded screenshot (read from a local file otherwise). Under 800 px two share a row, wider ones get their own |
+| `built_with` | no | `"atelier"` only when the run was called with `--built-with atelier`; adds the credit row inside Details |
+
+```text
+✗ "criteria": {"AC-2": {"status": "✅", "how": "the unchanged build never wrapped either"}}   # an unreproduced base is open, not ✅
+✓ "criteria": {"AC-2": {"status": "✅", "how": "one line at 320/768/1280 px"}}, "open": ["AC-2's base (it wraps) did not reproduce in 20 tries"]
+```
+
+The verdict order, most severe first: `blocked` → `⛔`, any `❌` → `❌`, any `⏭️` or `⬜` or an `open` item → `⚠️`, else `✅`.
+The sections below describe the hand-written template, kept for a report `--results` cannot express.
+
 ## Placeholders
 
-The layout is [`pr-comment.md § Layout`](./pr-comment.md#layout-verdict-media-criteria-then-the-footer): the verdict, one sentence, the attention alert when a person is needed, the worth-a-look checklist when it has items, then the proof by promise; one closed **Details** block holds the rest, the criteria sit under it in the `intent` region, and the metadata line comes last.
+The layout is [`pr-comment.md § Layout`](./pr-comment.md#layout-verdict-criteria-media-then-details): the verdict, one sentence, the attention alert when a person is needed, the worth-a-look checklist when it has items, the open criteria in the `intent` region, then the proof by promise; one closed **Details** block holds the rest, its last line the metadata line.
 
 | Placeholder | Content |
 | --- | --- |
@@ -106,7 +133,7 @@ The layout is [`pr-comment.md § Layout`](./pr-comment.md#layout-verdict-media-c
 | `{{PROBE_RESULT}}` / `{{PROBE_LINES}}` | `<n> probes, nothing broke`, `<n> probes, <k> broke`, or `skipped (<reason>)`; one `- what I tried → what happened` line per probe |
 | `{{FIXES_PART}}` | When a fix was pushed: `**Fixed during the run**` and one `- <sha7> (F-n) <what changed for the user>` line each, the `F-n` matching the `✅ after fix (F-n)` row it fixed; otherwise nothing |
 | `{{TELEMETRY_VERDICT}}` / `{{FLOW_LINES}}` | Never blank: the verdict word or `not reviewed (<reason>)` (a connected MCP server is not a reason). An AC whose path emits no signal gets `no regression observed (path emits no signal)`, not `confirms`; one `- <journey>` line per AC from `telemetry.md`, then the ERROR-span line |
-| `{{NOTES_PART}}` | When there are any: `**Notes**` and one line per not-defect, open `low` finding, `medium` finding already shown above, out-of-scope finding (`Outside this PR:`), `n/a` edge row, lesson written, or flag the run set ([`flags.md § Report`](./flags.md#report)); otherwise nothing |
+| `{{NOTES_PART}}` | When there are any: `**Notes**` and one line per not-defect, open `low` finding, `medium` finding already shown above, out-of-scope finding (`Outside this PR:`), `n/a` edge row, or flag the run set ([`flags.md § Report`](./flags.md#report)); otherwise nothing |
 | `{{TRACE_ROWS}}` | One row per edge row and probe, never per AC (the criteria live once, in the `intent` region): ID, what I tried, result (`✅ pass`, `✅ after fix (F-1)`, `❌ fail (F-2)`, `⏭️ skipped (<reason>)`, `⏭️ not verified on target (<what ran instead>)`), witnesses (`browser · telemetry`, `unit tests`). Text only |
 | `{{URL}}` / `{{DRIVER}}` / `{{RECORDINGS_LINE}}` | The URL the run used (`localhost` as text); the browser driver; `recordings: not attached (<reason>)` when the region holds none, else nothing |
 | `{{TICKET_LINK}}` / `{{PR_LINK}}` | `· <ticket link>` from the brief, or nothing; the PR URL |
@@ -132,6 +159,6 @@ Caption and alt-text every item with its provenance — the AC it proves and the
 ## `report` mode
 
 Re-render from the existing run directory, re-run the Media steps, upsert the `aggregate` region (always, on any PR), and print the terminal block.
-Then make the criteria current: when the PR has no `intent` region, publish it ([`intent.md § Step 6`](./intent.md#step-6--publish-the-criteria-on-the-pr)); either way set each row's **Status** from the run's results, so a PR `/aw` opened ends with every criterion ticked.
+Then make the criteria current: when the PR has no `intent` region, publish it ([`intent.md § Step 6`](./intent.md#step-4--publish-the-criteria-on-the-pr)); either way set each row's **Status** from the run's results, so a PR `/aw` opened ends with every criterion ticked.
 Finish with the gate: `node "${CLAUDE_SKILL_DIR}/scripts/verify-comment.mjs" --pr <pr-url> --check [--ui] --media-fresh --repo-dir .` must print `report complete`; a hand-written report that skips the template shows up there as a `must open with` or `no … Details` line.
 Missing run directory → `no verify run found for <branch>`.

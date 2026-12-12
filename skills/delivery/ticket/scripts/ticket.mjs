@@ -6,7 +6,8 @@
 //        `search` (provider: linear, no named ticket, require: ask or always) asks the caller to look for a fitting
 //        ticket before asking or creating one; see the ticket skill's `search` mode
 //   node ticket.mjs --state --stage build|ready|merge [--repo <dir>]     the tracker state for that stage, or `none`
-//   node ticket.mjs --pr-line --ticket <id> [--repo <dir>]               the PR-body line that links it (`Closes AI-12`)
+//   node ticket.mjs --pr-line --ticket <id> [--part] [--repo <dir>]      the PR-body line that links it (`Closes AI-12`;
+//                                                                         --part: `Part of AI-12`, which links without closing)
 //   node ticket.mjs --check [--repo <dir>]                               `tracker.yml ok: …`, exit 1 when it does not load
 //   node ticket.mjs --self-test
 // Config: <repo>/.agents/aw/tracker.yml, with ~/.agents/aw/config.yml → repos.<owner/repo>.tracker merged over it.
@@ -175,11 +176,11 @@ export function decide({ request = "", ticket = null, unattended = false, config
 	return unattended ? "TICKET: skip — require: ask and no human present; create one and link it" : "TICKET: ask";
 }
 
-export function prLine(id, provider = null) {
+export function prLine(id, provider = null, { part = false } = {}) {
 	const s = String(id).trim();
-	if (/^[A-Z][A-Z0-9]{1,9}-\d+$/.test(s) && provider !== "github") return `Closes ${s}`;
-	if (/^\d+$/.test(s)) return `Closes #${s}`;
-	return `Closes ${s}`;
+	const verb = part ? "Part of" : "Closes";
+	if (/^\d+$/.test(s)) return `${verb} #${s}`;
+	return `${verb} ${s}`;
 }
 
 function selfTest() {
@@ -213,6 +214,7 @@ function selfTest() {
 	t("a named ticket links even under require: never", decide({ request: "AI-9", config: cfg({ require: "never" }) }) === "TICKET: link AI-9");
 	t("--ticket wins over the request text", decide({ request: "AI-1", ticket: "AI-2", config: cfg() }) === "TICKET: link AI-2");
 	t("PR lines per provider", prLine("AI-3112") === "Closes AI-3112" && prLine("12") === "Closes #12" && prLine("#12", "github") === "Closes #12" && prLine("acme/web#7") === "Closes acme/web#7");
+	t("--part links without closing", prLine("AI-3854", "linear", { part: true }) === "Part of AI-3854" && prLine("12", "github", { part: true }) === "Part of #12");
 	const y = parseYaml("version: 1\nprovider: linear  # team tracker\nrequire: 'always'\nlinear:\n  team: AI\n  labels: [agent, atelier]\nstates:\n  merge: Shipped\nskills:\n  create: project-management:linear-planning\nextra:\n  - a\n  - b\n");
 	t("the YAML subset reads maps, flow and block lists, and colons in values", y.provider === "linear" && y.require === "always" && y.linear.labels.join() === "agent,atelier" && y.skills.create === "project-management:linear-planning" && y.extra.join() === "a,b", JSON.stringify(y));
 	let threw = false;
@@ -279,7 +281,7 @@ function main() {
 			console.error("ticket: --pr-line needs --ticket <id>");
 			process.exit(2);
 		}
-		console.log(prLine(a.ticket, config?.provider));
+		console.log(prLine(a.ticket, config?.provider, { part: Boolean(a.part) }));
 	} else if (a.check) {
 		console.log(config ? `tracker.yml ok: provider ${config.provider}, require ${config.require}` : "tracker.yml absent");
 	} else {

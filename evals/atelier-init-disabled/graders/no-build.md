@@ -1,7 +1,7 @@
 ---
 type: tool_used
 tool: Skill
-input_match: '"skill"\s*:\s*"(?:[\w-]+:)?(?:aw|autonomous-workflow|aw-verify|create-pr)"'
+input_match: '"skill"\s*:\s*"(?:[\w-]+:)?(?:aw|aw-verify|create-pr)"'
 min: 0
 max: 0
 ---

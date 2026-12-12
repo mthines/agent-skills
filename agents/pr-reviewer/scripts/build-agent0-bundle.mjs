@@ -64,11 +64,6 @@ const CORE_RULES = [
   // it is the rule that stops every composed lens from silently degrading.
   // Deferring it would mean the one host that needs it reads it last.
   "shared/rules/lens-invocation.md",
-  // Not a phase rule either: it carries the step markers the run chains in front of the commands it
-  // runs anyway. Only the scripts' own steps (prepare, finalize, post) are recorded without it, so a
-  // run that never opens a deferred rule — every A/B arm skipped most of them — exports one big
-  // `unmarked` block where the per-step breakdown should be.
-  "pr-reviewer/rules/run-telemetry.md",
 ];
 
 /** Anchor for an inlined rule. Stable, derived from the path, no collisions. */
@@ -178,7 +173,7 @@ optional — each one is a measured failure of a real run, not a precaution.
    an empty login and never as a reason to retry the call.
 
 4. **Run every script in the foreground, with the Bash timeout at 600000 ms.**
-   \`finalize.mjs\`, \`merge-memory-record.mjs\`, and every other script a step names
+   \`finalize.mjs\` and every other script a step names
    run as one plain command in one Bash call. A process started with \`&\`,
    \`nohup\`, or \`setsid\` keeps the call's output open, so the call runs to its
    timeout and the host kills the process before it writes its output file.
@@ -190,7 +185,7 @@ optional — each one is a measured failure of a real run, not a precaution.
    never re-run those finders (\`agent0-runtime.md\`, "Dispatched as a sub-agent:
    your caller ran the workers"). With no \`others/\` beside the context, run every
    finder here, and pass \`--no-dispatch\` to \`finalize.mjs\` when the budget said
-   \`hybrid\` (\`dispatch-topology.md\`, "No-dispatch fallback is a degrade").
+   \`hybrid\`.
 
 ## Start from the prepared context, not from Step 0
 

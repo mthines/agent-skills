@@ -1,5 +1,5 @@
 ---
-title: pr-reviewer — the run's LoreKit writes (Steps 4c and 4d)
+title: pr-reviewer — the PR-state record write (Step 4c)
 impact: HIGH
 tags:
   - pr-reviewer
@@ -8,9 +8,10 @@ tags:
   - write-path
 ---
 
-# pr-reviewer — the run's LoreKit writes (Steps 4c and 4d)
+# pr-reviewer — the PR-state record write (Step 4c)
 
-`finalize.mjs` queues no LoreKit op, so these two writes are yours on every non-`--dry-run` run, after `execute-write-plan.mjs` returns.
+`finalize.mjs` queues no LoreKit op, so this write is yours on every non-`--dry-run` run, after `execute-write-plan.mjs` returns.
+It is the reviewer's only LoreKit write.
 
 ## 4c. Record the run state
 
@@ -40,21 +41,6 @@ mcp__lorekit__memory_write:
   origin_pr   = <PR_NUMBER>
   origin_commit = "<HEAD_SHA>"
   origin_branch = "<HEAD_REF>"
-  cited    = <finalize-result.json's citedRefs, verbatim>   # jq -c '.citedRefs' <out-dir>/finalize-result.json
-```
-
-**`cited` credits the memories that shaped this review.**
-LoreKit records each ref as a citation of that memory by this PR's state record, and the memory's detail sheet shows it as `Cited · credited N×`.
-Pass `finalize.mjs`'s `citedRefs` exactly as written — it holds `scope::key` for every `memory.lessons_used[]` entry and every relevance rule that acted this run, and nothing else.
-Never build the list by hand, never add a memory you only read, and pass `[]` when it is empty.
-A ref LoreKit cannot resolve is dropped silently and never fails the write.
-
-```text
-# correct: the refs finalize computed from judgments.memory
-cited = ["repo::acme/widget::hotspot::src/api/client.ts", "repo::acme/widget::reviewer-comment-relevance::rule::correctness:nil-deref:-@src/jobs/sync.ts"]
-
-# incorrect: every memory the run loaded — a citation means "this shaped the review", not "this was in context"
-cited = ["repo::acme/widget::hotspot::src/api/client.ts", "global::reviewer-lessons::prefer-guard-clauses", "repo::acme/widget::knowledge::retryRequest@src/api/client.ts"]
 ```
 
 ```bash
@@ -104,8 +90,8 @@ even when the input is already short — a cap that only fires when someone reme
 | `runs[-1].open` · `runs[-1].blocking` | `finalize-result.json`'s `round` | The review threads this run leaves open, and the blocking subset — the next run's `Progress` row. Copied, never recounted: finalize computes it with the report's own formula. `null` when finalize did not run, or when the file's `payload.RUN.sha` is not this run's head (a result left by an earlier run); the next run then skips this point. |
 | `carried_findings` | `finalize-result.json`'s `carriedFindings`: every finding deferred over the inline cap, a surviving Step 0.7 entry included; `null` on a run that skipped Step 2 (an unmoved head, or a push with no delta lines and no new file), which keeps the record's list | Copied, never rebuilt by hand: finalize keeps each entry's `first_seen_sha` and stamps a first deferral with this run's head, so a finding carried twice still counts as carried. Posted-inline or resolved findings are not in it — they'd come back as duplicates. |
 | `diagnostics.gate_rows` | Step 1.8's ⚠️/❌ rows | `✅` rows are not recorded. |
-| `diagnostics.standards` | Step 2.4d's run-state | `{ran, docs_scanned, finding_count}`. |
-| `diagnostics.measurability` | Step 2.4e's run-state | `{ran, paths_classified, missing, unlinked}` — a `missing` finding itself carries via `carried_findings`, not here. |
+| `diagnostics.standards` | the standards finder's run-state | `{ran, docs_scanned, finding_count}`. |
+| `diagnostics.measurability` | the measurability lens's run-state | `{ran, paths_classified, missing, unlinked}` — a `missing` finding itself carries via `carried_findings`, not here. |
 | `diagnostics.skipped_files` · `diagnostics.partial` | Step 1.4 / the budget stop | Context-only for the next run, never re-rendered. |
 
 Four rules: (1) **never on the critical path** — a failed write is logged with its error and the run
@@ -128,33 +114,3 @@ already works, not the mechanism — it is not shipped, and every surface treats
 
 This agent does **not** purge, on either path: `mcp__lorekit__memory_delete` is deliberately absent
 from its `tools:` grant, so a reviewer can never delete a memory as a side effect of reviewing.
-
-## 4d. Record what this run learned about the code
-
-The state record is about *this PR*. This step is about *this repository* — the half that outlives
-the branch and reaches the next author who touches the same symbol.
-
-Run the two writes in [`memory.md § Write — the two calls this agent makes
-itself`](./memory.md#write--the-two-calls-this-agent-makes-itself): **knowledge**
-for each symbol this run traced (deep tier only, cap 10) and **hotspot** for each file that carried
-a confirmed finding, plus each file where Step 1.0's in-run signals recorded a `missed` (a human
-caught something on a changed line this agent did not flag). Both are `mcp__lorekit__memory_write`
-calls with `kind: "signal"`, `host: "reviewer"`, `ttl_days: 90` passed explicitly — a `ci::` tag
-leaves both NULL and Step 1.0's read then cannot see what was written.
-
-| Tier | What 4d writes |
-| --- | --- |
-| `deep` | knowledge + hotspot |
-| `standard` · `quick` | **hotspot only** — a knowledge fact needs a traced symbol and a receipt, and neither tier produces one; writing an unverified fact is exactly the failure mode rule 1 of that section prevents. |
-
-**Both writes take their `value` from `merge-memory-record.mjs`, run on one batch `memory_read` of
-every key this step writes — never from the rule file's literals, and never from Step 1.2a's
-summaries.** Same scope + key replaces the whole value, so a hotspot written as the template's
-`confirmed: 1` resets a counter four PRs of history built. Rule 3 of that section is the procedure:
-read every key in one `refs` call, run the script, write each `writes[]` value verbatim, and write
-nothing for a key in `skipped[]`. A failed read means no 4d write this run.
-
-Non-blocking, like 4c — a failed write is logged and the run continues. Report the counts in Step 5
-(`Memory written: <K> knowledge, <H> hotspot, <S> skipped`), **including the zeroes**: a deep-tier run that wrote
-0 knowledge records means either nothing was traced or the write is broken, and the count is the
-only place those two separate.

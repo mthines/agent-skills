@@ -190,13 +190,8 @@
               "enum": [
                 "defer"
               ],
-              "description": "Set defer to run the first review at Ready through the configured external sources. Omit to keep the draft-stage local reviewer."
+              "description": "Has no effect: Build always defers its review to Ready's review-loop."
             }
-          },
-          "dependentRequired": {
-            "build_review": [
-              "review_sources"
-            ]
           }
         },
         "merge": {
