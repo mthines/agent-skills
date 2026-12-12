@@ -42,6 +42,32 @@ If you can't fit the change inside this budget, the PR is probably too big — s
 
 **So is the verify report.** On the author's own PR, `aw-verify` keeps its report at the end of the body, between `<!-- verify:report -->` and `<!-- /verify:report -->`; only its script writes that region (the `aw-verify` skill's `rules/pr-comment.md`).
 
+## Page order — what a reviewer sees
+
+The body reads top to bottom as what, why, and then the proof; nothing is stated twice.
+
+| # | Part | Shown | Written by |
+| --- | --- | --- | --- |
+| 1 | The narrative: the template's summary, or Why and What changed | open | you |
+| 2 | One metadata table when the template has one: ticket, preview, flag | open | you |
+| 3 | The verify report: verdict, open items, criteria table, media, then a closed Details block | open, Details closed | `verify-comment.mjs` |
+| 4 | The sealed criteria, `<!-- intent:v1 -->` | closed fold, last | `intent.mjs --publish` |
+
+- Put the ticket in the metadata table as a `Ticket` row, `Part of [AI-123](<url>)` (or `Closes …`), never as a loose line; the words stay, because the tracker reads them.
+- Deep-link the preview row to the page the change touches, `[Open /<route>](<preview>/<route>)`, the route of the first `ui:` criterion.
+- Never write a door, verify, or not-covered paragraph: the door lives in the sealed region, the verify steps and what was not checked in the report.
+
+```markdown
+<!-- ❌ WRONG — loose ticket line, bare preview, a door paragraph the sealed region already holds -->
+Part of AI-3854
+| Preview link | https://app-git-x.preview.com |
+Door: two-way. One placement prop…
+
+<!-- ✅ RIGHT -->
+| Ticket       | Part of [AI-3854](https://linear.app/acme/issue/AI-3854) |
+| Preview link | [Open /agent0](https://app-git-x.preview.com/agent0)      |
+```
+
 ## Core principles
 
 1. **Narrative over checklist.** Reads like prose explaining a decision, not a bullet-point manifest of every file touched.

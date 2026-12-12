@@ -156,13 +156,17 @@ export function parseIntent(body) {
 	return { done, criteria, problems, sealed, covers, door };
 }
 
-// Puts `region` (the full <!-- intent:v1 --> … <!-- /intent --> block) into `body`: replaces the one there, else appends.
+// The closed fold a new region sits in: a reviewer reads the criteria in the verify report, the gates read these lines.
+export const FOLD_OPEN = "<details><summary>Sealed criteria (read by the merge gate)</summary>";
+
+// Puts `region` (the full <!-- intent:v1 --> … <!-- /intent --> block) into `body`: replaces the one there, else
+// appends it inside a closed FOLD_OPEN … </details> block.
 export function upsertRegion(body, block) {
 	const lines = String(body ?? "").split("\n");
 	const trimmed = lines.map((l) => l.trim());
 	const start = trimmed.indexOf(OPEN);
 	const end = start === -1 ? -1 : trimmed.indexOf(CLOSE, start);
-	if (start === -1 || end === -1) return `${String(body ?? "").replace(/\s*$/, "")}${body ? "\n\n" : ""}${block}\n`;
+	if (start === -1 || end === -1) return `${String(body ?? "").replace(/\s*$/, "")}${body ? "\n\n" : ""}${FOLD_OPEN}\n\n${block}\n\n</details>\n`;
 	return [...lines.slice(0, start), block, ...lines.slice(end + 1)].join("\n");
 }
 
@@ -551,9 +555,9 @@ function selfTest() {
 			const pr = "https://github.com/a/b/pull/1";
 			const io = (prBody) => ({ readPr: () => prBody, writePr: (_, b) => { written = b; } });
 			t("--publish adds the region to a PR body", ["--publish", "--pr", pr, "--body-file", p], /^PUBLISHED: 1 criteria \(Sealed: /, 0, io("## Summary\nDoes x.\n"));
-			const ok1 = written?.startsWith("## Summary\nDoes x.\n\n<!-- intent:v1 -->") && written.includes(`Sealed: ${hash}`) && !written.includes("intro");
+			const ok1 = written?.startsWith(`## Summary\nDoes x.\n\n${FOLD_OPEN}\n\n<!-- intent:v1 -->`) && written.trimEnd().endsWith("</details>") && written.includes(`Sealed: ${hash}`) && !written.includes("intro");
 			if (!ok1) failed++;
-			console.log(`${ok1 ? "PASS" : "FAIL"}: --publish keeps the PR's prose and copies only the region`);
+			console.log(`${ok1 ? "PASS" : "FAIL"}: --publish keeps the PR's prose and copies only the region, folded`);
 			t("--publish replaces an unsealed region in place", ["--publish", "--pr", pr, "--body-file", p], /^PUBLISHED/, 0, io("a\n<!-- intent:v1 -->\nDone when: old.\n- AC-1 [lib:x] old — proof: test\n<!-- /intent -->\nb\n"));
 			const ok2 = written?.startsWith("a\n<!-- intent:v1 -->") && written.endsWith("<!-- /intent -->\nb\n") && !written.includes("old");
 			if (!ok2) failed++;

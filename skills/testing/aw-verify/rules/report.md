@@ -102,6 +102,7 @@ Such an AC never shows `✅ pass`; its Proof cell in the criteria table names th
 | `blocked` | no | The reason the run could not check its criteria; the verdict becomes `⛔` |
 | `telemetry` | no | The telemetry verdict line, or step 4's `not read (…)` line |
 | `notes`, `media` | no | Lines for the Notes list; screenshot paths, uploaded by the call |
+| `built_with` | no | `"atelier"` only when the run was called with `--built-with atelier`; adds the credit row inside Details |
 
 ```text
 ✗ "criteria": {"AC-2": {"status": "✅", "how": "the unchanged build never wrapped either"}}   # an unreproduced base is open, not ✅
@@ -113,7 +114,7 @@ The sections below describe the hand-written template, kept for a report `--resu
 
 ## Placeholders
 
-The layout is [`pr-comment.md § Layout`](./pr-comment.md#layout-verdict-media-criteria-then-the-footer): the verdict, one sentence, the attention alert when a person is needed, the worth-a-look checklist when it has items, then the proof by promise; one closed **Details** block holds the rest, the criteria sit under it in the `intent` region, and the metadata line comes last.
+The layout is [`pr-comment.md § Layout`](./pr-comment.md#layout-verdict-criteria-media-then-details): the verdict, one sentence, the attention alert when a person is needed, the worth-a-look checklist when it has items, the open criteria in the `intent` region, then the proof by promise; one closed **Details** block holds the rest, its last line the metadata line.
 
 | Placeholder | Content |
 | --- | --- |

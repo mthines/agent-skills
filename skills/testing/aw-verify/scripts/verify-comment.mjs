@@ -9,7 +9,7 @@
 // Sections: intent (aw-verify: the acceptance criteria every later phase reads), aggregate (aw-verify),
 // ui (ui-verify), telemetry (telemetry-verify).
 // `intent` is the spec, not a run: --replace-all keeps it, it never folds as an older run or enters
-// the history, its content must sit in a visible closed <details> with no HTML comment, and once the
+// the history, its content sits in an open <details> (a reviewer reads the criteria first) with no HTML comment, and once the
 // PR is merged an existing one is frozen (a criterion chosen after the numbers is chosen to pass them).
 // The script owns a last region, <!-- verify:history -->: a collapsed "Previous runs" list it
 // appends to whenever a region is replaced. It also stamps `{{UPDATED}}`, folds a region on an
@@ -101,6 +101,22 @@ function liftMeta(region) {
   lines.splice(i > 0 && lines[i - 1].trim() === "" ? i - 1 : i, i > 0 && lines[i - 1].trim() === "" ? 2 : 1);
   return [lines.join("\n").trim(), meta.trim()];
 }
+// The aggregate split where its proof starts (the first media, table, or fold line), so the criteria can sit
+// between the verdict and its proof; [region, ""] when nothing follows the verdict and its alert.
+const PROOF_START = /^(?:\*\*▶|\||<details|<img|!\[|https?:\/\/|####)/;
+function splitProof(region) {
+  const lines = region.split("\n");
+  const i = lines.findIndex((l, k) => k > 0 && PROOF_START.test(l.trim()));
+  return i === -1 ? [region, ""] : [lines.slice(0, i).join("\n").trim(), lines.slice(i).join("\n").trim()];
+}
+// The metadata line (commit, environment, findings, time) is for the gates, not the reviewer: it sits as the last line
+// inside the closed Details block, and only a report with no Details block shows it.
+const DETAILS_BLOCK = /<details>\s*<summary>Details<\/summary>/;
+function tuckMeta(rest, meta) {
+  const m = DETAILS_BLOCK.exec(rest);
+  const end = m ? rest.indexOf("</details>", m.index) : -1;
+  return end === -1 ? `${rest}\n\n${meta}` : `${rest.slice(0, end).trimEnd()}\n\n${meta}\n\n${rest.slice(end)}`;
+}
 const headlineOf = (region) => (region.split("\n").find((l) => l.trim() && !l.includes(STALE)) || "");
 // The verdict glyph of a region's headline, or null when it carries none.
 export const verdictOf = (region) => VERDICTS.find((v) => headlineOf(region).includes(v)) ?? null;
@@ -158,6 +174,10 @@ export function localPathLine(text) {
 }
 
 const MEDIA = /<img\b|user-attachments\/assets\/|\.mp4\b/i;
+// The one image that is not proof: the "Built with atelier" credit inside Details (renderResults), exempt from
+// the media rules by its exact shape.
+export const CREDIT = '<sub><img src="https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/assets/mascot/shipped.png" width="20" height="20" alt=""> Built with <a href="https://github.com/mthines/agent-skills/blob/main/skills/workflow/atelier/README.md">atelier</a> · <a href="https://github.com/mthines/agent-skills">mthines/agent-skills</a></sub>';
+const noCredit = (text) => (text || "").split(CREDIT).join("");
 
 // Media a reviewer cannot see without a click: inside a <details> that is not the strip's
 // "+N more" fold (a check row, Details), or placed after the first <details> within the same
@@ -178,7 +198,7 @@ const MEDIA = /<img\b|user-attachments\/assets\/|\.mp4\b/i;
 // reads as nested once a checked region's media is reached, and is still caught. With no markers at
 // all, `text` is itself one self-contained region and is judged throughout, as before.
 export function hiddenMediaLine(text) {
-  const body = text.replace(/<picture>[\s\S]*?<\/picture>/gi, "");
+  const body = noCredit(text).replace(/<picture>[\s\S]*?<\/picture>/gi, "");
   const scoped = /<!-- verify:section=[a-zA-Z]+ -->/.test(body);
   const token = /<details\b[^>]*>|<\/details>|<summary>([\s\S]*?)<\/summary>|<img\b[^>]*>|\S*user-attachments\/assets\/\S*|\S*\.mp4\b|<!-- verify:section=([a-zA-Z]+) -->|<!-- \/verify:section=[a-zA-Z]+ -->/gi;
   const stack = [];
@@ -270,15 +290,18 @@ export function parseIntent(region, { local = false } = {}) {
 export function intentTable(criteria, results = {}) {
   const cell = (s) => s.replace(/\|/g, "\\|");
   const st = (c) => results[c.id]?.status ?? "⬜";
-  const rows = criteria.map((c) => `| ${st(c)}&nbsp;${c.id.replace("-", "\u2011")} | ${cell(c.statement)} | ${cell(`${c.kind}:${c.target}`)} · ${cell(results[c.id]?.how ?? c.proof)} |`);
-  return [`<details><summary>${summaryLine(criteria.map((c) => ({ id: c.id, kind: c.kind, status: st(c) })))}</summary>`, "",
-    "| | Criterion | Proven by |", "| :-- | :-- | :-- |", ...rows, "", "</details>"].join("\n");
+  // The "(base: …)" clause stays in the sealed region; a reviewer reads what now holds.
+  const rows = criteria.map((c) => `| ${st(c)}&nbsp;${c.id.replace("-", "\u2011")} | ${cell(c.statement.replace(/\s*\(base:.*\)\s*$/, ""))} | ${cell(c.kind === "ui" || !c.target ? c.kind : `${c.kind}:${c.target}`)} · ${cell(results[c.id]?.how ?? c.proof)} |`);
+  return [`<details open><summary>${summaryLine(criteria.map((c) => ({ id: c.id, kind: c.kind, status: st(c) })))}</summary>`, "",
+    "| | Criterion | Checked |", "| :-- | :-- | :-- |", ...rows, "", "</details>"].join("\n");
 }
 
 // The `aggregate` region rendered from a results file, so a run never fills report.md.template by hand.
 // The verdict follows from the results: blocked → ⛔, any ❌ → ❌, any ⏭️ or ⬜ or an open item → ⚠️, else ✅.
 // r = { headline, summary, approach, env, url, head, pr, telemetry, criteria: { "AC-n": { status, how } },
-//       open: [<what needs a human>], notes: [<line>], media: [<local path or URL>] }
+//       open: [<what needs a human>], notes: [<line>], media: [<path or URL> | { file, ac, caption }], built_with: "atelier" }
+// Layout: verdict, one sentence, what needs a human, then the media by criterion (recordings first, screenshots
+// two to a row, six shown), and everything else in one closed Details block.
 export function renderResults(r, criteria) {
   for (const k of ["headline", "summary", "approach", "env", "head"]) if (!r[k]) throw new Error(`--results needs "${k}"`);
   const ids = criteria.map((c) => c.id);
@@ -288,17 +311,39 @@ export function renderResults(r, criteria) {
   const open = r.open || [];
   const [emoji, words] = r.blocked ? ["⛔", "Blocked"] : s.includes("❌") ? ["❌", "Not verified"]
     : s.some((x) => x === "⏭️" || x === "⬜") || open.length ? ["⚠️", "Verified with open items"] : ["✅", "Verified"];
-  const media = (r.media || []).map((m) => `![${m.split("/").pop()}](${m})`).join(" ");
   const findings = open.length ? `${open.length} open` : "0 findings";
-  return [`## ${emoji} ${words} — ${r.headline}`, "", r.summary, "",
-    ...(r.blocked ? [`**Blocked:** ${r.blocked}`, ""] : []),
-    ...(open.length ? ["**Needs a human**", ...open.map((o) => `- ${o}`), ""] : []),
-    ...(media ? [media, ""] : []),
-    "<details><summary>Details</summary>", "", `**How I tested it.** ${r.approach}`, "",
-    `**Telemetry** · ${r.telemetry || "not read (no criterion is about a signal)"}`, "",
-    ...(r.notes?.length ? ["**Notes**", ...r.notes.map((n) => `- ${n}`), ""] : []),
-    `${r.env}${r.url ? ` ${r.url}` : ""}`, ...(r.pr ? [`Re-run: \`/aw-verify run ${r.env} ${r.pr}\``] : []), "", "</details>", "",
-    `<sub>\`${r.head.slice(0, 7)}\` · ${r.env} · ${findings} · updated ${new Date().toISOString().slice(0, 16).replace("T", " ")}Z</sub>`].join("\n");
+  const alert = r.blocked || open.length
+    ? [`> [!${r.blocked || s.includes("❌") ? "CAUTION" : "WARNING"}]`, ...(r.blocked ? [`> **Blocked:** ${r.blocked}`] : []), ...open.map((o) => `> - ${o}`), ""]
+    : [];
+  return [`## ${emoji} ${words} — ${r.headline}`, "", r.summary, "", ...alert, ...mediaGrid(r, ids),
+    "<details><summary>Details</summary>", "", `**How I tested it.** ${r.approach}${r.url ? ` (${r.env}: ${r.url})` : ""}`, "",
+    ...(r.telemetry ? [`**Telemetry** · ${r.telemetry}`, ""] : []),
+    ...(r.notes?.length ? r.notes.map((n) => `- ${n}`).concat("") : []),
+    ...(r.pr ? [`Re-run: \`/aw-verify run ${r.env} ${r.pr}\``, ""] : []),
+    ...(r.built_with === "atelier" ? [CREDIT, ""] : []),
+    `<sub>\`${r.head.slice(0, 7)}\` · ${r.env} · ${findings} · updated ${new Date().toISOString().slice(0, 16).replace("T", " ")}Z</sub>`, "", "</details>"].join("\n");
+}
+
+const RECORDING = /\.(?:mp4|mov|webm)$/i;
+// The media of a results file as Markdown: each recording as a caption line and its bare URL, then the screenshots
+// in two-column tables, headed by the criterion's status and caption, past six under a closed "+n more" fold.
+// Every caption and alt carries its provenance, ` · AC-n · <sha7>` (pr-comment.md § Media provenance).
+export function mediaGrid(r, ids = []) {
+  const sha = r.head.slice(0, 7);
+  const items = (r.media || []).map((m) => (typeof m === "string" ? { file: m } : m)).map((m) => {
+    if (m.ac && !ids.includes(m.ac)) throw new Error(`--results: media ${m.file} names ${m.ac}, which the sealed region lacks`);
+    const caption = (m.caption || m.file.split("/").pop().replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ")).replace(/[|<>"]/g, "");
+    return { ...m, caption, mark: m.ac ? r.criteria?.[m.ac]?.status ?? "⬜" : "", prov: m.ac ? ` · ${m.ac} · ${sha}` : "" };
+  });
+  const out = [];
+  for (const v of items.filter((m) => RECORDING.test(m.file))) out.push(`**▶ ${v.mark ? `${v.mark} ` : ""}${v.caption}**<sup>${v.prov}</sup>`, "", v.file, "");
+  const shots = items.filter((m) => !RECORDING.test(m.file));
+  const table = (row) => [`| ${row.map((m) => `${m.mark ? `${m.mark} ` : ""}${m.caption.slice(0, 40)}`).join(" | ")} |`, `|${" :---: |".repeat(row.length)}`,
+    `| ${row.map((m) => `<img src="${m.file}" width="420" alt="${m.caption}${m.prov}">`).join(" | ")} |`, ""];
+  const rows = (list) => list.flatMap((_, i) => (i % 2 ? [] : table(list.slice(i, i + 2))));
+  out.push(...rows(shots.slice(0, 6)));
+  if (shots.length > 6) out.push(`<details><summary>+${shots.length - 6} more screenshots</summary>`, "", ...rows(shots.slice(6)), "</details>", "");
+  return out;
 }
 
 // The region with every status and 🚀 removed: what "the criteria text" means once the PR is merged.
@@ -318,7 +363,7 @@ function summaryLine(criteria) {
 }
 const refreshSummary = (region) => {
   if (!/^\s*\|/m.test(region)) return region;
-  return region.replace(/(<details><summary>)📋 Acceptance criteria[^<]*(<\/summary>)/, `$1${summaryLine(parseIntent(region))}$2`);
+  return region.replace(/(<details(?: open)?><summary>)📋 Acceptance criteria[^<]*(<\/summary>)/, `$1${summaryLine(parseIntent(region))}$2`);
 };
 
 // The region with `marks` ({ "AC-1": { status: "✅", prod: true } }) applied to its criteria; an unknown ID
@@ -410,13 +455,13 @@ export function splice(existing, section, content, { replaceAll = false, now = n
   if (unproven) throw new Error(`refused: ${unproven.path} has no " · AC-n · <sha>" provenance in its caption or alt text, recording which commit it was captured on and which criterion it proves (rules/pr-comment.md § Media provenance)`);
   if (section === "intent") {
     if (/<!--/.test(content)) throw new Error("refused: the intent region holds an HTML comment, which a reader cannot see");
-    if (!/^\s*<details>\s*<summary>/.test(content)) throw new Error("refused: the intent region must open with a visible, collapsed <details><summary>");
+    if (!/^\s*<details(?: open)?>\s*<summary>/.test(content)) throw new Error("refused: the intent region must open with a <details><summary> (open, so a reviewer sees the criteria)");
     if (parseIntent(content).length === 0) throw new Error("refused: the intent region holds no criterion row (`| ⬜&nbsp;AC‑n | text | kind:target · … |`) or line (`- AC-n [surface:target] text`)");
   }
   const date = now.toISOString().slice(0, 16).replace("T", " ") + " UTC";
   let fresh = normalize(content.replaceAll("{{UPDATED}}", date)).trim();
   // The aggregate is stored the way it is read back: its metadata line last.
-  if (section === "aggregate") { const [rest, meta] = liftMeta(fresh); if (meta) fresh = `${rest}\n\n${meta}`; }
+  if (section === "aggregate") { const [rest, meta] = liftMeta(fresh); if (meta) fresh = tuckMeta(rest, meta); }
   const old = parseRegions(existing);
   if (section !== "intent") fresh = reconcileManualChecks(old.get(section) || "", fresh, { head, cwd });
   // A republished intent region (aw-verify's Step 6 writes the template's ⬜ lines every run) keeps the 🚀
@@ -439,7 +484,9 @@ export function splice(existing, section, content, { replaceAll = false, now = n
     const full = regions.get(s);
     const stale = s !== "intent" && newest && shaOf(full) && shaOf(full) !== newest && (head || s !== section);
     let r = full;
-    if (s === "aggregate") { const [rest, meta] = liftMeta(full); if (meta) { r = rest; footer = meta; } }
+    if (s === "aggregate") { const [rest, meta] = liftMeta(full); if (meta) { if (DETAILS_BLOCK.test(rest)) r = tuckMeta(rest, meta); else { r = rest; footer = meta; } } }
+    // The page reads verdict → criteria → proof: the aggregate's proof moves to the footer, which a read joins back.
+    if (s === "aggregate" && !stale && regions.has("intent")) { const [head, proof] = splitProof(r); if (proof) { r = head; footer = [proof, footer].filter(Boolean).join("\n\n"); } }
     // The aggregate is the report a reviewer reads: it never folds, because a PR holding only closed
     // sections shows no verdict. On an older commit it keeps its text and gains one visible line.
     if (stale && s === "aggregate") return `${open(s)}\n> ⚠️ Tested on \`${shaOf(full)}\`; the PR head is now \`${newest}\`. Check the open findings against the newer commits. ${STALE}\n\n${r}\n${close(s)}`;
@@ -448,8 +495,8 @@ export function splice(existing, section, content, { replaceAll = false, now = n
     const headline = headlineOf(r).replace(/^#+\s*/, "").replace(/<[^>]+>/g, "").replace(/`([^`]*)`/g, "<code>$1</code>");
     return `${open(s)}\n${STALE}<details><summary>Older run on <code>${shaOf(r)}</code>: ${headline}</summary>\n\n${r}\n\n</details>${STALE}\n${close(s)}`;
   });
-  if (history.length) parts.push(`<!-- ${HISTORY} -->\n<details><summary>Previous runs (${history.length})</summary>\n\nEarlier full reports are in this ${where === "body" ? "description" : "comment"}'s edit history.\n\n${history.map((h) => `- ${h}`).join("\n")}\n\n</details>\n<!-- /${HISTORY} -->`);
   if (footer) parts.push(`<!-- ${FOOTER} -->\n${footer}\n<!-- /${FOOTER} -->`);
+  if (history.length) parts.push(`<!-- ${HISTORY} -->\n<details><summary>Previous runs (${history.length})</summary>\n\nEarlier full reports are in this ${where === "body" ? "description" : "comment"}'s edit history.\n\n${history.map((h) => `- ${h}`).join("\n")}\n\n</details>\n<!-- /${HISTORY} -->`);
   return `${MARKER}\n\n${parts.join("\n\n")}\n`;
 }
 
@@ -478,11 +525,15 @@ export function bodyBlock(prBody) {
 
 // The PR body with its report replaced by `block`, or appended after the author's text when it has
 // none; every character outside the region is kept. An empty `block` removes the region.
+const SEALED_FOLD = "<details><summary>Sealed criteria (read by the merge gate)</summary>";
 export function withBlock(prBody, block) {
   const b = prBody || "";
   const wrapped = block ? `${block.trimEnd()}\n${END}` : "";
   const at = locate(b);
   if (at) return b.slice(0, at[0]) + wrapped + b.slice(at[1]);
+  // A first report goes above the folded sealed criteria (intent.mjs FOLD_OPEN), which stay last.
+  const fold = b.indexOf(SEALED_FOLD);
+  if (fold !== -1 && wrapped) return `${b.slice(0, fold).trimEnd()}\n\n${wrapped}\n\n${b.slice(fold)}`;
   return `${b.trimEnd()}${b.trim() ? "\n\n" : ""}${wrapped}\n`;
 }
 
@@ -531,7 +582,7 @@ const BARE_RECORDING = /(^|\n)[ \t]*(https?:\/\/\S*(?:user-attachments\/assets\/
 // (`sha`/`ac`/`crit` all null otherwise — the caller decides what an absent one means: `splice`
 // refuses to write it, a reader of an older region treats it as unproven).
 export function mediaItems(region) {
-  const text = region || "";
+  const text = noCredit(region);
   const items = [];
   const withProvenance = (path, index, caption) => {
     const p = caption.match(MEDIA_PROVENANCE);
@@ -949,9 +1000,39 @@ function selfTest() {
       assert(threw, "results: an ID the sealed region lacks is refused");
       const agg = renderResults({ ...base, criteria: { "AC-1": { status: "✅" }, "AC-2": { status: "✅" } } }, crit);
       const body = withBlock("t", splice(splice("", "intent", intentTable(crit, { "AC-1": { status: "✅" }, "AC-2": { status: "✅" } })), "aggregate", agg, { head: "abcdef1234" }));
+      const shots = Array.from({ length: 7 }, (_, i) => ({ file: `https://github.com/user-attachments/assets/s${i}.png`, ac: "AC-1", caption: `Shot ${i}` }));
+      const withMedia = renderResults({ ...base, criteria: { "AC-1": { status: "✅" }, "AC-2": { status: "❌" } }, media: [...shots, { file: "https://github.com/user-attachments/assets/flow.mp4", ac: "AC-2", caption: "Whole flow" }] }, crit);
+      const items = mediaItems(withMedia);
+      assert(items[0].path.endsWith("flow.mp4") && items.every((m) => m.sha === "abcdef1" && m.ac), "results media: the recording leads and every item carries its criterion and commit");
+      assert(withMedia.includes("**▶ ❌ Whole flow**") && withMedia.includes("| ✅ Shot 0 | ✅ Shot 1 |") && withMedia.includes("+1 more screenshots"), "results media: headed by the criterion's status, two to a row, six shown");
+      assert(foldCheck(withMedia).ok && withMedia.indexOf("flow.mp4") < withMedia.indexOf("<summary>Details"), "results media: nothing a reviewer must click to see sits above the fold");
+      const openTable = intentTable(crit);
+      assert(intentTable([{ ...crit[0], statement: "Saving shows a toast (base: saves silently)" }]).includes("| Saving shows a toast |"), "the criteria table drops the sealed (base: …) clause");
+      assert(openTable.startsWith("<details open><summary>📋") && applyMarks(openTable, { "AC-1": { status: "✅" } }).includes("2 criteria · 1 ✅ · 1 ⬜") && parseIntent(splice("", "intent", openTable)).length === 2, "the criteria table opens expanded, and marking it still refreshes its counts");
+      {
+        const res = { "AC-1": { status: "✅" }, "AC-2": { status: "❌" } };
+        const page = splice(splice("", "intent", intentTable(crit, res)), "aggregate", withMedia, { head: "abcdef1234" });
+        const at = (t) => page.indexOf(t);
+        const folded = withBlock("## Why\nx\n\n" + SEALED_FOLD + "\n\n<!-- intent:v1 -->\n<!-- /intent -->\n\n</details>\n", page);
+        assert(folded.indexOf(MARKER) < folded.indexOf(SEALED_FOLD) && folded.startsWith("## Why"), "a first report goes between the narrative and the folded sealed criteria");
+        assert(at("## ❌ Not verified") < at("📋 Acceptance criteria") && at("📋 Acceptance criteria") < at("flow.mp4") && at("flow.mp4") < at("<summary>Details"), "the page reads verdict, then criteria, then media, then Details");
+        const meta = page.indexOf("<sub>`abcdef1`"), det = page.indexOf("<summary>Details");
+        assert(meta > det && meta < page.indexOf("</details>", det) && !page.includes("verify:footer -->\n<sub>"), "the commit line sits inside the closed Details block, not under it");
+        const back = parseRegions(page).get("aggregate");
+        assert(back.includes("flow.mp4") && back.includes("<summary>Details") && back.includes("· 0 findings ·"), "a read joins the proof back onto the aggregate, so every gate sees one report");
+        assert(splice(page, "intent", intentTable(crit, res), { head: "abcdef1234", now: new Date(0) }).replace(/updated [^<]*/, "") === splice(page, "intent", intentTable(crit, res), { head: "abcdef1234", now: new Date(0) }).replace(/updated [^<]*/, "") && (splice(page, "intent", intentTable(crit, res), { head: "abcdef1234" }).match(/flow\.mp4/g) || []).length === 1, "re-writing a region keeps the proof once");
+      }
+      {
+        const credited = renderResults({ ...base, criteria: { "AC-1": { status: "✅" }, "AC-2": { status: "✅" } }, built_with: "atelier" }, crit);
+        const page = splice("", "aggregate", credited, { head: "abcdef1234" });
+        assert(page.indexOf(CREDIT) > page.indexOf("<summary>Details") && page.indexOf(CREDIT) < page.lastIndexOf("</details>") && mediaItems(credited).length === 0 && foldCheck(page).ok, "built_with atelier adds the credit row inside Details, which no media rule counts as proof");
+        assert(!renderResults({ ...base, criteria: {} }, crit).includes("Built with"), "no credit row unless the run says atelier built the change");
+      }
+      let badAc = false; try { renderResults({ ...base, media: [{ file: "x.png", ac: "AC-9" }] }, crit); } catch { badAc = true; }
+      assert(badAc, "results media: a screenshot naming a criterion the sealed region lacks is refused");
       assert(checkReport(body, [], { ui: true }).length === 1 && browserProblems(body, [], { head: "abcdef1234" }).length === 0 && provenProblems(body, [], { head: "abcdef1234" }).length === 0, "results: the rendered regions pass the report, browser, and merge gates (only the ui spec check, met by a sealed ui row in a real PR body, is left)");
     }
-    assert(rendered.length === 2 && rendered[0].text === "a | b" && rendered[0].kind === "ui" && rendered[0].target.startsWith("/x") && rendered.every((c) => c.status === "⬜"), "--from-intent renders rows the gate parses, every criterion unrun");
+    assert(rendered.length === 2 && rendered[0].text === "a | b" && rendered[0].kind === "ui" && rendered[0].target === "" && rendered.every((c) => c.status === "⬜"), "--from-intent renders rows the gate parses, every criterion unrun");
     assert(checkReport("<!-- intent:v1 -->\n" + withBlock("t", splice("", "aggregate", aggOk))).some((p) => p.includes("the sealed intent:v1 block is there")), "with a sealed region, the gate names the missing checklist copy, not the criteria");
     assert(checkReport(withBlock("t", splice(splice("", "intent", intentOk.replace("✅&nbsp;AC", "⬜&nbsp;AC")), "aggregate", aggOk))).some((p) => p.includes("still ⬜")), "a criterion left ⬜ fails the gate");
     assert(checkReport(withBlock("t", splice(splice("", "intent", intentOk), "aggregate", aggOk.replace("✅ Verified — does x", "Verdict: verified")))).some((p) => p.includes("must open with")), "a free-text verdict fails the gate");

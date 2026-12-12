@@ -48,7 +48,7 @@ Everything a skill writes into the PR description is readable by a reviewer and 
 - [Where the report lives](#where-the-report-lives)
 - [Regions and owners](#regions-and-owners)
 - [When to post](#when-to-post)
-- [Layout: verdict, media, criteria, then the footer](#layout-verdict-media-criteria-then-the-footer)
+- [Layout: verdict, criteria, media, then Details](#layout-verdict-criteria-media-then-details)
 - [Before/after capture](#beforeafter-capture)
 - [Media](#media)
 - [Media provenance](#media-provenance)
@@ -120,17 +120,34 @@ When a hand-written comment already exists, post the real one first, then delete
 ✓ Skill("ui-verify", "run .agent/<branch>/specs.md --env local --url <url> --no-telemetry --no-comment")
 ```
 
-## Layout: verdict, media, criteria, then the footer
+## Layout: verdict, criteria, media, then Details
 
 A reviewer reads top-down and stops once they trust the result, so the report opens with the verdict and one sentence, shows what needs a person, then the proof grouped by promise.
 A **promise** is one requirement of the brief and the criteria that cover it (`(covers: R-n)`); the criteria table and the proof use the same promise names, in the same order.
-The acceptance criteria sit once, under the verdict, in the collapsed `intent` region ([`intent.md § Step 6`](./intent.md#step-4--publish-the-criteria-on-the-pr)); the report never repeats them.
-The metadata line closes the report, in the footer the script writes.
+The acceptance criteria sit once, open, between the verdict and the proof, in the `intent` region ([`intent.md § Step 6`](./intent.md#step-4--publish-the-criteria-on-the-pr)); the report never repeats them.
+The script writes the aggregate's proof after the criteria (the footer), and the metadata line, which only the gates read, as the last line inside Details.
 
 ```markdown
 ## ✅ Verified — a saved view can be renamed in place
 
 Renaming a view saves on Enter, cancels on Escape, and survives a reload. **Nothing needs your attention.**
+
+<details open><summary>📋 Acceptance criteria — 4 criteria · 4 ✅ · 1 guardrail</summary>
+
+| | Criterion | Proven by |
+| :-- | :-- | :-- |
+| | **A view can be renamed in place** | |
+| ✅&nbsp;AC‑1 | When the user presses Enter in a view's name field, the list shall show the new name. | ui:/views · seen in the browser |
+| ✅&nbsp;AC‑2 | When the user presses Escape while renaming, the list shall keep the old name. | ui:/views · seen in the browser |
+| | **The new name survives a reload** | |
+| ✅&nbsp;AC‑3 | When the page is reloaded after a rename, the list shall show the new name. | ui:/views · seen in the browser |
+| ✅&nbsp;AC‑4 | When a rename is saved, `PUT /api/views/:id` shall return 200 with the stored name. | api:PUT /api/views/:id · read from its trace |
+| | **Guardrails** | |
+| 🛡️&nbsp;G‑1 | Keep unchanged: the order of the views list. | guardrail |
+
+<sub>**Proven by** reads: where the criterion lives, then how it was observed. …</sub>
+
+</details>
 
 ▶️ ✅ <b>The whole flow: rename a view, then reload</b> → the new name stays <sup> · AC-1,AC-3 · 3e8b1d2</sup>
 
@@ -154,26 +171,9 @@ https://github.com/user-attachments/assets/…
 
 …
 
-</details>
-
-<details><summary>📋 Acceptance criteria — 4 criteria · 4 ✅ · 1 guardrail</summary>
-
-| | Criterion | Proven by |
-| :-- | :-- | :-- |
-| | **A view can be renamed in place** | |
-| ✅&nbsp;AC‑1 | When the user presses Enter in a view's name field, the list shall show the new name. | ui:/views · seen in the browser |
-| ✅&nbsp;AC‑2 | When the user presses Escape while renaming, the list shall keep the old name. | ui:/views · seen in the browser |
-| | **The new name survives a reload** | |
-| ✅&nbsp;AC‑3 | When the page is reloaded after a rename, the list shall show the new name. | ui:/views · seen in the browser |
-| ✅&nbsp;AC‑4 | When a rename is saved, `PUT /api/views/:id` shall return 200 with the stored name. | api:PUT /api/views/:id · read from its trace |
-| | **Guardrails** | |
-| 🛡️&nbsp;G‑1 | Keep unchanged: the order of the views list. | guardrail |
-
-<sub>**Proven by** reads: where the criterion lives, then how it was observed. …</sub>
-
-</details>
-
 <sub>`3e8b1d2` · preview · 0 findings · updated {{UPDATED}}</sub>
+
+</details>
 ```
 
 ### Visible parts, in this order
@@ -187,7 +187,7 @@ https://github.com/user-attachments/assets/…
 | 4 | Proof by promise | A run with media: the whole-flow recording, then one heading per promise with its screenshots under it (§ Media strip). A run without media: the promise table (§ Promise table) | Both in one report; a screenshot whose promise the reader has to work out |
 | 5 | Skipped line | `⏭️ *Not checked <where>: <what>; <what covers it instead>.*`; omitted when nothing was skipped | A skipped item as its own row |
 | 6 | Details | One closed `<details><summary>Details</summary>` (§ Details) | A second collapsed block beside it |
-| 7 | Metadata | Last in the file, one `<sub>` line on its own: seven-character head SHA in backticks, environment, finding count (`<n> findings (<k> fixed)` after a fix loop), `updated {{UPDATED}}` (the script stamps it and moves the line to the report's footer) | A URL, a time the agent typed, a CI state, or a second whole-line `<sub>` above it |
+| 7 | Metadata | The last line inside Details, one `<sub>` line on its own: seven-character head SHA in backticks, environment, finding count (`<n> findings (<k> fixed)` after a fix loop), `updated {{UPDATED}}` (the script stamps it; a reviewer never sees it) | A URL, a time the agent typed, a CI state, or a second whole-line `<sub>` above it |
 
 ### Promise table
 

@@ -71,7 +71,7 @@ With none, `prove --run` is the whole proof: run no stack and no browser.
 node "${AW_VERIFY_DIR:-$HOME/.claude/skills/aw-verify}/scripts/verify-env.mjs" --base origin/<base> --runtime yes   # last line: VERIFY_RUN: …
 ```
 
-2. Act on the line: `local …` → `Skill("aw-verify", "run local <pr-url>")`; `preview …` → `Skill("aw-verify", "run preview <pr-url>")`, and add `--browser` to the check; `blocked …` → run `Skill("aw-verify", "setup")` in this session once, then route again; still `blocked` → hold `--kind blocked-env`.
+2. Act on the line: `local …` → `Skill("aw-verify", "run local <pr-url> --built-with atelier")`; `preview …` → `Skill("aw-verify", "run preview <pr-url> --built-with atelier")`, and add `--browser` to the check; `blocked …` → run `Skill("aw-verify", "setup")` in this session once, then route again; still `blocked` → hold `--kind blocked-env`.
    In review mode append `--no-fix`.
 3. `LOGIN: failed` → hold, reason `proof: sign-in — <its line>`, `Needs you:` the `!` command it prints; never ask for credentials.
 

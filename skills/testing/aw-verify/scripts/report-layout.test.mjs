@@ -26,11 +26,12 @@ const CASES = {
     const alone = splice("", "intent", INTENT);
     t(alone.includes("verify:section=intent") && !alone.includes("verify:section=aggregate") && !alone.includes("verify:footer"), "criteria written alone render alone, with no footer");
   },
-  "footer-last": (t) => {
+  "meta-in-details": (t) => {
     const newer = splice(report(), "aggregate", AGG("preview", "4f9c0e3"), { head: "4f9c0e3bbbb", now: new Date("2026-12-05T09:00:00Z") });
-    t(newer.trimEnd().endsWith("<!-- verify:footer -->\n<sub>`4f9c0e3` · preview · 0 findings · updated 2026-12-05 09:00 UTC</sub>\n<!-- /verify:footer -->"), "the footer block, holding the metadata line, is the last thing in the report");
-    t(newer.includes("verify:history") && newer.indexOf("verify:history") < newer.indexOf("<!-- verify:footer -->"), "the footer comes after Previous runs");
-    t(newer.indexOf("<!-- /verify:section=intent -->") < newer.indexOf("<!-- verify:footer -->"), "the footer comes after the criteria");
+    const foot = /<!-- verify:footer -->\n([\s\S]*?)\n<!-- \/verify:footer -->/.exec(newer)?.[1] ?? "";
+    t(foot.trimEnd().endsWith("<sub>`4f9c0e3` · preview · 0 findings · updated 2026-12-05 09:00 UTC</sub>\n\n</details>"), "the metadata line is the last line inside the closed Details block, which a reviewer never opens for it");
+    t(newer.includes("verify:history") && newer.indexOf("<!-- verify:footer -->") < newer.indexOf("verify:history"), "Previous runs comes after the proof");
+    t(newer.indexOf("<!-- /verify:section=intent -->") < newer.indexOf("<!-- verify:footer -->"), "the proof comes after the criteria");
     t(!section(newer, "aggregate").includes("<sub>"), "the verdict region no longer shows the metadata line");
     t(count(newer, "<!-- verify:footer -->") === 1, "there is exactly one footer");
   },
@@ -49,21 +50,21 @@ const CASES = {
     t(count(again, META) === 1 && !again.includes("verify:history"), "writing the same report again neither duplicates the line nor records a previous run");
     const noted = AGG().replace("more\n", "more\n\n<sub>Proves AC-1</sub>\n\n```sh\na\n\n\nb\n```\n");
     const withNote = report(noted);
-    t(withNote.trimEnd().endsWith(`<!-- verify:footer -->\n${META}\n<!-- /verify:footer -->`) && section(withNote, "aggregate").includes("<sub>Proves AC-1</sub>") && section(withNote, "aggregate").includes("a\n\n\nb"), "another <sub> note stays in the verdict region, and a code block keeps its blank lines");
+    t(withNote.includes(`${META}\n\n</details>\n<!-- /verify:footer -->`) && parseRegions(withNote).get("aggregate").includes("<sub>Proves AC-1</sub>") && parseRegions(withNote).get("aggregate").includes("a\n\n\nb"), "another <sub> note stays in the report, and a code block keeps its blank lines");
     t(provenProblems(withBlock("t", withNote), [], { head: HEAD }).length === 0 && browserProblems(withBlock("t", withNote), [], { head: HEAD }).length === 0, "the gates read the commit and environment past another <sub> note");
     const upgraded = splice(legacyForm, "intent", INTENT);
-    t(upgraded.trimEnd().endsWith(`<!-- verify:footer -->\n${META}\n<!-- /verify:footer -->`) && count(upgraded, META) === 1, "a report with the line inside the verdict region gains the footer on its next write");
+    t(upgraded.includes(`${META}\n\n</details>\n<!-- /verify:footer -->`) && count(upgraded, META) === 1, "a report with the line under its Details block moves it inside on its next write");
   },
   "docs-match": (t) => {
     const layout = read("../rules/pr-comment.md"), intent = read("../rules/intent.md");
     const tpl = read("../templates/report.md.template"), block = read("../templates/intent-block.md.template");
-    t(layout.includes("## Layout: verdict, media, criteria, then the footer") && layout.includes("verify:footer"), "the layout rule orders verdict, media, criteria, then the footer");
+    t(layout.includes("## Layout: verdict, criteria, media, then Details") && layout.indexOf("<details open><summary>📋") < layout.indexOf("▶️ ✅"), "the layout rule orders verdict, criteria, media, then Details");
     t(!/above the verdict/.test(layout + intent + block) && !layout.includes("criteria, verdict, media"), "no rule or template still puts the criteria above the verdict");
     t(layout.includes("#### <status> <promise> · <k> of <n> criteria"), "the layout rule gives media one heading per promise");
     t(layout.includes("Show up to six screenshots") && !/up to two (screenshot )?thumbnails/.test(layout), "the layout rule shows up to six screenshots, not two");
     t(layout.includes("<sup> · <provenance></sup>") && /Never `<sub>`/.test(layout), "a recording caption carries its provenance in <sup>, never <sub>");
     t(layout.includes("> [!CAUTION]") && layout.includes("> [!WARNING]") && layout.includes("| | Promise | Proven |"), "the layout rule describes the alert and the promise table");
-    t(tpl.trimEnd().split("\n").at(-1).startsWith("<sub>`{{HEAD_SHA7}}`") && count(tpl, "<sub>") === 1 && tpl.indexOf("{{MEDIA_STRIP}}") < tpl.indexOf("<details>"), "the report template ends with the metadata line");
+    t(tpl.trimEnd().split("\n").at(-3).startsWith("<sub>`{{HEAD_SHA7}}`") && tpl.trimEnd().endsWith("</details>") && count(tpl, "<sub>") === 1 && tpl.indexOf("{{MEDIA_STRIP}}") < tpl.indexOf("<details>"), "the report template ends Details with the metadata line");
     t(block.includes("| | Criterion | Proven by |") && block.includes("| | **Guardrails** | |") && block.includes("**Proven by** reads") && !block.includes("| Proof |"), "the criteria template has the Proven by header, group rows, and the legend");
     t(intent.includes("| | Criterion | Proven by |") && intent.includes("| | **<requirement>** | |"), "the publish step describes the Proven by header and group rows");
   },
@@ -85,7 +86,8 @@ const CASES = {
     t(marked.indexOf("verify:section=aggregate") < marked.indexOf("verify:section=intent") && marked.trimEnd().endsWith("<!-- /verify:footer -->"), "an old report re-renders into the new order with a footer");
     const was = parseIntent(parseRegions(oldBlock).get("intent")), now = parseIntent(parseRegions(marked).get("intent"));
     t(now.length === was.length && now.every((c, i) => c.id === was[i].id && c.text === was[i].text && c.kind === was[i].kind) && now[1].status === "❌" && now[0].status === "✅", "every criterion and mark is kept, and the new mark lands");
-    t(parseRegions(marked).get("aggregate") === parseRegions(oldBlock).get("aggregate").replace(/\n\n<sub>.*<\/sub>/, "") + "\n\n<sub>`abc1234` · checks-only · 0 findings · updated 2026-11-25 14:00 UTC</sub>", "the old verdict region is kept word for word, its metadata line now last");
+    const oldAgg = parseRegions(oldBlock).get("aggregate"), META_OLD = "<sub>`abc1234` · checks-only · 0 findings · updated 2026-11-25 14:00 UTC</sub>";
+    t(parseRegions(marked).get("aggregate").replace(`\n\n${META_OLD}`, "") === oldAgg.replace(/\n\n<sub>.*<\/sub>/, "") && parseRegions(marked).get("aggregate").includes(`${META_OLD}\n\n</details>`), "the old verdict region is kept word for word, its metadata line moved inside Details");
     const rerun = splice(oldBlock, "aggregate", AGG("checks-only", "def5678"), { head: "def5678000", now: NOW });
     t(/`abc1234` · aggregate · ✅ Verified — 2 of 2 criteria proven by recorded test runs · replaced/.test(rerun), "replacing an old report records its history line");
   },
