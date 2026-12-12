@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// verify-env.mjs — which environment proves this diff, and when: the `verify:` block of `.agents/aw/ui.yml`.
+// verify-env.mjs — which environment proves this diff, and when: the `verify:` block in `config` of `.agents/aw/verify/ui/verify.yml` (legacy fallback: `.agents/aw/ui.yml`).
 //
 //   verify:
 //     rules:                     # ordered; the first rule whose paths cover EVERY changed file wins
@@ -14,7 +14,7 @@
 //
 // INPUTS: --changed-file <path> (repeat; intent.mjs's spelling) | --files "a,b" | --pr <n|url> (gh pr diff) | --base <ref> [--head <ref>] | stdin (newline list);
 //         an unknown flag is an error, never ignored, so a typo cannot answer for an empty diff;
-//         --ui-yml <path> (default .agents/aw/ui.yml) or --verify-json '<json of the verify block>'.
+//         --ui-yml <path> (default: `config` of .agents/aw/verify/ui/verify.yml, else the legacy .agents/aw/ui.yml) or --verify-json '<json of the verify block>'.
 //         --runtime <yes|no> [--environments-yml <path>, default .agents/aw/environments.yml]
 //         adds the run aw-verify takes (chooseRun below); --runtime is whether intent.mjs --check named any
 //         criterion that needs a runtime (proof: ui, api, telemetry, or custom <name>).

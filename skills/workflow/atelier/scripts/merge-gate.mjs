@@ -24,7 +24,7 @@
 //                                                             add --comments-file <json array of bodies> for a report in a comment
 //                                                             add --threads-file <json> (threads.mjs's saved graphql response) for the threads half
 //   add --surface-json '<json>' | --surface-file <path>       forwarded to is-ui-diff; without either,
-//                                                             the surface in <repo-dir>/.agents/aw/ui.yml is used
+//                                                             the surface in <repo-dir>/.agents/aw/verify/ui/verify.yml `config` (legacy fallback: ui.yml) is used
 //   add --files-json <path>                                   offline: `gh pr view --json files` (path, additions, deletions, changeType),
 //                                                             what the no-flag triggers count; without it a no-flag marker is refused
 //   add --repo-dir <path>                                     where .agents/aw/ lives (default: cwd)
