@@ -48,10 +48,18 @@ Run every step on every change; the intent region sizes the proof, not a tier.
 
    Opening the PR with `gh pr create` yourself is a skipped create-pr, never a faster create-pr.
    No remote, or the request says not to push: open no PR, record the runs in the file with `node "$I" --run --write --head "$(git rev-parse HEAD)" --body-file .agent/<branch>/intent.md`, and name the branch under `Delivered:`.
-7. **Runtime proof.** When `--check` named any criterion that needs a runtime, `Skill("aw-verify", "run <pr-url>")`; otherwise skip it and list nothing under `Degraded:`, because the sealed commands already proved every criterion.
+7. **Runtime proof.** When `--check` named any criterion that needs a runtime, `Skill("aw-verify", "run <pr-url>")`; otherwise skip it and list nothing under `Degraded:`, because the sealed commands already proved every criterion, and render the PR's proof view from them, so every PR shows the same verdict and criteria table:
+
+   ```bash
+   node "$I" --run --write --head "$(git rev-parse HEAD)" --pr <url> --results-out .agent/<branch>/results.json [--built-with atelier]
+   node "$V" --pr <url> --results .agent/<branch>/results.json --from-intent .agent/<branch>/intent.md
+   ```
+
+   Pass `--built-with atelier` when the request carries atelier's build suffix.
 8. **Hand back** the [terminal block](#terminal-block).
 
 `I` is `${CLAUDE_SKILL_DIR}/../intent/scripts/intent.mjs`, else `$HOME/.claude/skills/intent/scripts/intent.mjs`.
+`V` is `${CLAUDE_SKILL_DIR}/../../testing/aw-verify/scripts/verify-comment.mjs`, else `$HOME/.claude/skills/aw-verify/scripts/verify-comment.mjs`.
 `L` is `$(cd -P "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/aw}/../../.." && pwd)/agents/shared/scripts/lessons.mjs`.
 
 ```text

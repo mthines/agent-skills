@@ -63,7 +63,13 @@ After a loop pushes commits, run `node "${INTENT_DIR:-$HOME/.claude/skills/inten
 ## Routing by environment
 
 This section applies only when `adapters.verify` is `aw-verify` and `node "${INTENT_DIR:-$HOME/.claude/skills/intent}/scripts/intent.mjs" --check --pr <pr-url>` names a criterion that needs a runtime (`r need a runtime: <ids>`).
-With none, `prove --run` is the whole proof: run no stack and no browser.
+With none, the sealed commands are the whole proof: run no stack and no browser, and in place of `prove --run` run them so the PR's proof view is rendered from the same run, on every head Ready proves:
+
+```bash
+node "${INTENT_DIR:-$HOME/.claude/skills/intent}/scripts/intent.mjs" --run --write --head <sha> --pr <pr-url> --results-out .agent/atelier/results.json --built-with atelier
+gh pr view <pr-url> --json body -q .body > .agent/atelier/body.md
+node "${AW_VERIFY_DIR:-$HOME/.claude/skills/aw-verify}/scripts/verify-comment.mjs" --pr <pr-url> --results .agent/atelier/results.json --from-intent .agent/atelier/body.md
+```
 
 1. Route, from the PR's checkout:
 
