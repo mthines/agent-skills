@@ -81,7 +81,7 @@
       }
     },
     "step": {
-      "description": "One shell command, as a string or as a map that names it and bounds it. It runs from the repo root; `{out}` is replaced by the witness's output folder.",
+      "description": "One shell command, as a string or as a map that names it and bounds it. It runs from the repo root; `{out}` is replaced by the witness's output folder, shell-quoted (the same value is in $AW_VERIFY_OUT).",
       "oneOf": [
         {
           "description": "A shell command.",
@@ -170,7 +170,7 @@
           "$ref": "#/$defs/ready"
         },
         "teardown": {
-          "description": "Commands that undo `setup`. They run on every exit (success, failure, timeout, interrupt), each one even when the one before failed, so write them to be safe when nothing was started. A failing teardown is a `Degraded:` line, never a pass.",
+          "description": "Commands that undo `setup`. They run on every exit (success, failure, timeout, interrupt of `--run`), each one even when the one before failed, so write them to be safe when nothing was started. A failing teardown makes the run inconclusive, never a pass.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/step"
