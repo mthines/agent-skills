@@ -78,11 +78,11 @@ Agents run it as `$AGENT_SUPPORT/shared/scripts/lessons.mjs`; skills set `L="$(c
 | --- | --- | --- |
 | `off` | `AW_MEMORY=off`, no lorekit tools, no `repo::` scope, or a missing stub | prints `LESSONS: arm=off loaded=0` or `LESSON: skip`; the run continues |
 | `file` | `EVAL_LOREKIT_STUB=<memories.jsonl>` | reads that file; appends writes and archives to `ops.jsonl` beside it |
-| `on` | otherwise | prints one `CALL mcp__lorekit__<tool> <json>`; make that call, then for a read rerun the command with `--result <saved result>` |
+| `on` | otherwise | prints one `CALL mcp__lorekit__<tool> <json>` per call it needs (a `ci` read beside a path-keyed prefix prints two); make each, then for a read rerun the command with `--result <saved result>[,<saved result>]` |
 
 Every call is best-effort: a failed call, a missing tool, or a missing script is skipped silently and never stops a run.
 
-| Skill | Reads (`search`, one call, ≤ 5 records, ≤ 1 KB) | Writes (`write`, one per event) |
+| Skill | Reads (`search`, ≤ 5 records, ≤ 1 KB) | Writes (`write`, one per event) |
 | --- | --- | --- |
 | `branch-reviewer`, `pr-reviewer` | `reviewer`, with the changed files, before the finders; amplify lessons brief the finders, suppress lessons go only to `finalize.mjs --lessons` | — |
 | `implement-suggestion`, `review-loop` local mode | — | `reviewer` `suppress` on a declined verified finding (`trigger: declined`) |
