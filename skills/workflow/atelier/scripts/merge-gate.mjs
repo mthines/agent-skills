@@ -1006,8 +1006,9 @@ export async function gate({ files, body, surfaceJson, surfaceFile, repoDir = pr
 	// criteria format and no stack to prove against, so it is never asked for proof it has no way to give.
 	// Tied to the head CI was read at: a report recorded before a later push is not proof of this head.
 	// An exempt kind needs a two-way door too: a one-way diff is never "just docs".
-	const exempt = (await proofRequired(repoDir)) && !tier.startsWith("one-way") ? await proofExemptKind(files, repoDir) : null;
-	const proofReq = (await proofRequired(repoDir)) && !exempt;
+	const configured = await proofRequired(repoDir);
+	const exempt = configured && !tier.startsWith("one-way") ? await proofExemptKind(files, repoDir) : null;
+	const proofReq = configured && !exempt;
 	const notRequired = exempt ? `not required (${exempt}: CI proves it)` : "not required (not configured for this repo)";
 	const verifier = proofReq ? await verifierFor(repoDir) : null;
 	const proof = proofReq && comments ? await proofCheck({ body, comments, ui: ui.isUI, head: ci?.head ?? null, proven: !early, repoDir, surfaceJson, surfaceFile, verifier }) : null;
