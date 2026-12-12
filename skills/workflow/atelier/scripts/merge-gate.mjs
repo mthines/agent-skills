@@ -410,6 +410,33 @@ export async function proofRequired(repoDir) {
 	return existsSync(join(repoDir, ".agents", "aw", "environments.yml"));
 }
 
+// Kinds of change the PR's CI already proves, so they need no sealed criteria (rules/verification.md § Exempt kinds).
+// Built-ins are docs and CI/lint config; a repo adds its own in atelier.yml stages.ready.proof_exempt. The PR is
+// exempt only when every changed file matches some kind; one file outside them and proof is required again.
+// `proof: always` turns exemptions off. Built-ins never match an agent instruction file: that is behaviour, not prose.
+export const BUILTIN_PROOF_EXEMPT = [
+	{ kind: "docs", paths: ["docs/**/*.md", "docs/**/*.mdx", "docs/**/*.png", "docs/**/*.svg", "**/README.md", "**/CHANGELOG.md", "LICENSE*"] },
+	{ kind: "ci-config", paths: [".github/**", "**/.markdownlint*", "**/.eslintrc*", "**/.prettierrc*", ".editorconfig"] },
+];
+const INSTRUCTION_FILE = /(^|\/)(AGENTS|CLAUDE|GEMINI|SKILL|REVIEW)\.md$|^\.(agents|claude|cursor)\/|^\.github\/(copilot-instructions\.md$|(instructions|prompts|agents|chatmodes)\/)/;
+
+export async function proofExemptKind(files, repoDir) {
+	if (!files?.length) return null;
+	const config = await atelierConfig(repoDir);
+	if (config?.stages?.ready?.proof === "always") return null;
+	const kinds = [
+		...BUILTIN_PROOF_EXEMPT.map((k) => ({ ...k, builtin: true })),
+		...(config?.stages?.ready?.proof_exempt ?? []),
+	].map((k) => ({ ...k, res: k.paths.map(globToRegExp) }));
+	const hit = new Set();
+	for (const f of files) {
+		const k = kinds.find((k) => !(k.builtin && INSTRUCTION_FILE.test(f)) && k.res.some((re) => re.test(f)));
+		if (!k) return null;
+		hit.add(k.kind);
+	}
+	return [...hit].join("+");
+}
+
 // `gh pr view --json files` ([{ path, additions, deletions, changeType }]) as { [path]: { status, additions, deletions } }.
 // `previousPath` (from `gh api .../pulls/<n>/files`'s `previous_filename`, or a caller's own `previousPath`) is
 // optional and powers the dynamic-segment-shape check in routeChangeTriggers() below; a caller with no source
@@ -978,20 +1005,24 @@ export async function gate({ files, body, surfaceJson, surfaceFile, repoDir = pr
 	// only when this repo has it configured (proofRequired): a repo that never set aw-verify up carries no
 	// criteria format and no stack to prove against, so it is never asked for proof it has no way to give.
 	// Tied to the head CI was read at: a report recorded before a later push is not proof of this head.
-	const proofReq = await proofRequired(repoDir);
+	// An exempt kind needs a two-way door too: a one-way diff is never "just docs".
+	const configured = await proofRequired(repoDir);
+	const exempt = configured && !tier.startsWith("one-way") ? await proofExemptKind(files, repoDir) : null;
+	const proofReq = configured && !exempt;
+	const notRequired = exempt ? `not required (${exempt}: CI proves it)` : "not required (not configured for this repo)";
 	const verifier = proofReq ? await verifierFor(repoDir) : null;
 	const proof = proofReq && comments ? await proofCheck({ body, comments, ui: ui.isUI, head: ci?.head ?? null, proven: !early, repoDir, surfaceJson, surfaceFile, verifier }) : null;
 	const proofRefusal = proofReq && d.decision === "pass" && proof ? decideProof(proof, { ui: ui.isUI, early, verifier }) : null;
 	if (proofRefusal) [d, refusedBy] = [proofRefusal, "proof"];
 	else if (proof && d.decision === "pass") d = { ...d, reason: `${d.reason}; ${early ? "verify report present (proven at Ready)" : `every criterion proven (${verifier === "aw-verify" ? "verify report complete" : "prove.mjs"})`}` };
-	else if (!proofReq && d.decision === "pass") d = { ...d, reason: `${d.reason}; proof not required (not configured for this repo)` };
+	else if (!proofReq && d.decision === "pass") d = { ...d, reason: `${d.reason}; proof ${notRequired}` };
 	// The run's record: Ready `proceed` on this head, written live. A run that merges without one leaves the PR no history.
 	const stateProblem = requireState && !early && comments && ci && d.decision === "pass" ? readyRecordProblem(comments, ci.head) : null;
 	if (stateProblem) [d, refusedBy] = [{ decision: "refuse", reason: stateProblem, how: STATE_HOW }, "state"];
 	const skipped = early ? "not checked (--early)" : "not checked (--contract-only)";
 	const ciOut = ci ? { state: ci.state, head: ci.head, reason: noCi ? `${ci.reason}; ${NO_CI_NOTE}` : ci.reason, ...(noCi ? { no_ci: true } : {}) } : skipped;
 	const threadsOut = threads && !early ? { state: threads.state, head: threads.head, count: threads.count, reason: threads.reason } : ci && !early ? "not checked (no thread read)" : skipped;
-	const proofOut = !proofReq ? "not required (not configured for this repo)" : proof ? (proof.length ? proof : "report complete") : skipped;
+	const proofOut = !proofReq ? notRequired : proof ? (proof.length ? proof : "report complete") : skipped;
 	const { proof: _, ...rest } = d;
 	// no_flag_class is set only when the no-flag marker is what let the diff through.
 	const passedNoFlag = d.decision === "pass" && ui.isUI && !contract.has && !!noFlag;
@@ -1001,7 +1032,7 @@ export async function gate({ files, body, surfaceJson, surfaceFile, repoDir = pr
 	// (the same reasoning as `tiers`/`triggerSummary` above). `ui_lines`/`story_lines` are the matched-UI-diff
 	// line count this run saw, split by STORY_RE; both null when there were no stats to measure from.
 	const triggerKinds = triggers?.kinds?.length ? [...new Set(triggers.kinds)].join(",") : null;
-	return { ...rest, blocker_code: refusedBy === "contract" && contract.missing === "contract" && !triggers?.length ? "missing_contract" : refusedBy, refused_by: refusedBy, user_visible: ui.isUI, hosted, has_flag_contract: contract.has, flag: contract.flag ?? null, no_flag_class: passedNoFlag ? noFlag.class : null, human_verified: humanVerifiedOut ?? null, flag_triggers: triggers, trigger_kinds: triggerKinds, new_ui_files: triggers?.newUiFiles ?? null, ui_lines: typeof triggers?.uiLines === "number" ? triggers.uiLines : null, story_lines: typeof triggers?.storyLines === "number" ? triggers.storyLines : null, warning: d.warning ?? null, ui_files: ui.matched, ci: ciOut, threads: threadsOut, proof_required: proofReq, proof: proofOut, door };
+	return { ...rest, blocker_code: refusedBy === "contract" && contract.missing === "contract" && !triggers?.length ? "missing_contract" : refusedBy, refused_by: refusedBy, user_visible: ui.isUI, hosted, has_flag_contract: contract.has, flag: contract.flag ?? null, no_flag_class: passedNoFlag ? noFlag.class : null, human_verified: humanVerifiedOut ?? null, flag_triggers: triggers, trigger_kinds: triggerKinds, new_ui_files: triggers?.newUiFiles ?? null, ui_lines: typeof triggers?.uiLines === "number" ? triggers.uiLines : null, story_lines: typeof triggers?.storyLines === "number" ? triggers.storyLines : null, warning: d.warning ?? null, ui_files: ui.matched, ci: ciOut, threads: threadsOut, proof_required: proofReq, proof_exempt: exempt, proof: proofOut, door };
 }
 
 export async function changedFiles(view, pr, gh) {
@@ -1147,51 +1178,51 @@ async function selfTest() {
 	const ci = await ciCheck("https://github.com/acme/web/pull/41", { run: () => { calls++; return skippedOnly; } });
 	r = await gate({ files: ["src/components/Header.tsx"], body: FLAG_BODY, repoDir: empty, ci });
 	t("skipped-only CI refuses even with a valid flag contract", calls === 1 && r.decision === "refuse" && /^CI not run at h1/.test(r.reason) && /undraft/.test(r.how), JSON.stringify(r));
-	r = await gate({ files: ["docs/guide.md"], body: "", repoDir: empty, ci });
+	r = await gate({ files: ["notes/guide.txt"], body: "", repoDir: empty, ci });
 	t("skipped-only CI refuses a docs-only diff too", r.decision === "refuse" && r.ci.state === "not-run", JSON.stringify(r));
 	const green = await ciCheck("https://github.com/acme/web/pull/41", { run: () => page([cr("test", "SUCCESS"), cr("e2e", "SKIPPED"), cr("atelier/flag-off/newHeader", "SUCCESS")]) });
 	r = await gate({ files: ["src/components/Header.tsx"], body: FLAG_BODY, repoDir: empty, ci: green });
 	t("green CI with a valid contract passes", r.decision === "pass" && r.ci.state === "green", JSON.stringify(r));
 	const pending = await ciCheck("https://github.com/a/b/pull/1", { run: () => page([cr("test", null, { status: "IN_PROGRESS" })]) });
-	r = await gate({ files: ["docs/guide.md"], body: "", repoDir: empty, ci: pending });
+	r = await gate({ files: ["notes/guide.txt"], body: "", repoDir: empty, ci: pending });
 	t("pending CI refuses", r.decision === "refuse" && /^CI pending at h1/.test(r.reason), r.reason);
 	const red = await ciCheck("https://github.com/a/b/pull/1", { run: () => page([cr("test", "FAILURE")]) });
-	r = await gate({ files: ["docs/guide.md"], body: "", repoDir: empty, ci: red });
+	r = await gate({ files: ["notes/guide.txt"], body: "", repoDir: empty, ci: red });
 	t("red CI refuses", r.decision === "refuse" && /^CI red/.test(r.reason), r.reason);
 	r = await gate({ files: ["src/components/Header.tsx"], body: "no contract", repoDir: empty, ci: green });
 	t("a contract refusal still wins with green CI", r.decision === "refuse" && /deployment-verify:v1/.test(r.reason) && r.refused_by === "contract");
 	r = await gate({ files: ["src/components/Header.tsx"], body: "no contract", repoDir: empty, ci });
 	t("a contract refusal on skipped CI is refused_by contract, not ci", r.decision === "refuse" && r.refused_by === "contract" && /deployment-verify:v1/.test(r.reason), JSON.stringify(r));
-	r = await gate({ files: ["docs/guide.md"], body: "", repoDir: empty, ci });
+	r = await gate({ files: ["notes/guide.txt"], body: "", repoDir: empty, ci });
 	t("a CI refusal is refused_by ci", r.refused_by === "ci");
-	t("a pass has no refused_by", (await gate({ files: ["docs/guide.md"], body: "", repoDir: empty, ci: green })).refused_by === null);
+	t("a pass has no refused_by", (await gate({ files: ["notes/guide.txt"], body: "", repoDir: empty, ci: green })).refused_by === null);
 	// The proof half (aw-verify's --check): a merge needs every criterion proven in the PR's verify report.
 	const greenCi = await ciFromRollup(GREEN_ROLLUP);
-	r = await gate({ files: ["docs/guide.md"], body: "no report", repoDir: empty, ci: greenCi, comments: [] });
+	r = await gate({ files: ["notes/guide.txt"], body: "no report", repoDir: empty, ci: greenCi, comments: [] });
 	t("green CI with no verify report refuses on proof", r.decision === "refuse" && r.refused_by === "proof" && /no intent region/.test(r.reason) && /prove --run/.test(r.how), JSON.stringify(r));
-	r = await gate({ files: ["docs/guide.md"], body: PROOF_BODY, repoDir: empty, ci: greenCi, comments: [] });
+	r = await gate({ files: ["notes/guide.txt"], body: PROOF_BODY, repoDir: empty, ci: greenCi, comments: [] });
 	t("green CI with a complete checks-only report passes", r.decision === "pass" && r.refused_by === null && r.proof === "report complete" && /every criterion proven/.test(r.reason), JSON.stringify(r));
 	// The threads half: every review thread resolved on the head CI was read at.
 	const thFile = (n) => JSON.parse(readFileSync(join(skillDir("prepare", "delivery", "PREPARE_DIR"), "scripts", "fixtures", n), "utf8"));
 	const openTh = await threadsFromResponse(thFile("open-threads.json"), { expectedHead: greenCi.head });
 	const clearTh = await threadsFromResponse(thFile("clear-threads.json"), { expectedHead: greenCi.head });
-	r = await gate({ files: ["docs/guide.md"], body: PROOF_BODY, repoDir: empty, ci: greenCi, threads: openTh, comments: [] });
+	r = await gate({ files: ["notes/guide.txt"], body: PROOF_BODY, repoDir: empty, ci: greenCi, threads: openTh, comments: [] });
 	t("✗ an unresolved review thread refuses on threads, naming it and the way back to Ready", r.refused_by === "threads" && /1 unresolved/.test(r.reason) && /create-automation-card/.test(r.reason) && /Ready \(failed\)/.test(r.how) && /resolve-all/.test(r.how) && r.threads.state === "open", JSON.stringify(r));
-	r = await gate({ files: ["docs/guide.md"], body: PROOF_BODY, repoDir: empty, ci: greenCi, threads: clearTh, comments: [] });
+	r = await gate({ files: ["notes/guide.txt"], body: PROOF_BODY, repoDir: empty, ci: greenCi, threads: clearTh, comments: [] });
 	t("✓ every thread resolved passes the threads half and the gate", r.decision === "pass" && r.refused_by === null && r.threads.state === "clear", JSON.stringify(r));
-	r = await gate({ files: ["docs/guide.md"], body: PROOF_BODY, repoDir: empty, ci: greenCi, threads: await threadsFromResponse(thFile("clear-threads.json"), { expectedHead: "fff0000" }), comments: [] });
+	r = await gate({ files: ["notes/guide.txt"], body: PROOF_BODY, repoDir: empty, ci: greenCi, threads: await threadsFromResponse(thFile("clear-threads.json"), { expectedHead: "fff0000" }), comments: [] });
 	t("✗ threads read on another head are pending and refuse", r.refused_by === "threads" && /pending/.test(r.reason) && /run the gate again/.test(r.how), JSON.stringify(r));
-	r = await gate({ files: ["docs/guide.md"], body: PROOF_BODY, repoDir: empty, ci: { ...greenCi, state: "red", reason: "1 failed" }, threads: openTh, comments: [] });
+	r = await gate({ files: ["notes/guide.txt"], body: PROOF_BODY, repoDir: empty, ci: { ...greenCi, state: "red", reason: "1 failed" }, threads: openTh, comments: [] });
 	t("red CI still refuses on ci before threads", r.refused_by === "ci", JSON.stringify(r));
-	r = await gate({ files: ["docs/guide.md"], body: "no report", repoDir: empty, ci: greenCi, threads: openTh, comments: [] });
+	r = await gate({ files: ["notes/guide.txt"], body: "no report", repoDir: empty, ci: greenCi, threads: openTh, comments: [] });
 	t("open threads refuse before proof", r.refused_by === "threads", JSON.stringify(r));
-	r = await gate({ files: ["docs/guide.md"], body: "no report", repoDir: empty, threads: openTh, comments: [], early: true });
+	r = await gate({ files: ["notes/guide.txt"], body: "no report", repoDir: empty, threads: openTh, comments: [], early: true });
 	t("the early gate never reads threads", r.refused_by === "proof" && r.threads === "not checked (--early)", JSON.stringify(r));
 	const thCalls = [];
 	const th = await threadsCheck("https://github.com/acme/web/pull/41", { run: (args) => { thCalls.push(args); return JSON.stringify(thFile("open-threads.json")); } });
 	t("threadsCheck reads the PR through threads.mjs's runner", th.state === "open" && thCalls[0].includes("n=41"), JSON.stringify(th));
 	const stateOf = (sha, extra = {}) => `<!-- atelier:v1 -->\n<!-- atelier:v1:state ${JSON.stringify({ v: 1, stages: { ready: { decision: "proceed", sha, ...extra } } })} -->`;
-	const withState = (c) => gate({ files: ["docs/guide.md"], body: PROOF_BODY, repoDir: empty, ci: greenCi, comments: c, requireState: true });
+	const withState = (c) => gate({ files: ["notes/guide.txt"], body: PROOF_BODY, repoDir: empty, ci: greenCi, comments: c, requireState: true });
 	r = await withState([]);
 	t("a PR with no atelier comment is refused by the state half", r.refused_by === "state" && /never recorded/.test(r.reason), JSON.stringify(r));
 	r = await withState([stateOf(greenCi.head, { backfilled: true })]);
@@ -1200,15 +1231,15 @@ async function selfTest() {
 	t("a Ready recorded on another head is refused", r.refused_by === "state" && /not on the current head/.test(r.reason), JSON.stringify(r));
 	r = await withState([stateOf(greenCi.head)]);
 	t("a live Ready on this head passes the state half", r.decision === "pass", JSON.stringify(r));
-	r = await gate({ files: ["docs/guide.md"], body: "see the comment", repoDir: empty, ci: greenCi, comments: ["unrelated", PROOF_BODY.slice(PROOF_BODY.indexOf("<!-- verify:report -->"))] });
+	r = await gate({ files: ["notes/guide.txt"], body: "see the comment", repoDir: empty, ci: greenCi, comments: ["unrelated", PROOF_BODY.slice(PROOF_BODY.indexOf("<!-- verify:report -->"))] });
 	t("a verify report in a comment counts", r.decision === "pass", JSON.stringify(r));
-	r = await gate({ files: ["docs/guide.md"], body: PROOF_BODY, repoDir: empty, ci: { ...greenCi, head: "deadbeef00" }, comments: [] });
+	r = await gate({ files: ["notes/guide.txt"], body: PROOF_BODY, repoDir: empty, ci: { ...greenCi, head: "deadbeef00" }, comments: [] });
 	t("a report run on an older commit than the CI head refuses on proof", r.refused_by === "proof" && /abc1234/.test(r.reason) && /deadbee/.test(r.reason), JSON.stringify(r));
 	const { withBlock, splice } = await import(pathToFileURL(join(skillDir("aw-verify", "testing", "AW_VERIFY_DIR"), "scripts", "verify-comment.mjs")).href);
 	const failed = JSON.parse(readFileSync(join(skillDir("aw-verify", "testing", "AW_VERIFY_DIR"), "scripts", "fixtures", "reports", "bad.json"), "utf8"));
-	r = await gate({ files: ["docs/guide.md"], body: withBlock("t", splice(splice("", "intent", failed.intent), "aggregate", failed.report)), repoDir: empty, ci: greenCi, comments: [] });
+	r = await gate({ files: ["notes/guide.txt"], body: withBlock("t", splice(splice("", "intent", failed.intent), "aggregate", failed.report)), repoDir: empty, ci: greenCi, comments: [] });
 	t("a complete but ❌ Not verified report refuses on proof", r.refused_by === "proof" && /AC-2/.test(r.reason) && r.proof.some((p) => /Not verified/.test(p)), JSON.stringify(r));
-	r = await gate({ files: ["docs/guide.md"], body: PROOF_BODY.replace(/✅&nbsp;AC‑2/, "⬜&nbsp;AC‑2"), repoDir: empty, ci: greenCi, comments: [] });
+	r = await gate({ files: ["notes/guide.txt"], body: PROOF_BODY.replace(/✅&nbsp;AC‑2/, "⬜&nbsp;AC‑2"), repoDir: empty, ci: greenCi, comments: [] });
 	t("a criterion left ⬜ refuses on proof, naming it", r.refused_by === "proof" && /AC-2/.test(r.reason), JSON.stringify(r));
 	r = await gate({ files: ["src/components/Header.tsx"], body: FLAG_BODY + PROOF_BODY, repoDir: empty, ci: greenCi, comments: [] });
 	t("a UI diff also needs its ui-verify spec block, and the how names run preview", r.refused_by === "proof" && /ui-verify spec/.test(r.how) && /run preview/.test(r.how), JSON.stringify(r));
@@ -1286,44 +1317,69 @@ async function selfTest() {
 		rmSync(join(noConfig, ".agents", "aw", "merge.yml"), { force: true });
 		// gate(): with no config at all, a diff with no verify report still passes — proof is not required,
 		// not refused, and the field says so rather than reading as a generic "not checked".
-		r = await gate({ files: ["docs/guide.md"], body: "no report", repoDir: noConfig, ci: greenCi, comments: [] });
+		r = await gate({ files: ["notes/guide.txt"], body: "no report", repoDir: noConfig, ci: greenCi, comments: [] });
 		t("✓ an unconfigured repo's diff with no report passes: proof is not required, not refused", r.decision === "pass" && r.refused_by === null && r.proof_required === false && r.proof === "not required (not configured for this repo)" && /proof not required/.test(r.reason), JSON.stringify(r));
 		r = await gate({ files: ["src/components/Header.tsx"], body: FLAG_BODY, repoDir: noConfig, ci: greenCi, comments: [] });
 		t("✓ an unconfigured repo's UI diff with a flag contract but no ui-verify spec still passes — visual-test proof is part of the same unconfigured proof half", r.decision === "pass" && r.proof_required === false, JSON.stringify(r));
-		r = await gate({ files: ["docs/guide.md"], body: "no report", repoDir: noConfig, comments: [], early: true });
+		r = await gate({ files: ["notes/guide.txt"], body: "no report", repoDir: noConfig, comments: [], early: true });
 		t("✓ the early gate on an unconfigured repo never refuses on proof either", r.decision === "pass" && r.proof_required === false, JSON.stringify(r));
 		// Opting in: a repo with no environments.yml can still require proof explicitly.
 		mkdirSync(join(noConfig, ".agents", "aw"), { recursive: true });
 		writeFileSync(join(noConfig, ".agents", "aw", "merge.yml"), "version: 1\nstage_requirements:\n  proof: always\n");
-		r = await gate({ files: ["docs/guide.md"], body: "no report", repoDir: noConfig, ci: greenCi, comments: [] });
+		r = await gate({ files: ["notes/guide.txt"], body: "no report", repoDir: noConfig, ci: greenCi, comments: [] });
 		t("✓ stage_requirements.proof: always refuses on proof even with no environments.yml", r.decision === "refuse" && r.refused_by === "proof" && r.proof_required === true, JSON.stringify(r));
 		rmSync(noConfig, { recursive: true, force: true });
 		// And the configured case (the repos above with environments.yml) names proof_required: true.
-		r = await gate({ files: ["docs/guide.md"], body: PROOF_BODY, repoDir: empty, ci: greenCi, comments: [] });
+		r = await gate({ files: ["notes/guide.txt"], body: PROOF_BODY, repoDir: empty, ci: greenCi, comments: [] });
 		t("✓ a configured repo's complete report still passes, and says proof_required: true", r.decision === "pass" && r.proof_required === true && r.proof === "report complete", JSON.stringify(r));
 	}
-	r = await gate({ files: ["docs/guide.md"], body: "no report", repoDir: empty, ci: red, comments: [] });
+	// Exempt kinds: a diff CI already proves merges without sealed criteria; one file outside them needs proof again.
+	r = await gate({ files: ["docs/guide.md", "README.md"], body: "no report", repoDir: empty, ci: greenCi, comments: [] });
+	t("✓ a docs-only diff with no report passes: CI proves it", r.decision === "pass" && r.proof_exempt === "docs" && r.proof_required === false && /docs: CI proves it/.test(r.proof), JSON.stringify(r));
+	r = await gate({ files: ["docs/guide.md", "src/lib/math.ts"], body: "no report", repoDir: empty, ci: greenCi, comments: [] });
+	t("✗ one file outside an exempt kind needs proof again", r.decision === "refuse" && r.refused_by === "proof" && r.proof_exempt === null, JSON.stringify(r));
+	r = await gate({ files: ["docs/AGENTS.md"], body: "no report", repoDir: empty, ci: greenCi, comments: [] });
+	t("✗ an agent instruction file is never built-in docs", r.refused_by === "proof", JSON.stringify(r));
+	r = await gate({ files: [".github/copilot-instructions.md"], body: "no report", repoDir: empty, ci: greenCi, comments: [] });
+	t("✗ Copilot's instruction file is never built-in ci-config", r.refused_by === "proof" && r.proof_exempt === null, JSON.stringify(r));
+	r = await gate({ files: ["docs/scripts/build.mjs"], body: "no report", repoDir: empty, ci: greenCi, comments: [] });
+	t("✗ code under docs/ is never built-in docs", r.refused_by === "proof" && r.proof_exempt === null, JSON.stringify(r));
+	r = await gate({ files: ["docs/migrations/upgrade-v2.md"], body: "no report", repoDir: empty, ci: greenCi, comments: [] });
+	t("✗ a one-way docs diff is never exempt", r.proof_exempt === null && r.proof_required === true, JSON.stringify(r));
+	{
+		const own = mkdtempSync(join(tmpdir(), "atelier-exempt-"));
+		mkdirSync(join(own, ".agents", "aw"), { recursive: true });
+		writeFileSync(join(own, ".agents", "aw", "environments.yml"), "version: 1\nenvironments:\n  local: { url: http://x }\n");
+		writeFileSync(join(own, ".agents", "aw", "atelier.yml"), "version: 1\nstages:\n  ready:\n    proof_exempt:\n      - kind: scripts\n        paths: [\"tools/**/*.mjs\"]\n        why: every script's self-test runs in CI\n");
+		r = await gate({ files: ["tools/a/run.mjs", "docs/x.md"], body: "no report", repoDir: own, ci: greenCi, comments: [] });
+		t("✓ a repo kind adds to the built-ins", r.decision === "pass" && r.proof_exempt === "scripts+docs", JSON.stringify(r));
+		writeFileSync(join(own, ".agents", "aw", "atelier.yml"), "version: 1\nstages:\n  ready:\n    proof: always\n");
+		r = await gate({ files: ["docs/x.md"], body: "no report", repoDir: own, ci: greenCi, comments: [] });
+		t("✗ proof: always turns exemptions off", r.refused_by === "proof" && r.proof_exempt === null, JSON.stringify(r));
+		rmSync(own, { recursive: true, force: true });
+	}
+	r = await gate({ files: ["notes/guide.txt"], body: "no report", repoDir: empty, ci: red, comments: [] });
 	t("red CI still refuses on ci before proof", r.refused_by === "ci", JSON.stringify(r));
 	r = await gate({ files: ["src/components/Header.tsx"], body: "no contract", repoDir: empty, ci: greenCi, comments: [] });
 	t("a contract refusal still wins over proof", r.refused_by === "contract");
-	r = await gate({ files: ["docs/guide.md"], body: "no report", repoDir: empty, comments: [], early: true });
+	r = await gate({ files: ["notes/guide.txt"], body: "no report", repoDir: empty, comments: [], early: true });
 	t("✓ the early gate refuses a PR with no verify report, while still in Build", r.refused_by === "proof" && /no intent region/.test(r.reason) && /Still in Build/.test(r.how) && r.ci === "not checked (--early)", JSON.stringify(r));
-	r = await gate({ files: ["docs/guide.md"], body: withBlock("t", splice(splice("", "intent", failed.intent), "aggregate", failed.report)), repoDir: empty, comments: [], early: true });
+	r = await gate({ files: ["notes/guide.txt"], body: withBlock("t", splice(splice("", "intent", failed.intent), "aggregate", failed.report)), repoDir: empty, comments: [], early: true });
 	t("the early gate asks for the report's shape, not --proven: a ❌ verdict is Ready's to fix", r.decision === "pass" && /proven at Ready/.test(r.reason), JSON.stringify(r));
 	const noChecks = { state: "not-run", ran: false, head: "abc1234", reason: "CI not run at abc1234: no checks reported" };
-	r = await gate({ files: ["docs/guide.md"], body: PROOF_BODY, repoDir: empty, ci: noChecks, comments: [] });
+	r = await gate({ files: ["notes/guide.txt"], body: PROOF_BODY, repoDir: empty, ci: noChecks, comments: [] });
 	t("✓ no checks reported in a repo with no CI workflow passes the CI half, and says so", r.refused_by === null && r.ci.no_ci === true && /no CI in this repo/.test(r.reason), JSON.stringify(r));
 	const withCi = mkdtempSync(join(tmpdir(), "atelier-gate-ci-"));
 	mkdirSync(join(withCi, ".github", "workflows"), { recursive: true });
 	writeFileSync(join(withCi, ".github", "workflows", "ci.yml"), "on:\n  pull_request:\njobs: {}\n");
-	r = await gate({ files: ["docs/guide.md"], body: PROOF_BODY, repoDir: withCi, ci: noChecks, comments: [] });
+	r = await gate({ files: ["notes/guide.txt"], body: PROOF_BODY, repoDir: withCi, ci: noChecks, comments: [] });
 	t("✗ no checks reported in a repo that has a CI workflow still refuses on ci", r.refused_by === "ci" && !r.ci.no_ci, JSON.stringify(r));
-	r = await gate({ files: ["docs/guide.md"], body: PROOF_BODY, repoDir: empty, ci: noChecks, comments: [], noCiRepoKnown: false });
+	r = await gate({ files: ["notes/guide.txt"], body: PROOF_BODY, repoDir: empty, ci: noChecks, comments: [], noCiRepoKnown: false });
 	t("✗ a directory not known to be the PR's repo never passes no CI (fails closed)", r.refused_by === "ci" && !r.ci.no_ci, JSON.stringify(r));
-	r = await gate({ files: ["docs/guide.md"], body: PROOF_BODY, repoDir: empty, ci: { ...noChecks, reason: "CI not run at abc1234: every required check skipped (4)" }, comments: [] });
+	r = await gate({ files: ["notes/guide.txt"], body: PROOF_BODY, repoDir: empty, ci: { ...noChecks, reason: "CI not run at abc1234: every required check skipped (4)" }, comments: [] });
 	t("✗ skipped checks are never read as no CI", r.refused_by === "ci", JSON.stringify(r));
 	rmSync(withCi, { recursive: true, force: true });
-	r = await gate({ files: ["docs/guide.md"], body: "no report", repoDir: empty });
+	r = await gate({ files: ["notes/guide.txt"], body: "no report", repoDir: empty });
 	t("the contract-only gate never checks proof", r.decision === "pass" && r.proof === "not checked (--contract-only)", JSON.stringify(r));
 	const real = await ciFromRollup(JSON.parse(readFileSync(join(skillDir("prepare", "delivery", "PREPARE_DIR"), "scripts", "fixtures", "skipped-plus-vercel.json"), "utf8")));
 	r = await gate({ files: ["src/components/Header.tsx"], body: FLAG_BODY, repoDir: empty, ci: real });
@@ -1341,9 +1397,9 @@ async function selfTest() {
 	t("hosted: a before/after contract passes a non-UI diff", r.decision === "pass" && /before\/after/.test(r.reason), JSON.stringify(r));
 	r = await gate({ files: ["scripts/worker.mjs"], body: FLAG_BODY, repoDir: hostedDir });
 	t("hosted: a flag contract passes a non-UI diff", r.decision === "pass" && r.flag === "newHeader", JSON.stringify(r));
-	r = await gate({ files: ["docs/guide.md"], body: "x\n<!-- deployment-verify:none — docs only, nothing deploys -->", repoDir: hostedDir });
+	r = await gate({ files: ["notes/guide.txt"], body: "x\n<!-- deployment-verify:none — docs only, nothing deploys -->", repoDir: hostedDir });
 	t("hosted: an opt-out with a reason passes, quoting it", r.decision === "pass" && /docs only, nothing deploys/.test(r.reason), JSON.stringify(r));
-	r = await gate({ files: ["docs/guide.md"], body: "x\n<!-- deployment-verify:none — -->", repoDir: hostedDir });
+	r = await gate({ files: ["notes/guide.txt"], body: "x\n<!-- deployment-verify:none — -->", repoDir: hostedDir });
 	t("hosted: an opt-out with no reason refuses", r.decision === "refuse" && /gives no reason/.test(r.reason), JSON.stringify(r));
 	r = await gate({ files: ["scripts/worker.mjs"], body: BEFORE_AFTER.replace(/"service": "ui", /, ""), repoDir: hostedDir });
 	t("hosted: an invalid before/after contract refuses with deployment-verify's reason", r.decision === "refuse" && /missing "service"/.test(r.reason), JSON.stringify(r));
@@ -1428,7 +1484,7 @@ async function selfTest() {
 	t("already-flagged names the flag and passes", r.decision === "pass" && /no flag \(already-flagged newHeader\)/.test(r.reason), r.reason);
 	r = await gate({ files: [HDR], body: "no contract", repoDir: empty, stats: small });
 	t("without a marker the refusal names both ways through", r.decision === "refuse" && /--draft-contract/.test(r.how) && /atelier:no-flag/.test(r.how) && !/cohort/.test(r.how), r.how);
-	r = await gate({ files: ["docs/guide.md"], body: mark("copy: x"), repoDir: empty, stats: stats({ "docs/guide.md": ["MODIFIED", 1, 1] }) });
+	r = await gate({ files: ["notes/guide.txt"], body: mark("copy: x"), repoDir: empty, stats: stats({ "notes/guide.txt": ["MODIFIED", 1, 1] }) });
 	t("a marker on a docs-only diff changes nothing", r.decision === "pass" && r.no_flag_class === null && !r.user_visible, JSON.stringify(r));
 	// The repo's own policy (.agents/aw/merge.yml flag_policy) over the defaults.
 	const policyDir = mkdtempSync(join(tmpdir(), "atelier-gate-"));
@@ -1540,7 +1596,7 @@ async function selfTest() {
 	t("human-verified: a bot's or a human's plain approval is never read as this signal", r.human_verified === null && r.decision === "refuse" && /a flag is required: new route/.test(r.reason), JSON.stringify(r));
 	r = await gate({ files: ["src/app/billing/page.tsx"], body: "no contract", repoDir: empty, comments: [hvStateOf("whatever", "Mads")], early: true });
 	t("the early gate never reads the human-verified signal: nobody could have verified a report that does not exist yet", r.human_verified === null, JSON.stringify(r));
-	r = await gate({ files: ["docs/guide.md"], body: "x", repoDir: empty, ci: hvCi("cafe123"), comments: [hvStateOf("cafe123", "Mads")] });
+	r = await gate({ files: ["notes/guide.txt"], body: "x", repoDir: empty, ci: hvCi("cafe123"), comments: [hvStateOf("cafe123", "Mads")] });
 	t("a non-UI diff with no one-way-door trigger never looks at the human-verified signal — nothing there needs bypassing", r.human_verified === null && !r.user_visible, JSON.stringify(r));
 	r = await gate({ files: ["db/migrations/0005_add_orders.sql"], body: hvProof("no contract"), repoDir: empty, stats: stats({ "db/migrations/0005_add_orders.sql": ["ADDED", 40, 0] }), ci: hvCi(hvHead), approval: { sha: hvHead, by: "Mads" }, comments: [] });
 	t("human-verified also clears a one-way-door trigger on a non-UI diff (a migration), naming it as not-user-visible", r.decision === "pass" && !r.user_visible && /not user-visible, human-verified by Mads/.test(r.reason) && r.human_verified?.valid === true, JSON.stringify(r));
@@ -1569,7 +1625,7 @@ async function selfTest() {
 	// A migration passing there for lack of line counts would reopen the whole gap this PR exists to close.
 	r = await gate({ files: ["db/migrations/0007_drop_legacy_column.sql"], body: "no contract", repoDir: empty });
 	t("a one-way-door path refuses even with no stats at all — an unknown size never erases a path match", r.decision === "refuse" && r.flag_triggers?.length === 1 && /is a migration.*treated as irreversible/.test(r.flag_triggers[0]), JSON.stringify(r));
-	r = await gate({ files: ["docs/guide.md"], body: "", repoDir: empty });
+	r = await gate({ files: ["notes/guide.txt"], body: "", repoDir: empty });
 	t("…while a diff with no path-only hit and no stats stays exactly as free as before (flag_triggers null, not refused)", r.decision === "pass" && r.flag_triggers === null, JSON.stringify(r));
 	r = await gate({ files: ["db/migrations/0007_drop_legacy_column.sql"], body: mark("refactor: tidy the migration, output unchanged"), repoDir: empty, stats: migrationStats });
 	const bareMigrationRefusal = await gate({ files: ["db/migrations/0007_drop_legacy_column.sql"], body: "no contract", repoDir: empty, stats: migrationStats });
@@ -1707,7 +1763,7 @@ async function selfTest() {
 	t("door: a no-flag two-way pass is tier two-way, naming its own reason", r.door?.tier === "two-way" && r.door?.why === r.reason, JSON.stringify(r.door));
 	r = await gate({ files: [HDR], body: FLAG_BODY, repoDir: empty });
 	t("door: a flag-contract pass with no other trigger is tier flag-contained — the flag is the rollout that tier needs", r.door?.tier === "one-way-flag-contained", JSON.stringify(r.door));
-	r = await gate({ files: ["docs/guide.md"], body: "", repoDir: empty });
+	r = await gate({ files: ["notes/guide.txt"], body: "", repoDir: empty });
 	t("door: a diff with nothing to roll out (docs only, no trigger) is tier n/a — neither door applies", r.door?.tier === "n/a", JSON.stringify(r.door));
 	r = await gate({ files: ["db/migrations/0009_add_column.sql"], body: "no contract", repoDir: empty, stats: stats({ "db/migrations/0009_add_column.sql": ["ADDED", 8, 0] }) });
 	t("door: a refused one-way door (a migration whose content cannot be read, so it is treated as irreversible) is still tier irreversible even though the merge does not pass yet — the door is a property of the diff, not of CI", r.door?.tier === "one-way-irreversible" && r.decision === "refuse", JSON.stringify(r.door));
