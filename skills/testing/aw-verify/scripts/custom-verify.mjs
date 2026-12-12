@@ -136,7 +136,8 @@ export function validateManifest(w, root) {
   const prefix = m.finding_prefix ?? defaultPrefix(name);
   if (!/^[A-Z][A-Z0-9]*$/.test(prefix) || ["F", "T"].includes(prefix)) out.push(`the finding prefix ${JSON.stringify(prefix)} is not usable (F and T belong to the browser and telemetry witnesses); set finding_prefix to a prefix of upper case letters and digits that starts with a letter`);
   if (m.applies != null) {
-    for (const k of Object.keys(m.applies ?? {})) if (k !== "paths") out.push(`applies: unknown key ${k}`);
+    for (const k of Object.keys(m.applies ?? {})) if (k !== "paths" && k !== "required") out.push(`applies: unknown key ${k}`);
+    if (m.applies?.required != null && typeof m.applies.required !== "boolean") out.push("applies.required must be true or false");
     const p = m.applies?.paths;
     if (p != null && (!Array.isArray(p) || p.some((g) => typeof g !== "string" || !g.trim() || /[{}]/.test(g)))) out.push("applies.paths must be a list of globs without braces");
   }
@@ -649,6 +650,7 @@ if (process.env.RIG_FINDING) appendFileSync(out + "/findings.jsonl", JSON.string
     t("a valid manifest has no problems", validateManifest(loadWitness(tmp, "rig"), tmp).length === 0, JSON.stringify(validateManifest(loadWitness(tmp, "rig"), tmp)));
     const bad = (m, text) => validateManifest({ name: "x", source: "x", dir: tmp, folder: false, manifest: m }, tmp).some((p) => p.includes(text));
     t("✗ an unknown key is refused", bad({ driver: "command", run: { command: "true" }, color: 1 }, "unknown key color"));
+    t("applies.required takes a boolean only", bad({ driver: "command", run: { command: "true" }, applies: { required: "yes" } }, "applies.required must be true or false") && !bad({ driver: "command", run: { command: "true" }, applies: { required: true, paths: ["a/**"] } }, "applies"));
     t("✗ a command driver needs run.command", bad({ driver: "command", run: {} }, "run.command is required"));
     t("✗ a command that names a missing script is refused", bad({ driver: "command", run: { command: "node nope.mjs" } }, "nope.mjs, which does not exist"));
     t("✗ ui is a built-in name", bad({ driver: "ui" }, "only the witness named ui"));

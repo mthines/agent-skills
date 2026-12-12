@@ -33,7 +33,7 @@
       ]
     },
     "applies": {
-      "description": "When the witness applies. A criterion whose proof is `custom <name>` always routes here; `paths` adds the diffs that should have such criteria, so `custom-verify.mjs --resolve` names the witness for a diff whose criteria forgot it.",
+      "description": "When the witness applies. A criterion whose proof is `custom <name>` always routes here; `paths` adds the diffs that should have such criteria, so `intent.mjs --check --since` and `custom-verify.mjs --resolve` name the witness for a diff whose criteria forgot it.",
       "$ref": "#/$defs/applies"
     },
     "env": {
@@ -71,6 +71,11 @@
             "type": "string",
             "minLength": 1
           }
+        },
+        "required": {
+          "description": "When true, a diff that changes a file matching `paths` is refused by `intent.mjs --check --since <base>` until a criterion has `proof: custom <name>` for this witness. Default false: the check only prints a `· note:` line. Use it when the repo's rule is that such a change is only ever proven by this witness.",
+          "type": "boolean",
+          "default": false
         }
       }
     },
