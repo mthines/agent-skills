@@ -412,8 +412,8 @@ export async function up(w, ctx) {
 // A split run that crashed between --up and --down left its state.json and a lease lock behind, and freshOut is about to delete the
 // state; tear that run down first, so the next --up is not blocked by its own lease for an hour.
 export async function recover(w, ctx) {
-  const s = readState(ctx.out);
-  if (!s.started && !s.lock) return false;
+  const state = readState(ctx.out);
+  if (!state.started && !state.lock) return false;
   await down(w, ctx);
   return true;
 }
