@@ -284,23 +284,35 @@ const readOwner = (dir) => { try { return JSON.parse(readFileSync(join(dir, "own
 const sleepMs = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 // One owner at a time. A one-process run (--run) is held by its pid; the split flow (--up, a dispatch, --down) outlives
-// the process that took the lock, so it is held by a lease of `leaseSeconds` instead. A stale lock is renamed away
-// before it is removed, so two waiters never both delete a lock the other just took.
+// the process that took the lock, so it is held by a lease of `leaseSeconds` instead. A stale lock is removed by one waiter
+// at a time (the `<lock>.reap` folder is the claim), and that waiter judges the lock stale again under the claim, so a slower
+// waiter that read the same stale owner never removes the fresh lock the first one just took.
+const isStale = (o) => Boolean(o) && (o.lease ? Date.now() - o.at > (o.leaseSeconds ?? 3600) * 1000 : !alive(o.pid));
 export function acquireLock(name, { waitSeconds = 0, base, out = "", lease = false, leaseSeconds = 3600, pid = process.pid, sleep = sleepMs } = {}) {
   const dir = lockDir(name, base);
+  const reap = `${dir}.reap`;
   mkdirSync(dirname(dir), { recursive: true });
   const deadline = Date.now() + waitSeconds * 1000;
   for (;;) {
     try { mkdirSync(dir); writeFileSync(join(dir, "owner"), JSON.stringify({ pid, out, at: Date.now(), lease, leaseSeconds })); return { ok: true, dir }; } catch (e) { if (e.code !== "EEXIST") throw e; }
     const o = readOwner(dir);
-    const stale = o && (o.lease ? Date.now() - o.at > (o.leaseSeconds ?? 3600) * 1000 : !alive(o.pid));
-    if (stale) {
-      const gone = `${dir}.stale-${process.pid}-${Date.now()}`;
-      try { renameSync(dir, gone); rmSync(gone, { recursive: true, force: true }); } catch { /* another waiter took it first */ }
-      continue;
+    let pause = 500;
+    if (isStale(o)) {
+      let claimed = false;
+      try { mkdirSync(reap); claimed = true; } catch (e) {
+        if (e.code !== "EEXIST") throw e;
+        try { if (Date.now() - statSync(reap).mtimeMs > 30000) rmSync(reap, { recursive: true, force: true }); } catch { /* the reaper just finished */ }
+      }
+      if (claimed) {
+        try {
+          if (isStale(readOwner(dir))) { const gone = `${dir}.stale-${process.pid}-${Date.now()}`; renameSync(dir, gone); rmSync(gone, { recursive: true, force: true }); }
+        } finally { rmSync(reap, { recursive: true, force: true }); }
+        continue;
+      }
+      pause = 50;
     }
     if (Date.now() >= deadline) return { ok: false, owner: o?.pid ?? null };
-    sleep(500);
+    sleep(pause);
   }
 }
 // Releases only a lock this run's output folder holds, so a late --down never frees another run's lock.
@@ -633,6 +645,24 @@ if (process.env.RIG_FINDING) appendFileSync(out + "/findings.jsonl", JSON.string
     t("a lease outlives its process: a dead pid does not free it", leaseHeld.ok && !acquireLock("lease", { base, out: "/run/b", lease: true }).ok);
     t("✗ a late release by another run does not free the lease", releaseLock("lease", { base, out: "/run/b" }) === false && !acquireLock("lease", { base }).ok);
     t("the owning run releases it", releaseLock("lease", { base, out: "/run/a" }) === true && acquireLock("lease", { base }).ok);
+    releaseLock("lease", { base });
+    // Six processes find the same expired lease at once: exactly one may end up holding the lock.
+    const racer = `const m = await import(process.env.CV_MODULE); while (Date.now() < Number(process.env.CV_START)) {} process.stdout.write(m.acquireLock("race", { base: process.env.CV_BASE }).ok ? "1" : "0");`;
+    const holders = [];
+    for (let trial = 0; trial < 5; trial++) {
+      const rbase = join(tmp, `race${trial}`);
+      mkdirSync(join(rbase, "race"), { recursive: true });
+      writeFileSync(join(rbase, "race", "owner"), JSON.stringify({ pid: 1, out: "x", at: 0, lease: true, leaseSeconds: 1 }));
+      const start = Date.now() + 600;
+      const results = await Promise.all(Array.from({ length: 6 }, () => new Promise((done) => {
+        let outText = "";
+        const c = spawn(process.execPath, ["--input-type=module", "-e", racer], { env: { ...process.env, CV_MODULE: import.meta.url, CV_START: String(start), CV_BASE: rbase }, stdio: ["ignore", "pipe", "inherit"] });
+        c.stdout.on("data", (d) => { outText += d; });
+        c.on("close", () => done(outText));
+      })));
+      holders.push(results.filter((r) => r === "1").length);
+    }
+    t("✗ six waiters on one expired lease never give it to two runs", holders.every((n) => n === 1), `holders per trial: ${holders.join(",")}`);
 
     // A whole run: up → script → down → check, through the CLI
     const cli = (args, env = {}) => spawnSync(process.execPath, [fileURLToPath(import.meta.url), "--repo-dir", tmp, ...args], { encoding: "utf8", env: { ...process.env, INTENT_DIR: join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "workflow", "intent"), ...env } });
