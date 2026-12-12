@@ -149,7 +149,7 @@ Pick the first row that holds:
 ## A repo's own witness: `custom <name>`
 
 A sixth method, `proof: custom <name>`, names a witness the repo defines in `.agents/aw/verify/<name>/verify.yml` (or `verify/<name>.yml`): a live DAW, a CLI run, a hardware rig.
-It comes before the browser row of the table above whenever the repo has a witness for the surface and no browser or request could decide the criterion; otherwise the table decides.
+The table above stays first-match and does not list it: choose `custom <name>` only when the repo defines that witness, and use the table for every other criterion.
 `--check` and `--seal` refuse a name with no config, a name a built-in method owns, and a `custom` with no name; the witness name is part of the seal.
 The witness's lifecycle, manifest, and output contract: the `aw-verify` skill's `rules/custom-verify.md`.
 
