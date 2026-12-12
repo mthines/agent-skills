@@ -184,9 +184,9 @@ export function provenOf(r) {
 
 /** The `memory_search` `paths` for a read: unique changed files; past the 1000 cap, their unique parent directories (a directory glob covers the same set). */
 export function searchPaths(paths) {
-  let u = [...new Set(paths)].filter((p) => p.length <= MAX_PATH_LEN);
-  if (u.length > MAX_PATHS) u = [...new Set(u.map((p) => posix.dirname(p)))].filter((d) => d !== ".");
-  return u.slice(0, MAX_PATHS);
+  let unique = [...new Set(paths)].filter((p) => p.length <= MAX_PATH_LEN);
+  if (unique.length > MAX_PATHS) unique = [...new Set(unique.map((p) => posix.dirname(p)))].filter((d) => d !== ".");
+  return unique.slice(0, MAX_PATHS);
 }
 
 const opts = (argv) => { const o = {}; for (let i = 0; i < argv.length; i++) { const a = argv[i]; if (!a.startsWith("--")) continue; const n = argv[i + 1]; if (n === undefined || n.startsWith("--")) o[a.slice(2)] = true; else { o[a.slice(2)] = n; i++; } } return o; };
@@ -214,7 +214,7 @@ export function run(argv, { env = process.env, cwd = process.cwd(), out = (s) =>
     const files = a.arm === "on" ? list(o.result) : [];
     if (a.arm === "off" || (a.arm === "on" && !files.length && !scope)) { out(`LESSONS: arm=off loaded=0${a.reason ? ` (${a.reason})` : scope ? "" : " (no repo:: scope)"}`); return 0; }
     if (a.arm === "on" && !files.length) {
-      // Path-keyed lessons (reviewer, aw-verify) go to the server's `paths` filter; `ci` keys carry no glob, so they are read by job-id text.
+      // Path-keyed lessons (reviewer, aw-verify) go to the server's `paths` filter; `ci` keys are read by job-id text, whatever glob they carry.
       const tagsOf = (ps) => (ps.length === 1 ? ["loop::lessons", `lessons::${ps[0]}`] : ["loop::lessons"]);
       const keyed = prefixes.filter((p) => p !== "ci"), sent = searchPaths(paths);
       const calls = [
