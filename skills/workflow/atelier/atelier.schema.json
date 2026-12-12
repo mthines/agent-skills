@@ -160,6 +160,42 @@
               ],
               "default": "auto"
             },
+            "proof_exempt": {
+              "description": "Kinds of change this repo's CI already proves, so a PR made only of them merges without sealed criteria. Added to the built-ins (docs, ci-config). Ignored when proof is always.",
+              "type": "array",
+              "items": {
+                "description": "One exempt kind.",
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "paths",
+                  "why"
+                ],
+                "properties": {
+                  "kind": {
+                    "description": "A short name, shown in the gate's proof line and telemetry.",
+                    "type": "string",
+                    "pattern": "^[a-z0-9-]+$"
+                  },
+                  "paths": {
+                    "description": "Globs; every changed file must match one kind.",
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "A path glob."
+                    }
+                  },
+                  "why": {
+                    "description": "Which CI check proves this kind.",
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            },
             "review_sources": {
               "description": "GitHub reviewers that supply the Ready review. When configured, all must submit a review on the current head. Omit to use pr-reviewer. Build keeps its normal reviewer.",
               "type": "array",

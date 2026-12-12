@@ -1011,6 +1011,8 @@ export const markGate = guarded(async ({ result, contractOnly, early = false, pr
 		"gate.no_deploy_verify_warning": /no deploy verify/.test(result.warning || "") ? true : null,
 		// The class the no-flag marker let through, and how many hard triggers hit (a count: the trigger text names files).
 		"gate.no_flag_class": typeof result.no_flag_class === "string" ? result.no_flag_class : null,
+		// The kind of change that let the PR merge without sealed proof (merge-gate.mjs proofExemptKind), e.g. "docs".
+		"gate.proof_exempt": typeof result.proof_exempt === "string" ? result.proof_exempt : null,
 		"gate.flag_triggers": Array.isArray(result.flag_triggers) && result.flag_triggers.length ? result.flag_triggers.length : null,
 		// Which flag_policy rules fired, e.g. "route" — deduped, in first-hit order — so a hold
 		// reads as which check stopped it, not just how many triggers it tripped.

@@ -40,12 +40,12 @@ When the remedy cannot run, try the owning skill's `setup` in this session first
 ## Proof
 
 The gate judges proof with the same code as `atelier.mjs prove --check` ([`verification.md`](./verification.md#prove)), with `--ui` when the diff is user-visible.
-`proof_required: false` → `proof` reads `"not required (not configured for this repo)"` and never refuses ([verification.md § Is proof required](./verification.md#is-proof-required)).
+`proof_required: false` → `proof` reads `"not required (not configured for this repo)"`, or `"not required (<kind>: CI proves it)"` for an [exempt kind](./verification.md#exempt-kinds), and never refuses ([verification.md § Is proof required](./verification.md#is-proof-required)).
 Otherwise any problem refuses: `MERGE_GATE: refuse — no proof the criteria hold: <first problem> (+<n> more)`.
 Record Ready `failed` with that line, so the next run's Ready proof step runs the configured verifier.
 
 ```text
-✗ docs-only diff, CI green, no proof → merge
+✗ src/lib/math.ts, CI green, no proof → merge
 ✓ MERGE_GATE: refuse — no proof the criteria hold: no intent region … (+1 more)
 ```
 

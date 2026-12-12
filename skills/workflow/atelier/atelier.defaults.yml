@@ -29,6 +29,7 @@ preflight:
 stages:
   ready:
     proof: auto                 # required once .agents/aw/environments.yml exists
+    proof_exempt: []            # kinds CI already proves, added to the built-in docs and ci-config (rules/verification.md § Exempt kinds)
 
   merge:
     flags: true                # false: no feature flags; any one-way change waits for a person

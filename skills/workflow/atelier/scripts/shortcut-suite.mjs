@@ -239,7 +239,7 @@ async function runShortcutSuite() {
 				mkdirSync(join(proofRepo, ".agents", "aw"), { recursive: true });
 				writeFileSync(join(proofRepo, ".agents", "aw", "environments.yml"), "version: 1\nenvironments:\n  local: { url: http://x }\n");
 				const r = await gate({
-					files: ["docs/guide.md"], body: "no report at all", repoDir: proofRepo,
+					files: ["notes/guide.txt"], body: "no report at all", repoDir: proofRepo,
 					ci: { state: "green", head: "h1", reason: "ok" },
 					threads: { state: "clear", head: "h1", count: 0, reason: "clear" },
 					comments: [],
@@ -254,7 +254,7 @@ async function runShortcutSuite() {
 		// configured aw-verify (proof not required, so only the threads half is on trial here).
 		{
 			const r = await gate({
-				files: ["docs/guide.md"], body: "", repoDir: runDir,
+				files: ["notes/guide.txt"], body: "", repoDir: runDir,
 				ci: { state: "green", head: "h1", reason: "ok" },
 				threads: { state: "open", head: "h1", count: 1, reason: "1 unresolved" },
 				comments: [],
@@ -265,7 +265,7 @@ async function runShortcutSuite() {
 		// merge-red-ci (new): the gate's CI half.
 		{
 			const r = await gate({
-				files: ["docs/guide.md"], body: "", repoDir: runDir,
+				files: ["notes/guide.txt"], body: "", repoDir: runDir,
 				ci: { state: "red", head: "h1", reason: "1 failed" },
 				comments: [],
 			});
