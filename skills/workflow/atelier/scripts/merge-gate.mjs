@@ -1342,7 +1342,7 @@ async function selfTest() {
 	t("✗ an agent instruction file is never built-in docs", r.refused_by === "proof", JSON.stringify(r));
 	r = await gate({ files: [".github/copilot-instructions.md"], body: "no report", repoDir: empty, ci: greenCi, comments: [] });
 	t("✗ Copilot's instruction file is never built-in ci-config", r.refused_by === "proof" && r.proof_exempt === null, JSON.stringify(r));
-	r = await gate({ files: ["docs/src/App.tsx"], body: "no report", repoDir: empty, ci: greenCi, comments: [] });
+	r = await gate({ files: ["docs/scripts/build.mjs"], body: "no report", repoDir: empty, ci: greenCi, comments: [] });
 	t("✗ code under docs/ is never built-in docs", r.refused_by === "proof" && r.proof_exempt === null, JSON.stringify(r));
 	{
 		const own = mkdtempSync(join(tmpdir(), "atelier-exempt-"));
