@@ -26,7 +26,6 @@ It is **"prove this wrong"**.
 - [Step 3 — the four-way verdict](#step-3--the-four-way-verdict)
 - [Step 4 — score the finding, not the code](#step-4--score-the-finding-not-the-code)
 - [Severity is a separate axis](#severity-is-a-separate-axis)
-- [Where suppression applies](#where-suppression-applies)
 - [Sub-agent isolation when available](#sub-agent-isolation-when-available)
 - [Logging](#logging)
 
@@ -144,17 +143,6 @@ Score and severity answer different questions and are never merged.
 Both run in the same pass. The severity-tiered thresholds and the `(blocking)` crosswalk are unchanged.
 
 A high-severity finding with a low confidence score is **still dropped or deferred**. Severity does not rescue a finding that is probably wrong — that is how a reviewer earns a reputation for scary noise.
-
-## Where suppression applies
-
-The relevance memory's `suppress` direction is applied **here, after this verdict** — never at find time.
-
-| | Suppressed before verification | Suppressed after verification |
-| --- | --- | --- |
-| What was dropped | a candidate nobody looked at | a verified finding the repo has repeatedly declined |
-| What that is | possibly a real defect | a maintainer preference |
-
-Two exemptions, from [`memory.md`](../../pr-reviewer/rules/memory.md): a `standards` finding is never suppressible, and a `(blocking)` finding always posts with the rule match surfaced as context instead of applied.
 
 ## Sub-agent isolation when available
 

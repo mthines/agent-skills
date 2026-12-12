@@ -11,12 +11,12 @@
   "skills/design/ux": 1,
   "skills/design/visual-design": 2,
   "skills/quality/measurable": 3,
-  "skills/quality/pr-review": 13,
-  "skills/quality/review-loop": 24,
+  "skills/quality/pr-review": 8,
+  "skills/quality/review-loop": 20,
   "skills/quality/verify-behavior": 2,
   "skills/testing/aw-verify": 10,
   "skills/testing/e2e-testing": 14,
   "skills/testing/e2e-testing-mobile": 32,
   "skills/testing/ui-verify": 9,
-  "skills/workflow/implement-suggestion": 16
+  "skills/workflow/implement-suggestion": 4
 }

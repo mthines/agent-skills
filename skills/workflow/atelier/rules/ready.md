@@ -7,7 +7,7 @@ tags: [atelier, ready, review-loop, ci, proof]
 # Ready
 
 Load this file when the Ready stage runs.
-Order: [orb preview](./orb-preview.md#when-it-runs) → [undraft](#after-undrafting) → `Skill("prepare", "<pr-url> --single")` → [review](#review) → [CI evidence](#ci-evidence) → [`ready.after-review` checks](#repo-checks) → [proof](#proof) → `ready.after-proof` checks → [decide](#decide).
+Order: [orb preview](./orb-preview.md#when-it-runs) → [undraft](#after-undrafting) → `Skill("prepare", "<pr-url> --single --no-threads")` → [review](#review) → [CI evidence](#ci-evidence) → [`ready.after-review` checks](#repo-checks) → [proof](#proof) → `ready.after-proof` checks → [decide](#decide).
 `$A` is the scripts dir ([`step0.md`](./step0.md)).
 
 ## Decide
@@ -61,7 +61,7 @@ The review runs after `prepare` and before the proof, so every commit Ready push
 
 ## CI evidence
 
-`prepare` always runs, even on green CI: it resolves review threads.
+`prepare` always runs, even on green CI: it resolves conflicts and red CI. It skips review threads (`--no-threads`), because the [review](#review) step's `review-loop` applies and resolves them, so each thread is applied once.
 After it returns, re-read the head and keep both outputs as evidence:
 
 ```bash

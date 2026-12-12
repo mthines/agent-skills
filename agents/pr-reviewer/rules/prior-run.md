@@ -9,7 +9,7 @@ tags:
 
 # pr-reviewer — run modes and prior-run detection (Steps 0.7 and 0.8)
 
-**Read at Step 0.7 by every run** (under `--isolated`, only *Run modes* and the first paragraph of Step 0.7). Owns the run-mode table, the PR-state record, the GitHub fallback rung, the run-mode bindings, the first-run bindings, and the Step 0.8 zero-delta fast path. Rationale: [`../references/agent-body-rationale.md`](../references/agent-body-rationale.md).
+**Read at Step 0.7 by every run** (under `--review-sha`, only *Run modes* and the first paragraph of Step 0.7). Owns the run-mode table, the PR-state record, the GitHub fallback rung, the run-mode bindings, the first-run bindings, and the Step 0.8 zero-delta fast path.
 
 ## Contents
 
@@ -35,7 +35,7 @@ Two axes, bound at different steps and reported separately:
 | **Depth tier** | `deep` · `standard` · `quick` | Step 1.2b ([`depth-routing.md`](./depth-routing.md)) | **How hard it is looked at** — which lenses run, which finders run, how many escalation traces, whether a Tier-2 receipt is mandatory. |
 
 They correspond one-to-one on the happy path (`full`↔`deep`, `incremental`↔`standard`,
-`incremental-quick`↔`quick`) and the renderer rejects a report where they disagree, except a size-scaled first run ([`depth-routing.md` § Size scaling](./depth-routing.md#size-scaling)) — two axes, not
+`incremental-quick`↔`quick`) and the renderer rejects a report where they disagree, except a size-scaled first run ([`depth-routing.md` § The three tiers](./depth-routing.md#the-three-tiers)) — two axes, not
 one, because **scope and depth are independently wrong**: a 15-line mutex change is a small scope
 that needs deep looking, and a 400-line generated-file refresh is a large scope that needs almost
 none. Phase C routes on what the change *is*, not only on how big it is — see
@@ -50,24 +50,23 @@ whose `HEAD_SHA` has not moved):
 
 | Mode | When | What runs |
 |---|---|---|
-| `full` | No prior review found, OR `--full` passed, OR delta > 100 lines or new files in delta (unless [delta scaling](./depth-routing.md#delta-scaling) applies), OR high-stakes paths touched (classifier-owned list + repo `high_stakes_paths:`), OR **a propagation shape in the delta** (governing doc + restatements — Step 1.2b), OR **cumulative delta since the last full review > the PR-scaled refresh threshold** (`refreshDeltaFor`: 150 lines, up to 500 on a large PR), OR **≥ `FULL_REFRESH_RUNS` (3) incremental reviews since the last full review**, OR **no prior full review is recorded** (including every run on the Step 0.7 fallback rung, which recovers a baseline but no history) | Tier `deep`: every finder, holistic broad + targeted escalation (budget-capped), optimality. Gate 4 and inline review scan the full PR diff. |
-| `incremental` | Prior review found, delta 11–100 lines (up to 400 on a [delta-scaled](./depth-routing.md#delta-scaling) re-review of a big PR), no new files (except there), no high-stakes paths, no propagation shape | Tier `standard`: every finder, holistic broad pass (2.4) skipped; **targeted escalation (2.4b) runs on the delta findings (cap 3) when the delta carries a risky content shape** (`ESCALATE_IN_INCREMENTAL`, Step 1.2b). measurability (2.4e) runs on the delta files. Inline review and Gate 4 scan the delta diff only. All other gates run on the full PR state. |
-| `incremental-quick` | Prior review found, delta ≤ 10 lines, no new files, no high-stakes paths, no propagation shape | Tier `quick`: correctness, quality, and description finders only. Holistic broad pass (2.4) and the consumer-impact and dependency finders skipped; measurability (2.4e) runs on the delta files; **targeted escalation (2.4b) still runs (cap 3) when the delta carries a risky content shape**. Inline review and Gate 4 scan the delta diff only. All other gates run on the full PR state. |
+| `full` | No prior review found, OR `--full` passed, OR delta > 100 lines or new files in delta (unless [delta scaling](./depth-routing.md#the-three-tiers) applies), OR high-stakes paths touched (classifier-owned list + repo `high_stakes_paths:`), OR **a propagation shape in the delta** (governing doc + restatements — Step 1.2b), OR **cumulative delta since the last full review > the PR-scaled refresh threshold** (`refreshDeltaFor`: 150 lines, up to 500 on a large PR), OR **≥ `FULL_REFRESH_RUNS` (3) incremental reviews since the last full review**, OR **no prior full review is recorded** (including every run on the Step 0.7 fallback rung, which recovers a baseline but no history) | Tier `deep`: every finder. Gate 4 and inline review scan the full PR diff. |
+| `incremental` | Prior review found, delta 11–100 lines (up to 400 on a [delta-scaled](./depth-routing.md#the-three-tiers) re-review of a big PR), no new files (except there), no high-stakes paths, no propagation shape | Tier `standard`: every finder on the delta; measurability runs on the delta files. Inline review and Gate 4 scan the delta diff only. All other gates run on the full PR state. |
+| `incremental-quick` | Prior review found, delta ≤ 10 lines, no new files, no high-stakes paths, no propagation shape | Tier `quick`: correctness, quality, and intent finders only; consumer-impact and dependency skipped; measurability runs on the delta files. Inline review and Gate 4 scan the delta diff only. All other gates run on the full PR state. |
 | *(zero-delta)* | Prior review found, zero lines changed, no new files | Gate checks only (no inline review). Announced and handled as a special case of `incremental-quick`. Detected at Step 0.8 (identical `HEAD_SHA`, no fetch pipeline spent) or, on a rebase/amend that changes `HEAD_SHA` without an authored delta, at Step 1.2b. |
 
 Findings carried forward from a prior run's `Additional findings` list are re-admitted in **every** mode, including the incremental ones — they were already found on the full diff, so scanning only the delta does not lose them (`prior-comment-awareness.md § Carry-forward of deferred findings`).
 
-Gate checks (Step 1.8) always run against the full PR state in every mode — CI, prior review feedback, and description adequacy apply to the whole PR regardless of how small the latest commit is. Gate 4 (self-review signals) is the only gate that scans the delta diff in incremental modes.
+Gate checks (Step 1.8) always run against the full PR state in every mode — CI and prior review feedback apply to the whole PR regardless of how small the latest commit is. Gate 4 (self-review signals) is the only gate that scans the delta diff in incremental modes.
 
 `--full` forces `full` mode regardless of delta size.
 
 ## Step 0.7: Prior run detection
 
-**Under `--isolated`, skip the LoreKit state-record read entirely.** Bind `PRIOR_RUN=none`,
+**Under `--review-sha`, skip the LoreKit state-record read entirely.** Bind `PRIOR_RUN=none`,
 `IS_RE_REVIEW=false`, and `RUN_MODE=full` unconditionally, and do not fall back to the sticky
-comment's footer SHA either — an isolated run's whole point is first-run semantics on **every**
-invocation, so its baseline never depends on what a previous run in the same series left behind.
-See [`rules/pipeline.md`](./pipeline.md#--isolated).
+comment's footer SHA either: a historical review has first-run semantics on every invocation, so its
+baseline never depends on what a previous run left behind.
 
 This step answers two questions that used to be answered by the same object, and separating
 them is most of what this step now is:
@@ -169,8 +168,7 @@ Retry a thrown error up to **2 more times** (3 attempts total) with a short back
 on `unavailable` — a single transient throw is a timeout far more often than an outage — except a
 hard "tool unavailable" error (`No such tool available: mcp__lorekit__memory_read`, meaning the tool
 is ungranted or the LoreKit MCP server never connected this session), where there is nothing to wait
-for. This read shares Step 1.0's backend, so record the outcome once and let Step 1.0 reuse it rather
-than re-probing. An unrecognised `v` is never parsed — fall back and log it, since a shape this run
+for. An unrecognised `v` is never parsed — fall back and log it, since a shape this run
 does not understand is more dangerous read than ignored.
 
 **An expired record is a miss, not a baseline.** LoreKit expires a record by marking it, not
@@ -275,7 +273,7 @@ forward of deferred findings`, in **every** mode including `--full`. `PRIOR_DIAG
 `data.diagnostics`, re-admitted per `prior-comment-awareness.md § Carry-forward of anchorless
 findings` at Step 2.5c, also every mode, as **input context, never a verdict shortcut** — Step 1.8
 still evaluates every gate against the current PR state, and a carried entry survives into this
-run's body only when Step 1.8 / 2.4d confirm it or the owning step was skipped this run.
+run's body only when Step 1.8 confirms it or the owning step was skipped this run.
 `RUN_MODE = "incremental"`, subject to upgrade in Step 1.2b, unless `--full` was passed (stays
 `full`, Step 1.2b skips on the mode alone). `IS_RE_REVIEW = true`.
 
@@ -308,7 +306,7 @@ value is not the same as a bound empty one. `ME` is **not** read in this step: t
 on its marker alone, so prior-run detection keeps working where `/user` is unreachable. Do not
 reintroduce a `.user.login` filter here, and never call `gh api user` anywhere in the run — reading
 `.user.login` **off** a found object is different and required (see `PRIOR_REPORT_AUTHOR`, which
-Step 1.0 consumes).
+prior-comment dedup and Step 4c consume).
 
 ### What no longer happens here
 
@@ -316,8 +314,7 @@ Retired deliberately, not lost: the `<!-- PR_REVIEWER_LEDGER … -->` body block
 
 ## Step 0.8: Fast zero-delta pre-check (before the expensive fetch pipeline)
 
-Step 1.2b's delta triage already has a zero-delta short-circuit, but it fires only after Step 1.0's
-memory fan-out, Step 1.1's diff/file fetch, and Phase A/B's workspace checkout and impact graph have
+Step 1.2b's delta triage already has a zero-delta short-circuit, but it fires only after Step 1's diff/file fetch, workspace checkout, and impact graph have
 already run and been paid for — a multi-minute cost an unmoved-branch re-review (a `/review`
 comment, a scheduled re-check, another bot's comment) pays for nothing. This step catches that case
 **before** any of it starts, using only values Step 0.5 and Step 0.7 already bound:
@@ -344,37 +341,18 @@ it — unlike the rebase/amend case Step 1.2b's blob-diff route still exists for
 `PRIOR_SHA`, `FLAG_FULL == true`, or `STATE_STATUS != read` all proceed to Step 1 unchanged, for the
 reasons in the comment above.
 
-**On `FAST_ZERO_DELTA == true`:** set `RUN_MODE = "incremental-quick"`, `REVIEW_DIFF = ""`,
-`HEAD_SHA = "$EARLY_HEAD_SHA"`, `DELTA_SOURCE = "identical HEAD_SHA (Step 0.8 fast path)"`, and
-announce `HEAD_SHA unchanged since the last review (\`<HEAD_SHA short>\`) — skipping the memory
-fan-out, workspace checkout, and impact graph; running gate checks only.` **Skip Step 1.0's memory
-fan-out and Step 1.1's Phase A/B entirely** — nothing to operate on with an empty diff — and fetch
-only what the gates still need:
+**On `FAST_ZERO_DELTA == true`:** set `RUN_MODE = "incremental-quick"`, `REVIEW_DIFF = ""`, `HEAD_SHA = "$EARLY_HEAD_SHA"`, and `DELTA_SOURCE = "identical HEAD_SHA (Step 0.8 fast path)"`.
+Announce `HEAD_SHA unchanged since the last review (\`<HEAD_SHA short>\`) — skipping the workspace checkout and impact graph; running gate checks only.`
+Skip Step 1's workspace checkout and impact graph, and fetch only what the gates still need:
 
-- Prior comment state for Gate 3 **and** Step 2.9c: run `prior-comment-awareness.md § fetch
-  existing PR comment state` **in full**, standalone (both the `pulls/{n}/comments` REST fetch —
-  the source of `OPEN_BOT_COMMENTS[]`'s `url`/`ask`/`is_bot` and of `BOT_COMMENTS` — and the
-  `reviewThreads { id isResolved }` state), binding `BOT_COMMENTS`, `RESOLVED_THREAD_IDS`,
-  `COMMENT_TO_THREAD`, `OPEN_BOT_COMMENTS[]` exactly as that rule specifies — the `review-loop`
-  convergence case (threads resolved/declined, re-run on an unmoved head) is precisely a fast-path
-  run where thread reconciliation must still fire.
+- Prior comment state for Gate 3 **and** Step 2.9c: run `prior-comment-awareness.md § fetch existing PR comment state` in full, binding `BOT_COMMENTS`, `RESOLVED_THREAD_IDS`, `COMMENT_TO_THREAD`, and `OPEN_BOT_COMMENTS[]` exactly as that rule specifies.
+  The `review-loop` convergence case (threads resolved or declined, re-run on an unmoved head) is a fast-path run where thread reconciliation must still fire.
 - CI status (`gh pr checks $PR_NUMBER $GH_REPO_FLAG`) for Gate 2's report line.
-- PR title/body are already in `PR_META` (Step 0.5). Gates 1 and 5 (description-vs-code,
-  documentation adequacy) both grade this text, so both re-compare it against
-  `PRIOR_DIAGNOSTICS.gate_rows`'s carried verdict — an edited description needs no new commit, and
-  an unchanged one carries both prior gate rows forward verbatim (`⏭️`, Step 1.8's table).
-- Gates 4 and 6 (self-review signals, code review) carry forward unconditionally from
-  `PRIOR_DIAGNOSTICS` — the code they graded has not moved, and neither reads the description.
-- Relevance and lessons memory are **not** fetched: nothing for a lesson to calibrate against with
-  no diff and no new findings possible. Report `Memories — skipped (zero-delta fast path)`,
-  distinct from `not connected`, so a deliberate skip is never misread as an outage.
-- Bind `DEPTH_TIER` per `depth-routing.md` — cheap, local, and every downstream template reads it,
-  even though its impact-graph inputs (`BLAST_RADIUS`, `semver_delta`, `TRAFFIC_BAND`) are unset
-  with Phase B skipped; benign, since with no inline review the tier only picks report templates.
+- Gates 4 and 6 (self-review signals, code review) carry forward unconditionally from `PRIOR_DIAGNOSTICS`, because the code they graded has not moved.
+- Bind `DEPTH_TIER` per `depth-routing.md`; with no inline review the tier only picks report templates.
 
-Proceed directly to Step 1.8 (gate checks), then **Step 2.9c** (thread reconciliation runs on this
-path — see its preamble), then Step 3 (no inline findings). Step 1.0, Step 1.1's Phase A/B, and
-Step 2 never run.
+Proceed directly to Step 1.8 (gate checks), then **Step 2.9c** (thread reconciliation), then Step 4 (no inline findings).
+Step 2 never runs.
 
 **On `FAST_ZERO_DELTA == false`,** proceed to Step 1 exactly as before. Step 1.2b's own zero-delta
 short-circuit remains as a second, later check for the one shape this fast path cannot see: a

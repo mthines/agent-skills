@@ -5,7 +5,7 @@ The rule is [`rules/lens-invocation.md`](../rules/lens-invocation.md); this file
 ## The incident
 
 `pr-reviewer` composes three repo-owned quality lenses through `Skill()`: `measurable`, `confidence`, and `verify-behavior`.
-Severity ([`severity.md`](../rules/severity.md)) and the holistic pass ([`holistic-review.md`](../rules/holistic-review.md)) are shared rules shipped with the agent, not lenses, so they need no resolution.
+Severity ([`severity.md`](../rules/severity.md)) is a shared rule shipped with the agent, not a lens, so it needs no resolution.
 In the Claude Code CLI and the Claude Agent SDK harness behind Claude Code on the web, `Skill()` resolves these names directly, because both harnesses discover skills from the filesystem the agent is installed into.
 A third harness does not: the Agent0 Automation sandbox's `skill` tool only accepts names from a fixed enum of roughly 45 Dash0 built-in skills, and none of these three names is in that enum.
 
@@ -65,7 +65,7 @@ A `RUN_ANOMALY` is required in **three** cases, not only the loud one:
 
 This repo already names the failure shape: a degraded path that reports as a legitimate outcome is self-concealing, and self-concealing degradation is the failure shape this repo already names for dispatch-availability checks — the run in `dash0hq/dash0#19751` is the same doctrine's failure mode, one layer down, in a lens call instead of a dispatch call.
 
-`RUN_ANOMALY` is a **single-line** payload slot — [`render-report.mjs`](../../pr-reviewer/scripts/render-report.mjs) rejects a value containing a newline, the same constraint [`report-rendering.md`](../../pr-reviewer/rules/report-rendering.md) states plainly ("Both are single-line."), and it is the same slot the renderer already renders for a divergence-recovery note (`workspace.md`), so no renderer change is needed to surface it.
+`RUN_ANOMALY` is a **single-line** payload slot — [`render-report.mjs`](../../pr-reviewer/scripts/render-report.mjs) rejects a value containing a newline, and it is the same slot the renderer already renders for a divergence-recovery note (`workspace.md`), so no renderer change is needed to surface it.
 That constraint means **one call cannot emit one line per degraded lens.**
 The motivating incident degraded every lens in the same run, which is the central case this rule exists to cover, not an edge case a single-lens example can stand in for.
 
@@ -104,7 +104,7 @@ The first reused `workspace.md`'s `DEPTH_CAPABILITY: diff-only` precedent, which
 That precedent's own worked example is an `incremental`-mode run, where `standard` is already `render-report.mjs`'s `TIER_FOR_MODE["incremental"]` — the cap changes nothing there.
 On a `full`-mode run — the common case this fix targets, since a first review on a fresh PR is always `full` — `TIER_FOR_MODE["full"]` is hard-coupled to `"deep"`, and the renderer rejects any other pairing outright (`RUN.tier "standard" contradicts RUN.mode "full"`, verified by running `render-report.mjs` directly against that payload).
 Overriding `RUN.tier` on a `full`-mode run does not degrade the report gracefully; it fails to render at all, trading a silently-clean review for no review whatsoever.
-The second tried omitting the field instead, which does render, but contradicts [`report-rendering.md`](../../pr-reviewer/rules/report-rendering.md)'s and [`pr-reviewer.md`](../../pr-reviewer.md)'s own rule that every routed run supplies its detection-core slots on the stated ground that an omitted one "makes a shallow run indistinguishable from a deep one" — and a spine skip is still a routed run, so that rule applies to it too.
+The second tried omitting the field instead, which does render, but contradicts [`pr-reviewer.md`](../../pr-reviewer.md)'s own rule that every routed run supplies its detection-core slots on the stated ground that an omitted one "makes a shallow run indistinguishable from a deep one" — and a spine skip is still a routed run, so that rule applies to it too.
 
 So `RUN.tier` is supplied on a spine skip exactly as it is on every other run, untouched by the skip.
 The tier field answers *how deep this run was routed*; it was never the right place to answer *did every lens that tier implies actually run* — `RUN_ANOMALY` is, and it is the only slot this rule ever fills.
@@ -112,7 +112,6 @@ The tier field answers *how deep this run was routed*; it was never the right pl
 **Why `confidence` is enhancement, not spine.**
 `confidence` looks load-bearing — it used to gate every posted comment — but [`finding-verifier.md`](../rules/finding-verifier.md) § Step 4 moved the per-comment score's *source* from `Skill("confidence", "code")` to the in-agent verifier rubric (Reproducible 40 % / Attributable 30 % / Actionable 30 %).
 [`per-comment-confidence.md`](../rules/per-comment-confidence.md) § Where the score comes from now states plainly that `confidence(code)` is only the **fallback** path — a `quick`-tier run with no workspace, or a finding from a lens that emits outside the finder pipeline (`ux`, `--with …`).
-Its one other use, the advisory overall-verdict check in `terminal-report.md`, is terminal-only and never posted.
 Neither use sits on the critical inline-scoring path, so a genuine `confidence` skip degrades a fallback the run may not even need, not the spine — enhancement, same loud `RUN_ANOMALY` treatment as the other enhancement lenses, `RUN.tier` untouched either way.
 
 ## Why `finding-verifier.md` is not a reference site

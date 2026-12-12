@@ -77,14 +77,6 @@
     }
   ],
   "gates": {
-    "gate1": {
-      "status": "PASS",
-      "details": "The description matches what the diff does."
-    },
-    "gate5": {
-      "status": "PASS",
-      "details": "The change is documented well enough to follow."
-    },
     "gate4": {
       "precandidate_dispositions": [],
       "ai_stub_findings": []
@@ -104,28 +96,8 @@
   "lenses": {
     "standards_log": "skipped (t=0.4)",
     "measurability_log": "ran · 0 paths classified · 0 missing · 0 unlinked",
-    "holistic_log": "skipped (lean budget, tier quick)",
     "verify_behavior_log": "ran · 1 claim(s)",
     "confidence_log": "skipped (every candidate came from a finder)"
-  },
-  "memory": {
-    "relevance_rules": [],
-    "lessons_used": [
-      {
-        "id": "00000000-0000-4000-8000-000000000001",
-        "scope": "global",
-        "key": "pr-reviewer-run::example::lesson-slug",
-        "note": "why the lesson applied"
-      }
-    ],
-    "read": [
-      {
-        "id": "00000000-0000-4000-8000-000000000001",
-        "scope": "global",
-        "key": "pr-reviewer-run::example::lesson-slug"
-      }
-    ],
-    "indexed": 50
   },
   "impact_trace": [
     {

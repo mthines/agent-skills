@@ -3,7 +3,7 @@
 
 No code changed since the last review; the PR description was updated.
 
-✅ Description · ✅ Prior feedback · ✅ Docs · ✅ Self-review · ✅ Code review
+✅ Prior feedback · ✅ Self-review · ✅ Code review
 
 <details>
 <summary>Review details</summary>
@@ -13,7 +13,6 @@ No code changed since the last review; the PR description was updated.
 |---|---|
 | Mode | incremental · 0 lines in delta |
 | Found | produced 0 → posted inline 0 · cleared 0 · carried forward 0 · deferred 0 · below-bar 0 |
-| Memories | 53 indexed · 0 used |
 
 <sup>Nothing to report — standards (skipped), measurability (skipped), integrations (skipped), severity, 0 files skipped.</sup>
 

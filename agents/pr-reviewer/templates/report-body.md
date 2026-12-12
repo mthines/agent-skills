@@ -14,9 +14,7 @@
 {{IMPACT_IMAGE}}
 {{/IMPACT_IMAGE}}{{#FINDINGS_INDEX}}
 {{FINDINGS_INDEX}}
-{{/FINDINGS_INDEX}}{{#ACTION_BUTTONS}}
-{{ACTION_BUTTONS}}
-{{/ACTION_BUTTONS}}{{#ADDITIONAL_FINDINGS}}
+{{/FINDINGS_INDEX}}{{#ADDITIONAL_FINDINGS}}
 <details>
 <summary>{{ADDITIONAL_COUNT}} more findings — verified, too minor to comment on</summary>
 <br>
@@ -68,11 +66,7 @@
 {{/WITHHELD}}| Run | Details |
 |---|---|
 {{RUN_ROWS}}
-{{#MEMORIES_LIST}}
-**Memories used**
-
-{{MEMORIES_LIST}}
-{{/MEMORIES_LIST}}{{#NOTHING_TO_REPORT}}
+{{#NOTHING_TO_REPORT}}
 <sup>Nothing to report — {{NOTHING_TO_REPORT}}.</sup>
 {{/NOTHING_TO_REPORT}}
 </details>

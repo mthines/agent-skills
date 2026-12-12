@@ -16,9 +16,9 @@ node "$RENDER_COMMENT" /tmp/finding.json     # RENDER_COMMENT="${AGENT_MD%/pr-re
 
 **Why it is a script.** The report layout was taken away from the model for a documented reason: five production runs posted marker-less, accordion-less reports from a correct prose spec, so `render-report.mjs` was written and the model was left supplying data. This rule had the same problem and the opposite treatment — it specified the shape in prose and shipped a `passes_shape()` function that *nothing executed*. The contract therefore held only as long as the model remembered it, and on `dash0hq/dash0#18362` one posted finding dropped three of the decorations below at once (the severity label, the bold on `**(blocking)**`, and its position) and omitted the fix fence its own rule requires for a finding with a concrete patch.
 
-So the caps, the decorations, the evidence line, the fingerprint marker, the button markup and the footer are all **derived** now. This file is the reference for *what the shapes are and why*; [`render-comment.mjs`](../../pr-reviewer/scripts/render-comment.mjs) is the authority on whether a given body conforms, and it fails closed — a rejected payload prints nothing on stdout, so a caller that pipes stdout can never post a half-formed finding.
+So the caps, the decorations, the evidence line, the fingerprint marker, and the footer are all **derived** now. This file is the reference for *what the shapes are and why*; [`render-comment.mjs`](../../pr-reviewer/scripts/render-comment.mjs) is the authority on whether a given body conforms, and it fails closed — a rejected payload prints nothing on stdout, so a caller that pipes stdout can never post a half-formed finding.
 
-**The vocabulary is shared with the report.** Both renderers import [`comment-spine.mjs`](../../pr-reviewer/scripts/comment-spine.mjs) for the tier glyphs, the attribution footer, the button markup, and the caps. That single import is the mechanism: a change to the vocabulary cannot land on one surface only. The one deliberate asymmetry between the two surfaces is a rule you can say in a sentence — **a `###` heading means the report; a bold title means one finding** — and each renderer's post-conditions enforce its own half.
+**The vocabulary is shared with the report.** Both renderers import [`comment-spine.mjs`](../../pr-reviewer/scripts/comment-spine.mjs) for the tier glyphs, the attribution footer, and the caps. That single import is the mechanism: a change to the vocabulary cannot land on one surface only. The one deliberate asymmetry between the two surfaces is a rule you can say in a sentence — **a `###` heading means the report; a bold title means one finding** — and each renderer's post-conditions enforce its own half.
 
 Research grounding: AI-review tools that ship < 5 % false-positive rate and short, scannable comments (CodeRabbit, Greptile in their 2026 field tests) are the ones developers keep reading. Long comments are skipped; skipped comments make the entire review feel like noise. The title added below is not a relaxation of that: it *replaces* the opening clause that used to do a title's job badly, and the prose cap drops from 240 to 200 to pay for most of it.
 
@@ -57,11 +57,10 @@ One JSON object per finding. **It is data, not markdown.**
 | `FENCE` | no | `{lang, code}`, ≤ 10 lines, `lang` required. |
 | `PSEUDO` | no | Boolean; appends the pseudo-code disclaimer. Rejected with no `FENCE` to disclaim. |
 | `FP` | on `issue` / `suggestion` | The v2 fingerprint. **Rejected** on the one-liner prefixes, and rejected if it is not a real v2 key. |
-| `FIX_URL` | no | The Agent0 deep link (§ Fix-with-Agent0 button). |
 | `LENS` | no | The review lens that raised the finding (`[A-Za-z0-9._-]`, the pattern `select-lenses.mjs` admits); `finalize` sets it from a `finder: "lens"` candidate's `lens`, never the model. Renders in the footer, and replaces the body's `[lens:<name>]` tag on the inline surface (the report keeps the tag). **Rejected** if it is not a bare name. |
 | `SHA` | yes | `${HEAD_SHA:0:7}` — exactly 7 lowercase hex chars, for the footer. |
 
-An unknown key is a hard error, not a no-op: a typo'd slot would otherwise render nothing and silently drop the evidence line, the patch, or the button.
+An unknown key is a hard error, not a no-op: a typo'd slot would otherwise render nothing and silently drop the evidence line or the patch.
 
 ## The title line
 
@@ -229,8 +228,6 @@ Evidence: `path:line` (≤ 5-word note) · `path:line`
 ```
 
 _Pseudo-code — verify before applying._      ← only when PSEUDO is set
-
-<Fix with Agent0 button>                      ← only when the mode is on
 
 <sup>`pr-reviewer` · commit `<sha7>`</sup>
 <!-- fp:v2:<finder>:<class>:<symbol>@<path> -->
@@ -432,7 +429,7 @@ def passes_shape(body: str) -> tuple[bool, str]:
     return (True, "")
 ```
 
-The prose cap is measured on `BODY` alone, **after** the inline-backtick auto-wrap pass. The prefix, tier label, glyph, title, decoration, evidence line, fence, button, footer and marker all have their own bounds and are excluded — measuring them against the prose cap is what made the caps fight each other and pushed correct findings over the edge.
+The prose cap is measured on `BODY` alone, **after** the inline-backtick auto-wrap pass. The prefix, tier label, glyph, title, decoration, evidence line, fence, footer and marker all have their own bounds and are excluded — measuring them against the prose cap is what made the caps fight each other and pushed correct findings over the edge.
 
 `evidence-line-oversized` is the one non-fatal return: it passes, and the caller **drops the
 `Evidence:` line and re-runs the check**. The evidence line is an enhancement, and dropping a
@@ -448,15 +445,3 @@ Dropped comments are logged with the dropped body verbatim in the agent's termin
 ## Severity label
 
 The reviewer tiers every finding by default (`review-config.md` § Severity-aware thresholds), and the tier appears **twice** on line 1: as the `(high)` label the machines read, and as the glyph a human scans (§ The title line). Both are derived from the payload's `TIER` by `render-comment.mjs`, from the one glyph map in `comment-spine.mjs` that the report's severity tally also uses — so the two surfaces cannot disagree about what `high` looks like. The label keeps its position immediately after the prefix because `scripts/record-comment-relevance.mjs` reads the tier from exactly there into the relevance record's `severity` field, and strips it before fingerprinting so the claim-gist is unchanged whether or not the label is present. Both are omitted when no tier was assigned (a flat-override run, or a non-`pr-reviewer` bot). Neither is counted against the prose cap.
-
-## Fix-with-Agent0 button
-
-When the buttons are on (`agents/shared/rules/agent0-fix-links.md § Opt-in` — on by default; a repo opts out with `agent0_fix_links: false`), build the deep link and pass it as the payload's **`FIX_URL`**. `render-comment.mjs` renders the button itself, from `comment-spine.mjs`'s `fixButton()`, after the fix block — **never hand-write the markup**, since the host validation, the theme pair and the alt text all live in that one function and a second copy is how the report's button and this one drift apart. Build the link with **the same `--env <env>` — and the same `--org <slug>`, when the run resolved one — that `pr-reviewer.md § Fix-with-Agent0 buttons` resolved once for this run (`review-config.md § Run-level fields`); never rebuild or default the environment or the organization per finding — and `--source fix-this` (always this literal value here; `agent0-fix-links.md § Click attribution`).** `--org` is optional and absent by default (`agent0-fix-links.md § Organization`): a run whose repo set no `agent0_org` passes no `--org` argument at all, and that link is correct, not degraded. Omitting `--env` here silently falls back to `build-agent0-link.mjs`'s own `production` default regardless of `agent0_environment`, which is exactly the bug this line now guards against (a `development`-configured repo whose Fix-all report button correctly linked to `app.dash0-dev.com` while its inline Fix-this buttons still linked to `app.dash0.com`). `--source` has no default at all — the script throws rather than silently mis-tagging or dropping the click-attribution data.
-
-**Invoke the script by its `$AGENT_MD`-resolved path, never a bare `agents/pr-reviewer/scripts/build-agent0-link.mjs`.** This step (Step 2.8/2.9) is its own tool call, separate from Step 4a — shell state including any previously-resolved `$AGENT_MD` is gone, so re-resolve it fresh here with the same `resolve()` idiom `pr-reviewer.md § Step 1.2` uses for `CLASSIFY` (`pr-reviewer.md § Fix-with-Agent0 buttons` shows the exact `BUILD_LINK` derivation). A bare relative path only happens to resolve when the shell's cwd is this repo's own checkout, which is not guaranteed on every dispatch — silent failure here reads as a fabricated or defaulted URL rather than a loud error, which is how a `production` link survived on `mthines/lorekit#318` well after the `--env` gap above was already fixed.
-
-Like the severity label it is rendered outside the prose, so it is excluded from the 200-char prose cap — and it is skipped, not aborted, when `$BUILD_LINK` doesn't exist: re-check `[ -f "$BUILD_LINK" ]` fresh at this same re-resolution point (`pr-reviewer.md § Fix-with-Agent0 buttons`'s Fix-this bullet re-checks it per finding, since this is a separate tool call from Step 4a where the existence check was first added) — omit `FIX_URL` from that one payload rather than dropping the finding. The renderer **rejects** `FIX_URL` on `nitpick` / `question` / `praise`, so the skip for those is enforced rather than remembered; omit it entirely when the mode is off.
-
-Its deep link is a call to Agent0's `/pr-fix` skill carrying the PR's short reference (`owner/repo#n`, not the full URL), the reviewer's login, and this finding's own `path:line` — **no part of the body** (`agent0-fix-links.md § Prompt templates`). It is finding-*located* but not finding-*quoting*, so the link is unaffected by a prose trim under § Hard caps and may be built before or after it. Do not re-add a `{lead}` line or any other excerpt: the body is read live by `/pr-fix` from the posted comment, and quoting it into the URL is how the link went stale on a trim and grew to ~880 chars.
-
-Unlike the severity label, the button is not unbounded either: the embedded deep link is capped by `build-agent0-link.mjs`'s own `MAX_URL` guard (4000 chars — read that constant for why it is not the 8000 it once was), which applies identically to the **Fix this** and **Fix all** links since both are built by that script's `encodePrompt` / `buildLink`. Both now sit between ~155 and ~320 chars, so the guard is a guard; if a **Fix this** prompt would somehow push the link past that bound (a pathologically long path), omit the button for that finding rather than truncate the URL — log the omission in the agent's terminal output the same way an unrecoverable `passes_shape` drop is logged above, so the finding is never silently shortened into a broken link.

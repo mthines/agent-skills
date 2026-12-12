@@ -7,7 +7,7 @@ Each section shows the payload, the Markdown the renderer emits, and how GitHub 
 
 These are test fixtures, not just examples.
 L1 `G25` renders every `*.json` here with [`render-report.mjs`](../../../../agents/pr-reviewer/scripts/render-report.mjs) and fails when the output differs from its `*.expected.md` snapshot, and `G25h` / `G26` parse each snapshot with the ingest grammar and the external validator.
-The layout contract is [`report-rendering.md`](../../../../agents/pr-reviewer/rules/report-rendering.md).
+The layout contract is the renderer itself, [`render-report.mjs`](../../../../agents/pr-reviewer/scripts/render-report.mjs).
 
 ## Adding or changing a variation
 
@@ -36,11 +36,6 @@ node scripts/eval/report-gallery.mjs --check   # exits 1 when this README is sta
 - [Reach: changed modules and importers](#reach-changed-modules-and-importers)
 - [Reach with progress across rounds](#reach-with-progress-across-rounds)
 
-Review-body pointers (the review's own body, not the sticky comment):
-
-- [Pointer (normal)](#pointer-normal)
-- [Pointer (degraded)](#pointer-degraded)
-
 ## PASS, no findings
 
 Every gate ✅ in the one-line gate strip, nothing posted — the cleanest possible report.
@@ -56,7 +51,7 @@ Payload: [`pass.json`](pass.json) · snapshot: [`pass.expected.md`](pass.expecte
 
 Adds a `check_run` trigger kind and wires every registry keyed by the union.
 
-✅ Description · ✅ Prior feedback · ✅ Docs · ✅ Self-review · ✅ Code review
+✅ Prior feedback · ✅ Self-review · ✅ Code review
 
 <details>
 <summary>Review details</summary>
@@ -67,7 +62,6 @@ Adds a `check_run` trigger kind and wires every registry keyed by the union.
 | Mode | full · 128 lines in delta |
 | Checked | 3 possible issues → 0 confirmed → 0 posted |
 | Found | produced 3 → posted inline 0 · cleared 0 · carried forward 0 · deferred 0 · below-bar 0 |
-| Memories | 53 indexed · 0 used |
 
 <sup>Nothing to report — standards (2 docs), optimality (2 judged), measurability (3 paths classified), integrations (not activated), severity, 0 files skipped.</sup>
 
@@ -87,7 +81,7 @@ Adds a `check_run` trigger kind and wires every registry keyed by the union.
 
 Adds a `check_run` trigger kind and wires every registry keyed by the union.
 
-✅ Description · ✅ Prior feedback · ✅ Docs · ✅ Self-review · ✅ Code review
+✅ Prior feedback · ✅ Self-review · ✅ Code review
 
 <details>
 <summary>Review details</summary>
@@ -98,7 +92,6 @@ Adds a `check_run` trigger kind and wires every registry keyed by the union.
 | Mode | full · 128 lines in delta |
 | Checked | 3 possible issues → 0 confirmed → 0 posted |
 | Found | produced 3 → posted inline 0 · cleared 0 · carried forward 0 · deferred 0 · below-bar 0 |
-| Memories | 53 indexed · 0 used |
 
 <sup>Nothing to report — standards (2 docs), optimality (2 judged), measurability (3 paths classified), integrations (not activated), severity, 0 files skipped.</sup>
 
@@ -123,7 +116,7 @@ Payload: [`pass-ci-pending.json`](pass-ci-pending.json) · snapshot: [`pass-ci-p
 
 Adds a `check_run` trigger kind and wires every registry keyed by the union.
 
-✅ Description · ✅ Prior feedback · ✅ Docs · ✅ Self-review · ✅ Code review
+✅ Prior feedback · ✅ Self-review · ✅ Code review
 
 <details>
 <summary>Review details</summary>
@@ -135,7 +128,6 @@ Adds a `check_run` trigger kind and wires every registry keyed by the union.
 | Checked | 3 possible issues → 0 confirmed → 0 posted |
 | Found | produced 3 → posted inline 0 · cleared 0 · carried forward 0 · deferred 0 · below-bar 0 |
 | CI | 3 checks pending on `a1b2c3d`. |
-| Memories | 53 indexed · 0 used |
 
 <sup>Nothing to report — standards (2 docs), optimality (2 judged), measurability (3 paths classified), integrations (not activated), severity, 0 files skipped.</sup>
 
@@ -155,7 +147,7 @@ Adds a `check_run` trigger kind and wires every registry keyed by the union.
 
 Adds a `check_run` trigger kind and wires every registry keyed by the union.
 
-✅ Description · ✅ Prior feedback · ✅ Docs · ✅ Self-review · ✅ Code review
+✅ Prior feedback · ✅ Self-review · ✅ Code review
 
 <details>
 <summary>Review details</summary>
@@ -167,7 +159,6 @@ Adds a `check_run` trigger kind and wires every registry keyed by the union.
 | Checked | 3 possible issues → 0 confirmed → 0 posted |
 | Found | produced 3 → posted inline 0 · cleared 0 · carried forward 0 · deferred 0 · below-bar 0 |
 | CI | 3 checks pending on `a1b2c3d`. |
-| Memories | 53 indexed · 0 used |
 
 <sup>Nothing to report — standards (2 docs), optimality (2 judged), measurability (3 paths classified), integrations (not activated), severity, 0 files skipped.</sup>
 
@@ -194,7 +185,7 @@ Extracts the date-range picker into a shared `DateRange` component used by both 
 
 <sub>1 advisory finding below the confidence bar — see *Less certain* below.</sub>
 
-✅ Description · ✅ Prior feedback · ✅ Docs · ✅ Self-review · ✅ Code review
+✅ Prior feedback · ✅ Self-review · ✅ Code review
 
 <details>
 <summary>Notes (2) — posted inline</summary>
@@ -226,7 +217,6 @@ Extracts the date-range picker into a shared `DateRange` component used by both 
 | Mode | full · 212 lines in delta |
 | Checked | 4 possible issues → 2 confirmed → 2 posted |
 | Found | produced 4 → posted inline 0 · notes 2 · cleared 0 · carried forward 0 · deferred 0 · below-bar 1 |
-| Memories | 53 indexed · 0 used |
 
 <sup>Nothing to report — standards (2 docs), optimality (2 judged), measurability (3 paths classified), integrations (not activated), severity, 0 files skipped.</sup>
 
@@ -248,7 +238,7 @@ Extracts the date-range picker into a shared `DateRange` component used by both 
 
 <sub>1 advisory finding below the confidence bar — see *Less certain* below.</sub>
 
-✅ Description · ✅ Prior feedback · ✅ Docs · ✅ Self-review · ✅ Code review
+✅ Prior feedback · ✅ Self-review · ✅ Code review
 
 <details>
 <summary>Notes (2) — posted inline</summary>
@@ -280,7 +270,6 @@ Extracts the date-range picker into a shared `DateRange` component used by both 
 | Mode | full · 212 lines in delta |
 | Checked | 4 possible issues → 2 confirmed → 2 posted |
 | Found | produced 4 → posted inline 0 · notes 2 · cleared 0 · carried forward 0 · deferred 0 · below-bar 1 |
-| Memories | 53 indexed · 0 used |
 
 <sup>Nothing to report — standards (2 docs), optimality (2 judged), measurability (3 paths classified), integrations (not activated), severity, 0 files skipped.</sup>
 
@@ -292,7 +281,7 @@ Extracts the date-range picker into a shared `DateRange` component used by both 
 
 ## WARN, zero findings
 
-Only a soft gate (Description vs. code) warns, so the heading stays `✅ No issues found` with a `**Before merge:**` line, and the gate's details open under Review details; also shows a size-scaled `standard` tier.
+Only a housekeeping gate (Prior review feedback) warns, so the heading stays `✅ No issues found` with a `**Before merge:**` line, and the gate's details open under Review details; also shows a size-scaled `standard` tier.
 
 Payload: [`warn-no-findings.json`](warn-no-findings.json) · snapshot: [`warn-no-findings.expected.md`](warn-no-findings.expected.md)
 
@@ -305,24 +294,27 @@ Payload: [`warn-no-findings.json`](warn-no-findings.json) · snapshot: [`warn-no
 
 Renames the `ingest` queue to `intake` across the producer and both consumers.
 
-**Before merge:** description omits the queue rename
+**Before merge:** 1 open review thread
 
-⚠️ Description · ✅ Prior feedback · ✅ Docs · ✅ Self-review · ✅ Code review
+⚠️ Prior feedback · ✅ Self-review · ✅ Code review
 
 <details>
-<summary>Review details</summary>
+<summary>Review details — 1 open review thread</summary>
 <br>
 
 **Gates needing attention**
 
-- ⚠️ **Description vs. code** — The description omits the queue rename in `deploy/queues.yaml`.
+- ⚠️ **Prior review feedback** — 1 unresolved review thread(s) — see the thread list below
+
+**Open review threads (1)**
+
+- [`deploy/queues.yaml:12`](https://github.com/o/r/pull/1#discussion_r1) — keep the old queue name as an alias for one release (human · `umanwizard`)
 
 | Run | Details |
 |---|---|
 | Mode | full · 74 lines in delta · tier standard (small PR) · depth checkout |
 | Checked | 3 possible issues → 0 confirmed → 0 posted |
 | Found | produced 3 → posted inline 0 · cleared 0 · carried forward 0 · deferred 0 · below-bar 0 |
-| Memories | 53 indexed · 0 used |
 
 <sup>Nothing to report — standards (2 docs), optimality (2 judged), measurability (3 paths classified), integrations (not activated), severity, 0 files skipped.</sup>
 
@@ -342,24 +334,27 @@ Renames the `ingest` queue to `intake` across the producer and both consumers.
 
 Renames the `ingest` queue to `intake` across the producer and both consumers.
 
-**Before merge:** description omits the queue rename
+**Before merge:** 1 open review thread
 
-⚠️ Description · ✅ Prior feedback · ✅ Docs · ✅ Self-review · ✅ Code review
+⚠️ Prior feedback · ✅ Self-review · ✅ Code review
 
 <details>
-<summary>Review details</summary>
+<summary>Review details — 1 open review thread</summary>
 <br>
 
 **Gates needing attention**
 
-- ⚠️ **Description vs. code** — The description omits the queue rename in `deploy/queues.yaml`.
+- ⚠️ **Prior review feedback** — 1 unresolved review thread(s) — see the thread list below
+
+**Open review threads (1)**
+
+- [`deploy/queues.yaml:12`](https://github.com/o/r/pull/1#discussion_r1) — keep the old queue name as an alias for one release (human · `umanwizard`)
 
 | Run | Details |
 |---|---|
 | Mode | full · 74 lines in delta · tier standard (small PR) · depth checkout |
 | Checked | 3 possible issues → 0 confirmed → 0 posted |
 | Found | produced 3 → posted inline 0 · cleared 0 · carried forward 0 · deferred 0 · below-bar 0 |
-| Memories | 53 indexed · 0 used |
 
 <sup>Nothing to report — standards (2 docs), optimality (2 judged), measurability (3 paths classified), integrations (not activated), severity, 0 files skipped.</sup>
 
@@ -371,7 +366,7 @@ Renames the `ingest` queue to `intake` across the producer and both consumers.
 
 ## WARN, incremental re-review with findings
 
-Non-blocking findings table, open review threads on the summary, resolved-since progress, notes, memories used, CI and verified notes, and the Agent0 Fix-all / Re-review / Loop buttons.
+Non-blocking findings table, open review threads on the summary, resolved-since progress, notes, and CI and verified notes.
 
 Payload: [`warn.json`](warn.json) · snapshot: [`warn.expected.md`](warn.expected.md)
 
@@ -386,15 +381,13 @@ Reworks the retry path so `retryRequest` throws instead of returning `null`.
 
 **Before merge:** 2 open review threads
 
-✅ Description · ⚠️ Prior feedback · ✅ Docs · ✅ Self-review · ⚠️ Code review
+⚠️ Prior feedback · ✅ Self-review · ⚠️ Code review
 
 | | Finding | Where |
 |:-:|---|---|
 | 🟠&nbsp;**1** | **Retry exhaustion now throws where it returned null** | [`client.ts:214`](https://github.com/o/r/pull/1#discussion_r11 "src/api/client.ts") |
 | 🟡&nbsp;**2** | **Backoff jitter is seeded once per process** | [`backoff.ts:41`](https://github.com/o/r/pull/1#discussion_r12 "src/api/backoff.ts") |
 | 🟡&nbsp;**3** | **`sync.ts` still branches on the old null contract** | [`sync.ts:88`](https://github.com/o/r/pull/1#discussion_r13 "src/jobs/sync.ts") |
-
-<a href="https://app.dash0.com/goto/agent0?auto_submit=true&amp;initial_prompt=%2Fimplement-suggestion%20https%3A%2F%2Fgithub.com%2Fowner%2Frepo%2Fpull%2F123&amp;d0_source=github:pr-reviewer-fix-all"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mthines/agent-skills/main/agents/pr-reviewer/assets/agent0-fix-all-dark.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/mthines/agent-skills/main/agents/pr-reviewer/assets/agent0-fix-all-light.svg"><img alt="Fix all" src="https://raw.githubusercontent.com/mthines/agent-skills/main/agents/pr-reviewer/assets/agent0-fix-all.svg" height="36"></picture></a> <a href="https://app.dash0.com/goto/agent0?auto_submit=true&amp;initial_prompt=%2Fpr-review%20https%3A%2F%2Fgithub.com%2Fowner%2Frepo%2Fpull%2F123&amp;d0_source=github:pr-reviewer-re-review"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mthines/agent-skills/main/agents/pr-reviewer/assets/agent0-re-review-dark.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/mthines/agent-skills/main/agents/pr-reviewer/assets/agent0-re-review-light.svg"><img alt="Re-review" src="https://raw.githubusercontent.com/mthines/agent-skills/main/agents/pr-reviewer/assets/agent0-re-review.svg" height="36"></picture></a> <a href="https://app.dash0.com/goto/agent0?auto_submit=true&amp;initial_prompt=%2Freview-loop%20https%3A%2F%2Fgithub.com%2Fowner%2Frepo%2Fpull%2F123%20--merge&amp;d0_source=github:pr-reviewer-loop"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mthines/agent-skills/main/agents/pr-reviewer/assets/agent0-loop-dark.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/mthines/agent-skills/main/agents/pr-reviewer/assets/agent0-loop-light.svg"><img alt="Loop" src="https://raw.githubusercontent.com/mthines/agent-skills/main/agents/pr-reviewer/assets/agent0-loop.svg" height="36"></picture></a>
 
 <details>
 <summary>Notes (2) — posted inline</summary>
@@ -431,11 +424,6 @@ Reworks the retry path so `retryRequest` throws instead of returning `null`.
 | Measurability | ran · 2 paths classified · 1 missing · 0 unlinked |
 | Verified | `node scripts/sync-edge-schemas.mjs --check` in sync (15 files). |
 | CI | `Integration smoke (local Supabase)` is red on one case — `POST /memories/list` expected 200, got 500. |
-| Memories | 62 indexed · 1 used |
-
-**Memories used**
-
-- [`pre-flight-logic:token-membership-tests-mis-ordered`](https://lorekit.io/lore?scope=%22repo%3A%3Ao%2Fr%22) — promoted, seen 2x
 
 <sup>Nothing to report — standards (1 doc), optimality (3 judged), integrations (not activated), 0 files skipped.</sup>
 
@@ -457,15 +445,13 @@ Reworks the retry path so `retryRequest` throws instead of returning `null`.
 
 **Before merge:** 2 open review threads
 
-✅ Description · ⚠️ Prior feedback · ✅ Docs · ✅ Self-review · ⚠️ Code review
+⚠️ Prior feedback · ✅ Self-review · ⚠️ Code review
 
 | | Finding | Where |
 |:-:|---|---|
 | 🟠&nbsp;**1** | **Retry exhaustion now throws where it returned null** | [`client.ts:214`](https://github.com/o/r/pull/1#discussion_r11 "src/api/client.ts") |
 | 🟡&nbsp;**2** | **Backoff jitter is seeded once per process** | [`backoff.ts:41`](https://github.com/o/r/pull/1#discussion_r12 "src/api/backoff.ts") |
 | 🟡&nbsp;**3** | **`sync.ts` still branches on the old null contract** | [`sync.ts:88`](https://github.com/o/r/pull/1#discussion_r13 "src/jobs/sync.ts") |
-
-<a href="https://app.dash0.com/goto/agent0?auto_submit=true&amp;initial_prompt=%2Fimplement-suggestion%20https%3A%2F%2Fgithub.com%2Fowner%2Frepo%2Fpull%2F123&amp;d0_source=github:pr-reviewer-fix-all"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mthines/agent-skills/main/agents/pr-reviewer/assets/agent0-fix-all-dark.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/mthines/agent-skills/main/agents/pr-reviewer/assets/agent0-fix-all-light.svg"><img alt="Fix all" src="https://raw.githubusercontent.com/mthines/agent-skills/main/agents/pr-reviewer/assets/agent0-fix-all.svg" height="36"></picture></a> <a href="https://app.dash0.com/goto/agent0?auto_submit=true&amp;initial_prompt=%2Fpr-review%20https%3A%2F%2Fgithub.com%2Fowner%2Frepo%2Fpull%2F123&amp;d0_source=github:pr-reviewer-re-review"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mthines/agent-skills/main/agents/pr-reviewer/assets/agent0-re-review-dark.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/mthines/agent-skills/main/agents/pr-reviewer/assets/agent0-re-review-light.svg"><img alt="Re-review" src="https://raw.githubusercontent.com/mthines/agent-skills/main/agents/pr-reviewer/assets/agent0-re-review.svg" height="36"></picture></a> <a href="https://app.dash0.com/goto/agent0?auto_submit=true&amp;initial_prompt=%2Freview-loop%20https%3A%2F%2Fgithub.com%2Fowner%2Frepo%2Fpull%2F123%20--merge&amp;d0_source=github:pr-reviewer-loop"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mthines/agent-skills/main/agents/pr-reviewer/assets/agent0-loop-dark.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/mthines/agent-skills/main/agents/pr-reviewer/assets/agent0-loop-light.svg"><img alt="Loop" src="https://raw.githubusercontent.com/mthines/agent-skills/main/agents/pr-reviewer/assets/agent0-loop.svg" height="36"></picture></a>
 
 <details>
 <summary>Notes (2) — posted inline</summary>
@@ -502,11 +488,6 @@ Reworks the retry path so `retryRequest` throws instead of returning `null`.
 | Measurability | ran · 2 paths classified · 1 missing · 0 unlinked |
 | Verified | `node scripts/sync-edge-schemas.mjs --check` in sync (15 files). |
 | CI | `Integration smoke (local Supabase)` is red on one case — `POST /memories/list` expected 200, got 500. |
-| Memories | 62 indexed · 1 used |
-
-**Memories used**
-
-- [`pre-flight-logic:token-membership-tests-mis-ordered`](https://lorekit.io/lore?scope=%22repo%3A%3Ao%2Fr%22) — promoted, seen 2x
 
 <sup>Nothing to report — standards (1 doc), optimality (3 judged), integrations (not activated), 0 files skipped.</sup>
 
@@ -531,7 +512,7 @@ Payload: [`incremental-quick.json`](incremental-quick.json) · snapshot: [`incre
 
 Addresses the review on the retry path: `retryRequest` now logs the final attempt.
 
-✅ Description · ✅ Prior feedback · ✅ Docs · ✅ Self-review · ✅ Code review
+✅ Prior feedback · ✅ Self-review · ✅ Code review
 
 <details>
 <summary>Review details</summary>
@@ -546,7 +527,6 @@ Addresses the review on the retry path: `retryRequest` now logs the final attemp
 | Mode | incremental-quick · 9 lines in delta · tier quick · depth checkout |
 | Checked | 3 possible issues → 0 confirmed → 0 posted |
 | Found | produced 3 → posted inline 0 · cleared 0 · carried forward 0 · deferred 0 · below-bar 0 |
-| Memories | 53 indexed · 0 used |
 
 <sup>Nothing to report — standards (skipped), measurability (skipped), integrations (skipped), severity, 0 files skipped.</sup>
 
@@ -566,7 +546,7 @@ Addresses the review on the retry path: `retryRequest` now logs the final attemp
 
 Addresses the review on the retry path: `retryRequest` now logs the final attempt.
 
-✅ Description · ✅ Prior feedback · ✅ Docs · ✅ Self-review · ✅ Code review
+✅ Prior feedback · ✅ Self-review · ✅ Code review
 
 <details>
 <summary>Review details</summary>
@@ -581,7 +561,6 @@ Addresses the review on the retry path: `retryRequest` now logs the final attemp
 | Mode | incremental-quick · 9 lines in delta · tier quick · depth checkout |
 | Checked | 3 possible issues → 0 confirmed → 0 posted |
 | Found | produced 3 → posted inline 0 · cleared 0 · carried forward 0 · deferred 0 · below-bar 0 |
-| Memories | 53 indexed · 0 used |
 
 <sup>Nothing to report — standards (skipped), measurability (skipped), integrations (skipped), severity, 0 files skipped.</sup>
 
@@ -606,7 +585,7 @@ Payload: [`zero-delta.json`](zero-delta.json) · snapshot: [`zero-delta.expected
 
 No code changed since the last review; the PR description was updated.
 
-✅ Description · ✅ Prior feedback · ✅ Docs · ✅ Self-review · ✅ Code review
+✅ Prior feedback · ✅ Self-review · ✅ Code review
 
 <details>
 <summary>Review details</summary>
@@ -616,7 +595,6 @@ No code changed since the last review; the PR description was updated.
 |---|---|
 | Mode | incremental · 0 lines in delta |
 | Found | produced 0 → posted inline 0 · cleared 0 · carried forward 0 · deferred 0 · below-bar 0 |
-| Memories | 53 indexed · 0 used |
 
 <sup>Nothing to report — standards (skipped), measurability (skipped), integrations (skipped), severity, 0 files skipped.</sup>
 
@@ -636,7 +614,7 @@ No code changed since the last review; the PR description was updated.
 
 No code changed since the last review; the PR description was updated.
 
-✅ Description · ✅ Prior feedback · ✅ Docs · ✅ Self-review · ✅ Code review
+✅ Prior feedback · ✅ Self-review · ✅ Code review
 
 <details>
 <summary>Review details</summary>
@@ -646,7 +624,6 @@ No code changed since the last review; the PR description was updated.
 |---|---|
 | Mode | incremental · 0 lines in delta |
 | Found | produced 0 → posted inline 0 · cleared 0 · carried forward 0 · deferred 0 · below-bar 0 |
-| Memories | 53 indexed · 0 used |
 
 <sup>Nothing to report — standards (skipped), measurability (skipped), integrations (skipped), severity, 0 files skipped.</sup>
 
@@ -671,7 +648,7 @@ Payload: [`worklist.json`](worklist.json) · snapshot: [`worklist.expected.md`](
 
 Moves the aw Full tier's telemetry check behind the new `checks.lock` seal.
 
-✅ Description · ✅ Prior feedback · ✅ Docs · ✅ Self-review · ❌ Code review
+✅ Prior feedback · ✅ Self-review · ❌ Code review
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://github.com/user-attachments/assets/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b">
@@ -699,7 +676,6 @@ Moves the aw Full tier's telemetry check behind the new `checks.lock` seal.
 | Checked | 6 possible issues → 3 confirmed → 3 posted |
 | Found | produced 6 → posted inline 3 · cleared 3 · carried forward 0 · deferred 0 · below-bar 0 |
 | Severity | 🟠 1 high · 🟡 1 medium · ⚪ 1 low |
-| Memories | 53 indexed · 0 used |
 
 <sup>Nothing to report — standards (2 docs), optimality (2 judged), measurability (3 paths classified), integrations (not activated), 0 files skipped.</sup>
 
@@ -719,7 +695,7 @@ Moves the aw Full tier's telemetry check behind the new `checks.lock` seal.
 
 Moves the aw Full tier's telemetry check behind the new `checks.lock` seal.
 
-✅ Description · ✅ Prior feedback · ✅ Docs · ✅ Self-review · ❌ Code review
+✅ Prior feedback · ✅ Self-review · ❌ Code review
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://github.com/user-attachments/assets/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b">
@@ -747,7 +723,6 @@ Moves the aw Full tier's telemetry check behind the new `checks.lock` seal.
 | Checked | 6 possible issues → 3 confirmed → 3 posted |
 | Found | produced 6 → posted inline 3 · cleared 3 · carried forward 0 · deferred 0 · below-bar 0 |
 | Severity | 🟠 1 high · 🟡 1 medium · ⚪ 1 low |
-| Memories | 53 indexed · 0 used |
 
 <sup>Nothing to report — standards (2 docs), optimality (2 judged), measurability (3 paths classified), integrations (not activated), 0 files skipped.</sup>
 
@@ -778,7 +753,7 @@ Adds `github.check_run` to the trigger-kind union but leaves four keyed registri
 
 <sub>1 advisory finding below the confidence bar — see *Less certain* below.</sub>
 
-⚠️ Description · ❌ Prior feedback · ✅ Docs · ✅ Self-review · ⏭️ Code review
+❌ Prior feedback · ✅ Self-review · ⏭️ Code review
 
 | | Finding | Where |
 |:-:|---|---|
@@ -815,7 +790,6 @@ Adds `github.check_run` to the trigger-kind union but leaves four keyed registri
 **Gates**
 
 - ❌ **Prior review feedback** — 1 unresolved review thread(s) — see the thread list below
-- ⚠️ **Description vs. code** — Claims `nx affected` is green; not true at this SHA.
 - ⏭️ **Code review** — not evaluated this run
 
 **Open review threads (1)**
@@ -832,7 +806,6 @@ Adds `github.check_run` to the trigger-kind union but leaves four keyed registri
 | Optimality | ran · 4 judged · 3 optimal · 1 proposal(s) · 0 inline pointer(s) · 0 withheld |
 | Skipped files | packages/legacy/** |
 | CI | `Integration smoke (local Supabase)` is red on `POST /memories/list` (expected 200, got 500) — the open thread above. Reported, not blocking. |
-| Memories | Not connected for this run |
 
 <sup>Nothing to report — standards (skipped), measurability (skipped), integrations (skipped).</sup>
 
@@ -858,7 +831,7 @@ Adds `github.check_run` to the trigger-kind union but leaves four keyed registri
 
 <sub>1 advisory finding below the confidence bar — see *Less certain* below.</sub>
 
-⚠️ Description · ❌ Prior feedback · ✅ Docs · ✅ Self-review · ⏭️ Code review
+❌ Prior feedback · ✅ Self-review · ⏭️ Code review
 
 | | Finding | Where |
 |:-:|---|---|
@@ -895,7 +868,6 @@ Adds `github.check_run` to the trigger-kind union but leaves four keyed registri
 **Gates**
 
 - ❌ **Prior review feedback** — 1 unresolved review thread(s) — see the thread list below
-- ⚠️ **Description vs. code** — Claims `nx affected` is green; not true at this SHA.
 - ⏭️ **Code review** — not evaluated this run
 
 **Open review threads (1)**
@@ -912,7 +884,6 @@ Adds `github.check_run` to the trigger-kind union but leaves four keyed registri
 | Optimality | ran · 4 judged · 3 optimal · 1 proposal(s) · 0 inline pointer(s) · 0 withheld |
 | Skipped files | packages/legacy/** |
 | CI | `Integration smoke (local Supabase)` is red on `POST /memories/list` (expected 200, got 500) — the open thread above. Reported, not blocking. |
-| Memories | Not connected for this run |
 
 <sup>Nothing to report — standards (skipped), measurability (skipped), integrations (skipped).</sup>
 
@@ -924,7 +895,7 @@ Adds `github.check_run` to the trigger-kind union but leaves four keyed registri
 
 ## FAIL on the deep tier
 
-A `deep` / `checkout` run with impact data, withheld findings, memories used, a run note, and a run anomaly.
+A `deep` / `checkout` run with impact data, withheld findings, a run note, and a run anomaly.
 
 Payload: [`deep.json`](deep.json) · snapshot: [`deep.expected.md`](deep.expected.md)
 
@@ -937,7 +908,7 @@ Payload: [`deep.json`](deep.json) · snapshot: [`deep.expected.md`](deep.expecte
 
 Replaces the in-process memory index with a `LocalStore` backed search path.
 
-✅ Description · ⚠️ Prior feedback · ✅ Docs · ✅ Self-review · ❌ Code review
+⚠️ Prior feedback · ✅ Self-review · ❌ Code review
 
 | | Finding | Where |
 |:-:|---|---|
@@ -975,20 +946,13 @@ Replaces the in-process memory index with a `LocalStore` backed search path.
 | Telemetry | production (`api`, `ui-web`; sampled 09:12 UTC; no preview spans for `a1b2c3d`) |
 | Dependencies | `stripe` 14.2.0 → 16.0.1 (major) — 6 usage sites checked · [release notes](https://github.com/stripe/stripe-node/releases/tag/v16.0.0) |
 | Overlapping PRs | `retryRequest` is also changed on [#212](https://github.com/o/r/pull/212) by `alice` — a semantic conflict is likely even if git merges both cleanly |
-| Found | produced 9 → posted inline 4 · cleared 4 · carried forward 0 · deferred 0 · below-bar 1 · memory suppressions 1 |
+| Found | produced 9 → posted inline 4 · cleared 4 · carried forward 0 · deferred 0 · below-bar 1 |
 | Dropped | relevance 1 · dedupe 2 · grounding 0 · verifier contradicted 2 · shape 0 |
 | Severity | 🟠 1 high · 🟡 3 medium |
 | Optimality | ran · 3 judged · 2 optimal · 1 proposal(s) · 0 inline pointer(s) · 0 withheld |
 | Standards | ran · 2 docs · 3 finding(s) |
 | Measurability | ran · 5 paths classified · 2 missing · 1 unlinked · no profile |
 | CI | 3 checks pending on `a1b2c3d`. |
-| Memories | 48 indexed · 3 used (1 knowledge · 1 hotspot · 1 rule) |
-
-**Memories used**
-
-- **knowledge** [`knowledge::retryRequest@src/api/client.ts`](https://lorekit.io/lore?scope=%22repo%3A%3Ao%2Fr%22) — 4 facts, verified at 9f8e7d6 (re-verified this run: 4/4)
-- **hotspot** `hotspot::src/api/client.ts` — hot — 5 confirmed, 1 missed, 90 d
-- **rule** `rule::correctness:nil-deref:-@src/legacy` — suppress, active <sup>evidence #88 #91 #97</sup>
 
 <sup>Nothing to report — integrations (not activated), 0 files skipped.</sup>
 
@@ -1008,7 +972,7 @@ Replaces the in-process memory index with a `LocalStore` backed search path.
 
 Replaces the in-process memory index with a `LocalStore` backed search path.
 
-✅ Description · ⚠️ Prior feedback · ✅ Docs · ✅ Self-review · ❌ Code review
+⚠️ Prior feedback · ✅ Self-review · ❌ Code review
 
 | | Finding | Where |
 |:-:|---|---|
@@ -1046,20 +1010,13 @@ Replaces the in-process memory index with a `LocalStore` backed search path.
 | Telemetry | production (`api`, `ui-web`; sampled 09:12 UTC; no preview spans for `a1b2c3d`) |
 | Dependencies | `stripe` 14.2.0 → 16.0.1 (major) — 6 usage sites checked · [release notes](https://github.com/stripe/stripe-node/releases/tag/v16.0.0) |
 | Overlapping PRs | `retryRequest` is also changed on [#212](https://github.com/o/r/pull/212) by `alice` — a semantic conflict is likely even if git merges both cleanly |
-| Found | produced 9 → posted inline 4 · cleared 4 · carried forward 0 · deferred 0 · below-bar 1 · memory suppressions 1 |
+| Found | produced 9 → posted inline 4 · cleared 4 · carried forward 0 · deferred 0 · below-bar 1 |
 | Dropped | relevance 1 · dedupe 2 · grounding 0 · verifier contradicted 2 · shape 0 |
 | Severity | 🟠 1 high · 🟡 3 medium |
 | Optimality | ran · 3 judged · 2 optimal · 1 proposal(s) · 0 inline pointer(s) · 0 withheld |
 | Standards | ran · 2 docs · 3 finding(s) |
 | Measurability | ran · 5 paths classified · 2 missing · 1 unlinked · no profile |
 | CI | 3 checks pending on `a1b2c3d`. |
-| Memories | 48 indexed · 3 used (1 knowledge · 1 hotspot · 1 rule) |
-
-**Memories used**
-
-- **knowledge** [`knowledge::retryRequest@src/api/client.ts`](https://lorekit.io/lore?scope=%22repo%3A%3Ao%2Fr%22) — 4 facts, verified at 9f8e7d6 (re-verified this run: 4/4)
-- **hotspot** `hotspot::src/api/client.ts` — hot — 5 confirmed, 1 missed, 90 d
-- **rule** `rule::correctness:nil-deref:-@src/legacy` — suppress, active <sup>evidence #88 #91 #97</sup>
 
 <sup>Nothing to report — integrations (not activated), 0 files skipped.</sup>
 
@@ -1084,7 +1041,7 @@ Payload: [`reach-none.json`](reach-none.json) · snapshot: [`reach-none.expected
 
 Renames the internal event-queue buffer and its comments.
 
-✅ Description · ✅ Prior feedback · ✅ Docs · ✅ Self-review · ✅ Code review
+✅ Prior feedback · ✅ Self-review · ✅ Code review
 
 <details>
 <summary>Review details</summary>
@@ -1095,7 +1052,6 @@ Renames the internal event-queue buffer and its comments.
 | Mode | full · 12 lines in delta · tier deep · depth checkout |
 | Checked | 3 possible issues → 0 confirmed → 0 posted |
 | Found | produced 3 → posted inline 0 · cleared 0 · carried forward 0 · deferred 0 · below-bar 0 |
-| Memories | 53 indexed · 0 used |
 
 <sup>Nothing to report — standards (2 docs), optimality (2 judged), measurability (3 paths classified), integrations (not activated), severity, reach (impact graph found no consumer or importer), 0 files skipped.</sup>
 
@@ -1115,7 +1071,7 @@ Renames the internal event-queue buffer and its comments.
 
 Renames the internal event-queue buffer and its comments.
 
-✅ Description · ✅ Prior feedback · ✅ Docs · ✅ Self-review · ✅ Code review
+✅ Prior feedback · ✅ Self-review · ✅ Code review
 
 <details>
 <summary>Review details</summary>
@@ -1126,7 +1082,6 @@ Renames the internal event-queue buffer and its comments.
 | Mode | full · 12 lines in delta · tier deep · depth checkout |
 | Checked | 3 possible issues → 0 confirmed → 0 posted |
 | Found | produced 3 → posted inline 0 · cleared 0 · carried forward 0 · deferred 0 · below-bar 0 |
-| Memories | 53 indexed · 0 used |
 
 <sup>Nothing to report — standards (2 docs), optimality (2 judged), measurability (3 paths classified), integrations (not activated), severity, reach (impact graph found no consumer or importer), 0 files skipped.</sup>
 
@@ -1151,7 +1106,7 @@ Payload: [`reach-modules.json`](reach-modules.json) · snapshot: [`reach-modules
 
 Reworks the private jitter helper behind every retrying client and exports `parseRetryAfter`.
 
-✅ Description · ✅ Prior feedback · ✅ Docs · ✅ Self-review · ✅ Code review
+✅ Prior feedback · ✅ Self-review · ✅ Code review
 
 <details>
 <summary>Review details</summary>
@@ -1163,7 +1118,6 @@ Reworks the private jitter helper behind every retrying client and exports `pars
 | Checked | 3 of 3 changed files read · 3 possible issues → 0 confirmed → 0 posted |
 | Reach | 1 changed export · 1 dependent file · 1 checked · 1 changed file imported by 9 files, not traced<br>`parseRetryAfter` — 1 consumer file · 1 checked<br>`src/api/backoff.ts` — imported by 9 files |
 | Found | produced 3 → posted inline 0 · cleared 0 · carried forward 0 · deferred 0 · below-bar 0 |
-| Memories | 53 indexed · 0 used |
 
 <sup>Nothing to report — standards (2 docs), optimality (2 judged), measurability (3 paths classified), integrations (not activated), severity, 0 files skipped.</sup>
 
@@ -1183,7 +1137,7 @@ Reworks the private jitter helper behind every retrying client and exports `pars
 
 Reworks the private jitter helper behind every retrying client and exports `parseRetryAfter`.
 
-✅ Description · ✅ Prior feedback · ✅ Docs · ✅ Self-review · ✅ Code review
+✅ Prior feedback · ✅ Self-review · ✅ Code review
 
 <details>
 <summary>Review details</summary>
@@ -1195,7 +1149,6 @@ Reworks the private jitter helper behind every retrying client and exports `pars
 | Checked | 3 of 3 changed files read · 3 possible issues → 0 confirmed → 0 posted |
 | Reach | 1 changed export · 1 dependent file · 1 checked · 1 changed file imported by 9 files, not traced<br>`parseRetryAfter` — 1 consumer file · 1 checked<br>`src/api/backoff.ts` — imported by 9 files |
 | Found | produced 3 → posted inline 0 · cleared 0 · carried forward 0 · deferred 0 · below-bar 0 |
-| Memories | 53 indexed · 0 used |
 
 <sup>Nothing to report — standards (2 docs), optimality (2 judged), measurability (3 paths classified), integrations (not activated), severity, 0 files skipped.</sup>
 
@@ -1222,7 +1175,7 @@ Makes `retryRequest` throw on exhaustion and moves the backoff policy into one m
 
 **Before merge:** 1 open review thread
 
-✅ Description · ⚠️ Prior feedback · ✅ Docs · ✅ Self-review · ⚠️ Code review
+⚠️ Prior feedback · ✅ Self-review · ⚠️ Code review
 
 | | Finding | Where |
 |:-:|---|---|
@@ -1262,7 +1215,6 @@ Makes `retryRequest` throw on exhaustion and moves the backoff policy into one m
 | Found | produced 11 → posted inline 1 · cleared 2 · carried forward 0 · deferred 1 · below-bar 0 |
 | Severity | 🟡 1 medium |
 | Skipped files | pnpm-lock.yaml |
-| Memories | 31 indexed · 0 used |
 
 <sup>Nothing to report — standards (1 doc), optimality (2 judged), measurability (2 paths classified), integrations (not activated).</sup>
 
@@ -1284,7 +1236,7 @@ Makes `retryRequest` throw on exhaustion and moves the backoff policy into one m
 
 **Before merge:** 1 open review thread
 
-✅ Description · ⚠️ Prior feedback · ✅ Docs · ✅ Self-review · ⚠️ Code review
+⚠️ Prior feedback · ✅ Self-review · ⚠️ Code review
 
 | | Finding | Where |
 |:-:|---|---|
@@ -1324,60 +1276,11 @@ Makes `retryRequest` throw on exhaustion and moves the backoff policy into one m
 | Found | produced 11 → posted inline 1 · cleared 2 · carried forward 0 · deferred 1 · below-bar 0 |
 | Severity | 🟡 1 medium |
 | Skipped files | pnpm-lock.yaml |
-| Memories | 31 indexed · 0 used |
 
 <sup>Nothing to report — standards (1 doc), optimality (2 judged), measurability (2 paths classified), integrations (not activated).</sup>
 
 </details>
 
 <sup>`pr-reviewer` · commit `9b1f0c2` · full review · [how these findings are produced](https://github.com/mthines/agent-skills/blob/main/agents/pr-reviewer.md) · updated <relative-time datetime="2026-09-30T10:05:00.000Z">Sep 30, 2026 10:05am UTC</relative-time></sup>
-
----
-
-## Pointer (normal)
-
-The review body is marker-only; the report lives in the sticky comment.
-
-Payload: [`pointer.json`](../report-pointer/pointer.json) · snapshot: [`pointer.expected.md`](../report-pointer/pointer.expected.md)
-
-<details>
-<summary>Markdown source</summary>
-
-````markdown
-<!-- PR_REVIEWER_POINTER -->
-````
-
-</details>
-
-**Rendered:**
-
----
-
-<!-- PR_REVIEWER_POINTER -->
-
----
-
-## Pointer (degraded)
-
-When the sticky comment cannot be written, the review body carries a one-line summary instead.
-
-Payload: [`degraded.json`](../report-pointer/degraded.json) · snapshot: [`degraded.expected.md`](../report-pointer/degraded.expected.md)
-
-<details>
-<summary>Markdown source</summary>
-
-````markdown
-<!-- PR_REVIEWER_POINTER -->
-Reviewed `bde3c2f` — 1 error, 2 warnings need attention before human review. 6 finding(s) inline. Sticky writes disabled by caller policy — report not persisted in place.
-````
-
-</details>
-
-**Rendered:**
-
----
-
-<!-- PR_REVIEWER_POINTER -->
-Reviewed `bde3c2f` — 1 error, 2 warnings need attention before human review. 6 finding(s) inline. Sticky writes disabled by caller policy — report not persisted in place.
 
 ---

@@ -69,7 +69,7 @@ The honest accounting has two columns, and the second one matters more than advo
 
 **Would not have changed.** LoreKit carries the lesson, not the fix. It cannot make a 20-record golden set larger, cannot repair a defective fixture, and cannot tell you that `consumer-break` is about to swing by two cases. Every measurement in this episode still had to be paid for. The claim is narrower than "the agent improves itself": it is that the *conclusions* an agent reaches survive the end of its context, so the next run starts from the last run's ceiling instead of its floor.
 
-There is also a real failure mode in the other direction, and it is on display here. Two of these lessons were **wrong when first written** — the verifier-lift claim and the reproducible-precision-gap claim — and both were published before more data arrived. A carried lesson is a carried *belief*, and a wrong one persists exactly as well as a right one. That is why [`outcome-learning.md`](../rules/outcome-learning.md) gates promotion at `seen_count >= 3` with corroboration from distinct sources, why lessons are advisory rather than authoritative, and why `Signal`-kind records are recomputed at read time from their evidence instead of being trusted as stored verdicts.
+There is also a real failure mode in the other direction, and it is on display here. Two of these lessons were **wrong when first written** — the verifier-lift claim and the reproducible-precision-gap claim — and both were published before more data arrived. A carried lesson is a carried *belief*, and a wrong one persists exactly as well as a right one. That is why a promotion gate belongs at `seen_count >= 3` at `seen_count >= 3` with corroboration from distinct sources, why lessons are advisory rather than authoritative, and why `Signal`-kind records are recomputed at read time from their evidence instead of being trusted as stored verdicts.
 
 ## Where each lesson belongs
 
@@ -105,6 +105,5 @@ The self-test asserts `floor(controlN × GATES.fp) >= 4` — the executable form
 ## See also
 
 - [`memory-buckets.md`](../rules/memory-buckets.md) — the canonical bucket taxonomy this file supplies evidence for.
-- [`outcome-learning.md`](../rules/outcome-learning.md) — the promotion gate, and the corroboration rules that guard against a wrong lesson entrenching.
 - [`write-pipeline.md § Lesson-scope entries`](../../../skills/authoring/persistent-memory/rules/write-pipeline.md#lesson-scope-entries) — the shared record schema and the `seen_count` UPDATE contract.
 - [`scripts/eval/README.md`](../../../scripts/eval/README.md) — the primary source: ten run write-ups, in order.

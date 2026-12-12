@@ -10,6 +10,7 @@ tags:
 # Sub-step D — CI
 
 Read this file when `NO_CI == 0`, before the first sub-step D of the run.
+This file owns CI classification for `review-loop` and for `implement-suggestion --watch`, which reads it to decide only whether to stop.
 Under `--no-ci` it does not apply and `ci_is_settled()` is always true.
 Why it is shaped this way: [`references/design-rationale.md` § Sub-step D](../references/design-rationale.md#sub-step-d--ci).
 
@@ -29,7 +30,19 @@ A bare `gh pr checks` exits non-zero while merely pending, printing to stdout, s
 | Query errored (exit 127, or stderr naming auth / network / rate limit / not-logged-in) | `error` | **Tooling failure, not "no CI".** Report and escalate. Never route to `ci-auto-fix` |
 | Nothing reported, query succeeded, and this iteration just pushed | — | Not registered yet. Run the shared [registration poll](../../../delivery/create-pr/rules/registration-poll.md#the-poll) and re-classify from its outcome; `no-ci` means this repo genuinely has no CI, and counts as `green` for convergence |
 
-`ci_is_settled()` in `SKILL.md` is the convergence predicate over this state.
+The convergence predicate over this state:
+
+```text
+ci_is_settled():
+    NO_CI == 1                      → true    # caller owns CI
+    CI_STATE == "unread"            → read check state now, then re-evaluate
+    CI_STATE == "green"             → true
+    CI_STATE == "pending", 1st time → re-read at head once, then re-evaluate
+    CI_STATE == "pending", re-read  → true    # not red, and this loop never waits for CI
+    CI_STATE == red                 → false
+    CI_STATE == error               → abort, do not converge
+```
+
 Exactly **one** `pending` re-read, and only at that predicate.
 A `ci-auto-fix` handoff resets `CI_STATE` to `"unread"`, so the next `ci_is_settled()` re-reads at head; the cap check reads the same way, so the loop never reports a CI state it has not read at the current head.
 

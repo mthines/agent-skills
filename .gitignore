@@ -57,3 +57,6 @@ dist
 
 # claude plugin eval run output (evals/README.md).
 evals/results/
+
+# pr-reviewer self-test and run scratch
+.pr-reviewer-scratch/

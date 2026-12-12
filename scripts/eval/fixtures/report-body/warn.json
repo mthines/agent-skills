@@ -36,12 +36,8 @@
     "at": "2026-08-20T14:33:00Z"
   },
   "RUN_NOTE": "27 files touched",
-  "GATE_DESCRIPTION_STATUS": "✅",
-  "GATE_DESCRIPTION_DETAILS": "The description matches what the diff does.",
   "GATE_PRIOR_STATUS": "⚠️",
   "GATE_PRIOR_DETAILS": "2 unresolved review thread(s) — see the thread list below",
-  "GATE_DOCS_STATUS": "✅",
-  "GATE_DOCS_DETAILS": "The change is documented well enough to follow.",
   "GATE_SELFREVIEW_STATUS": "✅",
   "GATE_SELFREVIEW_DETAILS": "No debug logs, leftover TODOs, or unreviewed stubs.",
   "GATE_CODEREVIEW_STATUS": "⚠️",
@@ -68,14 +64,6 @@
     "count": 4,
     "sha": "70cf147"
   },
-  "MEMORIES_SUMMARY": "62 indexed",
-  "MEMORIES_USED": [
-    {
-      "key": "pre-flight-logic:token-membership-tests-mis-ordered",
-      "url": "https://lorekit.io/lore?scope=%22repo%3A%3Ao%2Fr%22",
-      "note": "promoted, seen 2x"
-    }
-  ],
   "CI_NOTE": "`Integration smoke (local Supabase)` is red on one case — `POST /memories/list` expected 200, got 500.",
   "VERIFIED_NOTE": "`node scripts/sync-edge-schemas.mjs --check` in sync (15 files).",
   "QUALITY": "produced 7 → posted inline 3 · notes 2 · cleared 3 · carried forward 0 · deferred 0 · below-bar 0",
@@ -85,9 +73,6 @@
   "STANDARDS_LOG": "ran · 1 doc · 0 finding(s)",
   "MEASURABILITY_LOG": "ran · 2 paths classified · 1 missing · 0 unlinked",
   "SKIPPED_FILES": "none",
-  "FIX_ALL_URL": "https://app.dash0.com/goto/agent0?auto_submit=true&initial_prompt=%2Fimplement-suggestion%20https%3A%2F%2Fgithub.com%2Fowner%2Frepo%2Fpull%2F123&d0_source=github:pr-reviewer-fix-all",
-  "REVIEW_URL": "https://app.dash0.com/goto/agent0?auto_submit=true&initial_prompt=%2Fpr-review%20https%3A%2F%2Fgithub.com%2Fowner%2Frepo%2Fpull%2F123&d0_source=github:pr-reviewer-re-review",
-  "LOOP_URL": "https://app.dash0.com/goto/agent0?auto_submit=true&initial_prompt=%2Freview-loop%20https%3A%2F%2Fgithub.com%2Fowner%2Frepo%2Fpull%2F123%20--merge&d0_source=github:pr-reviewer-loop",
   "NOTES": [
     {
       "path": "packages/web/src/lib/queries/explorer-stats.ts",

@@ -3,7 +3,7 @@
 
 Replaces the in-process memory index with a `LocalStore` backed search path.
 
-✅ Description · ⚠️ Prior feedback · ✅ Docs · ✅ Self-review · ❌ Code review
+⚠️ Prior feedback · ✅ Self-review · ❌ Code review
 
 | | Finding | Where |
 |:-:|---|---|
@@ -41,20 +41,13 @@ Replaces the in-process memory index with a `LocalStore` backed search path.
 | Telemetry | production (`api`, `ui-web`; sampled 09:12 UTC; no preview spans for `a1b2c3d`) |
 | Dependencies | `stripe` 14.2.0 → 16.0.1 (major) — 6 usage sites checked · [release notes](https://github.com/stripe/stripe-node/releases/tag/v16.0.0) |
 | Overlapping PRs | `retryRequest` is also changed on [#212](https://github.com/o/r/pull/212) by `alice` — a semantic conflict is likely even if git merges both cleanly |
-| Found | produced 9 → posted inline 4 · cleared 4 · carried forward 0 · deferred 0 · below-bar 1 · memory suppressions 1 |
+| Found | produced 9 → posted inline 4 · cleared 4 · carried forward 0 · deferred 0 · below-bar 1 |
 | Dropped | relevance 1 · dedupe 2 · grounding 0 · verifier contradicted 2 · shape 0 |
 | Severity | 🟠 1 high · 🟡 3 medium |
 | Optimality | ran · 3 judged · 2 optimal · 1 proposal(s) · 0 inline pointer(s) · 0 withheld |
 | Standards | ran · 2 docs · 3 finding(s) |
 | Measurability | ran · 5 paths classified · 2 missing · 1 unlinked · no profile |
 | CI | 3 checks pending on `a1b2c3d`. |
-| Memories | 48 indexed · 3 used (1 knowledge · 1 hotspot · 1 rule) |
-
-**Memories used**
-
-- **knowledge** [`knowledge::retryRequest@src/api/client.ts`](https://lorekit.io/lore?scope=%22repo%3A%3Ao%2Fr%22) — 4 facts, verified at 9f8e7d6 (re-verified this run: 4/4)
-- **hotspot** `hotspot::src/api/client.ts` — hot — 5 confirmed, 1 missed, 90 d
-- **rule** `rule::correctness:nil-deref:-@src/legacy` — suppress, active <sup>evidence #88 #91 #97</sup>
 
 <sup>Nothing to report — integrations (not activated), 0 files skipped.</sup>
 

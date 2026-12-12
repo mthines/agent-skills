@@ -1,47 +1,30 @@
 ---
-title: Thread resolution — auto-resolve addressed threads and record the outcome on re-review
+title: Thread resolution — auto-resolve addressed threads on re-review
 impact: HIGH
 tags:
   - pr-reviewer
   - incremental
   - thread-resolution
-  - comment-relevance
-  - self-improvement
-  - lorekit
 ---
 
 # Thread resolution
 
 On a re-review — the commit-triggered second (third, …) pass over a PR the agent
 already reviewed — the agent reconciles its **own** prior inline comments against
-the current state of the code, then does two things for each one:
+the current state of the code and **resolves the GitHub review thread** when the comment has been addressed, explicitly declined, or has stopped applying.
+A re-run therefore cleans up after itself instead of leaving a growing pile of stale open threads.
 
-1. **Resolves the GitHub review thread** when the comment has been addressed,
-   explicitly declined, or has stopped applying, so a re-run cleans up after itself
-   instead of leaving a growing pile of stale open threads (the behaviour a human
-   reviewer — and Cursor's reviewer — is expected to have).
-
-   **The open set must mean "pending".** A thread stays open if and only if it is
-   still live work. Anything else — fixed, declined, acknowledged, or obsolete —
-   gets closed on the next pass. A reader who cannot trust that invariant has to
-   re-read every open thread to find the ones that matter, which is the same cost
-   as having no thread state at all.
-2. **Writes the resolution outcome to LoreKit** (`reviewer-comment-relevance`,
-   the per-repo Signal bucket), so the fixed / declined / ignored signal
-   accumulates and future reviews on this repo get progressively less noisy.
-
-This is the in-run, proactive counterpart to the post-merge write path in
-[`comment-relevance-memory.md`](./comment-relevance-memory.md): it fires on every
-commit, not only at merge, so the cleanup and the learning happen while the PR is
-still open.
+**The open set must mean "pending".**
+A thread stays open if and only if it is still live work.
+Anything else — fixed, declined, acknowledged, or obsolete — gets closed on the next pass.
 
 ---
 
 **Read this by section, not start to finish.** `pr-reviewer` Step 2.9c needs *Classify each prior
-own-comment* and *Resolve the thread*; *Write the outcome to LoreKit* and *Ordering* matter once
+own-comment* and *Resolve the thread*; *Ordering* matters once
 the classification is done. The Contents below is the index.
 
-It stays one file because the classification table and the resolve/write steps are one procedure —
+It stays one file because the classification table and the resolve step are one procedure —
 splitting them would put the status a thread was assigned in a different file from what is done
 about it — and because other rules cite its sections as `thread-resolution.md § <section>`.
 
@@ -50,7 +33,6 @@ about it — and because other rules cite its sections as `thread-resolution.md 
 - [When this step runs](#when-this-step-runs)
 - [Classify each prior own-comment](#classify-each-prior-own-comment)
 - [Resolve the thread](#resolve-the-thread)
-- [Write the outcome to LoreKit](#write-the-outcome-to-lorekit)
 - [Ordering](#ordering)
 - [What this rule does not do](#what-this-rule-does-not-do)
 
@@ -62,12 +44,11 @@ This rule is **`pr-reviewer`-only.** Resolving a GitHub thread is a write to
 GitHub, and `pr-reviewer` is the review agent that writes to GitHub.
 In both relations it rewrites the sticky report and, when Step 4b's condition is
 met, posts a single visible `COMMENT` review (`REVIEW_RELATION` only adjusts the
-framing tone), so thread resolution applies to both relations on a re-review pass. The relevance signal from threads that were not resolved here
-comes from the post-merge path (`outcome-learning.md`) and the GitHub Action instead.
+framing tone), so thread resolution applies to both relations on a re-review pass.
 
 | Agent | When | Gate |
 | --- | --- | --- |
-| `pr-reviewer` | Step 2.9c, on every re-review (`IS_RE_REVIEW == true` in Step 0.7 — a PR-state record **or** a sticky found on the fallback rung; not the narrower "something was carried forward", which is empty on that rung) | Resolution + write always run; a failure here never blocks the review |
+| `pr-reviewer` | Step 2.9c, on every re-review (`IS_RE_REVIEW == true` in Step 0.7 — a PR-state record **or** a sticky found on the fallback rung; not the narrower "something was carried forward", which is empty on that rung) | Resolution always runs; a failure here never blocks the review |
 
 It **never** runs on a first-pass review (no prior threads to reconcile).
 
@@ -93,24 +74,27 @@ table's *"Author pushed a commit touching `(path, line ± 5)` after comment ⇒ 
 row carries no re-scan clause, and the re-scan predicate below narrows it. Where
 the two differ, the predicate wins.
 
-| Status | Condition | Thread action | Memory write |
-| --- | --- | --- | --- |
-| **fixed** | The commented region changed after the comment was posted (a commit touched `(path, line ± 5)`) AND the current run does **not** re-produce a finding with the same fingerprint at/near that location. **Requires that this run re-scanned the region, and that no 2.5b dedup drop matches the thread** — see the two sections below. | **Resolve** | `relevant` / `fixed` |
-| **declined** | The author replied with decline language — the model-readable list is in [`outcome-learning.md § What counts as an acknowledgement`](./outcome-learning.md) (`WONT_FIX_RE` is its deterministic counterpart, authoritative for the script), and a decline outranks an acknowledgement; do not restate the list here — or 👎-reacted the comment | **Resolve** | `not-relevant` / `wont-fix` |
-| **acknowledged** | The author replied with an acknowledgement — judge it per [`outcome-learning.md § What counts as an acknowledgement`](./outcome-learning.md), which is authoritative; do not restate its criteria here — and the thread is on a line the delta touched | **Resolve** | `relevant` / `fixed` |
-| **obsolete** | GitHub reports the thread `isOutdated` — the diff hunk it anchors to no longer exists — **and** the current run does not re-produce the finding anywhere. **Carries the same re-scan predicate and pre-dedup read as `fixed`** — see the sections below; without them this status is `fixed`'s vacuous-clause-2 bug with a different name. The subject went away; the finding was neither fixed nor declined, it stopped applying. | **Resolve** | none — see below |
-| **persisting** | The current run re-produces the same finding (the issue is still there) — read **before** Step 2.5b's prior-comment dedup, or off a matching dedup drop; see *`persisting` must be read before prior-comment dedup* | **Leave open** | none (the finding carries forward and stays posted) |
-| **unaddressed** | None of the above — the line is untouched, no reply, and the delta did not cover it (so the current pass could not re-confirm it); **also** every `fixed` candidate downgraded by the re-scan predicate, whose line *was* touched | **Leave open** | none — absence of a re-scan is not evidence of resolution |
+| Status | Condition | Thread action |
+| --- | --- | --- |
+| **fixed** | The commented region changed after the comment was posted (a commit touched `(path, line ± 5)`) AND the current run does **not** re-produce a finding with the same fingerprint at/near that location. **Requires that this run re-scanned the region, and that no 2.5b dedup drop matches the thread** — see the two sections below. | **Resolve** |
+| **declined** | The author replied with decline language (*What counts as an acknowledgement*, below), or 👎-reacted the comment | **Resolve** |
+| **acknowledged** | The author replied with an acknowledgement (*What counts as an acknowledgement*, below), and the thread is on a line the delta touched | **Resolve** |
+| **obsolete** | GitHub reports the thread `isOutdated` — the diff hunk it anchors to no longer exists — **and** the current run does not re-produce the finding anywhere. **Carries the same re-scan predicate and pre-dedup read as `fixed`** — see the sections below; without them this status is `fixed`'s vacuous-clause-2 bug with a different name. The subject went away; the finding was neither fixed nor declined, it stopped applying. | **Resolve** |
+| **persisting** | The current run re-produces the same finding (the issue is still there) — read **before** Step 2.5b's prior-comment dedup, or off a matching dedup drop; see *`persisting` must be read before prior-comment dedup* | **Leave open** |
+| **unaddressed** | None of the above — the line is untouched, no reply, and the delta did not cover it (so the current pass could not re-confirm it); **also** every `fixed` candidate downgraded by the re-scan predicate, whose line *was* touched | **Leave open** |
 
-Both rows defer rather than restate, and **decline outranks acknowledgement** on this path as on the
-post-merge one — that precedence is the one thing the deterministic and judgement paths are required
-to share (`outcome-learning.md § What counts as an acknowledgement`). The two may otherwise differ at
-the margin: they classify different evidence at different times, and neither is a specification of
-the other.
+### What counts as an acknowledgement
 
-Precedence is what must not drift. A reply this path treats as a decline and the other treats as an
-acknowledgement produces two opposite records on one fingerprint; a reply neither recognises simply
-falls to `unaddressed`, which is the safe direction.
+Judge one reply at a time and ask: **does this reply claim the finding was already handled?**
+
+- **A decline wins.** A reply that declines the finding is a decline, even when it also reports a partial fix: *"Fixed the lint nit; the null-check is by design"* is a decline.
+  Decline language: won't fix, wont fix, by design, as designed, working as intended, intentional, not going to (change), out of scope, nwf, and n/a.
+  Judge the intent, not the literal string: a reply that plainly declines without these words is still a decline.
+  `WONT_FIX_RE` in [`scripts/record-comment-relevance.mjs`](../../../scripts/record-comment-relevance.mjs) is the deterministic counterpart of this list.
+- **Negated or hedged-negative is not an acknowledgement:** *"I haven't updated this"*, *"not resolved yet"*.
+- **Future or conditional is not an acknowledgement:** *"I'll address this in a follow-up"*, *"to be done in #123"*.
+- **Hedged-positive is an acknowledgement:** *"Looks fixed to me"*, *"believe that's addressed"*.
+- **When you cannot tell, it is not an acknowledgement.** An unrecognised reply falls to `unaddressed` and stays open for a human, which is the safe direction.
 
 **Status precedence.** Evaluate in this order and take the first that matches:
 `declined` → `acknowledged` → `persisting` → `obsolete` → `fixed` → `unaddressed`.
@@ -172,28 +156,6 @@ disposition `fixed` takes, for the same reason. A genuinely deleted subject almo
 sits in `REVIEW_DIFF` on a full pass, so the strict form costs nearly nothing on the case
 this status is actually for.
 
-`obsolete` writes **no relevance record**. That is the point of the status: the outcome
-carries no signal about whether the finding was any good. It was never accepted and never
-declined — the question was withdrawn. Recording it as `fixed` would reward a detection
-nobody acted on; recording it as `not-relevant` would punish one nobody rejected.
-
-**Closed — the Action now consults `isOutdated`.** `scripts/record-comment-relevance.mjs`
-classifies each resolved thread at merge and still has no way to know *why* a thread
-was resolved, so the inference it used to make was wrong in exactly this case: its
-region-touch branch matched (a deletion always touches the line) and its terminal branch
-read "resolved with none of the above ⇒ `relevant / fixed`". Resolving a thread as
-`obsolete` therefore produced the record this paragraph forbids, in every repo running the
-`pr-relevance-memory` caller — and it was live, not latent, because the claim that the
-reusable workflow was uncommitted was false for as long as it stood.
-
-The fix does not require the resolver to signal intent. GitHub already knows: a thread whose
-anchor is gone is `isOutdated`, which the recorder reads over GraphQL and treats as
-**undecidable**, ordered ABOVE both inference branches. An outdated anchor writes nothing.
-The author's own words still outrank it — a 👎 or a decline reply on an obsolete thread is a
-real decline and is recorded — because those are evidence, and `isOutdated` only says the
-inference has none. Two named cases in the recorder's `--self-test`, executed by L1, hold
-this shut.
-
 Log it distinctly so a growing count is visible: `[thread] OBSOLETE <path>:<line> — anchor
 gone at <sha>, finding not re-produced`.
 
@@ -202,8 +164,7 @@ gone at <sha>, finding not re-produced`.
 `fixed` is a two-clause test, and clause 2 — *the current run does not re-produce
 the finding* — is evidence **only if this run looked at that region**. Where it did
 not, clause 2 is vacuously true and every candidate whose line was touched
-classifies as `fixed`, gets resolved, and writes a false `relevant` / `fixed`
-record into the durable relevance signal. That is the "hide a real finding"
+classifies as `fixed` and gets resolved while the issue is still live. That is the "hide a real finding"
 failure the hard rule above forbids.
 
 Clause 1 does not save it: it is *"a commit touched `(path, line ± 5)` **after the
@@ -294,10 +255,6 @@ So on a full, fully-scanning re-review: the finding is re-produced, deduped away
 is vacuously true against a set the finding was deleted from — and the thread is
 resolved as `fixed` while the issue is still there. No zero-delta involved.
 
-That the `persisting` row's own Memory-write cell reads *"none (the finding carries
-forward and stays posted)"* shows the design expects the dedup drop; the two
-statements cannot both be read off the final set.
-
 **Rule.** Evaluate `persisting` against the finding set **as it stands before
 Step 2.5b's prior-comment dedup**. Equivalently, and more cheaply: a 2.5b dedup
 drop whose fingerprint matches a candidate thread's own root comment **is** a
@@ -306,11 +263,10 @@ exactly this — `[prior-comment] DROP src/foo.ts:42 — suggestion: already pos
 prior review (comment #12345)` — so no new computation is needed, only that the
 drop is not thrown away.
 
-A thread with a matching dedup drop is `persisting`: leave it open, write nothing.
+A thread with a matching dedup drop is `persisting`: leave it open.
 It must never reach the `fixed` branch, whatever clause 1 says.
 
-The fingerprint is the same `category:claim-gist` used by
-`comment-relevance-memory.md` — derived from the prior comment's Conventional
+The fingerprint is `category:claim-gist` ([`fingerprint.mjs`](../../pr-reviewer/scripts/fingerprint.mjs)), derived from the prior comment's Conventional
 Comments prefix and its one-line claim, never from `file:line`.
 
 ---
@@ -425,88 +381,6 @@ fixed enumeration with no slot) as `Threads resolved: <F> fixed, <D> declined, <
 
 ---
 
-## Write the outcome to LoreKit
-
-For each `fixed` / `declined` / `acknowledged` comment, emit one
-`reviewer-comment-relevance` memory — the same record shape, key format, scope
-rule, and `seen_count` UPDATE contract defined in
-[`comment-relevance-memory.md`](./comment-relevance-memory.md); this rule only
-adds the trigger. Writes are append-only, non-blocking, and a silent no-op when
-`memory.*` is not connected.
-
-**Recover the fingerprint from the comment; never re-derive it from the prose.**
-Every inline comment this agent posts ends with its own `<!-- fp:v2:… -->` marker,
-and `BOT_COMMENTS` already holds the body — so the v2 key is *read back*, not
-reconstructed:
-
-```bash
-# One call per comment being written. The script is the single implementation of the
-# grammar (comment-relevance-memory.md § Key format); parsing the marker by hand is
-# how the read and write paths fork into two key spaces for one finding.
-FP=$(node "$AGENT_SUPPORT/pr-reviewer/scripts/fingerprint.mjs" extract --file /tmp/thread-comment.md)
-```
-
-```text
-# v2 — a marker was recovered. Promotable: this key is structural and accumulates.
-memory.write {
-  scope: "repo::{owner}/{repo}",
-  key:   "reviewer-comment-relevance::rule::<fp>",     # <fp> = the extracted fingerprint
-  value: "<record body per comment-relevance-memory.md § schema, with fp_v: 2, promotable: true>",
-  tags:  ["loop::reviewer-comment-relevance", "source::<resolution_method>"],
-  kind: "signal", host: "reviewer",
-  source_agent: "pr-reviewer",
-  trigger: "re-review-reconcile"
-}
-
-# v1 — no marker (a comment posted before markers existed). Legacy key, read-only half.
-memory.write {
-  key:   "reviewer-comment-relevance::<category>:<claim-gist>",   # NO pr#/comment-id/sha
-  value: "<same shape, with fp_v: 1, promotable: false>",
-  …
-}
-```
-
-**Which key space a write lands in decides whether it can ever do anything**, and
-this rule wrote every record into the wrong one for as long as it said
-`<category>:<claim-gist>` unconditionally. A prose key is marked
-`promotable: false` by design (`comment-relevance-memory.md § Key format`), so a
-run that resolves its own marker-bearing thread and files it under a prose gist has
-written a row that is read for back-compat, counted toward nothing, and left to
-lapse — while the `rule::<fp>` row that *would* have accumulated is never created.
-A store in that state looks healthy: hundreds of rows, `seen_count` climbing on
-none of them, and zero memories applied on every run.
-
-`source` in the record body is the **object** from the schema
-(`{login, type: "bot", agent: "pr-reviewer"}`), never a prose string. Read call 1
-filters on `source.agent`, so a record whose `source` is a sentence is dropped on
-every future read — the same silent no-op as a wrong key, arriving through the
-value instead.
-
-The v1 fallback's fingerprint segment is `<category>:<claim-gist>` and **nothing
-else** — never a `pr{N}-{commentId}` or any other coordinate. Encoding coordinates
-makes the key unique per occurrence, so `seen_count` never accumulates and the
-signal is inert (this is the drift that produced duplicate rows on `dash0hq/dash0`).
-Put the PR and comment id in the record's `examples` field. See the ✅/❌ examples and
-self-check in [`comment-relevance-memory.md` § Key format](./comment-relevance-memory.md#key-format).
-
-The `loop::reviewer-comment-relevance` tag conveys the bucket's kind (`signal`)
-and host (`reviewer`): LoreKit records both from the tag automatically (migration
-`00056`), so the tag-only call above is sufficient. You may also set them
-explicitly (`kind: "signal", host: "reviewer"`) now that they are first-class
-properties (lorekit #372) — it is optional and equivalent to the inferred form
-(see [`memory-buckets.md`](./memory-buckets.md)).
-
-`persisting` and `unaddressed` comments are **not** written — a still-open
-finding has no resolution outcome yet, and writing one would poison the signal.
-
-Deduplicate before writing exactly as `comment-relevance-memory.md § Write`
-prescribes (`memory.search` on the fingerprint, UPDATE-in-place on a re-sighting
-so `seen_count` increments). A prior write from the GitHub Action or
-`implement-suggestion` for the same fingerprint is additive — LoreKit increments
-`seen_count`; a conflicting direction is surfaced, never silently overwritten.
-
----
-
 ## Ordering
 
 Run this at **`pr-reviewer` Step 2.9c** — after 2.9b (the current run's findings are
@@ -524,7 +398,7 @@ written and only sees the truth one review later. Reconciling first removes the 
 
 **Failure is never fatal, and never blocks.** The property that made "run it last" attractive
 is preserved explicitly instead of positionally: any error here — a GraphQL failure, an
-incomplete thread map, LoreKit unavailable — is logged, and the run continues with the
+incomplete thread map — is logged, and the run continues with the
 **pre-reconciliation** `OPEN_BOT_COMMENTS[]` and Gate 3 status. This step may make a review
 more accurate; it may never stop one.
 
@@ -556,12 +430,10 @@ resurrect a gate the invocation explicitly turned off. The carve-out is owned by
 
 - Resolve a thread whose finding still reproduces — `persisting` always stays open.
 - Touch a thread the agent did not author.
-- Post any new comment or reply — it only resolves threads and writes memory.
+- Post any new comment or reply — it only resolves threads.
 - Change the posting contract — the sticky is still rewritten and the review still
   posts under Step 4's normal rules; thread resolution is a separate, self-authored action.
 - Block, delay, or fail a review. It runs before posting to keep Gate 3 honest, not to
   gate it: on any error the run continues with the pre-reconciliation state.
 - Decide the verdict. It updates Gate 3's **input**; Step 1.8's rule and Step 3's verdict
   logic are unchanged.
-- Replace the post-merge outcome sweep (`outcome-learning.md`) or the GitHub
-  Action write path — it is an additional, earlier producer of the same signal.

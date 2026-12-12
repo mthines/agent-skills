@@ -24,7 +24,7 @@ import { CLAIM_PREFIXES } from "./thresholds.mjs";
 import { TERMINAL_PUNCT_RE, assertPlain } from "../comment-spine.mjs";
 import { BLOCKING_DECORATION_RE } from "./gates.mjs";
 
-const GATE_FIELD = { g1: "GATE_DESCRIPTION", g3: "GATE_PRIOR", g4: "GATE_SELFREVIEW", g5: "GATE_DOCS", g6: "GATE_CODEREVIEW" };
+const GATE_FIELD = { g3: "GATE_PRIOR", g4: "GATE_SELFREVIEW", g6: "GATE_CODEREVIEW" };
 // render-report.mjs's VALID_STATUS is the glyph set, never the PASS/WARN/FAIL/SKIPPED gates.mjs
 // computes internally — the two vocabularies are separate by design (gates.mjs stays plain-text
 // so its own self-test can assert on status without a glyph table of its own).
@@ -46,15 +46,14 @@ const RUN_FIELDS = ["mode", "sha", "prior_sha", "delta_lines", "at", "tier", "de
  * `notes` (A/B iteration 2) counts the cleared one-liners that posted inline as notes. It renders
  * right after `posted inline <N>` only when non-zero, so `posted inline (\d+)` still reads the
  * claim count and every existing zero-note line keeps its exact bytes.
- * @param {{ produced: number, cleared: number, deferredOverCap: number, confidenceDeferred: number, posted: number, suppressed: number, carriedForward?: number, notes?: number }} counters
+ * @param {{ produced: number, cleared: number, deferredOverCap: number, confidenceDeferred: number, posted: number, carriedForward?: number, notes?: number }} counters
  */
 export function buildQualitySummary(counters) {
   const {
-    produced, cleared, deferredOverCap, confidenceDeferred, posted, suppressed, carriedForward = 0, notes = 0,
+    produced, cleared, deferredOverCap, confidenceDeferred, posted, carriedForward = 0, notes = 0,
   } = counters;
-  const line = `produced ${produced} → posted inline ${posted}${notes > 0 ? ` · notes ${notes}` : ""} · cleared ${cleared}`
+  return `produced ${produced} → posted inline ${posted}${notes > 0 ? ` · notes ${notes}` : ""} · cleared ${cleared}`
     + ` · carried forward ${carriedForward} · deferred ${deferredOverCap} · below-bar ${confidenceDeferred}`;
-  return suppressed > 0 ? `${line} · memory suppressions ${suppressed}` : line;
 }
 
 /** render-report.mjs's FIX_MAX: the longest remedy that renders under a findings row's title. */
@@ -245,7 +244,6 @@ export function toInlineCommentPayload(c, { sha }) {
   if (CLAIM_PREFIXES.has(c.prefix)) {
     payload.FP = buildFingerprint({ finder: c.finder, defectClass: c.defect_class, symbol: c.symbol || "", path: c.path });
   }
-  if (c.fix_url) payload.FIX_URL = c.fix_url;
   // A lens finding names its lens in the footer (comment-shape.md § The footer).
   // The footer carries the lens, so the body's `[lens:<name>]` tag (kept for the report) is dropped
   // here instead of spending the 200-char prose budget on the same fact twice.
@@ -264,9 +262,8 @@ export function toInlineCommentPayload(c, { sha }) {
 }
 
 const RENDER_EXTRAS = [
-  "RUN_NOTE", "RUN_ANOMALY", "CI_NOTE", "VERIFIED_NOTE", "QUALITY_DROPPED", "FIX_ALL_URL",
-  "REVIEW_URL", "LOOP_URL",
-  "PARTIAL_REVIEW", "RESOLVED_SINCE", "MEMORIES_USED", "IMPACT", "WITHHELD", "OPTIMALITY_CARDS",
+  "RUN_NOTE", "RUN_ANOMALY", "CI_NOTE", "VERIFIED_NOTE", "QUALITY_DROPPED",
+  "PARTIAL_REVIEW", "RESOLVED_SINCE", "IMPACT", "WITHHELD", "OPTIMALITY_CARDS",
   "COVERAGE", "IMPACT_IMAGE",
 ];
 
@@ -328,7 +325,6 @@ export function buildReportPayload({ gates, run, findings, notes = [], deferred,
   const payload = {
     VERDICT: gates.verdict,
     SUMMARY: run.summary || "",
-    MEMORIES_SUMMARY: run.memoriesSummary || "no relevance rules or lessons consulted",
     QUALITY: quality,
     INTEGRATIONS: run.integrations || "none",
     ...(run.optimalityLog ? { OPTIMALITY_LOG: run.optimalityLog } : {}),
@@ -371,16 +367,14 @@ async function selfTest() {
 
   const gates = {
     verdict: "FAIL",
-    g1: { status: "PASS", details: "matches" },
     g3: { status: "PASS", details: "no open threads", open: [] },
     g4: { status: "FAIL", details: "1 confirmed pre-candidate(s), 0 AI-stub finding(s)" },
-    g5: { status: "PASS", details: "docs updated" },
     g6: { status: "WARN", details: "1 inline, 0 deferred non-blocking finding(s)" },
   };
   const run = { mode: "full", sha: "abc1234", delta_lines: 10, tier: "deep", depth: "checkout", summary: "one blocking issue" };
   const quality = buildQualitySummary({
     produced: 5, confidenceDeferred: 0,
-    suppressed: 0, cleared: 3, deferredOverCap: 0, posted: 3,
+    cleared: 3, deferredOverCap: 0, posted: 3,
   });
   const payload = buildReportPayload({
     gates, run, findings: [{ title: "T", path: "a.ts", line: 1, tier: "high" }], deferred: [], lowConfidence: [], quality,
@@ -390,14 +384,13 @@ async function selfTest() {
   check("VERDICT passes through from gates.verdict", payload.VERDICT === "FAIL");
   check("GATE_SELFREVIEW_STATUS maps from gate4", payload.GATE_SELFREVIEW_STATUS === "❌");
   check("GATE_PRIOR_STATUS maps from gate3", payload.GATE_PRIOR_STATUS === "✅");
-  check("GATE_DOCS_STATUS maps from gate5", payload.GATE_DOCS_STATUS === "✅");
   check("GATE_CODEREVIEW_STATUS maps from gate6", payload.GATE_CODEREVIEW_STATUS === "⚠️");
   check("FAIL_REASONS carries the failing gate's own reason/details phrase", payload.FAIL_REASONS.length === 1 && payload.FAIL_REASONS[0] === "1 confirmed pre-candidate(s), 0 AI-stub finding(s)");
   check("WARN_REASONS carries the warning gate's own reason/details phrase", payload.WARN_REASONS.length === 1 && payload.WARN_REASONS[0] === "1 inline, 0 deferred non-blocking finding(s)");
   check("FINDINGS passes through", payload.FINDINGS.length === 1);
   check("QUALITY carries the produced→posted-inline shape render-report.mjs cross-checks",
     /^produced 5 → posted inline 3 · cleared 3 · carried forward 0 · deferred 0 · below-bar 0$/.test(payload.QUALITY));
-  check("QUALITY omits memory suppressions when zero", !payload.QUALITY.includes("suppressions"));
+  check("QUALITY never names memory suppressions", !payload.QUALITY.includes("suppressions"));
   check("extras pass through only when present", payload.RUN_NOTE === "27 files touched" && payload.CI_NOTE === "1 check pending" && payload.IMPACT === undefined);
   check("SKIPPED_FILES defaults to the literal `none`, never an empty string render-report.mjs's non-emptiness check would reject", payload.SKIPPED_FILES === "none");
   {
@@ -410,11 +403,6 @@ async function selfTest() {
     const image = { light: "https://github.com/user-attachments/assets/a", dark: "https://github.com/user-attachments/assets/b", alt: "x" };
     const withImage = buildReportPayload({ gates, run, findings: [], deferred: [], lowConfidence: [], quality, extras: { IMPACT_IMAGE: image } });
     check("IMPACT_IMAGE passes through from context.render", withImage.IMPACT_IMAGE === image);
-  }
-
-  {
-    const withSuppressions = buildQualitySummary({ produced: 9, confidenceDeferred: 1, suppressed: 1, cleared: 4, deferredOverCap: 0, posted: 4 });
-    check("QUALITY appends memory suppressions when non-zero", withSuppressions.endsWith("· memory suppressions 1"));
   }
 
   {

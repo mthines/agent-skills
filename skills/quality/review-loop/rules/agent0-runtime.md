@@ -67,13 +67,12 @@ The reviewer is one level deep and cannot dispatch, so the loop, which holds the
 1. **Prepare once,** in the loop's context, into a fresh `<dir>` under `/tmp/workspace/`, and read the topology:
 
    ```bash
-   node /tmp/workspace/pr-reviewer/pr-reviewer/scripts/prepare-review.mjs --pr <PR-URL> --out <dir>/context.json && jq -r '.budget.topology, (.budget.finderPasses // 1)' <dir>/context.json
+   node /tmp/workspace/pr-reviewer/pr-reviewer/scripts/prepare-review.mjs --pr <PR-URL> --out <dir>/context.json && jq -r '.budget.topology' <dir>/context.json
    ```
 
    A non-zero exit: dispatch step 3's prompt with its `Start from the prepared context` line replaced by `Start from Step 0; prepare your own context.` (the reviewer then runs every finder itself), and skip steps 2 and 4.
 2. **On `hybrid`, send the workers in one message,** never with the reviewer: the intent worker and the other-finders worker, each a `general` sub-agent with the prompt [`agents/pr-reviewer/rules/agent0-runtime.md` § Phase D](../../../../agents/pr-reviewer/rules/agent0-runtime.md#phase-d-two-workers-in-one-message-never-expect-a-second-rung) lists, writing `<dir>/intent/intent.json` and `<dir>/others/others.json` (plus `<dir>/others/others.trace.json`).
    Before the message, run `mkdir -p <dir>/intent <dir>/others && date +%s | tee <dir>/intent/dispatched_at > <dir>/others/dispatched_at`.
-   When `finderPasses` is `2`, add `intent-2` and `other-finders-2` to the same message, writing `<dir>/pass2/intent.json` and `<dir>/pass2/others.json`.
    On `in-context`, send no workers.
 3. **When every worker has returned, dispatch the reviewer:**
 
@@ -114,7 +113,7 @@ When it fails, continue at step 2 with the same `<dir>`; never prepare a second 
 
 | Sub-step | `SKILL.md` call | Agent0 file |
 | --- | --- | --- |
-| B + C | One apply worker ([`apply-worker.md`](./apply-worker.md)) running `implement-suggestion --resolve-all` then `polish simplify` | `general` sub-agent given the prompt's Agent0 lines: it reads `$AGENT_SKILLS_ROOT/skills/implement-suggestion/SKILL.md` and `$AGENT_SKILLS_ROOT/skills/polish/SKILL.md` (which reads `$AGENT_SKILLS_ROOT/skills/polish/rules/simplify.md`), with `/tmp/workspace/agent-skills/CONSTRAINTS.md` as its standing constraints |
+| B + C | One apply worker ([`apply-worker.md`](./apply-worker.md)) running `implement-suggestion --resolve-all`, plus `polish simplify` in the run's first worker only | `general` sub-agent given the prompt's Agent0 lines: it reads `$AGENT_SKILLS_ROOT/skills/implement-suggestion/SKILL.md` and `$AGENT_SKILLS_ROOT/skills/polish/SKILL.md` (which reads `$AGENT_SKILLS_ROOT/skills/polish/rules/simplify.md`), with `/tmp/workspace/agent-skills/CONSTRAINTS.md` as its standing constraints |
 | D | `ci-auto-fix` sub-agent | `general` sub-agent told to read `$AGENT_SKILLS_ROOT/skills/ci-auto-fix/SKILL.md`, with `/tmp/workspace/agent-skills/CONSTRAINTS.md` named in its prompt as its standing constraints — it pushes, and `AGENTS.md` may not load into a sub-agent |
 
 Each runs one dispatch level below the loop and needs no dispatch of its own: `implement-suggestion` applies in its own context for one PR, and `polish simplify` dispatches nothing.

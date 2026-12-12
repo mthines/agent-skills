@@ -92,7 +92,7 @@ Otherwise evaluate in this precedence order (first match wins):
 | 1 | `--quick`, or both `--no-review` **and** `--no-simplify` | `Skill("polish", "quick")` | Light mechanical pass (comments, docstrings, `else` after `return`, naming). |
 | 2 | `--no-review` | `Skill("polish", "simplify")` | Mechanical cleanups (comments, dead code, nesting, constants) applied once, each behind a test check. |
 | 3 | `--no-simplify` | `Task(subagent_type="pr-reviewer", prompt="<pr-url>")` | `pr-reviewer` **agent** (Task tool, not `Skill()`) one-shot — findings surfaced, not applied. |
-| 4 | **none of the above (default)** | `Skill("review-loop", "<pr-url> --no-ci")` | `pr-reviewer` → `implement-suggestion` → `polish simplify`, up to 5 iterations, until every thread is resolved (fix or reply); refreshes the PR description. |
+| 4 | **none of the above (default)** | `Skill("review-loop", "<pr-url> --no-ci")` | `pr-reviewer` → `implement-suggestion`, with one `polish simplify`, up to 5 iterations, until every thread is resolved (fix or reply); refreshes the PR description when a fix made it drift. |
 
 Pass `--critical` through to `review-loop` / `pr-reviewer` if the user passed it.
 **`--merge` (row 4 only):** invoke `Skill("review-loop", "<pr-url> --no-ci --merge")`; `review-loop` owns the merge gates (its `--merge` rule): `PASS` or `WARN`, zero open threads, green CI, squash only.
@@ -109,7 +109,7 @@ Rows 1–3, `--no-quality`, `--no-post-review`, and `--split` never run `review-
 
 After the loop returns:
 
-- Converged → continue to Step 7. The loop already refreshed the PR description; do not re-edit the body.
+- Converged → continue to Step 7. The loop refreshes the PR description itself when it drifted; do not re-edit the body.
 - Cap hit with threads still open → surface them to the user before Step 7.
 - **Loop returned a skip** → the PR has **not been reviewed**. Continue, carrying `NOT REVIEWED` into Step 10 verbatim; never describe the PR as converged, clean, or review-ready.
 

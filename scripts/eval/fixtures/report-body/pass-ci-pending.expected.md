@@ -3,7 +3,7 @@
 
 Adds a `check_run` trigger kind and wires every registry keyed by the union.
 
-✅ Description · ✅ Prior feedback · ✅ Docs · ✅ Self-review · ✅ Code review
+✅ Prior feedback · ✅ Self-review · ✅ Code review
 
 <details>
 <summary>Review details</summary>
@@ -15,7 +15,6 @@ Adds a `check_run` trigger kind and wires every registry keyed by the union.
 | Checked | 3 possible issues → 0 confirmed → 0 posted |
 | Found | produced 3 → posted inline 0 · cleared 0 · carried forward 0 · deferred 0 · below-bar 0 |
 | CI | 3 checks pending on `a1b2c3d`. |
-| Memories | 53 indexed · 0 used |
 
 <sup>Nothing to report — standards (2 docs), optimality (2 judged), measurability (3 paths classified), integrations (not activated), severity, 0 files skipped.</sup>
 

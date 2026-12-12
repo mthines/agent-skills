@@ -99,30 +99,6 @@
         "reason": "upstream release notes unreachable from this runner"
       }
     ],
-    "MEMORIES_SUMMARY": "48 indexed",
-    "MEMORIES_USED": [
-      {
-        "kind": "knowledge",
-        "key": "knowledge::retryRequest@src/api/client.ts",
-        "url": "https://lorekit.io/lore?scope=%22repo%3A%3Ao%2Fr%22",
-        "note": "4 facts, verified at 9f8e7d6 (re-verified this run: 4/4)"
-      },
-      {
-        "kind": "hotspot",
-        "key": "hotspot::src/api/client.ts",
-        "note": "hot \u2014 5 confirmed, 1 missed, 90 d"
-      },
-      {
-        "kind": "rule",
-        "key": "rule::correctness:nil-deref:-@src/legacy",
-        "note": "suppress, active",
-        "evidence": [
-          88,
-          91,
-          97
-        ]
-      }
-    ],
     "CI_NOTE": "3 checks pending on `a1b2c3d`.",
     "QUALITY_DROPPED": "relevance 1 \u00b7 dedupe 2 \u00b7 grounding 0 \u00b7 verifier contradicted 2 \u00b7 shape 0",
     "INTEGRATIONS": "not activated",

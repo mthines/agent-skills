@@ -13,7 +13,6 @@ import { dirname, join } from "node:path";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const BODY_DIR = join(ROOT, "scripts/eval/fixtures/report-body");
-const POINTER_DIR = join(ROOT, "scripts/eval/fixtures/report-pointer");
 const OUT = join(BODY_DIR, "README.md");
 
 // Gallery order and the one line saying what each variation shows. A fixture missing here fails the
@@ -22,27 +21,22 @@ const REPORTS = [
   ["pass", "PASS, no findings", "Every gate ✅ in the one-line gate strip, nothing posted — the cleanest possible report."],
   ["pass-ci-pending", "PASS with CI still running", "A pending or red CI check renders as a `CI` row and never moves the verdict."],
   ["pass-notes-advisory", "PASS with notes and an advisory", "Cleared one-liners (`nitpick:`, `praise:`) count as notes in the headline; a finding below the confidence bar adds the advisory line and a *Less certain* accordion."],
-  ["warn-no-findings", "WARN, zero findings", "Only a soft gate (Description vs. code) warns, so the heading stays `✅ No issues found` with a `**Before merge:**` line, and the gate's details open under Review details; also shows a size-scaled `standard` tier."],
-  ["warn", "WARN, incremental re-review with findings", "Non-blocking findings table, open review threads on the summary, resolved-since progress, notes, memories used, CI and verified notes, and the Agent0 Fix-all / Re-review / Loop buttons."],
+  ["warn-no-findings", "WARN, zero findings", "Only a housekeeping gate (Prior review feedback) warns, so the heading stays `✅ No issues found` with a `**Before merge:**` line, and the gate's details open under Review details; also shows a size-scaled `standard` tier."],
+  ["warn", "WARN, incremental re-review with findings", "Non-blocking findings table, open review threads on the summary, resolved-since progress, notes, and CI and verified notes."],
   ["incremental-quick", "Incremental-quick re-review", "A small delta since the last review on the `quick` tier; the optional lenses are skipped and say so."],
   ["zero-delta", "Zero-delta (gate checks only)", "No code changed since the last review: no finder ran, so the `Checked` row is omitted and the footer names the gate-only run."],
   ["worklist", "FAIL with the full worklist", "Blocking, `Decide:`, and plain rows in their fixed order, `Fix:` lines, the impact image above the table, and a `diff-only` depth that caps the tier and raises an anomaly. The image URL is a placeholder, so GitHub shows a broken-image icon where a real run shows its uploaded light and dark impact-map PNGs."],
   ["fail", "FAIL, partial review", "Tool budget exhausted (the partial banner sits above the headline), blocking findings, open threads, optimality cards, and low-confidence findings."],
-  ["deep", "FAIL on the deep tier", "A `deep` / `checkout` run with impact data, withheld findings, memories used, a run note, and a run anomaly."],
+  ["deep", "FAIL on the deep tier", "A `deep` / `checkout` run with impact data, withheld findings, a run note, and a run anomaly."],
   ["reach-none", "Reach: no dependents", "The impact trace ran and found no dependent files, so the reach is explained in the footnote rather than left silent."],
   ["reach-modules", "Reach: changed modules and importers", "A changed file no export covers, listed with the files that import it, plus file coverage."],
   ["reach-progress", "Reach with progress across rounds", "The `Progress` row tracks open threads and blocking counts across earlier reviews, alongside per-export reach."],
 ];
 
-const POINTERS = [
-  ["pointer", "Pointer (normal)", "The review body is marker-only; the report lives in the sticky comment."],
-  ["degraded", "Pointer (degraded)", "When the sticky comment cannot be written, the review body carries a one-line summary instead."],
-];
-
 function section([name, title, what], dir, ext) {
   const snapshot = join(dir, `${name}.expected.md`);
   const body = readFileSync(snapshot, "utf8").trimEnd();
-  const rel = dir === BODY_DIR ? "" : "../report-pointer/";
+  const rel = "";
   return [
     `## ${title}`,
     "",
@@ -84,7 +78,6 @@ function assertComplete(dir, listed, label) {
 }
 
 assertComplete(BODY_DIR, REPORTS, "REPORTS");
-assertComplete(POINTER_DIR, POINTERS, "POINTERS");
 
 const toc = (list) => list.map(([, title]) =>
   `- [${title}](#${title.toLowerCase().replace(/[^\p{L}\p{N} -]/gu, "").replace(/ /g, "-")})`).join("\n");
@@ -99,7 +92,7 @@ const readme = [
   "",
   "These are test fixtures, not just examples.",
   "L1 `G25` renders every `*.json` here with [`render-report.mjs`](../../../../agents/pr-reviewer/scripts/render-report.mjs) and fails when the output differs from its `*.expected.md` snapshot, and `G25h` / `G26` parse each snapshot with the ingest grammar and the external validator.",
-  "The layout contract is [`report-rendering.md`](../../../../agents/pr-reviewer/rules/report-rendering.md).",
+  "The layout contract is the renderer itself, [`render-report.mjs`](../../../../agents/pr-reviewer/scripts/render-report.mjs).",
   "",
   "## Adding or changing a variation",
   "",
@@ -116,12 +109,7 @@ const readme = [
   "",
   toc(REPORTS),
   "",
-  "Review-body pointers (the review's own body, not the sticky comment):",
-  "",
-  toc(POINTERS),
-  "",
   ...REPORTS.map((r) => section(r, BODY_DIR, "json")),
-  ...POINTERS.map((p) => section(p, POINTER_DIR, "json")),
 ].join("\n").trimEnd() + "\n";
 
 if (process.argv.includes("--check")) {

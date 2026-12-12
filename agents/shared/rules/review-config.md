@@ -50,23 +50,8 @@ Nothing that clears the confidence threshold is hidden in either relation: the c
 
 profile: chill | balanced | assertive   # default: balanced
 
-depth: standard                          # repo-wide default depth preset: quick | standard | deep | max.
-                                         # Equivalent to always passing --depth <preset>. Omit for the
-                                         # routed-tier default. deep and max force DEPTH_TIER = deep;
-                                         # quick and standard never lower the routed tier. A high-stakes
-                                         # shape (auth, payments, schema-migration, secrets, infra) or a
-                                         # high blast radius floors the EFFECTIVE depth at standard
-                                         # whatever this says, and the report prints the lift.
-                                         # See agents/pr-reviewer/rules/arguments.md
-
-effort: high                             # DEPRECATED alias of `depth: max`. Logged as a RUN_ANOMALY.
-thoroughness: 0.8                        # DEPRECATED: the value still applies exactly and never forces a
-                                         # tier; the RUN_ANOMALY names the nearest depth preset (below 0.5
-                                         # quick, 0.5-0.8 standard, 0.8-0.95 deep, from 0.95 max).
-                                         # `depth:` beats both.
-
-models:                                  # the model axis, independent of depth (arguments.md#the-model-axis)
-  workers: haiku                         # the model the caller gives the intent and pass-2 worker
+models:                                  # the model axis, independent of depth
+  workers: haiku                         # the model the caller gives the intent and other-finders worker
                                          # sub-agents: opus | sonnet | haiku | a full claude-* id.
                                          # Omit for the caller's own model. The reviewer's own model is
                                          # not set here: it is `--model` on /pr-review, else the agent's
@@ -81,39 +66,11 @@ severity_thresholds:                     # DEFAULT — values shown are the `bal
                                          # A flat per_comment_confidence_threshold: N
                                          # override collapses all tiers back to N.
 
-agent0_fix_links: false                  # the ONLY repo-wide switch for the "Fix with Agent0"
-                                         # buttons. They are ON by default, so this key exists
-                                         # mainly to turn them off — false is equivalent to always
-                                         # passing --no-fix-links, true to always passing
-                                         # --fix-links (i.e. a no-op restating the default)
-                                         # see agents/shared/rules/agent0-fix-links.md
-
-agent0_environment: production           # which Agent0 host the fix buttons link to —
-                                         # production → app.dash0.com, development → app.dash0-dev.com
-                                         # (default production). HOST ONLY — it does not gate whether
-                                         # the buttons render; see agents/shared/rules/agent0-fix-links.md
-
-agent0_org: dash0-development            # OPTIONAL — which Dash0 organization the fix buttons open
-                                         # Agent0 in, appended as &org=<slug>. Omit it (the default)
-                                         # and the host's PR_REVIEWER_AGENT0_ORG is used, else no org
-                                         # param at all, which is correct for readers with one org. Like agent0_environment
-                                         # it picks a destination and gates nothing. Must match
-                                         # ^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$ — anything else is
-                                         # ignored here and rejected by build-agent0-link.mjs
-
 critical: always                         # auto (default) | always — `always` engages the critical
                                          # rubric (adversarial pre-mortem) on every run, not only
                                          # when the auto-engage heuristic fires. --no-critical on
                                          # the invocation still suppresses it. There is no `off`.
                                          # See rubric-composition.md § Auto-engage heuristics
-
-finder_passes: 2                         # 1 (default) | 2 — `2` runs the active finders a second
-                                         # time in two isolated workers that never see pass 1, and
-                                         # unions both passes' candidates before verification. Costs
-                                         # two more sub-agents and 1.5x the tool-call budget per run.
-                                         # --finder-passes 1|2 on prepare-review.mjs beats it.
-                                         # See agents/pr-reviewer/rules/dispatch-topology.md
-                                         # § Two finder passes
 
 impact_image: true                       # false (default) | true — `true` adds the impact-map
                                          # diagram to the report on PRs wide enough to earn it.
@@ -129,10 +86,11 @@ high_stakes_paths:                       # repo-specific critical paths (regex, 
                                          # add paths, never remove built-ins. A delta touching a
                                          # match always upgrades to a full review (§ High-stakes paths).
 
-filters:                                 # declarative category suppressors
-  - naming-nits
+filters:                                 # declarative suppressors, applied after verification
+  - naming-nits                          # a category name
   - defensive-null-checks-in-safe-contexts
-  # add more categories — see § Filters below
+  - quality:maintainability@scripts/eval/golden/**   # finder:defect-class@glob (what /pr-review remember writes)
+  # see § Filters below
 
 path_instructions:                       # path-scoped guidance
   - path: "src/migrations/**"
@@ -223,12 +181,27 @@ This is Diamond's first-class noise-suppressor mechanism — a filter entry drop
 Teams add their own filter names to this list; `pr-reviewer` treats any unknown filter name as a tag to match against the finding's category annotation.
 Unknown filter names do not error — they are simply never matched until a rubric produces a finding tagged with that name.
 
+An entry of the form `finder:defect-class@glob` suppresses one finding class on matching paths.
+`finder` and `defect-class` are values from the `FINDERS` and `DEFECT_CLASSES` enums in [`fingerprint.mjs`](../../pr-reviewer/scripts/fingerprint.mjs); `glob` matches the finding's repo-relative path.
+`/pr-review remember` writes this form.
+
+```yaml
+filters:
+  - quality:maintainability@scripts/eval/golden/**   # ✓ drops quality/maintainability findings under that folder
+  - correctness:nil-deref@src/legacy/*.ts            # ✓ one class, one set of files
+  - stop being picky                                 # ✗ matches nothing: not a category tag and not finder:class@glob
+```
+
+Two classes are never filtered, whatever the entry says: a finding decorated `(blocking)`, and a `standards` finding that cites a governing doc.
+A blocker is a defect, not a preference, and a governing doc is the repository's own rule.
+
 A finding dropped by a filter is logged:
 
 ```
 [filter] DROP src/foo.ts:42 — category "naming-nits" suppressed by review config
 ```
 
+Filters apply after verification, so a filter never hides a candidate nobody checked.
 Filters are counted in the Quality Gate summary: `Filter drops: N`.
 
 ---
@@ -274,12 +247,10 @@ Merge rules by field:
 
 | Field | Merge rule |
 | --- | --- |
-| `profile`, `severity_thresholds`, `per_comment_confidence_threshold`, `thoroughness`, `depth`, `models`, `critical` | **Base only, never subtree-merged** — run-level knobs, read once from the repo-level config at the PR's base commit ([§ Run-level knobs](#run-level-knobs)); a subtree `.review.yaml` that sets one is ignored. |
+| `profile`, `severity_thresholds`, `per_comment_confidence_threshold`, `models`, `critical`, `impact_image` | **Base only, never subtree-merged** — run-level knobs, read once from the repo-level config at the PR's base commit ([§ Run-level knobs](#run-level-knobs)); a subtree `.review.yaml` that sets one is ignored. |
 | `filters` | **Union** — filters from all files in the hierarchy apply; a closer file cannot un-filter a category from the base |
 | `path_instructions` | **Concatenation** — all instructions from all files apply, with closer-file instructions listed first |
 | `lenses` | **Union** — every lens named by any file in the hierarchy loads for that config's files; a closer file cannot remove a lens the base names. Read at the base commit with the lens files themselves (`.agents/review/lenses/`), by [`select-lenses.mjs`](../../pr-reviewer/scripts/select-lenses.mjs) |
-| `agent0_fix_links`, `agent0_environment`, `agent0_org` | **Base only, never subtree-merged** — these govern the whole run (buttons on or off, which Agent0 host, which organization), not one file's findings, so a subtree `.review.yaml` cannot opt a directory in or out, nor point one directory's buttons at a different org. Read from the repo-level base config alone; see § Run-level fields below. |
-| `effort` | **Base only, never subtree-merged** — the depth tier is one decision per run, made at Step 1.2b before any file is read, so there is no point in the run at which a subtree's value could apply. Read from the repo-level base config alone. |
 
 Example: `.agents/review/config.yaml` sets `profile: chill`, and `src/payments/.review.yaml` sets `profile: assertive` and adds `naming-nits` to `filters:`.
 Every file, including those under `src/payments/`, is reviewed at `chill`, because a subtree `profile` is ignored.
@@ -337,151 +308,12 @@ done
 The effective config is consumed by:
 
 - `per-comment-confidence.md` (2.7) — its bars come from `context.reviewConfig` ([§ Run-level knobs](#run-level-knobs)), applied by `finalize.mjs`, never from the per-file chain above.
-- The filter evaluation (**Step 2.3**, early in Step 2, before holistic review) — drops findings in suppressed categories.
+- The filter evaluation (Step 2.5, after verification) — drops findings in suppressed categories and `finder:class@glob` entries.
 - The path-instruction injection at `per-comment-confidence.md` (2.7) — appends instruction to Evidence.
-- `pr-reviewer.md`'s `Fix-with-Agent0 buttons` section (`agents/shared/rules/agent0-fix-links.md`) — reads `agent0_fix_links`, `agent0_environment`, and `agent0_org`, resolved per § Run-level fields below.
-
-### Run-level fields (`agent0_fix_links`, `agent0_environment`, `agent0_org`)
-
-Unlike `filters` / `path_instructions`, these three are **not** part of the per-changed-file
-walk above: they decide whether "Fix with Agent0" buttons render at all, which Agent0 host they
-point at, and which organization they open — a property of the *run*, not of any one file's findings.
-Resolve them once, from the repo-level base config only, before Step 0.5.
-
-**Read the file via the GitHub API, never a local path check.** A local `[[ -f ".agents/review/config.yaml" ]]`
-assumes the shell's cwd is the reviewed repo's checked-out root. Nothing in this agent's definition
-ever establishes that, and dispatch harnesses that clone this repo (for the agent's own definition)
-without also cloning the *reviewed* repo — which is the normal case, since Step 1.2 already reads PR
-files remotely via `gh api` rather than a local diff — leave that check permanently false. Observed
-live: `mthines/agent-skills#153`'s own self-review read this as unset even though the file exists at
-that exact repo's root, because the review sub-agent's cwd was never that checkout. Use `$RESOLVED_REPO`
-(already resolved for every other `gh api` call in this doc) against the repo's default branch — this
-is a repo-wide setting, not something that varies with one PR's diff, so there is no need to pin a ref:
-
-```bash
-# Run-level fields — read over the GitHub API, no local file check, no subtree walk, no per-file loop.
-# Distinguish "no such file" from "could not read it". With the buttons ON by default,
-# `agent0_fix_links: false` is the only thing standing between a repo and a deep link it did not
-# ask for, so a swallowed read error would silently discard that opt-out: the config would say off
-# and the run would render buttons anyway. A 404 is an *answer* (the file is absent, take the
-# defaults); any other failure is not, and must not be read as one.
-#
-# The signal is the function's EXIT STATUS, never a variable it assigns. The call below is a
-# command substitution, so the function runs in a subshell and any global it sets is discarded
-# when that subshell exits — a `CONFIG_READ_FAILED=1` inside here would read as 0 at every use
-# site, which is the fail-open outcome this whole branch exists to prevent.
-# Exit 0 = answered (content on stdout, empty when the file is absent); 2 = unreadable.
-# Keep stderr on its OWN channel — never `2>&1`. Folding it into stdout puts any `gh` warning
-# emitted on a SUCCESSFUL call inside the JSON, `--jq` then fails, the content comes back empty,
-# and an existing config carrying `agent0_fix_links: false` reads as "no config" — the fail-open
-# outcome, arriving through the redirect rather than through the missing branch.
-fetch_base_config() {  # $1 = path, e.g. ".agents/review/config.yaml"
-  local body status err
-  err=$(mktemp)
-  body=$(gh api "repos/$RESOLVED_REPO/contents/$1" --jq '.content' 2>"$err")
-  status=$?
-  if [ "$status" -ne 0 ]; then
-    case "$(cat "$err")" in
-      *"Not Found"*|*404*) rm -f "$err"; return 0 ;;   # absent — the defaults apply
-      *) rm -f "$err"; return 2 ;;                     # unreadable — the caller withholds
-    esac
-  fi
-  rm -f "$err"
-  printf '%s' "$body" | base64 -d 2>/dev/null || true
-}
-
-CONFIG_READ_FAILED=0
-BASE_CONFIG_CONTENT=$(fetch_base_config ".agents/review/config.yaml") || CONFIG_READ_FAILED=1
-for legacy in ".github/review.yaml" ".review.yaml"; do   # deprecated locations, still read
-  if [ -z "$BASE_CONFIG_CONTENT" ] && [ "$CONFIG_READ_FAILED" -eq 0 ]; then
-    BASE_CONFIG_CONTENT=$(fetch_base_config "$legacy") || CONFIG_READ_FAILED=1
-  fi
-done
-
-AGENT0_FIX_LINKS="true"           # ON by default — `agent0_fix_links: false` is the only way off
-AGENT0_ENVIRONMENT="production"
-AGENT0_ORG=""                     # OPTIONAL and empty by default — no `org=` param is sent at all
-# An unreadable config is not an absent one: it may have carried the opt-out. Fail SAFE — withhold
-# the buttons — because a withheld button is recoverable (re-run, or pass --fix-links) and a deep
-# link a repo explicitly declined is not.
-[ "$CONFIG_READ_FAILED" -eq 1 ] && AGENT0_FIX_LINKS="false"
-if [ -n "$BASE_CONFIG_CONTENT" ]; then
-  # Strip a trailing `# comment` and surrounding quotes before comparing — the schema's own
-  # documented style (§ Config schema above) puts an inline comment after the value, and an
-  # end-of-line-anchored match against the raw line silently reads that as "unset" (found in
-  # review of PR #149).
-  strip() { sed -E 's/#.*$//; s/^[^:]+:[[:space:]]*//; s/["'"'"']//g; s/[[:space:]]*$//'; }
-  # HOST ONLY. `agent0_environment` does not gate whether the buttons render — it used to, and
-  # one key carrying both meanings made them unsettable independently (a repo on `development`
-  # could not turn the buttons off without also losing its host). An unrecognised or absent value
-  # leaves the `production` default in place.
-  env=$(grep -E '^agent0_environment:' <<< "$BASE_CONFIG_CONTENT" | strip)
-  case "$env" in
-    development) AGENT0_ENVIRONMENT="development" ;;
-    production)  AGENT0_ENVIRONMENT="production" ;;
-  esac
-  fl=$(grep -E '^agent0_fix_links:' <<< "$BASE_CONFIG_CONTENT" | strip)
-  case "$fl" in
-    true)  AGENT0_FIX_LINKS="true" ;;
-    false) AGENT0_FIX_LINKS="false" ;;
-  esac
-  # DESTINATION ONLY, and OPTIONAL. Absent leaves AGENT0_ORG empty, and an empty AGENT0_ORG means
-  # the link carries no `org` parameter at all — not `org=`, not a default slug. Validated with the
-  # same pattern build-agent0-link.mjs enforces (agent0-fix-links.md § Organization), so a typo'd
-  # slug leaves the variable empty here instead of reaching the script as a value that would append
-  # a stray query parameter or break the button's href.
-  #
-  # MATCHED, NOT STRIPPED — and deliberately not via `strip()`. The two keys above can share that
-  # helper safely because a mangled value fails their `case` and lands on a safe default; a
-  # free-form value has no backstop — it BECOMES the setting. `strip()` peels a value in stages
-  # (cut the comment, drop the quotes, trim), and every stage is a chance to hand back a *prefix*
-  # of the configured text: `org#123` peels to `org` and `"org # 123"` peels to `org`, both
-  # valid-looking slugs for an organization the config never named. Patching the stages one at a
-  # time just moves the seam, so this key asserts the whole value in a single match instead: a
-  # bare slug, optionally followed by a YAML comment (`#` opens one only after whitespace).
-  # Anything else — an inner `#`, a quote, a space, 64 chars — matches nothing and leaves
-  # AGENT0_ORG empty, which is the fail-safe state (no `org` param at all).
-  #
-  # Two consequences worth stating. A QUOTED slug (`agent0_org: "dash0-development"`) is valid
-  # YAML and is rejected here; the cost is one absent parameter, never a wrong organization, and
-  # the schema documents the unquoted form. And anchoring the comment cut inside `strip()` — the
-  # tempting shared fix — would break a more important key: `agent0_fix_links: false#x` would stop
-  # matching `false` and fall through to the default, the opt-out failing OPEN.
-  org_line=$(grep -E '^agent0_org:' <<< "$BASE_CONFIG_CONTENT" | head -1)
-  if [[ "$org_line" =~ ^agent0_org:[[:space:]]*([A-Za-z0-9][A-Za-z0-9._-]{0,62})[[:space:]]*([[:space:]]#.*)?$ ]]; then
-    AGENT0_ORG="${BASH_REMATCH[1]}"
-  fi
-fi
-```
-
-**The buttons are on by default and the three keys are independent.** `AGENT0_FIX_LINKS` starts
-`true` and only `agent0_fix_links: false` turns it off; `agent0_environment` picks the host and
-defaults to `production` (`app.dash0.com`) when absent or unrecognised, and `agent0_org` picks the
-organization, falling back to the host's `PR_REVIEWER_AGENT0_ORG` and else absent when unset — neither has any bearing on whether anything renders. So a repo with no review config at all, or one that has never heard of Agent0,
-gets buttons deep-linking to `app.dash0.com` — the cost of the default, stated in
-`agent0-fix-links.md § Opt-in` rather than left to be discovered, and one line to decline.
-
-Note the `case` rather than a `[ "$fl" = "true" ]` test: `false` and *absent* have to stay
-distinguishable, because absent means "take the default" — which is now **on** — and `false` means
-"no, really, off". A truthiness check would read every absent key as `false` and quietly restore the
-old off-by-default behaviour, with the config, the table above and this paragraph all still claiming
-otherwise.
-`pr-reviewer.md` combines `AGENT0_FIX_LINKS` with the invocation flags to decide `FIX_LINKS`
-(`--no-fix-links` wins, then `--fix-links`, then this value),
-and passes `AGENT0_ENVIRONMENT` to `build-agent0-link.mjs` as `--env`, plus a non-empty
-`AGENT0_ORG` as `--org` — **on both the Fix-all and
-Fix-this call sites** (§ Config loading step above lists both consumers; `agent0-fix-links.md §
-Button markup` and `comment-shape.md § Fix-with-Agent0 button` must not be read as excusing the
-inline site from passing it — see the note in each). Pass `--org` only when `AGENT0_ORG` is
-non-empty; the script treats an empty value as absent either way, but an unquoted `--org $AGENT0_ORG`
-with an empty variable would swallow the next argument, so build the flag conditionally
-(`${AGENT0_ORG:+--org "$AGENT0_ORG"}`) rather than interpolating it bare.
-
----
 
 ## Run-level knobs
 
-`profile`, `severity_thresholds`, `per_comment_confidence_threshold`, `depth`, `models`, `effort`, `thoroughness`, `critical`, `finder_passes`, and `impact_image` govern the whole run, not one file's findings.
+`profile`, `severity_thresholds`, `per_comment_confidence_threshold`, `models`, `critical`, and `impact_image` govern the whole run, not one file's findings.
 `prepare-review.mjs` resolves them once, from the repo-level config (`.agents/review/config.yaml`, else the deprecated `.github/review.yaml` or root `.review.yaml`) **at the PR's base commit**, and writes them to `context.reviewConfig`.
 **Why:** read from the head, a PR could lower its own review bar by editing the file it is reviewed under.
 
@@ -490,12 +322,8 @@ with an empty variable would swallow the next argument, so build the flag condit
 | `profile` | `chill` / `balanced` / `assertive` | `finalize.mjs` — confidence bars and per-file inline cap | `severity_thresholds` (that tier's bar), `per_comment_confidence_threshold` (every bar); the cap stays the profile's |
 | `severity_thresholds` | block-style map of `critical` / `high` / `medium` / `low` → 0–100 | `finalize.mjs` — a named tier replaces the profile's bar for that tier only | `per_comment_confidence_threshold` |
 | `per_comment_confidence_threshold` | 0–100 | `finalize.mjs` — one bar for every tier | — |
-| `depth` | `quick` / `standard` / `deep` / `max` | `prepare-review.mjs` — the depth preset ([`arguments.md`](../../pr-reviewer/rules/arguments.md)) | CLI `--depth`, `--effort`, or `--thoroughness` |
-| `models` | block-style map; `workers:` is `opus` / `sonnet` / `haiku` / a `claude-*` id | `prepare-review.mjs` — `context.reviewConfig.models.workers`; the caller passes it as the worker dispatches' model ([`arguments.md` § The model axis](../../pr-reviewer/rules/arguments.md#the-model-axis)) | — |
-| `effort` | `high` | deprecated alias of `depth: max` | CLI `--depth`, `--effort`, or `--thoroughness`; config `depth:` |
-| `thoroughness` | 0–1 | deprecated; applies exactly, never forces a tier | CLI `--depth`, `--effort`, or `--thoroughness`; config `depth:` or `effort: high` |
+| `models` | block-style map; `workers:` is `opus` / `sonnet` / `haiku` / a `claude-*` id | `prepare-review.mjs` — `context.reviewConfig.models.workers`; the caller passes it as the worker dispatches' model ([`pr-review` § Step 2](../../../skills/quality/pr-review/SKILL.md#step-2-dispatch-the-agent)) | — |
 | `critical` | `auto` (default) / `always` | `pr-reviewer.md` Step 2 — the rubric load ([`rubric-composition.md` § Load order](./rubric-composition.md#load-order)) | CLI `--no-critical` |
-| `finder_passes` | `1` (default) / `2` | `prepare-review.mjs` — `budget.finderPasses`; the caller dispatches pass 2 ([`dispatch-topology.md` § Two finder passes](../../pr-reviewer/rules/dispatch-topology.md#two-finder-passes)) | CLI `--finder-passes` on `prepare-review.mjs` |
 | `impact_image` | `false` (default) / `true` | `prepare-review.mjs` — `context.impactImage`; off, it is `skipped (not enabled …)` and the host is never probed ([`posting.md` § The impact image](../../pr-reviewer/rules/posting.md#the-impact-image)) | CLI `--impact-image` on `prepare-review.mjs` turns it on |
 
 1. Take these values from `context.reviewConfig`.
@@ -519,13 +347,11 @@ profile: assertive
 ```
 
 ```yaml
-# ✗ ignored — `strict` is not a profile, 1.5 is outside 0–1, 3 is not 1 or 2, and `yes` is not
-#   true or false; the run keeps balanced, the routed thoroughness, one finder pass, and no impact
-#   image, and lists all four keys in RUN_ANOMALY
+# ✗ ignored — `strict` is not a profile, `yes` is not true or false, and `depth` was removed (the
+#   routed tier decides); the run keeps balanced and no impact image, and lists all three keys in RUN_ANOMALY
 profile: strict
-thoroughness: 1.5
-finder_passes: 3
 impact_image: yes
+depth: max
 ```
 
 ---
@@ -664,4 +490,4 @@ a review's silence unreadable, whereas a flag is visible in the run announcement
 
 - Define how rubrics are authored or loaded — that is `rubric-composition.md`.
 - Govern how the review is posted — `pr-reviewer` posts one visible `COMMENT` review at Step 4 unconditionally, with no authorization gate.
-- Replace per-run flags — `--no-holistic`, `--no-critical`, `--with` still override on a per-invocation basis and take precedence over the review config's profile settings.
+- Replace per-run flags — `--no-critical` and `--with` still override on a per-invocation basis and take precedence over the review config's profile settings.

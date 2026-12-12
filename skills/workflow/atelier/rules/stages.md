@@ -14,7 +14,7 @@ During Build the builder owns its own feedback loop; run Ready's proof and the q
 | Stage | Delegation | Decide |
 | --- | --- | --- |
 | **build** | the configured builder with the [build suffix](./build-suffix.md), then the [after-Build checklist](./build.md#after-build-returns) | [`build.md#decide`](./build.md#decide) |
-| **ready** | [orb preview](./orb-preview.md#when-it-runs) when opted in; unless `--keep-draft`, `gh pr ready <pr-url>` on a draft and [wait for the fresh CI](./ready.md#after-undrafting); `Skill("prepare", "<pr-url> --single")`; the [review](./ready.md#review), [CI evidence](./ready.md#ci-evidence), [repo checks](./ready.md#repo-checks), and [proof](./ready.md#proof) | [`ready.md#decide`](./ready.md#decide) |
+| **ready** | [orb preview](./orb-preview.md#when-it-runs) when opted in; unless `--keep-draft`, `gh pr ready <pr-url>` on a draft and [wait for the fresh CI](./ready.md#after-undrafting); `Skill("prepare", "<pr-url> --single --no-threads")`; the [review](./ready.md#review), [CI evidence](./ready.md#ci-evidence), [repo checks](./ready.md#repo-checks), and [proof](./ready.md#proof) | [`ready.md#decide`](./ready.md#decide) |
 | **merge** | `node "$A/atelier.mjs" gate --pr <pr-url> > gate.json; echo $? > gate.exit` on the live head (`GATED`), then [wait for approval](./merge.md#waiting-for-approval), then `Skill("prepare", "<pr-url> --merge --single")` with the gated SHA | [`merge.md#decide`](./merge.md#decide) |
 | **deliver** | [after the merge](./deliver.md#after-the-merge), unless `--no-deliver` | [`deliver.md#decide`](./deliver.md#decide) |
 

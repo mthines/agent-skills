@@ -12,8 +12,8 @@ tags:
 # Self-Improvement Loop Pattern
 
 How to give an orchestrator skill a **two-tier self-improvement loop** so it
-gets better across runs. This is the reusable recipe behind the loops in
-`aw`, `implement-suggestion`, and `ci-auto-fix` — follow it instead
+gets better across runs. This is the reusable recipe behind the loop in
+`ci-auto-fix` — follow it instead
 of hand-copying one of those.
 
 ## Contents

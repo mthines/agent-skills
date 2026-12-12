@@ -27,7 +27,7 @@ Classify what you learned and write it only where the table says:
 
 - Keep a sentence only if deleting it would change how an agent acts; narrative ("this used to…"), release-version tags, and incident retellings fail that test.
 - [`docs/inventory.md`](./docs/inventory.md) and [`docs/evals.md`](./docs/evals.md) are frozen archives: read them, never append to them.
-- An inventory hook names the capability, never its history: `` - `review-loop` (`Skill()`) — bounded convergence loop, cap 5: `pr-reviewer` → `implement-suggestion --resolve-all` → `polish simplify`; local mode with no PR; a configured merge-gate bot is read as a bounded feedback source
+- An inventory hook names the capability, never its history: `` - `review-loop` (`Skill()`) — bounded convergence loop, cap 5: `pr-reviewer` → `implement-suggestion --resolve-all`, one `polish simplify` per run; local mode with no PR; a configured merge-gate bot is read as a bounded feedback source
 - L1 `G86` enforces the mechanical half: this file stays under 40,000 chars, inventory hooks stay ≤ 300 chars, no version tags, and the two archives do not grow.
 
 ## Repository structure
@@ -43,7 +43,7 @@ All three stay model-invocable via `Skill()` when `disable-model-invocation: fal
 - `atelier` (`/`) — runs a configured builder and verifier (aw and aw-verify by default) → `prepare` → gated merge, then checks `main` CI; four counted loops; a person picks only the builder; `init` readies access, `setup` proposes a preset, `flow` renders it, `review <pr>` reviews
 - `intent` (`Skill()`) — the core contract: `intent:v1` PR-body region, sealed; `intent.mjs` checks, seals, publishes, runs sealed test commands into `intent-report:v1` rows, and lists what a loop re-proves
 - `improve` (`/`) — telemetry-driven improvement loop: `discover` writes hypotheses with a baseline to a LoreKit bus, a human approves, `atelier` ships, `verify` judges the deployed result. Five scores rank; a separate rule gates AUTO. Opt-in via `improve.yml`
-- `implement-suggestion` (`/`) — apply reviewer suggestions across PRs; `--watch` loops one PR, `--resolve-all` closes non-fix threads. Never fixes CI
+- `implement-suggestion` (`/`) — apply review comments, one commit each; a pr-reviewer finding is re-read and applied or declined, other comments pass `/critical` + `/confidence`; never contradicts a sealed AC, re-proves affected ACs before push; `--watch`, `--resolve-all`. Never fixes CI
 
 ### `quality/` — code, tests, plans, AI apps
 
@@ -53,8 +53,8 @@ All three stay model-invocable via `Skill()` when `disable-model-invocation: fal
 - `measurable` (`auto`) — every delivery ships telemetry that proves impact and surfaces regressions; modes `guide` / `implement` / `audit` / `setup`
 - `fit` (`/`) — is this the best approach for the intent (codebase-fit, simplicity, performance, robustness); at most two material proposals, silent when sound; `--inventory` gives each thing the diff adds a reuse / extend / new verdict. Report only
 - `polish` (`/`) — re-runnable pre-PR branch quality gate: review, then simplify the diff and prune restating or ticket comments, each change behind a test check; `debt` lists every `shortcut: <limit>, <trigger>` marker as a read-only ledger
-- `review-loop` (`Skill()`) — bounded convergence loop, cap 5: `pr-reviewer` → `implement-suggestion --resolve-all` → `polish simplify`; local mode with no PR; a configured merge-gate bot is read as a bounded feedback source
-- `pr-review` (`/`) — one read-only `pr-reviewer` dispatch at one PR; nested `REVIEW.md` files, read from the base, brief every finder automatically; `.agents/review/lenses/*.md` team lenses load by path; `/pr-review remember <fact>` writes a maintainer relevance rule
+- `review-loop` (`Skill()`) — bounded convergence loop, cap 5: `pr-reviewer` → `implement-suggestion --resolve-all`, one `polish simplify` per run; local mode with no PR; a configured merge-gate bot is read as a bounded feedback source
+- `pr-review` (`/`) — one read-only `pr-reviewer` dispatch at one PR; nested `REVIEW.md` files, read from the base, brief every finder automatically; `.agents/review/lenses/*.md` team lenses load by path; `/pr-review remember <fact>` prints a `filters:` diff for `.agents/review/config.yaml`
 - `impact-map` (`auto`) — impact-first PR view: What/Risk/Ask rows, one badged diagram of every interface, a "Where it shows up" table, ≤ 3 linked decisions, a one-screen migration figure when the diff has a migration; `--stack`; `--comment` / `--body` post PNGs
 - `tdd` (`auto`) — strict RED-GREEN-REFACTOR; `provenance` mode checks a test exercises the production code (static + mutation)
 - `verify-behavior` (`Skill()`) — cheapest-first three-tier verification ladder; emits an evidence receipt, never a score
@@ -112,7 +112,7 @@ All three stay model-invocable via `Skill()` when `disable-model-invocation: fal
 The agents below are dispatched by skills; each lives as `agents/*.md` unless a source is named:
 
 - `pr-reviewer` — PR reviewer for self and cross relations; read-only; one sticky report comment plus append-only inline findings
-- `branch-reviewer` — PR-less reviewer for `review-loop` local mode; writes `.agent/{branch}/findings.jsonl`, zero GitHub calls
+- `branch-reviewer` — PR-less reviewer for `review-loop` local mode; reads `.agent/{branch}/intent.md`; writes `.agent/{branch}/findings.jsonl`, zero GitHub calls
 - `aw-tester` — browser worker for sealed `ui` criteria, dispatched by `aw-verify`. Source: [`aw-tester.agent.md`](./skills/testing/ui-verify/agents/aw-tester.agent.md)
 
 ## Commands and gotchas

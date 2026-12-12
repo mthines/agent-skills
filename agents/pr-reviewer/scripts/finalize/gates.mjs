@@ -3,7 +3,6 @@
  * finalize/gates.mjs — agents/pr-reviewer.md § Gate states (Step 1.8) + § Verdict.
  * Pure. No I/O, clock, or env (D18).
  *
- * Gate 1 (Description vs. code): two-state, PASS/WARN only, never fails.
  * Gate 2 (CI): informational-in-Run — no status here at all, never in FAIL/WARN
  *   reasons, never part of the verdict (surfaced only via a CI_NOTE upstream).
  * Gate 3 (Prior review feedback): tri-state PASS/WARN/FAIL, FAIL only on a
@@ -11,27 +10,16 @@
  * Gate 4 (Self-review signals): hard gate, PASS/FAIL, from Gate 4 pre-candidate
  *   dispositions + AI-stub findings (judgments.json — the model's own call,
  *   never re-derived here).
- * Gate 5 (Documentation adequacy): hard gate, PASS/FAIL, passthrough.
  * Gate 6 (Code review): tri-state PASS/WARN/FAIL, on the blocking bar —
  *   FAIL iff a blocking finding is inline.
  *
  * Verdict (agents/pr-reviewer.md line 233 / 2658):
- *   FAIL when Gate 4 or Gate 5 fails, or Gate 3 or Gate 6 is FAIL.
- *   WARN when not FAIL and Gate 1, 3, or 6 is WARN.
+ *   FAIL when Gate 4 fails, or Gate 3 or Gate 6 is FAIL.
+ *   WARN when not FAIL and Gate 3 or 6 is WARN.
  *   PASS otherwise. Gate 2 never participates.
  */
 
 export const SKIPPED = Object.freeze({ status: "SKIPPED", details: "--skip-gates" });
-
-/** @param {{status: "PASS"|"WARN", details: string}} [g] */
-export function gate1(g) {
-  return g || { status: "WARN", details: "no Gate 1 judgment provided" };
-}
-
-/** @param {{status: "PASS"|"FAIL", details: string}} [g] */
-export function gate5(g) {
-  return g || { status: "FAIL", details: "no Gate 5 judgment provided" };
-}
 
 /**
  * @param {{ precandidate_dispositions?: any[], ai_stub_findings?: any[] }} [g4]
@@ -106,56 +94,19 @@ export function gate3(contextThreads, judgmentThreads) {
 }
 
 /**
- * AC-11/D5: a tool-budget-exhausted PARTIAL_REVIEW run (report-rendering.md's
- * `PARTIAL_REVIEW` banner — `{calls, scanned, total}` with `scanned < total`) means the
- * code-review finders never completed a pass over the diff. Whatever partial findings DID
- * surface still post (FINDINGS[] / inline comments are untouched), but the GATE itself — a
- * claim that "the multi-lens review found no blocking issues" or found N — cannot be made
- * honestly from an incomplete scan, so it renders ⏭️ "not evaluated this run" instead of
- * PASS/WARN/FAIL. Distinct from `--skip-gates`'s SKIPPED (which carries "--skip-gates" or a
- * carried-forward reason and covers Gates 1/3/4/5, never 6) — this is Gate 6's own reason,
- * on Gate 6 alone, and participates in neither FAIL_REASONS/WARN_REASONS nor the verdict
- * (computeVerdict only matches literal "FAIL"/"WARN", so "SKIPPED" here is already excluded
- * with no special-casing needed).
- *
- * `incompleteSteps` names review steps the run planned (context.telemetry.markers.steps) but never
- * recorded on its ledger (dispatch-topology.md § An incomplete review is never a clean verdict).
- * The review did run, so the gate is evaluated, but it cannot claim the review found nothing:
- * a would-be PASS becomes WARN, a WARN carries the incomplete phrase first, and a FAIL (a verified
- * blocker) stays FAIL with the phrase in its details.
+ * A tool-budget-exhausted PARTIAL_REVIEW run (`PARTIAL_REVIEW` — `{calls, scanned, total}` with
+ * `scanned < total`) means the finders never completed a pass over the diff. Its partial findings
+ * still post, but Gate 6 cannot claim a result from an incomplete scan, so it renders ⏭️
+ * "not evaluated this run" and takes no part in the verdict.
  * @param {{ inline?: any[], deferred?: any[] }} [placement]
  * @param {boolean} [partialReview]
- * @param {string[]} [incompleteSteps]
  */
-export function gate6(placement, partialReview = false, incompleteSteps = []) {
+export function gate6(placement, partialReview = false) {
   if (partialReview) {
     return { status: "SKIPPED", details: "not evaluated this run" };
   }
-  const base = gate6Findings(placement);
-  const missing = Array.isArray(incompleteSteps) ? incompleteSteps.filter(Boolean) : [];
-  if (missing.length === 0) return base;
-  // The details cell is capped at 120 chars (render-report.mjs), so it says only that the review is
-  // incomplete; the step list rides in `reason` (the verdict's Warnings line) and in RUN_ANOMALY.
-  const phrase = incompletePhrase(missing);
-  if (base.status === "FAIL") return { ...base, details: `${base.details} Review incomplete.` };
-  if (base.status === "WARN") return { status: "WARN", details: `${base.details} Review incomplete.`, reason: `${phrase}; ${base.reason}` };
-  const named = `${capitalize(phrase)} — not a full review.`;
-  return {
-    status: "WARN",
-    details: named.length <= 120 ? named : "Review incomplete — not a full review; the Run row names the missing steps.",
-    reason: phrase,
-  };
+  return gate6Findings(placement);
 }
-
-/** The one phrase every surface uses for an incomplete review — the report, RUN_ANOMALY, and the
- *  CLI line all read "review incomplete", which is what an aw /goal condition matches.
- *  @param {string[]} steps @returns {string} */
-export function incompletePhrase(steps) {
-  return `review incomplete: no ${steps.join(", ")} step recorded`;
-}
-
-/** @param {string} s */
-function capitalize(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
 
 /** Gate 6 from the placed findings alone.
  * @param {{ inline?: any[], deferred?: any[] }} [placement] */
@@ -188,33 +139,31 @@ function gate6Findings(placement) {
 }
 
 /**
- * @param {{ g1: {status:string}, g3: {status:string}, g4: {status:string}, g5: {status:string}, g6: {status:string} }} gates
+ * @param {{ g3: {status:string}, g4: {status:string}, g6: {status:string} }} gates
  * @returns {"PASS"|"WARN"|"FAIL"}
  */
-export function computeVerdict({ g1, g3, g4, g5, g6 }) {
-  if (g4.status === "FAIL" || g5.status === "FAIL" || g3.status === "FAIL" || g6.status === "FAIL") {
+export function computeVerdict({ g3, g4, g6 }) {
+  if (g4.status === "FAIL" || g3.status === "FAIL" || g6.status === "FAIL") {
     return "FAIL";
   }
-  if (g1.status === "WARN" || g3.status === "WARN" || g6.status === "WARN") {
+  if (g3.status === "WARN" || g6.status === "WARN") {
     return "WARN";
   }
   return "PASS";
 }
 
 /**
- * @param {{ skipGates?: boolean, judgmentsGates?: any, contextThreads?: any[], judgmentThreads?: any[], placement?: any, partialReview?: boolean, incompleteSteps?: string[] }} args
+ * @param {{ skipGates?: boolean, judgmentsGates?: any, contextThreads?: any[], judgmentThreads?: any[], placement?: any, partialReview?: boolean }} args
  */
-export function computeGates({ skipGates, judgmentsGates, contextThreads, judgmentThreads, placement, partialReview, incompleteSteps }) {
+export function computeGates({ skipGates, judgmentsGates, contextThreads, judgmentThreads, placement, partialReview }) {
   if (skipGates) {
-    return { g1: SKIPPED, g3: { ...SKIPPED, open: [] }, g4: SKIPPED, g5: SKIPPED, g6: SKIPPED, verdict: "SKIPPED" };
+    return { g3: { ...SKIPPED, open: [] }, g4: SKIPPED, g6: SKIPPED, verdict: "SKIPPED" };
   }
-  const g1 = gate1(judgmentsGates?.gate1);
   const g4 = gate4(judgmentsGates?.gate4);
-  const g5 = gate5(judgmentsGates?.gate5);
   const g3 = gate3(contextThreads || [], judgmentThreads || []);
-  const g6 = gate6(placement, partialReview, incompleteSteps);
-  const verdict = computeVerdict({ g1, g3, g4, g5, g6 });
-  return { g1, g3, g4, g5, g6, verdict };
+  const g6 = gate6(placement, partialReview);
+  const verdict = computeVerdict({ g3, g4, g6 });
+  return { g3, g4, g6, verdict };
 }
 
 async function selfTest() {
@@ -297,7 +246,7 @@ async function selfTest() {
   {
     const gates = computeGates({
       skipGates: false,
-      judgmentsGates: { gate1: { status: "PASS", details: "" }, gate4: {}, gate5: { status: "PASS", details: "" } },
+      judgmentsGates: { gate4: {} },
       contextThreads: [], judgmentThreads: [],
       placement: { inline: [], deferred: [] },
     });
@@ -310,11 +259,11 @@ async function selfTest() {
   {
     const gates = computeGates({ skipGates: true });
     check("--skip-gates renders every gate SKIPPED (⏭️) and a SKIPPED verdict",
-      gates.g1.status === "SKIPPED" && gates.g3.status === "SKIPPED" && gates.g4.status === "SKIPPED"
-      && gates.g5.status === "SKIPPED" && gates.g6.status === "SKIPPED" && gates.verdict === "SKIPPED");
+      gates.g3.status === "SKIPPED" && gates.g4.status === "SKIPPED"
+      && gates.g6.status === "SKIPPED" && gates.verdict === "SKIPPED");
   }
 
-  // Gate 4 / Gate 6 / Gate 5 / verdict composition (supporting coverage beyond AC-10's named list).
+  // Gate 4 / Gate 6 / verdict composition (supporting coverage beyond AC-10's named list).
   {
     const g = gate4({ precandidate_dispositions: [{ disposition: "confirm" }], ai_stub_findings: [] });
     check("Gate 4 FAILs on a confirmed pre-candidate", g.status === "FAIL");
@@ -347,19 +296,19 @@ async function selfTest() {
     check("Gate 6 is SKIPPED (⏭️, \"not evaluated this run\") under a partial review, regardless of inline findings",
       g.status === "SKIPPED" && g.details === "not evaluated this run");
     const verdict = computeVerdict({
-      g1: { status: "WARN" }, g3: { status: "FAIL" }, g4: { status: "PASS" }, g5: { status: "PASS" }, g6: g,
+      g3: { status: "FAIL" }, g4: { status: "PASS" }, g6: g,
     });
     check("a SKIPPED Gate 6 never itself selects WARN or FAIL — the verdict here is driven by Gate 3 alone", verdict === "FAIL");
   }
   {
     const verdict = computeVerdict({
-      g1: { status: "PASS" }, g3: { status: "PASS" }, g4: { status: "PASS" }, g5: { status: "PASS" }, g6: { status: "WARN" },
+      g3: { status: "PASS" }, g4: { status: "PASS" }, g6: { status: "WARN" },
     });
     check("verdict is WARN (not FAIL) when only a graded gate warns", verdict === "WARN");
   }
   {
     const verdict = computeVerdict({
-      g1: { status: "PASS" }, g3: { status: "PASS" }, g4: { status: "FAIL" }, g5: { status: "PASS" }, g6: { status: "PASS" },
+      g3: { status: "PASS" }, g4: { status: "FAIL" }, g6: { status: "PASS" },
     });
     check("verdict is FAIL when Gate 4 fails, even with every other gate clean", verdict === "FAIL");
   }

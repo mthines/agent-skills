@@ -40,9 +40,9 @@
 #           Step 3 probes the Playwright CDN and the apt mirror first and falls
 #           back to storage.googleapis.com and archive.ubuntu.com, which
 #           trusted_only allows; see its output.
-# envVars:  PIN, REPO, PR_REVIEWER_LOGIN, PR_REVIEWER_AGENT0_ORG, SRC_DIR (a local checkout; no download),
+# envVars:  PIN, REPO, PR_REVIEWER_LOGIN, SRC_DIR (a local checkout; no download),
 #           WITH_PLAYWRIGHT, REQUIRE_PLAYWRIGHT. Run-telemetry export settings reach a
-#           run only through $DASH0_AGENT_ENV (agents/pr-reviewer/rules/run-telemetry-export.md).
+#           run only through $DASH0_AGENT_ENV.
 
 set -uo pipefail
 
@@ -99,7 +99,6 @@ echo "repo=$REPO pin=$PIN commit=$COMMIT"
 # 2. The reviewer install, delegated — one install procedure, never two.
 # ---------------------------------------------------------------------------
 SRC_DIR="$SRC" PIN="$COMMIT" REPO="$REPO" PR_REVIEWER_LOGIN="${PR_REVIEWER_LOGIN:-}" \
-  PR_REVIEWER_AGENT0_ORG="${PR_REVIEWER_AGENT0_ORG:-}" \
   bash "$SRC/agents/pr-reviewer/scripts/agent0-setup.sh" \
   || fail "the pr-reviewer install failed; see its output above."
 
@@ -211,6 +210,7 @@ check "review-loop agent0"    "$S/review-loop/rules/agent0-runtime.md"
 check "implement-suggestion"  "$S/implement-suggestion/SKILL.md"
 check "polish"                "$S/polish/SKILL.md"
 check "polish simplify"       "$S/polish/rules/simplify.md"
+check "intent re-proof"       "$S/intent/scripts/intent.mjs"
 check "ci-auto-fix"           "$S/ci-auto-fix/SKILL.md"
 check "review-activity-poll"  "$ROOT/shared/rules/review-activity-poll.md"
 check "description contract"  "$S/create-pr/rules/description-contract.md"

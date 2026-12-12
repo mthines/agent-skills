@@ -8,7 +8,7 @@ The root [`CLAUDE.md`](../CLAUDE.md) keeps only the one-line rules; this file ho
 ```
 skills/                   51 skills, each with SKILL.md (some with rules/, references/, templates/, scripts/)
 agents/                   2 agents (pr-reviewer, branch-reviewer); aw-tester ships in skills/testing/ui-verify/agents/
-plugins/                  3 Claude Code plugins (atelier-guard, pr-relevance-memory, pr-reviewer-shape-guard);
+plugins/                  2 Claude Code plugins (atelier-guard, pr-reviewer-shape-guard);
                           atelier-guard also ships an Amp plugin (index.ts)
 packages/                 Nx workspace for buildable packages (empty today)
 .claude-plugin/           marketplace.json — plugin distribution manifest
@@ -124,12 +124,6 @@ Hooks that keep an `/atelier` session from moving past unresolved review threads
 Reusable GitHub Actions workflow that validates a posted `pr-reviewer` body against the report shape contract from outside the agent.
 Logic lives in `scripts/validate-report-shape.mjs`; L1 `G26` guards it.
 Details: [`plugins/pr-reviewer-shape-guard/README.md`](../plugins/pr-reviewer-shape-guard/README.md).
-
-### `pr-relevance-memory`
-
-Caller template that wires PR comment-resolution signals into the `reviewer-comment-relevance` LoreKit bucket via `.github/workflows/reviewer-comment-relevance.yml`.
-It requires the `LOREKIT_API_KEY` secret.
-Details: [`plugins/pr-relevance-memory/README.md`](../plugins/pr-relevance-memory/README.md).
 
 ## Packages (Nx workspace)
 

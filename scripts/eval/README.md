@@ -108,7 +108,6 @@ them re-parsing the other. See [Cost](#cost) below.
 | Suite | Question | Rubric read from | Choices |
 | --- | --- | --- | --- |
 | `reviewer-agreement-bump` | is the surviving finding agreement-promoted? | reviewer `## Cross-rubric agreement` | promoted / not-promoted |
-| `code-review-retrieval-relevance` | would the documented Step 1.0 + 1.2c read surface this candidate memory for the given PR diff? | `agents/pr-reviewer.md` `### 1.0` + `### 1.2c` (the two-section `rubric.sections` form — deliberately **not** the `## Step 1` parent, see the methodology note) | surface / skip |
 
 **`shape-depth-routing` is retired (pr-reviewer deterministic pipeline, D11).** Phase C's depth
 decision is now executable — [`route-depth.mjs`](../../agents/pr-reviewer/scripts/route-depth.mjs)'s
@@ -417,73 +416,11 @@ what a golden case should encode.
 When a lesson is promoted via `diagnose`, add the case here so the fix is locked.
 The `diagnostic-surface.md` failure taxonomies are a proto-spec for this golden set.
 
-### `code-review-retrieval-relevance` — methodology note
+### `code-review-retrieval-relevance` — retired
 
-This suite measures whether `pr-reviewer`'s documented Step 1.0 (`mcp__lorekit__memory_list`)
-+ Step 1.2c (`mcp__lorekit__memory_search`, enriched query) read surfaces the lessons
-that should fire for a given PR diff + candidate memory pool.
-
-**The rubric is those two subsections and nothing else.**
-It reads `### 1.0` and `### 1.2c` through `rubric.sections`, not their `## Step 1` parent.
-`extractSection` is heading-level-aware, so the parent captured all ten `### 1.x` subsections —
-67,630 chars of impact graph, depth routing, and divergence pre-check against the 27,568 the two
-own — and the suite ran at 3/5 (60%) against the 70% floor on both `main` and a PR head.
-The material that decides it is `### 1.2d`, which shortlists Step 1.0's index by changed
-directory, basename, symbol, integration, or `INTENT_PHRASE` before fetching bodies.
-That is a real diff filter, correctly placed, but it answers a **different** question — *what
-reaches the finders* — from the one these labels state, *what the documented read returns*.
-With `1.2d` in the rubric a list-reachable lesson unrelated to the diff is legitimately `skip`,
-and the suite contradicts its own `instruction` string.
-Re-widening the rubric to the parent is a regression.
-
-**The question is procedure application, not relevance, and the `instruction` says so.**
-The earlier wording asked whether the record "would be surfaced by the documented read *for the
-given PR diff*", which put the diff in the framing and reads as an invitation to judge whether the
-record is relevant to the change.
-Two cases turn on exactly that distinction, and both were answered `skip` on a run where the
-rubric already said in as many words that narrowing this read by apparent relevance is a defect —
-so the framing, not the rubric's size or content, was the last untried lever.
-The verb is **surfaces**, matching the labels: Step 1.0's source-attribution filter runs on what
-its four calls returned, so a record another tool wrote *is* returned and then dropped, and under
-"returns" the two source-attribution cases were answerable both ways.
-
-Ground truth is **defined by the outcome signal** — `loop::reviewer-lessons` /
-`loop::reviewer-comment-relevance` tags + `origin_pr` + `seen_count >= 3` marks a
-promotion-grade should-fire lesson.
-Labels are derived from this signal, not from re-running the read being measured.
-
-**The read filters on four dimensions, and every label is decided by one of them alone** — tag,
-scope (both paths read exactly `repo::{owner}/{repo}` and `global`, matched *exactly*: no
-`branch::` or other-repo record is reachable), expiry, and source attribution
-(`source.agent == "pr-reviewer" ∨ source.explicit == true`, applied to what the calls returned).
-A record in range on all four is `surface` whether or not its gist relates to the diff; any one
-out of range is `skip`.
-Diff-relevance is not a fifth dimension and neither is `seen_count`, which is not even available
-at Step 1.0 (`view="summary"` loads the index, not bodies).
-An earlier version of this note defined `skip` by the tag dimension only, so the other three had
-no ground truth here and the set tested none of them.
-
-**Label balance is a correctness property.**
-At 4 `surface` / 1 `skip` the majority-class baseline was 80% and cleared the 70% floor, so a
-green meant only "the model stopped answering `skip`" — not that anything reasoned about
-retrieval; and at N=5 one miss was 80% (pass) while two was 60% (fail), so the floor's own
-justification ("only trips on a badly-broken rubric, not 1–2 cases of model noise") did not hold.
-The set is now **14 cases, 8 `surface` / 6 `skip`** — a 57.1% baseline, so neither degenerate
-strategy passes, and the floor tolerates 4 misses rather than 1.
-L1 `G21n` asserts it, deriving the baseline from the JSONL and the floor from
-`.github/workflows/evals-l2.yml`, so re-degenerating the split reds L1 rather than only a paid L2
-run.
-Grow the set by adding decoys, never by moving the floor.
-
-**When a lesson is promoted via `diagnose`, add a golden case so the fix is locked.**
-Specifically: when a `loop::reviewer-lessons` or `loop::reviewer-comment-relevance` entry
-reaches `seen_count >= 3` and is promoted through the slow tier (`/create-skill diagnose`),
-record the lesson's trigger context as a new `{"id","input","expected","notes"}` line in
-`golden/code-review-retrieval-relevance.jsonl` with `expected: "surface"`.
-
-The current golden set is a **BOOTSTRAP SEED — NOT A REAL BASELINE**.
-See `golden/code-review-retrieval-relevance.NOTES.md` for the full caveat and ground-truth definition.
-Do not tighten the `EVAL_GATE` floor until the golden set reaches ≥ 50 real-corpus cases.
+The suite measured the reviewer's auto-learned LoreKit read (Steps 1.0 and 1.2c).
+Those steps were removed with the relevance and lesson memory, so the suite, its golden set, its notes, and its L1 pins (`G21n`, two `G82` sections) were deleted in the same change.
+The baseline rows below are history.
 
 ## CI — two requireable checks
 
@@ -616,7 +553,7 @@ BASELINE`. At 5 cases it was `[advisory]` and could not breach the floor.
 > remain recurring identically in all three and forming the *entire* miss set in the last two.
 > One case is 7.1 points here, so quote that composition rather than any of the numbers; the
 > per-case history, the full run table and what the fix did *not* close are in
-> [`golden/code-review-retrieval-relevance.NOTES.md`](./golden/code-review-retrieval-relevance.NOTES.md).
+> `golden/code-review-retrieval-relevance.NOTES.md` (deleted).
 > Every figure for this suite below predates the decoys and describes 5 different cases; none of
 > them is comparable to a post-decoy run.
 
@@ -1167,7 +1104,7 @@ revisions of the single-dispatch `pr-reviewer` — Arm A from `--worktree`, Arm 
 never the live head, so the labels and the diff describe the same moment). It covers the exact
 commands (`ab-review.mjs pick-review-sha` / `plan` / `score`, `thread-outcomes.mjs --at-sha`), the
 safety contract (every GitHub call against the private benchmark repo is read-only; every dispatch
-carries `--dry-run --isolated`, which is a proven zero-write guarantee, not a convention — L1
+carries `--dry-run --review-sha`, which is a proven zero-write guarantee, not a convention — L1
 `G80`), and the measured per-arm cost table. `scripts/eval/benchmarks/reviewer-ab.manifest.json`
 is the public-safe manifest (SHAs and a shape `class` only — no titles, excerpts, or comment
 counts, enforced by L1 `G65e`'s allowlist). Running the dispatch step (Step 3 in that runbook) is a

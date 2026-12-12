@@ -15,8 +15,8 @@ tags:
 
 # Self-Improvement Loop (ci-auto-fix)
 
-`/ci-auto-fix` improves across runs through the same **two-tier loop** as
-`aw` and `implement-suggestion`. This file is the ci-auto-fix-specific
+`/ci-auto-fix` improves across runs through the **two-tier loop** in
+`agents/shared/rules/self-improvement-loop.md`. This file is the ci-auto-fix-specific
 contract: which scope, which read / write points, the promotion gate, and — most
 importantly — the **extra guardrails** this skill needs that the others do not.
 The **shared** lesson-record schema and the base entrenchment guards are

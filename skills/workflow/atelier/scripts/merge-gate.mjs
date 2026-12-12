@@ -92,7 +92,7 @@ export async function threadsFromResponse(json, { expectedHead = null } = {}) {
 }
 
 const THREADS_HOW = {
-	open: "Record this on Ready (failed), then run /atelier <pr> again: --next returns ready, and Ready runs prepare, whose implement-suggestion --resolve-all applies and resolves the threads. A thread only a human can answer: record Ready hold with Needs you: <thread link>, never merge past it.",
+	open: "Record this on Ready (failed), then run /atelier <pr> again: --next returns ready, and Ready runs review-loop, whose implement-suggestion --resolve-all applies and resolves the threads. A thread only a human can answer: record Ready hold with Needs you: <thread link>, never merge past it.",
 	pending: "The head moved while the gate read it: run the gate again on the new head.",
 };
 

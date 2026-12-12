@@ -10,51 +10,32 @@ tags:
 # Local mode
 
 Read when `review-loop` runs without a PR reference.
-The loop is the same — **review → apply → simplify → re-review** — but every finding lives in
-[`.agent/{branch}/findings.jsonl`](./findings-bus.md) instead of a GitHub review thread, the reviewer is
-the [`branch-reviewer`](../../../../agents/branch-reviewer.md) agent (the same detection core as
-`pr-reviewer`, with no PR needed), and the run makes **zero GitHub calls**.
+The loop is the same — **review → apply → simplify once → re-review** — but every finding lives in [`.agent/{branch}/findings.jsonl`](./findings-bus.md) instead of a GitHub review thread, the reviewer is the [`branch-reviewer`](../../../../agents/branch-reviewer.md) agent, and the run makes **zero GitHub calls**: no `gh`, no `mcp__github__*`, in this loop or the agents it dispatches.
+The dispatch rules in [`SKILL.md` § Dispatch mechanics](../SKILL.md#dispatch-mechanics--read-before-invoking) apply unchanged: a capability check, top level only, never a review or an apply in this context.
 
-| | Local mode | PR mode |
-| --- | --- | --- |
-| Needs a PR | no | yes |
-| Bus | local `findings.jsonl` | GitHub review threads |
-| GitHub calls | **zero** | many |
-| Green gate | the repo's own fast checks | CI |
-| Right when | iterating on your own work, pre-PR, offline | a PR exists and other people read the threads |
+## Contents
 
-## Modes
+- [Flags](#flags)
+- [Dispatch on a host with no agent types](#dispatch-on-a-host-with-no-agent-types)
+- [Procedure](#procedure)
+- [Hard rules](#hard-rules)
+
+## Flags
 
 | Flag | Effect |
 | --- | --- |
-| `--base <ref>` | Base of the comparison. Default: upstream → `origin/HEAD` → `main`, and the loop announces which rung answered. |
+| `--base <ref>` | Base of the comparison. Default: upstream → `origin/HEAD` → `main`; the loop announces which rung answered. |
 | `--head <ref>` | Head of the comparison. Default: **the working tree**, so uncommitted work is reviewed. |
 | `--cap N` | Iteration cap. Default 5. |
-| `--effort high` | Forces the `deep` tier and raises diversify-then-vote from 3 finders to 5. |
-| `--no-simplify` | Skip sub-step C (`polish simplify`). |
+| `--no-simplify` | Skip sub-step C. |
 | `--no-checks` | Skip sub-step D. Convergence then means findings-clean only, and the report says so. |
-| `--report` | Report-only. Forces `CAP=1`, skips B/C/D, applies nothing. The local counterpart of `--no-feedback`. |
-| `--include-untracked` | Treat untracked, non-ignored files as added. Off by default. |
+| `--report` | Report-only: `CAP=1`, skips B, C, and D, applies nothing. |
+| `--include-untracked` | Treat untracked, non-ignored files as added. |
 
-## Dispatch mechanics
+## Dispatch on a host with no agent types
 
-`branch-reviewer` is an **agent**. Dispatch it with the harness's sub-agent dispatch tool; never
-`Skill("branch-reviewer", …)`, which errors with `Unknown skill`.
-
-**The check is a capability, never a tool name.** `Task` is the Claude Code CLI's spelling and
-`Agent` is the Claude Agent SDK's; a tool taking a `subagent_type` (or equivalent) parameter is the
-capability whatever it is called.
-
-```text
-# WRONG — a name check. Skips the review on every harness that spells it `Agent`.
-if "Task" not in available_tools: skip
-
-# RIGHT — a capability check, name-agnostic.
-if no available tool dispatches a sub-agent (Task, Agent, or another spelling): skip
-```
-
-**A dispatch tool with no agent-type parameter (Amp's `Task`) still dispatches.**
-Resolve `$AGENT_SUPPORT` as [`general-host.md`](./general-host.md) does, then send one general sub-agent per pass straight at the agent file; the apply worker is an ordinary general dispatch on this host:
+`branch-reviewer` is an **agent**; `Skill("branch-reviewer", …)` errors with `Unknown skill`.
+A dispatch tool with no agent-type parameter (Amp's) still dispatches: resolve `$AGENT_SUPPORT` as [`general-host.md`](./general-host.md) does, then send one general sub-agent per pass at the agent file:
 
 ```text
 <dispatch>(description: "branch-reviewer pass", prompt: |
@@ -64,21 +45,15 @@ Resolve `$AGENT_SUPPORT` as [`general-host.md`](./general-host.md) does, then se
   End with the verdict line (PASS | WARN | FAIL) and the count of new findings.)
 ```
 
-**Absent dispatch is a skip, not a fallback.** Reviewing in this context would be a self-review
-wearing a reviewer's label — the same reasoning [`pr-review`](../../pr-review/SKILL.md) applies. Report
-it and stop:
+No dispatch tool at all is a skip, never an in-context review:
 
 ```markdown
 - [TIMESTAMP] review-loop (local) — skipped (sub-agent dispatch unavailable; branch-reviewer requires it)
 ```
 
-One absent-dispatch return is **conclusive**; never retry. And this loop, like `review-loop`, must
-run at the **top level** — its first sub-step is a delegation, so dispatching the loop itself into a
-sub-agent spends the budget one rung too high and leaves it nothing to review with.
-
 ## Procedure
 
-### Step 0 — resolve the range and preconditions
+### Step 0 — resolve the range
 
 ```bash
 BRANCH=$(git rev-parse --abbrev-ref HEAD)
@@ -89,35 +64,23 @@ BUS=".agent/${BRANCH}/findings.jsonl"
 mkdir -p "$(dirname "$BUS")"
 ```
 
-Abort before any work if the range is empty — `git diff --quiet "$BASE"` — with
-`review-loop (local): no changes against <base>.` **An empty range is never a pass**; reporting one as a
-converged branch is the local spelling of green-washing.
-
-Do **not** create the bus file yet. Its absence is how iteration 1 knows `FINDING_OVERLAP` is 0.
+An empty range (`git diff --quiet "$BASE"`) aborts with `review-loop (local): no changes against <base>.`; an empty range is never a pass.
+Do **not** create the bus file yet: its absence tells iteration 1 that nothing was found before.
 
 ### Step 1 — the loop
 
 ```text
 ITERATION = 0
-APPLIED = DECLINED = FLAGGED = 0
+SIMPLIFY_DONE = 0
 CHECKS  = "unread"
-STOP_REASON = "cap-reached"    # only correct if the WHILE CONDITION ends the loop;
-                               # every break below overwrites it. Never re-derive a
-                               # stop reason from the iteration count — a report-only
-                               # run and a last-iteration convergence look identical.
+STOP_REASON = "cap-reached"    # only correct if the WHILE CONDITION ends the loop
 
 while ITERATION < CAP:
     ITERATION += 1
 
-    # A — review. Always first, so a pass validates the previous iteration's fixes
-    #     before anything else touches the tree.
-    <dispatch>(subagent_type="branch-reviewer",
-               prompt="--base $BASE --out $BUS <flags>")
-    # The FULL range every iteration, never narrowed to "since the last pass".
-    # That is what lets this pass validate the previous one's fixes, and the bus —
-    # keyed by fingerprint, not by line — is what keeps the re-review from
-    # re-reporting what it already saw. A narrowed range would do the opposite:
-    # hide a regression the last iteration's fix introduced outside the new delta.
+    # A — review the FULL range every iteration, never only "since the last pass": that is what
+    #     validates the previous iteration's fixes. The fingerprint-keyed bus stops re-reports.
+    <dispatch>(subagent_type="branch-reviewer", prompt="--base $BASE --out $BUS <flags>")
     NEW = findings raised this pass that are not already in the bus
 
     if REPORT_ONLY:
@@ -127,14 +90,13 @@ while ITERATION < CAP:
         STOP_REASON = "converged"; break
 
     open_before = open_findings(BUS)
-
-    # B + C — one fresh apply worker (apply-worker.md, local prompt): one commit per
-    #     finding, highest severity first, then polish simplify unless NO_SIMPLIFY.
-    #     Each finding leaves `open` through a fix OR a written rationale.
     HEAD_BEFORE = git rev-parse HEAD
+
+    # B + C — one apply worker (apply-worker.md, local prompt); the polish step only while
+    #     SIMPLIFY_DONE == 0 and not --no-simplify.
     report = <dispatch>(subagent_type="<general-purpose type>", prompt=<local apply-worker prompt>)
     # No APPLY-WORKER v1 line, a refusal, or BLOCKED: STOP_REASON = "apply-refused"; break.
-    # APPLIED_THIS_ITER / DECLINED_THIS_ITER are the cross-checked counts (apply-worker.md § Cross-check).
+    SIMPLIFY_DONE = 1
 
     # D — the local green gate
     if not NO_CHECKS:
@@ -143,52 +105,33 @@ while ITERATION < CAP:
             fix the regression this loop just introduced, then re-run once
             if still red: STOP_REASON = "checks-red"; break
 
-    if APPLIED_THIS_ITER == 0 and DECLINED_THIS_ITER == 0
+    if the cross-checked applied and declined counts are 0
        and open_findings(BUS) >= open_before:
         STOP_REASON = "no-progress"; break
 ```
 
 ### Sub-step B — apply
 
-The apply runs in the [apply worker](./apply-worker.md), never in the loop's context: the bus is
-on disk, so the worker needs only its path, and the loop keeps only the worker's report.
-The worker follows the steps below.
-
-Applying a finding is not judging it. The judgment
-already happened in an isolated context, and its verdict, score, and severity are in the bus and
-[reviewer-immutable](./findings-bus.md#the-record).
+The [apply worker](./apply-worker.md) follows these steps; the bus is on disk, so it needs only its path.
+The judgment already happened in the reviewer's isolated context, and its verdict, score, and severity are [reviewer-immutable](./findings-bus.md#the-record).
 
 Work highest severity first. Per finding:
 
 1. Read the finding's `path:line` and its `evidence[]` **in the code**, not from the record.
-2. Apply the smallest change that addresses the claim. Never widen it.
+2. Apply the smallest change that addresses the claim; never widen it.
 3. Commit it alone, so a bad fix reverts without taking a good one with it.
-4. Append the new state — `applied`, `declined` with a `note`, or `flagged` — per
-   [`findings-bus.md`](./findings-bus.md#the-lifecycle).
-
-**A finding you disagree with is `declined` with a rationale, never deleted.** A finding that is real
-and out of scope is `flagged`, never declined. If you cannot write an honest rationale, that is the
-signal you should be flagging it.
+4. Append the new state — `applied`, `declined` with a `note`, or `flagged` — per [`findings-bus.md` § The lifecycle](./findings-bus.md#the-lifecycle) and its [no-green-wash valve](./findings-bus.md#the-no-green-wash-valve).
 
 ### Sub-step D — the local green gate
 
-CI's local analogue. Run the repo's own fast checks — the ones a contributor runs before pushing —
-discovered in this order, first hit wins:
+Run the repo's own fast checks, discovered in this order, first hit wins:
 
 1. A `check` / `verify` / `precommit` script in `package.json`, `Makefile`, `justfile`, or `Taskfile`.
 2. The lint + typecheck + test targets the repo documents in `CLAUDE.md` / `AGENTS.md` / `README.md`.
-3. Nothing found ⇒ `CHECKS = "none"`, which counts as green for convergence **and is reported as
-   `none` rather than `green`** — a loop that ran no checks must not claim a clean build.
+3. Nothing found ⇒ `CHECKS = "none"`, which counts as green for convergence and is reported as `none`, never `green`.
 
-Scope them to the touched packages where the repo supports it; run them unscoped at least once
-before the loop exits, because a scoped pass cannot see a consumer the edit broke elsewhere. That is
-the same lesson [`implement-suggestion`](../../../workflow/implement-suggestion/SKILL.md)'s Phase 6
-pre-push gate encodes.
-
-**Red checks are this loop's own mess to clean.** There is no `ci-auto-fix` handoff here: nothing
-was pushed, so a red check is a regression this loop just wrote. Fix it, or revert the commit that
-caused it. Never weaken a check, skip a test, or push past it — every
-[`ci-auto-fix` anti-pattern](../../../delivery/ci-auto-fix/rules/anti-patterns.md) holds.
+Run them unscoped at least once before the loop exits: a scoped pass cannot see a consumer the edit broke elsewhere.
+A red check here is a regression this loop wrote, since nothing was pushed: fix it, or revert the commit that caused it; there is no `ci-auto-fix` handoff, and every [`ci-auto-fix` anti-pattern](../../../delivery/ci-auto-fix/rules/anti-patterns.md) holds.
 
 ### Step 2 — report
 
@@ -202,7 +145,7 @@ Stop reason: <converged | no-progress (flags remain) | cap-reached | checks-red
 Review: branch-reviewer, tier <deep|standard|quick>, intent <checked vs plan.md | not run>
 
 Per-iteration:
-  1: <F found>, <A applied>, <D declined>, <S simplify recipes>, <O still open>
+  1: <F found>, <A applied>, <D declined>, <S simplify recipes | simplify done>, <O still open>
   2: ...
 
 Findings: <A> applied · <D> declined · <G> flagged · <K> deferred
@@ -214,30 +157,11 @@ Bus: .agent/<branch>/findings.jsonl
 Head: <sha>
 ```
 
-Report the `STOP_REASON` the loop set. Never infer it from the iteration count — `1 of 1` is what
-report-only, a first-iteration convergence, and a `--cap 1` run all look like from outside.
-
-**Surface every `flagged` finding prominently.** They are the reason a human is still needed, and a
-run that buries them has converted the safety valve back into a green-wash.
+Report the `STOP_REASON` the loop set, and surface every `flagged` finding prominently: they are why a human is still needed.
 
 ## Hard rules
 
-- **Zero GitHub calls.** Not `gh`, not `mcp__github__*`, in this skill or the agent it dispatches.
-  That promise is the whole point; a run that quietly reaches for `gh` has left local mode.
-- **The review and the apply are both dispatched.** Reviewing in this context is a self-review wearing
-  a reviewer's label; applying here re-reads the loop's whole context on every apply turn, so the apply runs in the [apply worker](./apply-worker.md), except on a host that allows no second dispatch ([`apply-worker.md` § Dispatch](./apply-worker.md#dispatch) step 5).
-- **The dispatch precondition tests a capability, never the literal name `Task`.**
-- **Absent dispatch is a skip, never an in-context review**, and one such return is conclusive.
-- **Never green-wash.** A finding leaves `open` only via a fix that landed or a rationale that was
-  written. Never by deletion, never at the cap, never to reach zero.
-- **`flagged` is reported, always.** Converging with flags is an honest outcome; hiding them is not.
+- **Zero GitHub calls.** A run that reaches for `gh` has left local mode.
 - **An empty diff is not a pass.** Report *no changes* and exit.
-- **Never rewrite the bus.** Append; the last record for an `fp` is its state
-  ([`findings-bus.md`](./findings-bus.md#append-only-and-why)).
-- **Never edit a reviewer-written field.** Claim, score, severity, and verdict are immutable to this
-  loop — the same discipline a sealed `intent:v1` region applies to the builder.
-- **Only `Skill("polish", "simplify")`.** Any other `polish` mode dispatches a reviewer pass and
-  creates a cycle.
-- **Cap is a hard limit.** Surface what is open and stop; never extend it silently.
-- **Hand off at the PR boundary.** Once a PR exists, run PR mode with the PR reference; do not run
-  local mode against a branch whose PR is open and being read.
+- **Never rewrite the bus or edit a reviewer-written field.** Append; the last record for an `fp` is its state ([`findings-bus.md`](./findings-bus.md#append-only-and-why)).
+- **Hand off at the PR boundary.** Once a PR exists, run PR mode with the PR reference.

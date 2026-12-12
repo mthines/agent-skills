@@ -78,7 +78,7 @@ A skill whose file is absent is reported as `not installed (<name>)`, never skip
 
 ## Run every script in the foreground
 
-Run `prepare-review.mjs`, `finalize.mjs`, `merge-memory-record.mjs`, and every other script a procedure names as one plain command in one Bash call, with that call's timeout set to `600000` ms.
+Run `prepare-review.mjs`, `finalize.mjs`, and every other script a procedure names as one plain command in one Bash call, with that call's timeout set to `600000` ms.
 Never start one with `&`, `nohup`, `setsid`, or `( … ) &`, and never poll for it from a later call.
 A backgrounded process keeps the call's output open, so the call runs to its timeout and the host then kills the process before it writes its output.
 A deep-tier `prepare-review.mjs` on a large PR runs about two minutes in the foreground, well inside that timeout.
@@ -123,7 +123,7 @@ A reply that opens with a refusal or a `BLOCKED` line is a distinct outcome, rep
 
 A dispatched sub-agent that runs work in its own context because it cannot dispatch another level is following this host's shape, and does not report it as a `RUN_ANOMALY`.
 Where the work splits into isolated units, the caller holding the dispatch rung runs them before dispatching the sub-agent: `/pr-review` and `review-loop` run `pr-reviewer`'s intent and other-finders workers, and the reviewer folds in their files.
-An intent finder that had to run in-context is still the degrade [`dispatch-topology.md`](../../pr-reviewer/rules/dispatch-topology.md) names, and `finalize.mjs --no-dispatch` reports it.
+An intent finder that had to run in-context is still a degrade, and `finalize.mjs --no-dispatch` reports it.
 
 An agent with **no** definition file on this host has no `general` substitute: the step is reported by name as `not run (<agent> not dispatchable on this host)`.
 Never perform a custom agent's role in the dispatching context — that removes the isolation it exists for.

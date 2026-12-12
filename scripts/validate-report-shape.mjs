@@ -90,9 +90,10 @@ const SHARED_FOOTER = "<sup>`pr-reviewer` · commit `";
 // `**Run mode**`, so a two-of-N rule over the diagnostic lines missed it. Column spacing varies
 // between runs (`| --- |` vs `|---|`), so match the header cells, not a fixed string.
 const GATE_TABLE_RE = /^\|\s*Gate\s*\|\s*(?:Status\s*)?\|\s*Details\s*\|/m;
-// The current gate strip: all five gates on one line in a fixed order, decisive on its own because
-// nothing else emits it. It belongs above the accordion, the opposite of the legacy table.
-const GATE_STRIP_RE = /^(?:✅|⚠️|❌|⏭️) Description · (?:✅|⚠️|❌|⏭️) Prior feedback · (?:✅|⚠️|❌|⏭️) Docs · (?:✅|⚠️|❌|⏭️) Self-review · (?:✅|⚠️|❌|⏭️) Code review$/mu;
+// The gate strip: every gate on one line in a fixed order, decisive on its own because nothing else
+// emits it. It belongs above the accordion, the opposite of the legacy table. The current strip has
+// three gates; a report posted before Description and Docs were retired has five, and both still parse.
+const GATE_STRIP_RE = /^(?:(?:✅|⚠️|❌|⏭️) Description · )?(?:✅|⚠️|❌|⏭️) Prior feedback · (?:(?:✅|⚠️|❌|⏭️) Docs · )?(?:✅|⚠️|❌|⏭️) Self-review · (?:✅|⚠️|❌|⏭️) Code review$/mu;
 // Every shape is listed: a current body carries `| Run | Details |` and the footer, a grouped one
 // `**Found**` + `**Run**`, a pre-grouping one two or more of the bold diagnostic labels. Two signals
 // is still the bar, so one incidental bold label in a human comment never classifies as a report.

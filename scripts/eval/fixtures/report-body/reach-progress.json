@@ -23,12 +23,8 @@
     "depth": "checkout",
     "thoroughness": 0.95
   },
-  "GATE_DESCRIPTION_STATUS": "✅",
-  "GATE_DESCRIPTION_DETAILS": "The description matches what the diff does.",
   "GATE_PRIOR_STATUS": "⚠️",
   "GATE_PRIOR_DETAILS": "1 unresolved review thread(s) — see the thread list below",
-  "GATE_DOCS_STATUS": "✅",
-  "GATE_DOCS_DETAILS": "The change is documented well enough to follow.",
   "GATE_SELFREVIEW_STATUS": "✅",
   "GATE_SELFREVIEW_DETAILS": "No debug logs, leftover TODOs, or unreviewed stubs.",
   "GATE_CODEREVIEW_STATUS": "⚠️",
@@ -148,7 +144,6 @@
       }
     ]
   },
-  "MEMORIES_SUMMARY": "31 indexed",
   "QUALITY": "produced 11 → posted inline 1 · cleared 2 · carried forward 0 · deferred 1 · below-bar 0",
   "INTEGRATIONS": "not activated",
   "OPTIMALITY_LOG": "ran · 2 judged · 2 optimal · 0 proposal(s) · 0 inline pointer(s) · 0 withheld",

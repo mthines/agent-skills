@@ -69,7 +69,7 @@ fi
 probe's job is not only "can I reach GitHub" but **how a body travels to it**, and callers need the
 second answer as a variable rather than as a remembered fact: the `gh` path sends a **file**
 (`--body-file`, `--field body=@file`) and the MCP path sends the body as a **tool-call argument**,
-which rewrites long URLs (`agent0-fix-links.md § Relay length limit`). A caller that treats
+which can rewrite long URLs. A caller that treats
 "relayed" as always-true withholds affordances on the path that never needed it; one that treats it
 as always-false posts mangled markup. Both are one unbound variable away.
 

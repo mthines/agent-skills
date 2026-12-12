@@ -21,8 +21,6 @@ the pipeline around the generator rather than by a cautious generator
 ([Building Bugbot](https://cursor.com/blog/building-bugbot)), and Claude Code Review runs parallel
 per-class finders followed by "a verification step [that] checks candidates against actual code
 behavior" ([docs](https://code.claude.com/docs/en/code-review)).
-Fuller citations, including what this design rejected, are in
-[`references/detection-research.md`](../references/detection-research.md).
 
 ## Contents
 
@@ -30,7 +28,7 @@ Fuller citations, including what this design rejected, are in
 - [What a finder never knows](#what-a-finder-never-knows)
 - [The candidate record](#the-candidate-record)
 - [The finder table](#the-finder-table)
-- [Diversify then vote](#diversify-then-vote)
+- [The intent finder reads the sealed criteria](#the-intent-finder-reads-the-sealed-criteria)
 - [Independence, and what breaks it](#independence-and-what-breaks-it)
 - [What finders receive](#what-finders-receive)
 
@@ -59,11 +57,11 @@ A finder is **never** told:
 
 - the confidence threshold, or that one exists;
 - the placement caps (per-file, per-run);
-- the relevance memory's `suppress` verdicts;
+- the review config's `filters:` entries;
 - how many candidates the other finders produced.
 
 Handing a generator its own filter makes it pre-filter, and it will do so silently.
-The suppress direction in particular is applied **after** verification, for the reason [`memory.md`](./memory.md) gives: a suppressed *verified* finding is a maintainer preference, while a suppressed *candidate* is a defect nobody looked at.
+Filters apply **after** verification: a filtered *verified* finding is a maintainer preference, while a filtered *candidate* is a defect nobody looked at.
 
 ## The candidate record
 
@@ -110,7 +108,7 @@ An unknown value exits non-zero rather than producing a key nothing else will ev
 | **correctness** | delta hunks + enclosing function + the graph's consumer list per touched symbol | logic, edge cases, error paths, races, state assumptions; the shape checklists kept verbatim | Persona 1, with `critical`'s code-mode taxonomy folded in as a checklist |
 | **consumer-impact** | every changed export with ≥ 1 consumer (all of them in `deep`, delta-only in `standard`) | per consumer, does its expectation still hold — return value, throws, ordering, nullability, async-ness, defaults — and does the diff update it? | the old holistic escalation's selection-and-trace, plus the consequence surface that did not exist. See [`finder-consumer-impact.md`](./finder-consumer-impact.md) |
 | **dependency** | `impact.json.dependencies[]` | changelog for `(from, to]`, breaking and deprecated APIs, intersected with `usage_sites` | Persona 4, which never resolved a version. See [`finder-dependency.md`](./finder-dependency.md) |
-| **intent** | the whole PR | description vs diff, semantically; scope creep; unmentioned behavior change | Gate 1's semantic half, Persona 3, and holistic intent-match |
+| **intent** | the whole PR | the sealed acceptance criteria and the description vs the diff: an unmet criterion, scope creep, an unmentioned behavior change | the retired Gate 1, Persona 3, and holistic intent-match |
 | **standards** | delta files (all files in `deep`) | the repo's own governing docs | [`standards-conformance.md`](../../shared/rules/standards-conformance.md), unchanged |
 | **quality** | delta | maintainability, tests, naming — **material only**; cosmetic emits nothing inline outside `deep` | Persona 2, judged against the `quality` checklist in [`rubric-composition.md` § Load order](../../shared/rules/rubric-composition.md#load-order) |
 | `ux`, `critical`, `--with …` | as today | as today | unchanged |
@@ -120,21 +118,19 @@ An unknown value exits non-zero rather than producing a key nothing else will ev
 
 **Persona 4 is retired, not renamed.** It was gated on the diff touching a manifest, which meant a transitive major bump through a lockfile — the common case — never triggered it, and it never resolved a version even when it did fire. The dependency finder runs off resolved lockfile deltas instead.
 
-## Diversify then vote
+## The intent finder reads the sealed criteria
 
-When the harness dispatches `pr-reviewer` as a sub-agent **with `Task` in its grant**, or when the harness itself is the caller, the correctness finder runs as **N = 3** sub-agents over the same hunks in **permuted file order**, each with the impact graph.
+The PR's sealed acceptance criteria are the strongest statement of what the change must do, so the intent finder reads them before the description.
 
-| Agreement | `votes` | Verifier treatment |
-| --- | --- | --- |
-| ≥ 2 of 3 at the same `(path, line ± 3)` and defect class | `2` or `3` | a unanimous candidate is pre-corroborated |
-| 1 of 3 | omitted | ordinary — the verifier is the only independent check |
+1. Read the review packet's `## Sealed acceptance criteria` section: the PR body's `<!-- intent:v1 -->` … `<!-- /intent:v1 -->` region, which `review-packet.mjs` copies whole, ahead of the truncated description. On a branch review with no PR, `branch-reviewer` passes the branch's `.agent/<branch>/intent.md` instead.
+2. When the region is present, check every criterion row against the diff. A criterion the diff does not implement, or implements differently, is a candidate with `defect_class: intent-mismatch`, citing the criterion id and the code line.
+3. When the region is absent, fall back to the PR title, body, commit messages, and linked tickets.
+4. In both cases, flag scope creep and any behavior change the criteria and the description do not mention.
 
-`--effort high` raises N to 5.
-
-Permuting file order matters: a single pass over a long diff attends unevenly, and the tail of the file list gets less. Three passes in different orders is the cheapest way to make the tail as likely to be examined as the head.
-
-**In-agent, without `Task`, the correctness finder runs once and `votes` is omitted.**
-This is not a degraded mode to apologize for — the verifier is a genuine independent check, and voting is an amplifier on top of it, not a substitute for it.
+```text
+✅ RIGHT — "AC3 says an empty filter returns all rows; handlers/list.ts:41 returns [] for an empty filter."
+❌ WRONG — "The description says this adds filtering; the diff adds filtering." (restates the summary, no criterion checked)
+```
 
 ## Independence, and what breaks it
 
@@ -152,11 +148,8 @@ Run finders concurrently where the runtime allows parallel calls in one turn; se
 | `$WORKDIR` | yes | the code, on disk — never fetch a file over the API |
 | `impact.json` | yes | leads, never verdicts ([`impact-graph.md`](./impact-graph.md)) |
 | its own scope | yes | from the tier ([`depth-routing.md`](./depth-routing.md)) |
-| knowledge facts for touched symbols | correctness, consumer-impact | re-verified or dropped first ([`memory.md`](./memory.md)) |
-| hotspot history as a checklist line | correctness, quality | "6 defects here in 90 d, classes: nil-deref, contract-break" |
-| a prior human catch on this file | correctness | "a reviewer previously caught: …" |
 | telemetry leads | correctness, consumer-impact, intent | [`telemetry.md`](./telemetry.md) — read the code the lead points at |
-| the PR description and linked tickets | intent | |
+| the sealed criteria (packet `## Sealed acceptance criteria`), the PR description, and linked tickets | intent | criteria first ([above](#the-intent-finder-reads-the-sealed-criteria)) |
 
 Everything in that list is a **pointer at code to read**.
-None of it is evidence on its own, and a finding whose evidence is a memory record, a graph edge, or a span count rather than a line of code is not a finding yet.
+None of it is evidence on its own, and a finding whose evidence is a graph edge or a span count rather than a line of code is not a finding yet.

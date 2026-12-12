@@ -391,7 +391,7 @@ export function record(state, { stage, decision, head, reason = "", pr = null, c
 	// Open review threads are unfinished review: Ready `proceed` needs threads.mjs evidence that is clear on this head.
 	if (stage === "ready" && decision === "proceed" && !threadsEvidenceOk(entry, head)) {
 		const got = threads ? `THREADS: ${threads.state} at ${String(threads.head || "?").slice(0, 7)} — ${threads.reason}` : "no --threads-file";
-		throw new Error(`Ready proceed needs THREADS: clear at ${String(head || "?").slice(0, 7)} (prepare's threads.mjs --pr <url> --head <sha> > threads.json; --threads-file threads.json): run prepare (implement-suggestion --resolve-all), or record hold with Needs you: for a thread a human must answer; got ${got}`);
+		throw new Error(`Ready proceed needs THREADS: clear at ${String(head || "?").slice(0, 7)} (prepare's threads.mjs --pr <url> --head <sha> > threads.json; --threads-file threads.json): rerun Ready (review-loop → implement-suggestion --resolve-all), or record hold with Needs you: for a thread a human must answer; got ${got}`);
 	}
 	// Skipped CI proves nothing: Ready `proceed` is written only with ci-ran.mjs evidence that is green on this head.
 	if (stage === "ready" && decision === "proceed" && !readyEvidenceOk(entry, head)) {

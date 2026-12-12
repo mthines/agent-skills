@@ -3,7 +3,7 @@
 
 Moves the aw Full tier's telemetry check behind the new `checks.lock` seal.
 
-✅ Description · ✅ Prior feedback · ✅ Docs · ✅ Self-review · ❌ Code review
+✅ Prior feedback · ✅ Self-review · ❌ Code review
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://github.com/user-attachments/assets/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b">
@@ -31,7 +31,6 @@ Moves the aw Full tier's telemetry check behind the new `checks.lock` seal.
 | Checked | 6 possible issues → 3 confirmed → 3 posted |
 | Found | produced 6 → posted inline 3 · cleared 3 · carried forward 0 · deferred 0 · below-bar 0 |
 | Severity | 🟠 1 high · 🟡 1 medium · ⚪ 1 low |
-| Memories | 53 indexed · 0 used |
 
 <sup>Nothing to report — standards (2 docs), optimality (2 judged), measurability (3 paths classified), integrations (not activated), 0 files skipped.</sup>
 

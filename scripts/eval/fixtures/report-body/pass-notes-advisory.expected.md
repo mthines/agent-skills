@@ -5,7 +5,7 @@ Extracts the date-range picker into a shared `DateRange` component used by both 
 
 <sub>1 advisory finding below the confidence bar — see *Less certain* below.</sub>
 
-✅ Description · ✅ Prior feedback · ✅ Docs · ✅ Self-review · ✅ Code review
+✅ Prior feedback · ✅ Self-review · ✅ Code review
 
 <details>
 <summary>Notes (2) — posted inline</summary>
@@ -37,7 +37,6 @@ Extracts the date-range picker into a shared `DateRange` component used by both 
 | Mode | full · 212 lines in delta |
 | Checked | 4 possible issues → 2 confirmed → 2 posted |
 | Found | produced 4 → posted inline 0 · notes 2 · cleared 0 · carried forward 0 · deferred 0 · below-bar 1 |
-| Memories | 53 indexed · 0 used |
 
 <sup>Nothing to report — standards (2 docs), optimality (2 judged), measurability (3 paths classified), integrations (not activated), severity, 0 files skipped.</sup>
 

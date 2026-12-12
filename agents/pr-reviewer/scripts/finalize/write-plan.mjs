@@ -23,11 +23,11 @@
  */
 
 import { RESOLVE_CLASSES } from "./gates.mjs";
-import { MERGED_FROM, recordKind } from "../merge-memory-record.mjs";
 import { realpathSync } from "node:fs";
 
 /**
- * Rejects a queued `knowledge::` / `hotspot::` op that merge-memory-record.mjs did not build (no `merged_from`).
+ * The reviewer's only LoreKit write is the PR-state record (`op: "state"`, run-writes.md § 4c).
+ * Any other queued op is rejected, so a removed memory family cannot come back through a caller.
  * @param {any[]} ops
  * @returns {{ accepted: any[], rejected: any[] }}
  */
@@ -37,10 +37,8 @@ export function partitionLorekitOps(ops) {
   /** @type {any[]} */
   const rejected = [];
   for (const op of ops || []) {
-    const key = typeof op?.key === "string" ? op.key : "";
-    if (recordKind(key) && !MERGED_FROM.includes(op?.merged_from)) {
-      rejected.push({ ...op, reason: "no merged_from: build knowledge/hotspot writes with merge-memory-record.mjs" });
-    } else accepted.push(op);
+    if (op?.op === "state") accepted.push(op);
+    else rejected.push({ ...op, reason: "only the PR-state record (op: \"state\") is written" });
   }
   return { accepted, rejected };
 }
@@ -78,14 +76,13 @@ export function buildThreadOps(threads) {
  *   lorekitWrite?: any[],
  *   dryRun?: boolean,
  *   historical?: {review_sha: string}|null,
- *   isolated?: boolean,
  * }} args
  * @returns {any}
  */
 export function buildWritePlan({
   repo, prNumber, commitSha, threads, stickyCommentId,
   reportBodyPath, pointerBodyPath, inlineComments, lorekitWrite,
-  dryRun = false, historical = null, isolated = false,
+  dryRun = false, historical = null,
 }) {
   const { thread_reply, thread_resolve } = buildThreadOps(threads || []);
   const lorekit = partitionLorekitOps(lorekitWrite || []);
@@ -100,9 +97,6 @@ export function buildWritePlan({
     // (AC-18) does not have to trust a caller that got here correctly.
     dry_run: Boolean(dryRun),
     historical: historical || null,
-    // A/B round 3: an --isolated plan targets the PR's live sticky, so it self-identifies too.
-    // Present only when set, so every non-isolated plan keeps its exact shape.
-    ...(isolated ? { isolated: true } : {}),
     thread_reply,
     thread_resolve,
     sticky_upsert: {
@@ -112,18 +106,14 @@ export function buildWritePlan({
     },
     review_create: {
       commit_id: commitSha,
-      // The ordinary review body is marker-only (render-pointer.mjs's "pointer" FORM) — GitHub
+      // The ordinary review body is marker-only (finalize.mjs's POINTER_BODY) — GitHub
       // accepts an empty/marker-only COMMENT review body when inline comments are attached, and
       // the report's own content lives in the sticky, never duplicated onto the review.
       comments: (inlineComments || []).map((c) => ({
         path: c.path, line: c.line ?? null, side: "RIGHT", body: c.body,
       })),
     },
-    // D9: never executed by this pipeline — always returned for the caller (execute-write-plan.mjs
-    // never runs these either) to issue over mcp__lorekit__memory_write. This pipeline does not yet
-    // build PR-state / knowledge / relevance-rule records (Step 4c and memory.md's writes are a
-    // separate, not-yet-implemented deliverable — see plan.md's Progress Log), so this is `[]`
-    // unless a caller supplies its own queued ops.
+    // Never executed by this pipeline: the caller issues the state write over mcp__lorekit__memory_write.
     lorekit_write: lorekit.accepted,
     // Present only when an op was rejected, so every plan without one keeps its exact shape.
     ...(lorekit.rejected.length > 0 ? { lorekit_write_rejected: lorekit.rejected } : {}),
@@ -233,13 +223,9 @@ async function selfTest() {
     check("a plan with no rejected op carries no lorekit_write_rejected key", !("lorekit_write_rejected" in plan));
   }
   {
-    // rules/memory.md § Write, rule 3: a knowledge/hotspot op that merge-memory-record.mjs did not
-    // build (no merged_from) would replace the stored record blind — it is rejected, the rest pass.
+    // Only the PR-state record is written; any other memory op is rejected with a reason.
     const ops = [
-      { op: "knowledge", scope: "repo::o/r", key: "knowledge::f@a.ts", value: "{}", merged_from: "read" },
-      { op: "hotspot", scope: "repo::o/r", key: "hotspot::a.ts", value: "{}", merged_from: "absent" },
-      { op: "hotspot", scope: "repo::o/r", key: "hotspot::b.ts", value: "{\"confirmed\":1}" },
-      { op: "knowledge", scope: "repo::o/r", key: "knowledge::g@b.ts", value: "{}", merged_from: "summary" },
+      { op: "knowledge", scope: "repo::o/r", key: "knowledge::f@a.ts", value: "{}" },
       { op: "state", scope: "branch::o/r::main", key: "ci-state::pr-review-1", value: "{}" },
     ];
     const plan = buildWritePlan({
@@ -247,12 +233,10 @@ async function selfTest() {
       reportBodyPath: "/tmp/report-body.md", pointerBodyPath: "/tmp/pointer-body.md",
       lorekitWrite: ops,
     });
-    check("merged knowledge/hotspot ops and non-memory ops are accepted",
-      JSON.stringify(plan.lorekit_write.map((/** @type {any} */ o) => o.key))
-        === JSON.stringify(["knowledge::f@a.ts", "hotspot::a.ts", "ci-state::pr-review-1"]));
-    check("a knowledge/hotspot op without a valid merged_from is rejected with a reason",
-      plan.lorekit_write_rejected?.length === 2
-        && plan.lorekit_write_rejected.every((/** @type {any} */ o) => /merge-memory-record/.test(o.reason)));
+    check("only the state op is accepted",
+      JSON.stringify(plan.lorekit_write.map((/** @type {any} */ o) => o.key)) === JSON.stringify(["ci-state::pr-review-1"]));
+    check("a non-state op is rejected with a reason",
+      plan.lorekit_write_rejected?.length === 1 && /PR-state record/.test(plan.lorekit_write_rejected[0].reason));
   }
 
   if (failed > 0) {

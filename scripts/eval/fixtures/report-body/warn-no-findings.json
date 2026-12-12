@@ -2,6 +2,16 @@
   "VERDICT": "WARN",
   "SUMMARY": "Renames the `ingest` queue to `intake` across the producer and both consumers.",
   "FINDINGS": [],
+  "OPEN_THREADS": [
+    {
+      "path": "deploy/queues.yaml",
+      "line": 12,
+      "url": "https://github.com/o/r/pull/1#discussion_r1",
+      "ask": "keep the old queue name as an alias for one release",
+      "author": "umanwizard",
+      "is_bot": false
+    }
+  ],
   "RUN": {
     "mode": "full",
     "sha": "5d0e1a7",
@@ -11,17 +21,12 @@
     "depth": "checkout",
     "scaled": true
   },
-  "GATE_DESCRIPTION_STATUS": "⚠️",
-  "GATE_DESCRIPTION_DETAILS": "The description omits the queue rename in `deploy/queues.yaml`.",
-  "GATE_PRIOR_STATUS": "✅",
-  "GATE_PRIOR_DETAILS": "Earlier review comments are resolved.",
-  "GATE_DOCS_STATUS": "✅",
-  "GATE_DOCS_DETAILS": "The change is documented well enough to follow.",
+  "GATE_PRIOR_STATUS": "⚠️",
+  "GATE_PRIOR_DETAILS": "1 unresolved review thread(s) — see the thread list below",
   "GATE_SELFREVIEW_STATUS": "✅",
   "GATE_SELFREVIEW_DETAILS": "No debug logs, leftover TODOs, or unreviewed stubs.",
   "GATE_CODEREVIEW_STATUS": "✅",
   "GATE_CODEREVIEW_DETAILS": "The multi-lens review found no blocking issues.",
-  "MEMORIES_SUMMARY": "53 indexed",
   "QUALITY": "produced 3 → posted inline 0 · cleared 0 · carried forward 0 · deferred 0 · below-bar 0",
   "INTEGRATIONS": "not activated",
   "OPTIMALITY_LOG": "ran · 2 judged · 2 optimal · 0 proposal(s) · 0 inline pointer(s) · 0 withheld",
@@ -29,6 +34,6 @@
   "MEASURABILITY_LOG": "ran · 3 paths classified · 0 missing · 0 unlinked",
   "SKIPPED_FILES": "none",
   "WARN_REASONS": [
-    "description omits the queue rename"
+    "1 open review thread"
   ]
 }

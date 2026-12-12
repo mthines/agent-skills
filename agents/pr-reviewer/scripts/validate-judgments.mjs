@@ -520,14 +520,6 @@ async function selfTest() {
         validateJudgments(schema, badSha).some((e) => e.includes("first_seen_sha")));
     }
     {
-      // ab/DISPATCH-READY.md's 5th field-bridging gap, fixed at the source: an over-120-char
-      // gate1.details (GATE_DESCRIPTION_DETAILS verbatim) is rejected HERE, with a clear
-      // validator error, rather than crashing deep inside render-report.mjs at render time.
-      const data = loadFixture("invalid-gate-details-overlong.json");
-      const errs = validateJudgments(schema, data);
-      check("an over-120-char gate1.details (GATE_DESCRIPTION_DETAILS) is rejected", errs.length > 0 && errs.some(e => e.includes("maxLength")));
-    }
-    {
       // A/B round 1 (dash0hq/dash0#20230): the schema's `body` carries no `maxLength`, so
       // this fixture is schema-valid and passes every domainRules() check, yet
       // render-comment.mjs's 200-char PROSE_MAX would reject it at finalize time — the

@@ -50,12 +50,8 @@
     "delta_lines": 2172,
     "at": "2026-08-22T03:05:00Z"
   },
-  "GATE_DESCRIPTION_STATUS": "⚠️",
-  "GATE_DESCRIPTION_DETAILS": "Claims `nx affected` is green; not true at this SHA.",
   "GATE_PRIOR_STATUS": "❌",
   "GATE_PRIOR_DETAILS": "1 unresolved review thread(s) — see the thread list below",
-  "GATE_DOCS_STATUS": "✅",
-  "GATE_DOCS_DETAILS": "The change is documented well enough to follow.",
   "GATE_SELFREVIEW_STATUS": "✅",
   "GATE_SELFREVIEW_DETAILS": "No debug logs, leftover TODOs, or unreviewed stubs.",
   "GATE_CODEREVIEW_STATUS": "⏭️",
@@ -84,7 +80,6 @@
     }
   ],
   "CI_NOTE": "`Integration smoke (local Supabase)` is red on `POST /memories/list` (expected 200, got 500) — the open thread above. Reported, not blocking.",
-  "MEMORIES_SUMMARY": "not connected",
   "QUALITY": "produced 6 → posted inline 4 · cleared 4 · carried forward 0 · deferred 0 · below-bar 1",
   "QUALITY_DROPPED": "relevance 0 · dedupe 0 · grounding 0 · confidence 2 · shape 0",
   "INTEGRATIONS": "skipped (incremental-quick)",

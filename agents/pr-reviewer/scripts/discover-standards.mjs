@@ -5,7 +5,7 @@
  *
  * Both halves of Step 1.7b are mechanical, and both were being done by the model:
  *
- *   1. TRIVIAL_SKIP — the four conditions in holistic-review.md § Trivial-skip set (whitespace-only,
+ *   1. TRIVIAL_SKIP — the four conditions in standards-conformance.md § Trivial-skip set (whitespace-only,
  *      dependency-bump-only, test-only, < 10 changed lines with no high-stakes path).
  *   2. STANDARDS_DOCS — standards-conformance.md § Source 1: per changed file, the nearest non-root
  *      `CLAUDE.md`, the `.claude/rules/*.md` whose `globs:` match, the root `AGENTS.md`, and the
@@ -107,7 +107,7 @@ export function normativeLines(text) {
 }
 
 /**
- * TRIVIAL_SKIP, per holistic-review.md § Trivial-skip set. Any one condition triggers it.
+ * TRIVIAL_SKIP, per standards-conformance.md § Trivial-skip set. Any one condition triggers it.
  * @param {{ files: Array<{ filename: string, patch?: string, additions?: number, deletions?: number }>, highStakesFiles?: string[] }} a
  * @returns {{ value: boolean, reason: string|null }}
  */

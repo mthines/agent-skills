@@ -36,8 +36,7 @@ rebase/amend shape 0.8 cannot see), and a zero-delta run happens **only** on a r
 precisely the population this step exists for. The commonest shape is an author who
 resolves threads and re-runs the reviewer without pushing code, which is exactly what `review-loop`
 produces on convergence. Nesting this under Step 2 would silently exempt those runs from
-reconciliation, from the Gate 3 refresh, and from the `reviewer-comment-relevance` write, while
-`diagnostic-surface.md` still promised them "every re-review". It therefore runs after Step 2
+reconciliation and from the Gate 3 refresh. It therefore runs after Step 2
 **whether or not Step 2 itself ran**, including on the zero-delta path.
 
 Findings are final as of 2.9b, which is the precondition this step needs to tell `persisting` from
@@ -65,7 +64,7 @@ review. Reconciling first removes that lag entirely.
 
 For each of **this agent's own** prior inline comments (`BOT_COMMENTS` from Step 1.0), classify it
 **fixed** / **declined** / **acknowledged** / **obsolete** / **persisting** / **unaddressed**,
-resolve the threads for the first four, and write the relevance outcome — all per
+resolve the threads for the first four — all per
 `thread-resolution.md`.
 
 **The open set must mean "pending".** A thread survives this step only if it is still live work.
@@ -102,11 +101,11 @@ Then update Gate 3's input:
   still open, and counting them turns "could not close" into "closed". Never compute it as a set
   difference against `OPEN_BOT_COMMENTS`, which cannot tell a resolution from a removal.
 
-**Never blocking.** Any failure in this step — a GraphQL error, an incomplete thread map, LoreKit
-unavailable — is logged and the run continues with the **pre-reconciliation** `OPEN_BOT_COMMENTS[]`
+**Never blocking.** Any failure in this step — a GraphQL error or an incomplete thread map
+— is logged and the run continues with the **pre-reconciliation** `OPEN_BOT_COMMENTS[]`
 and Gate 3 status. Moving this step earlier must not give it the power to stop a review; the review
 is what the author is waiting for.
 
-Log `Threads resolved: <F> fixed, <D> declined, <O> obsolete` — plus `<U> resolvable but not closed (no resolve path)` when `RESOLUTION_UNAVAILABLE` — and `Relevance memories written: <N>` in the Step 5
-report — its `Include:` list is free-form and has room for them. Step 3's Quality Gate block is a
-fixed enumeration with no slot for either counter; do not wedge them in there.
+Log `Threads resolved: <F> fixed, <D> declined, <O> obsolete` — plus `<U> resolvable but not closed (no resolve path)` when `RESOLUTION_UNAVAILABLE` in the Step 5
+report. Step 3's Quality Gate block is a
+fixed enumeration with no slot for these counters; do not wedge them in there.

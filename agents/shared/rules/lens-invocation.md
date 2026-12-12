@@ -11,7 +11,7 @@ tags:
 # Lens invocation
 
 `pr-reviewer` composes three repo-owned quality lenses through `Skill()`: `measurable`, `confidence`, and `verify-behavior`.
-Severity and the holistic pass are shared rules, not lenses, and need no resolution.
+Severity is a shared rule, not a lens, and needs no resolution.
 On an Agent0 sandbox the host's `skill` tool knows none of the three names: `confidence` and `verify-behavior` return `Skill "<name>" not found`, and `measurable` silently returns an unrelated built-in skill's recipe.
 **Why:** [`references/lens-invocation-rationale.md`](../references/lens-invocation-rationale.md).
 

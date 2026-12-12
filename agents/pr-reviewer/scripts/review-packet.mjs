@@ -43,6 +43,22 @@ import { fileURLToPath } from "node:url";
 export const DEFAULT_MAX_LINES = 9000;
 export const DEFAULT_CONTEXT_LINES = 10;
 const DESCRIPTION_MAX_CHARS = 8000;
+const INTENT_OPEN = "<!-- intent:v1 -->";
+const INTENT_CLOSE = "<!-- /intent:v1 -->";
+
+/**
+ * The sealed acceptance criteria: the text between the PR body's intent markers, or null when the
+ * body carries no complete region. The intent finder reads it before the description.
+ * @param {string|undefined|null} body
+ * @returns {string|null}
+ */
+export function intentRegion(body) {
+  const text = String(body || "");
+  const start = text.indexOf(INTENT_OPEN);
+  const end = start === -1 ? -1 : text.indexOf(INTENT_CLOSE, start + INTENT_OPEN.length);
+  if (start === -1 || end === -1) return null;
+  return text.slice(start + INTENT_OPEN.length, end).trim() || null;
+}
 const REMOVED_FILE_MAX_LINES = 60;
 
 /** Role order is the packet order: what a finder needs first comes first. */
@@ -236,6 +252,8 @@ export function buildReviewPacket(a) {
     "Every file below is in scope. The order is reading order (largest change first), not permission",
     "to skip: only Step 1.4 (more than 30 changed files) drops files, and only generated/vendored ones.",
     "",
+    // The sealed criteria, never truncated, so a long body cannot push them past the description cap.
+    ...(intentRegion(a.body) ? ["## Sealed acceptance criteria", "", ...String(intentRegion(a.body)).split("\n"), ""] : []),
     "## PR description",
     "",
     `**${a.title || "(no title)"}**`,
@@ -393,6 +411,16 @@ function selfTest() {
     withRc.text.indexOf("## Review context") > withRc.text.indexOf("## PR description") && withRc.text.indexOf("## Review context") < withRc.text.indexOf("## Files")
       && (() => { const m = /\| (\d+)–\d+ \|$/m.exec(withRc.text); return !!m && rcIdx[Number(m[1]) - 1] === "## src/a.ts"; })());
   check("the PR description is in the packet", p.text.includes("## PR description") && p.text.includes("The description."));
+  {
+    const body = `${"x".repeat(9000)}\n<!-- intent:v1 -->\n| AC1 | empty filter returns all rows |\n<!-- /intent:v1 -->`;
+    const sealed = buildReviewPacket({ title: "T", body, files: [], workspaceDir: dir, ctx: 3 });
+    check("the sealed criteria precede the description and survive its truncation",
+      sealed.text.indexOf("## Sealed acceptance criteria") !== -1
+        && sealed.text.indexOf("## Sealed acceptance criteria") < sealed.text.indexOf("## PR description")
+        && sealed.text.includes("AC1 | empty filter returns all rows"));
+    check("a body without a complete intent region adds no criteria section",
+      intentRegion("<!-- intent:v1 --> no close") === null && !p.text.includes("## Sealed acceptance criteria"));
+  }
   const order = idx.filter((l) => /^\| \d+ \|/.test(l)).map((l) => l.split("|")[2].trim().replace(/`/g, ""));
   const leaf = buildReviewPacket({ title: "T", body: "B", files: [
     { filename: "src/core.ts", status: "modified", additions: 5, deletions: 0, patch: "@@ -1 +1,2 @@\n x\n+y" },

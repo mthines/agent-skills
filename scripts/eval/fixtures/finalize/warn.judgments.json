@@ -175,29 +175,16 @@
     }
   ],
   "gates": {
-    "gate1": {
-      "status": "PASS",
-      "details": "The description matches what the diff does."
-    },
     "gate4": {
       "precandidate_dispositions": [],
       "ai_stub_findings": []
-    },
-    "gate5": {
-      "status": "PASS",
-      "details": "The change is documented well enough to follow."
     }
   },
   "threads": [],
-  "memory": {
-    "relevance_rules": [],
-    "lessons_used": []
-  },
   "lenses": {
     "optimality_cards": [],
     "optimality_log": "ran \u00b7 3 judged \u00b7 3 optimal \u00b7 0 proposal(s) \u00b7 0 inline pointer(s) \u00b7 0 withheld",
     "standards_log": "ran \u00b7 1 doc \u00b7 0 finding(s)",
-    "measurability_log": "ran \u00b7 2 paths classified \u00b7 1 missing \u00b7 0 unlinked",
-    "holistic_log": "skipped"
+    "measurability_log": "ran \u00b7 2 paths classified \u00b7 1 missing \u00b7 0 unlinked"
   }
 }

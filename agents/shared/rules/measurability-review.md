@@ -42,15 +42,12 @@ rule owns only when to call it, how to turn its output into review findings, and
 
 ## Default-on, opt-out via `--no-measurable`
 
-The lens runs on every invocation whose budget sets `budget.measurabilityLens` — `t ≥ 0.4`, which
-every tier's default thoroughness meets ([`depth-routing.md` § Thoroughness budget](../../pr-reviewer/rules/depth-routing.md#thoroughness-budget)) —
-unless disabled, with a **quiet early-exit**: when neither gate below passes, the step is a silent
+The lens runs at every depth tier unless disabled, with a **quiet early-exit**: when neither gate below passes, the step is a silent
 no-op and renders as a footnote entry rather than a line.
 
 | Condition | Behaviour |
 | --- | --- |
 | `--no-measurable` passed | Skip. Logged `skipped (flag)`. |
-| `!budget.measurabilityLens` (`t < 0.4` — only an explicit `--thoroughness` / `thoroughness:` override reaches it) | Skip. Logged `skipped (t=<t>)`. A `quick` re-review is **not** skipped by tier: when its delta adds no observable behaviour, Gate 2 below makes it a quiet no-op. |
 | `TRIVIAL_SKIP` (Step 1.7b) is true | Skip. Logged `skipped (trivial)`. |
 | Both gates below pass | Run. |
 | Either gate below fails | Quiet no-op. Logged `ran · 0 missing · 0 unlinked`. |
@@ -253,7 +250,7 @@ footnote, so its wording is this rule's to own.
 Append ` · no profile` when no Observability Profile was found, and ` · advisory` when the level was
 opted down (strict is the default, so it is the silent case and needs no marker).
 The renderer treats `skipped (…)` and `0 missing · 0 unlinked` as quiet and folds the lens into the
-report's `Nothing to report` footnote ([`report-rendering.md`](../../pr-reviewer/rules/report-rendering.md)).
+report's `Nothing to report` footnote ([`render-report.mjs`](../../pr-reviewer/scripts/render-report.mjs)).
 
 ## What this rule does not do
 
@@ -267,5 +264,5 @@ report's `Nothing to report` footnote ([`report-rendering.md`](../../pr-reviewer
 - **It does not gate on test coverage.** A well-tested change with no production signal is exactly
   the case this lens exists for; conflating the two would let a green suite answer a question tests
   cannot.
-- **It does not run below `t = 0.4` (`!budget.measurabilityLens`) or on a `pass`-only audit**, and
+- **It does not run on a `pass`-only audit**, and
   it produces no line in the report when it has nothing to say.
