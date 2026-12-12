@@ -415,7 +415,7 @@ export async function proofRequired(repoDir) {
 // exempt only when every changed file matches some kind; one file outside them and proof is required again.
 // `proof: always` turns exemptions off. Built-ins never match an agent instruction file: that is behaviour, not prose.
 export const BUILTIN_PROOF_EXEMPT = [
-	{ kind: "docs", paths: ["docs/**", "**/README.md", "**/CHANGELOG.md", "LICENSE*"] },
+	{ kind: "docs", paths: ["docs/**/*.md", "docs/**/*.mdx", "docs/**/*.png", "docs/**/*.svg", "**/README.md", "**/CHANGELOG.md", "LICENSE*"] },
 	{ kind: "ci-config", paths: [".github/**", "**/.markdownlint*", "**/.eslintrc*", "**/.prettierrc*", ".editorconfig"] },
 ];
 const INSTRUCTION_FILE = /(^|\/)(AGENTS|CLAUDE|GEMINI|SKILL|REVIEW)\.md$|^\.(agents|claude|cursor)\/|^\.github\/(copilot-instructions\.md$|(instructions|prompts|agents|chatmodes)\/)/;
@@ -1342,6 +1342,8 @@ async function selfTest() {
 	t("✗ an agent instruction file is never built-in docs", r.refused_by === "proof", JSON.stringify(r));
 	r = await gate({ files: [".github/copilot-instructions.md"], body: "no report", repoDir: empty, ci: greenCi, comments: [] });
 	t("✗ Copilot's instruction file is never built-in ci-config", r.refused_by === "proof" && r.proof_exempt === null, JSON.stringify(r));
+	r = await gate({ files: ["docs/src/App.tsx"], body: "no report", repoDir: empty, ci: greenCi, comments: [] });
+	t("✗ code under docs/ is never built-in docs", r.refused_by === "proof" && r.proof_exempt === null, JSON.stringify(r));
 	{
 		const own = mkdtempSync(join(tmpdir(), "atelier-exempt-"));
 		mkdirSync(join(own, ".agents", "aw"), { recursive: true });

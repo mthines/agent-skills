@@ -35,7 +35,7 @@ A PR whose every changed file is a kind of change CI already proves needs no sea
 
 | Kind | Paths | Source |
 | --- | --- | --- |
-| `docs` | `docs/**`, `**/README.md`, `**/CHANGELOG.md`, `LICENSE*` | built-in |
+| `docs` | `docs/**/*.md`, `docs/**/*.mdx`, `docs/**/*.png`, `docs/**/*.svg`, `**/README.md`, `**/CHANGELOG.md`, `LICENSE*` | built-in |
 | `ci-config` | `.github/**`, lint and format config | built-in |
 | any | `stages.ready.proof_exempt: [{ kind, paths, why }]` in `.agents/aw/atelier.yml` | the repo |
 
