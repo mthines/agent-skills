@@ -664,7 +664,8 @@ if (process.env.RIG_FINDING) appendFileSync(out + "/findings.jsonl", JSON.string
     t("the owning run releases it", releaseLock("lease", { base, out: "/run/a" }) === true && acquireLock("lease", { base }).ok);
     releaseLock("lease", { base });
     // Six processes find the same expired lease at once: exactly one may end up holding the lock.
-    const racer = `const m = await import(process.env.CV_MODULE); while (Date.now() < Number(process.env.CV_START)) {} process.stdout.write(m.acquireLock("race", { base: process.env.CV_BASE }).ok ? "1" : "0");`;
+    // The winner holds by lease, because a pid-held lock whose process already exited is rightly taken over by a late starter.
+    const racer = `const m = await import(process.env.CV_MODULE); while (Date.now() < Number(process.env.CV_START)) {} process.stdout.write(m.acquireLock("race", { base: process.env.CV_BASE, lease: true }).ok ? "1" : "0");`;
     const holders = [];
     for (let trial = 0; trial < 5; trial++) {
       const rbase = join(tmp, `race${trial}`);
