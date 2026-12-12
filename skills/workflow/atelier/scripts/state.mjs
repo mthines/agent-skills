@@ -84,7 +84,7 @@ import { gateJsonFrom, loadLayered, readRepoConfig, resolveAdapters } from "./co
 import { ENDINGS, STAGE_TITLE, altText, cardKey, isHandoff, outcomeOf, outcomes, verdict } from "./card.mjs";
 import { decide as handbackDecision, shapeProblems } from "./handback.mjs";
 import { companionDecision, isMain, makeTester, NEEDS_YOU_TYPES, needsYou, parseArgs, parseDegraded, requiredCompanions } from "./lib.mjs";
-import { isNoCiEvidence, proofCheck, proofExemptKind, proofRequired, repoSurface, userVisible } from "./merge-gate.mjs";
+import { diffStats, gate, isNoCiEvidence, proofCheck, proofRequired, repoSurface, userVisible } from "./merge-gate.mjs";
 import { repoHasCi, repoMatchesPr } from "./preflight.mjs";
 import { journalPath, markBuilt, provenance as journalProvenance, readJournal } from "./journal.mjs";
 import { markCheckpoint, markCompanions, markDecision, markEscalated, markFriction, markNext, parseMemory, resolveRunDir } from "./telemetry.mjs";
@@ -1070,10 +1070,10 @@ async function fetchReadyProof({ pr, head, repoDir }) {
 	// would have this live check silently read a different repo's PR of the same number.
 	const gh = (args) => execFileSync("gh", args, { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 	const files = gh(["pr", "diff", String(pr), "--name-only"]).split("\n").filter(Boolean);
-	// The same exemption the gate applies; a one-way diff still refuses there, on its contract half.
-	if (await proofExemptKind(files, repoDir)) return { required: false };
-	const view = JSON.parse(gh(["pr", "view", String(pr), "--json", "body,comments"]));
+	const view = JSON.parse(gh(["pr", "view", String(pr), "--json", "body,comments,files"]));
 	const body = view.body || "";
+	// The gate's own exemption, read from a contract-only gate() so a one-way diff is never exempt here either.
+	if ((await gate({ files, body, repoDir, stats: diffStats(view) })).proof_exempt) return { required: false };
 	// Newest first, as verify-comment.mjs --check reads them.
 	const comments = (view.comments || []).map((c) => c.body || "").reverse();
 	const surfaceJson = await repoSurface(repoDir);
