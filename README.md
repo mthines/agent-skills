@@ -43,6 +43,7 @@ Your repo adds its own rules where the work happens.
 When a run fixes a failure, it can record the lesson in [LoreKit](https://lorekit.io) and read it on the next run.
 A lesson that keeps proving itself moves into `AGENTS.md`, a lens, or a profile by PR, so the repo files stay the source of truth.
 Without a LoreKit connection, nothing changes.
+How both lanes work: [`docs/memory.md`](./docs/memory.md).
 
 ## Measured, not assumed
 
