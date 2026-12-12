@@ -1478,7 +1478,7 @@ async function selfTest() {
 	t("already-flagged names the flag and passes", r.decision === "pass" && /no flag \(already-flagged newHeader\)/.test(r.reason), r.reason);
 	r = await gate({ files: [HDR], body: "no contract", repoDir: empty, stats: small });
 	t("without a marker the refusal names both ways through", r.decision === "refuse" && /--draft-contract/.test(r.how) && /atelier:no-flag/.test(r.how) && !/cohort/.test(r.how), r.how);
-	r = await gate({ files: ["notes/guide.txt"], body: mark("copy: x"), repoDir: empty, stats: stats({ "docs/guide.md": ["MODIFIED", 1, 1] }) });
+	r = await gate({ files: ["notes/guide.txt"], body: mark("copy: x"), repoDir: empty, stats: stats({ "notes/guide.txt": ["MODIFIED", 1, 1] }) });
 	t("a marker on a docs-only diff changes nothing", r.decision === "pass" && r.no_flag_class === null && !r.user_visible, JSON.stringify(r));
 	// The repo's own policy (.agents/aw/merge.yml flag_policy) over the defaults.
 	const policyDir = mkdtempSync(join(tmpdir(), "atelier-gate-"));
