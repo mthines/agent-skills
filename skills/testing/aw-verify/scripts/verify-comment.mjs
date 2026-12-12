@@ -291,7 +291,7 @@ export function intentTable(criteria, results = {}) {
   const cell = (s) => s.replace(/\|/g, "\\|");
   const st = (c) => results[c.id]?.status ?? "⬜";
   // The "(base: …)" clause stays in the sealed region; a reviewer reads what now holds.
-  const rows = criteria.map((c) => `| ${st(c)}&nbsp;${c.id.replace("-", "\u2011")} | ${cell(c.statement.replace(/\s*\(base:.*\)\s*$/, ""))} | ${cell(c.kind === "ui" || !c.target ? c.kind : `${c.kind}:${c.target}`)} · ${cell(results[c.id]?.how ?? c.proof)} |`);
+  const rows = criteria.map((c) => `| ${st(c)}&nbsp;${c.id.replace("-", "\u2011")} | ${cell(c.statement.replace(/\s*\(base:.*\)\s*$/, ""))} | ${cell(["api", "worker", "telemetry"].includes(c.kind) && c.target ? `${c.kind}:${c.target}` : c.kind)} · ${cell(results[c.id]?.how ?? c.proof)} |`);
   return [`<details open><summary>${summaryLine(criteria.map((c) => ({ id: c.id, kind: c.kind, status: st(c) })))}</summary>`, "",
     "| | Criterion | Checked |", "| :-- | :-- | :-- |", ...rows, "", "</details>"].join("\n");
 }
@@ -299,7 +299,8 @@ export function intentTable(criteria, results = {}) {
 // The `aggregate` region rendered from a results file, so a run never fills report.md.template by hand.
 // The verdict follows from the results: blocked → ⛔, any ❌ → ❌, any ⏭️ or ⬜ or an open item → ⚠️, else ✅.
 // r = { headline, summary, approach, env, url, head, pr, telemetry, criteria: { "AC-n": { status, how } },
-//       open: [<what needs a human>], notes: [<line>], media: [<path or URL> | { file, ac, caption }], built_with: "atelier" }
+//       open: [<what needs a human>], notes: [<line>], media: [<path or URL> | { file, ac: "AC-n[,AC-m]", caption, video }], built_with: "atelier" }
+// `video: true` marks a recording whose URL has no extension (a GitHub user-attachments asset).
 // Layout: verdict, one sentence, what needs a human, then the media by criterion (recordings first, screenshots
 // two to a row, six shown), and everything else in one closed Details block.
 export function renderResults(r, criteria) {
@@ -325,20 +326,26 @@ export function renderResults(r, criteria) {
 }
 
 const RECORDING = /\.(?:mp4|mov|webm)$/i;
+// A column header: the caption up to its first clause, cut at a word under 40 characters with an ellipsis.
+const short = (c) => { const t = c.split(/ → |, | — /)[0]; return t.length <= 40 ? t : `${t.slice(0, 39).replace(/\s+\S*$/, "")}…`; };
 // The media of a results file as Markdown: each recording as a caption line and its bare URL, then the screenshots
 // in two-column tables, headed by the criterion's status and caption, past six under a closed "+n more" fold.
 // Every caption and alt carries its provenance, ` · AC-n · <sha7>` (pr-comment.md § Media provenance).
 export function mediaGrid(r, ids = []) {
   const sha = r.head.slice(0, 7);
   const items = (r.media || []).map((m) => (typeof m === "string" ? { file: m } : m)).map((m) => {
-    if (m.ac && !ids.includes(m.ac)) throw new Error(`--results: media ${m.file} names ${m.ac}, which the sealed region lacks`);
+    const acs = m.ac ? String(m.ac).split(",") : [];
+    const missing = acs.find((a) => !ids.includes(a));
+    if (missing) throw new Error(`--results: media ${m.file} names ${missing}, which the sealed region lacks`);
+    const marks = acs.map((a) => r.criteria?.[a]?.status ?? "⬜");
     const caption = (m.caption || m.file.split("/").pop().replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ")).replace(/[|<>"]/g, "");
-    return { ...m, caption, mark: m.ac ? r.criteria?.[m.ac]?.status ?? "⬜" : "", prov: m.ac ? ` · ${m.ac} · ${sha}` : "" };
+    return { ...m, caption, mark: ["❌", "⬜", "⏭️", "✅"].find((x) => marks.includes(x)) ?? "", prov: acs.length ? ` · ${acs.join(",")} · ${sha}` : "" };
   });
   const out = [];
-  for (const v of items.filter((m) => RECORDING.test(m.file))) out.push(`**▶ ${v.mark ? `${v.mark} ` : ""}${v.caption}**<sup>${v.prov}</sup>`, "", v.file, "");
-  const shots = items.filter((m) => !RECORDING.test(m.file));
-  const table = (row) => [`| ${row.map((m) => `${m.mark ? `${m.mark} ` : ""}${m.caption.slice(0, 40)}`).join(" | ")} |`, `|${" :---: |".repeat(row.length)}`,
+  const isVideo = (m) => m.video === true || RECORDING.test(m.file);
+  for (const v of items.filter(isVideo)) out.push(`**▶ ${v.mark ? `${v.mark} ` : ""}${v.caption}**<sup>${v.prov}</sup>`, "", v.file, "");
+  const shots = items.filter((m) => !isVideo(m));
+  const table = (row) => [`| ${row.map((m) => `${m.mark ? `${m.mark} ` : ""}${short(m.caption)}`).join(" | ")} |`, `|${" :---: |".repeat(row.length)}`,
     `| ${row.map((m) => `<img src="${m.file}" width="420" alt="${m.caption}${m.prov}">`).join(" | ")} |`, ""];
   const rows = (list) => list.flatMap((_, i) => (i % 2 ? [] : table(list.slice(i, i + 2))));
   out.push(...rows(shots.slice(0, 6)));
@@ -1027,6 +1034,11 @@ function selfTest() {
         const page = splice("", "aggregate", credited, { head: "abcdef1234" });
         assert(page.indexOf(CREDIT) > page.indexOf("<summary>Details") && page.indexOf(CREDIT) < page.lastIndexOf("</details>") && mediaItems(credited).length === 0 && foldCheck(page).ok, "built_with atelier adds the credit row inside Details, which no media rule counts as proof");
         assert(!renderResults({ ...base, criteria: {} }, crit).includes("Built with"), "no credit row unless the run says atelier built the change");
+      }
+      assert(mediaGrid({ ...base, criteria: { "AC-1": { status: "✅" }, "AC-2": { status: "⏭️" } }, media: [{ file: "https://github.com/user-attachments/assets/f.mp4", ac: "AC-1,AC-2", caption: "Both" }] }, ["AC-1", "AC-2"]).join("\n").includes("**▶ ⏭️ Both**<sup> · AC-1,AC-2 · abcdef1</sup>"), "media proving two criteria carries both and shows the weaker status");
+      {
+        const g = mediaGrid({ ...base, criteria: { "AC-1": { status: "✅" } }, media: [{ file: "https://github.com/user-attachments/assets/abc", video: true, ac: "AC-1", caption: "Flow" }, { file: "https://github.com/user-attachments/assets/def", ac: "AC-1", caption: "Canvas at its widest, the rail still docked at x1091" }] }, ["AC-1"]).join("\n");
+        assert(g.startsWith("**▶ ✅ Flow**") && !g.includes('src="https://github.com/user-attachments/assets/abc"') && g.includes("| ✅ Canvas at its widest |"), "a video-marked asset leads as a recording, and a header ends at a clause, never mid-word");
       }
       let badAc = false; try { renderResults({ ...base, media: [{ file: "x.png", ac: "AC-9" }] }, crit); } catch { badAc = true; }
       assert(badAc, "results media: a screenshot naming a criterion the sealed region lacks is refused");
