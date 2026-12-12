@@ -126,27 +126,6 @@ hosts and silently halve every usage roll-up.
 `kind: signal`, `host: deployment-verify`, set explicitly; scope `repo::{owner}/{repo}`, one record per risk class (`critical`, `data`, `api`, `config`, `ui`, `other`), written with `expected_version`.
 It is advisory: it shapes an `AUTO` / `HUMAN` recommendation printed beside a hold, and nothing advances or flips a flag because of it.
 
-### Knowledge (`codebase-knowledge`, keys `knowledge::<symbol>@<path>` and `hotspot::<path>`)
-
-| Bucket | Owner rule | Producer → Consumer | Lifetime | Read |
-| --- | --- | --- | --- | --- |
-| `codebase-knowledge` (symbol) | [`codebase-knowledge.md`](./codebase-knowledge.md) | any host that verifies a fact about a symbol → every code-changing host at its plan/apply seam | durable 90d | When a changed symbol matches — never wholesale. |
-| `codebase-knowledge` (hotspot) | [`codebase-knowledge.md`](./codebase-knowledge.md) | any host that confirms a defect in the file → every code-changing host at its plan/apply seam | durable 90d | When a changed path matches. |
-
-**A bucket in this taxonomy whose Producer column cannot name a step or a script is unimplemented, whatever its rule file says.** A read against an empty bucket is indistinguishable from a read against a repository that happens to know nothing.
-
-Both are **`signal`** kind and **`reviewer`** host, set explicitly — LoreKit infers `kind`/`host` from a `loop::` tag only, and these are tagged `codebase-knowledge`.
-They are the cross-branch, cross-author half of the memory layer: keyed by **symbol** and by **path**, not by branch or by PR, so what one author's PR taught a host about `retryRequest` is available on the next author's PR that touches it.
-Neither is a lesson and neither is advice — a symbol record holds a fact about the code (a checked invariant, a caller that depends on a signature, a defect this symbol produced before) and a hotspot record holds counters (`missed`, `confirmed`, `regressed`).
-
-Two properties keep them safe to read on every run:
-
-- **They raise priority, never lower a tier and never suppress.** A hotspot cannot silence a finding, and an empty hotspot record is not evidence of safety. Suppression, where a host needs it, belongs behind verification, never here.
-- **They are surfaced only once earned.** A hotspot shows to a reader at `confirmed >= 2`, or `missed > 0`, or `regressed > 0`; a docs file with only doc-sync findings is never recorded. Both gates are in-process (no extra read or write), see [`codebase-knowledge.md`](./codebase-knowledge.md).
-- **They are keyed to something structural.** A record keyed by prose re-keys on every re-phrasing and accumulates nothing; `knowledge::<symbol>@<path>` and `hotspot::<path>` survive a rename of the finding but not a rename of the code, which is the correct sensitivity.
-
-**`codebase-knowledge` is the one shared cross-loop bucket, read *and* written by many hosts.** Because these records are keyed by symbol and path rather than by loop, they are the one bucket every host reads across the tag boundary. The bucket is **multi-writer**: `aw`, `implement-suggestion`, and `ci-auto-fix` each read it at their plan/apply seam (the moment they hold the concrete file/symbol list they will change), match `hotspot::<path>` / `knowledge::<symbol>@<path>` against those paths and symbols, and plan with that history in hand rather than blind. A host that itself *verifies* a structural fact contributes it back, so the layer compounds across every loop in the repo. Multi-writer is safe only behind the write contract in [`codebase-knowledge.md`](./codebase-knowledge.md): a structural key, `verified_at_sha` and `source_agent` on every fact, only what the run verified, merge-never-clobber, raise-care-never-suppress. The read is the sanctioned exception to bucket isolation — permitted precisely because the key is structural (`symbol@path`), the match is bounded to the plan, and it raises care without suppressing anything. It does **not** license wholesale cross-reads of another host's `loop::<host>-lessons`, which stay siloed by tag.
-
 ### State records (`ci::<host>-state`, key `ci-state::<slug>`)
 
 | Bucket | Owner | Producer → Consumer | Scope | Lifetime |

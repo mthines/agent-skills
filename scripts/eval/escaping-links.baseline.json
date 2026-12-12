@@ -3,7 +3,7 @@
   "skills/authoring/create-skill": 6,
   "skills/authoring/optimize-claude-md": 5,
   "skills/authoring/persistent-memory": 3,
-  "skills/delivery/ci-auto-fix": 4,
+  "skills/delivery/ci-auto-fix": 3,
   "skills/delivery/create-pr": 1,
   "skills/design/animations": 8,
   "skills/design/animations-native": 8,

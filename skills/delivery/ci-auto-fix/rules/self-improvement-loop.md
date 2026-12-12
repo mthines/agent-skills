@@ -33,7 +33,6 @@ tier is a silent no-op (log one line, continue).
 - [Why the extra guardrails](#why-the-extra-guardrails)
 - [Scope](#scope)
 - [Read lessons (Phase 3)](#read-lessons-phase-3)
-- [Cross-bucket read — codebase-knowledge (Phase 3, evidence-note seam)](#cross-bucket-read--codebase-knowledge-phase-3-evidence-note-seam)
 - [Write lessons (Phase 8 / 9)](#write-lessons-phase-8--9)
 - [Lesson promotion (raised bars)](#lesson-promotion-raised-bars)
 - [Entrenchment guards (ci-auto-fix additions)](#entrenchment-guards-ci-auto-fix-additions)
@@ -149,33 +148,6 @@ Log:
 - [TIMESTAMP] Phase 3: lorekit(memory.search current signature) — N verdict lessons matched, applied
 - [TIMESTAMP] Phase 3: lorekit — memory.\* not connected, continuing
 ```
-
----
-
-## Cross-bucket read — codebase-knowledge (Phase 3, evidence-note seam)
-
-The read above is this loop's **own** bucket. There is one cross-bucket read worth
-making: the shared `codebase-knowledge` signal — the cross-branch, cross-author
-record of what prior reviews learned about this repo's symbols and files
-(`knowledge::<symbol>@<path>` facts, `hotspot::<path>` counters). `ci-auto-fix`
-runs as **its own** subagent, so it does not inherit
-`aw`'s knowledge-read — it must issue this itself. Do it at **Phase 3**, once the
-evidence note names the failing files the fix will edit:
-
-```text
-memory.search { q: "<touched paths / symbols> codebase-knowledge", scopes: ["repo::{owner}/{repo}"], limit: 5 }
-```
-
-Use the named files in the evidence note when the mechanical path needs no plan.
-Filter results to matching paths and preserve any recorded invariants.
-Show a hotspot only at `confirmed >= 2`, `missed > 0` or `regressed > 0` (`codebase-knowledge.md`).
-
-The read is **read-only, structural, bounded to the plan, advisory, and raises care
-without suppressing** — it can never relax the Phase 3 verdict gate or shrink the
-Phase 8 regression check. The full contract is
-[`../../../../agents/shared/rules/codebase-knowledge.md`](../../../../agents/shared/rules/codebase-knowledge.md).
-Skip with one report line when `memory.*` is not connected, there is no git remote, or nothing
-matches. Never wholesale-read another host's `loop::<host>-lessons`.
 
 ---
 
