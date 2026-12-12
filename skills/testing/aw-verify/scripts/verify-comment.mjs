@@ -176,7 +176,7 @@ export function localPathLine(text) {
 const MEDIA = /<img\b|user-attachments\/assets\/|\.mp4\b/i;
 // The one image that is not proof: the "Built with atelier" credit inside Details (renderResults), exempt from
 // the media rules by its exact shape.
-export const CREDIT = '<sub><img src="https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/assets/mascot/shipped.png" width="20" height="20" alt=""> Built with <a href="https://github.com/mthines/agent-skills/blob/main/skills/workflow/atelier/README.md">atelier</a> · <a href="https://github.com/mthines/agent-skills">mthines/agent-skills</a></sub>';
+export const CREDIT = '<sub><img src="https://raw.githubusercontent.com/mthines/agent-skills/main/skills/workflow/atelier/assets/mascot/shipped.png" width="20" height="20" alt=""> <a href="https://github.com/mthines/agent-skills">Built with atelier</a></sub>';
 const noCredit = (text) => (text || "").split(CREDIT).join("");
 
 // Media a reviewer cannot see without a click: inside a <details> that is not the strip's
