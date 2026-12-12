@@ -640,6 +640,8 @@ export function checkpoint(list, { step, head, aw = null, handback = null, resul
 	if (!head) throw new Error("--checkpoint needs --head");
 	const prior = list?.steps?.companions ?? {};
 	if (step === "companions" && !aw && !handback && !prior.aw && !prior.handback) throw new Error("--step companions needs --aw-file (aw's block) or --handback-file (handback.json)");
+	// A sentinel checkpoint is only as good as the run it names: a failing or missing RUN: line is a failed Build, never a done step.
+	if (step === "sentinel" && !/^RUN: (?!.*failing:)/.test(result ?? "")) throw new Error(`--step sentinel needs --result "<the RUN: line intent.mjs --run printed>" with no failing: (got ${result ? `"${result.slice(0, 80)}"` : "none"}); a failing run records Build failed, reason = that line`);
 	const kept = aw || handback ? { ...(aw ? { aw } : {}), ...(handback ? { handback } : {}) } : { ...(prior.aw ? { aw: prior.aw } : {}), ...(prior.handback ? { handback: prior.handback } : {}) };
 	const c = list ? structuredClone(list) : { v: 1, steps: {} };
 	c.steps[step] = { head, at, ...(result ? { result } : {}), ...(step === "companions" ? kept : {}) };
@@ -935,12 +937,18 @@ function selfTest() {
 	t("no checkpoint → none", resumeStep(null, "a1") === "none");
 	let cl = checkpoint(null, { step: "companions", head: "a1", aw: block("none") });
 	t("after companions → sentinel", resumeStep(cl, "a1") === "sentinel" && cl.steps.companions.aw.startsWith("AW RUN COMPLETE"));
-	cl = checkpoint(checkpoint(cl, { step: "sentinel", head: "a1" }), { step: "early-gate", head: "a1", result: "MERGE_GATE: pass — x" });
+	let sentinelErr = null;
+	try { checkpoint(cl, { step: "sentinel", head: "a1", result: "RUN: AC-1 pass · AC-2 fail — failing: AC-2" }); } catch (e) { sentinelErr = e.message; }
+	t("✗ a failing RUN: line is never a done sentinel", /needs --result/.test(sentinelErr ?? ""), sentinelErr);
+	sentinelErr = null;
+	try { checkpoint(cl, { step: "sentinel", head: "a1" }); } catch (e) { sentinelErr = e.message; }
+	t("✗ a sentinel checkpoint with no RUN: line is refused", /needs --result/.test(sentinelErr ?? ""), sentinelErr);
+	cl = checkpoint(checkpoint(cl, { step: "sentinel", head: "a1", result: "RUN: AC-1 pass · AC-2 pass" }), { step: "early-gate", head: "a1", result: "MERGE_GATE: pass — x" });
 	t("every step done on this head → record", resumeStep(cl, "a1") === "record");
-	t("✓ a moved head re-runs the head-bound steps, never the companions check", resumeStep(cl, "b2") === "sentinel" && resumeStep(checkpoint(cl, { step: "sentinel", head: "b2" }), "b2") === "early-gate");
+	t("✓ a moved head re-runs the head-bound steps, never the companions check", resumeStep(cl, "b2") === "sentinel" && resumeStep(checkpoint(cl, { step: "sentinel", head: "b2", result: "RUN: AC-1 pass" }), "b2") === "early-gate");
 	{
 		const hb = checkpoint(null, { step: "companions", head: "a1", handback: '{"v":1}' });
-		const later = checkpoint(hb, { step: "sentinel", head: "a1" });
+		const later = checkpoint(hb, { step: "sentinel", head: "a1", result: "RUN: AC-1 pass" });
 		t("✓ a builder's hand-back is kept as handback, never as aw's block, and survives later steps", later.steps.companions.handback === '{"v":1}' && !("aw" in later.steps.companions) && resumeStep(later, "a1") === "early-gate");
 	}
 	t("✗ companions without the hand-back, or an unknown step, is refused", throws(() => checkpoint(null, { step: "companions", head: "a1" })) && throws(() => checkpoint(null, { step: "lunch", head: "a1" })));

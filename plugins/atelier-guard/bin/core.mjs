@@ -195,6 +195,8 @@ export function classify(command) {
 	if (/\bgh\s+pr\s+merge\b/.test(c)) return "merge";
 	if (/\bgh\s+api\b/.test(c) && /\/pulls\/\d+\/merge\b/.test(c) && /(-X|--method)[\s=]*PUT\b/i.test(c)) return "merge";
 	if (/state\.mjs\b/.test(c) && /--record\b/.test(c) && /--stage[\s=]+["']?ready\b/.test(c) && /--decision[\s=]+["']?proceed\b/.test(c)) return "ready-proceed";
+	if (/\bgit\b/.test(c) && (/--no-verify\b/.test(c) || /core\.hooksPath\s*=/.test(c))) return "hook-bypass";
+	if (/intent\.mjs\b/.test(c) && /--reseal\b/.test(c)) return "reseal";
 	return null;
 }
 
@@ -245,7 +247,9 @@ export function isGhPrCreate(command) {
 	if (/(-X|--method)[\s=]*["']?(get|put|patch|delete)["']?\b/i.test(c)) return false;
 	return /(^|\s)(-f|-F|--field|--raw-field)[\s=]/.test(c);
 }
-export const isAtelierPrompt = (p) => /^\s*\/atelier(?::atelier)?(\s|$)/.test(String(p || "")) && !/^\s*\/atelier\s+setup\s*$/.test(String(p || ""));
+export const isAtelierPrompt = (p) => /(^|\s)\/atelier(?::atelier)?(\s|$)/.test(String(p || "")) && !/^\s*\/atelier\s+setup\s*$/.test(String(p || ""));
+// A command that runs one of atelier's own scripts: the one atelier signal Amp shows, since it never reports skill loads.
+export const isAtelierScript = (command) => /\batelier\/scripts\/[\w-]+\.mjs\b|\batelier\.mjs\b|\bmerge-gate\.mjs\b/.test(String(command || ""));
 export const isAtelierSkill = (k) => /^(?:[\w-]+:)?atelier$/.test(String(k || ""));
 // `aw` is the dispatcher Build always delegates to (SKILL.md § Running a request step 3,
 // rules/stages.md's Build row: `Skill("aw", "<request> <build suffix>")`). Used only by the
@@ -411,6 +415,8 @@ export function buildContextLines({ pr, th, ci }) {
 export function bashDecision({ command, threads, marker = null }) {
 	const kind = classify(command);
 	if (!kind) return null;
+	if (kind === "hook-bypass") return { what: "Bypassing git hooks", reason: "Atelier rule: never bypass git hooks (--no-verify, -c core.hooksPath=…). Fix what the hook reports; when it fails on the base branch too, stop with Needs you: fix-env — <hook> fails on the base too: <line>." };
+	if (kind === "reseal") return { what: "Resealing the criteria", reason: "Atelier rule: only a person reseals changed criteria. Stop with Needs you: decide — AC-<n> is wrong because <reason>; the user runs intent.mjs --seal --reseal after reviewing the change." };
 	if (kind === "merge") {
 		const rawPr = prTarget(command) ?? marker?.pr ?? null;
 		const pr = rawPr ? qualifyBareNumber(rawPr) : null;

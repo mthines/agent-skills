@@ -46,6 +46,7 @@ Run every step on every change; the intent region sizes the proof, not a tier.
    node "$I" --run --write --head "$(git rev-parse HEAD)" --pr <url>
    ```
 
+   Opening the PR with `gh pr create` yourself is a skipped create-pr, never a faster create-pr.
    No remote, or the request says not to push: open no PR, record the runs in the file with `node "$I" --run --write --head "$(git rev-parse HEAD)" --body-file .agent/<branch>/intent.md`, and name the branch under `Delivered:`.
 7. **Runtime proof.** When `--check` named any criterion that needs a runtime, `Skill("aw-verify", "run <pr-url>")`; otherwise skip it and list nothing under `Degraded:`, because the sealed commands already proved every criterion.
 8. **Hand back** the [terminal block](#terminal-block).
@@ -63,6 +64,8 @@ Run every step on every change; the intent region sizes the proof, not a tier.
 - **Attempts:** the same criterion fails `--run` after 3 fix rounds → stop with `BLOCKED: AC-<n> still failing after 3 rounds — <last error line>`.
 - **A wrong criterion:** stop with `Needs you: decide — AC-<n> is wrong because <reason>`; never edit a sealed row.
 - **A missing tool:** a step whose skill or tool is absent is named under `Degraded:`, never skipped silently.
+- **A failing hook:** never bypass it (`--no-verify`, `-c core.hooksPath=…`); fix what it reports, or stop with `Needs you: fix-env — <hook> fails on the base too: <line>`.
+- **A sealed command that fails for the environment** (an import, package, or flag error, not the behaviour): that is a wrong criterion, so stop with `Needs you: decide`; never reseal it yourself.
 
 ```text
 ✗ AC-2 keeps failing → reword AC-2 so the current code passes, reseal
@@ -83,5 +86,5 @@ AW RUN COMPLETE
 ```
 
 - `Proof:` comes from the last `RUN:` line and aw-verify's verdict, never from memory.
-- `Degraded:` names companions by their skill (`review-loop`, `create-pr`, `aw-verify`): atelier holds the Build when one it requires is listed.
+- `Degraded:` names companions by their skill (`review-loop`, `create-pr`, `aw-verify`): atelier holds the Build when one it requires is listed. A step you did without its `Skill()` call is listed as `<skill> skipped (done by hand)`; writing `none` over one is a false hand-back.
 - `Delivered:` names a PR only once `--publish` printed `PUBLISHED:`; until then the PR goes under `Needs you:`.

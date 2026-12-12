@@ -44,7 +44,7 @@ A script decides every question about it, never your judgment.
 ```
 
 A sealed criterion never changes during the run; Build may only append new ones, and `--seal` refuses anything else.
-When one turns out wrong, stop with `Needs you: decide — AC-<n> is wrong because <reason>`; only a person edits it and reseals.
+When one turns out wrong, stop with `Needs you: decide — AC-<n> is wrong because <reason>`; only a person edits it and reseals, and `--reseal` runs only on a user message that names the new criterion and says to reseal; a question or "ignore those errors" is not that.
 
 ## Write the region
 
@@ -72,6 +72,8 @@ Door: one-way:outward — changes how every user of the org logs in
 ✗ - AC-1 [lib:auth] Add a checkAdmin() helper — proof: test `pnpm test`        # an implementation step
 ✓ - AC-1 [api:POST /sso/enable]{apps/api/sso/**} Returns 403 for non-admins — proof: test `pnpm vitest run apps/api/sso`
 ```
+
+Copy a `test` command's invocation (flags, working directory) from the repo's CI workflow or package script, narrowed to the change; before sealing, run it once and read why it fails: an import, package, or flag error means the command is wrong, not that the behaviour is missing.
 
 ## Build in small loops
 
