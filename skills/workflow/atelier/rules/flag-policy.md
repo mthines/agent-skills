@@ -69,6 +69,9 @@ An unknown `:tier` refuses as irreversible, naming the suffix.
 
 ## Containment and approval
 
+A **flag-contained** change also drafts its flag contract: `node <deployment-verify>/scripts/tick.mjs --draft-contract --pr <n>`, fill `"flag": {"key": "<flag>"}` (add `"provider"`/`"cohort"` only when `release.yml` declares a provider), and leave `"reversibility"` unset.
+Leave flag activation to a person unless `stages.deliver.verify: true` lets atelier step it ([`deliver.md` § Verify](./deliver.md#verify)).
+
 1. **Flag-off check:** a GitHub Actions job `atelier/flag-off/<flag.key>` that runs the changed entry points with the production default and fails if the new behavior runs (for outward effects, the test double records zero sends).
    The full gate needs its successful run at the PR head.
 2. **Approval:** an owner, member, or collaborator submits an **Approve** review on this commit with `atelier:verified-and-approved` on its own line.
