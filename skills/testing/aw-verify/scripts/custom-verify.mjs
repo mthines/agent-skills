@@ -355,7 +355,11 @@ function sh(cmd, { cwd, env, out, log, timeout, reap = false, track = null }) {
 }
 
 const statePath = (out) => join(out, "state.json");
-const readState = (out) => { try { return JSON.parse(readFileSync(statePath(out), "utf8")); } catch { return {}; } };
+// No file is no state; a file that does not parse is an error, so a truncated state.json cannot turn --down into a silent no-op.
+const readState = (out) => {
+  if (!existsSync(statePath(out))) return {};
+  try { return JSON.parse(readFileSync(statePath(out), "utf8")); } catch (e) { throw new Error(`${statePath(out)} is not valid JSON (${e.message}); remove it after tearing the run down by hand`); }
+};
 const writeState = (out, s) => writeFileSync(statePath(out), JSON.stringify(s, null, 2));
 
 export function witnessEnv(w, { root, out, ids, head, criteriaFile }) {
@@ -697,6 +701,12 @@ if (process.env.RIG_FINDING) appendFileSync(out + "/findings.jsonl", JSON.string
     t("✗ --up after a crashed split run tears it down instead of being blocked by its lease", again.status === 0 && /^RUN: up — rig$/m.test(again.stdout) && existsSync(join(o7, "torn")), again.stdout + again.stderr);
     t("--down after that --up releases the lease", cli(["--down", "rig", "--out", o7]).status === 0 && acquireLock("rig").ok);
     releaseLock("rig");
+    // A truncated state.json must stop --down with exit 2 instead of reading as no state and skipping the teardown.
+    const o8 = join(tmp, "o8"); mkdirSync(o8);
+    writeFileSync(join(o8, "state.json"), '{"started": tr');
+    const corrupt = cli(["--down", "rig", "--out", o8]);
+    t("✗ --down with a corrupt state.json exits 2 and names the file", corrupt.status === 2 && /state\.json is not valid JSON/.test(corrupt.stderr), corrupt.status + corrupt.stderr);
+    t("--down with no state.json is still a no-op that exits 0", cli(["--down", "rig", "--out", join(tmp, "o9")]).status === 0);
     t("the run's own probes.jsonl got the row", /"witness":"rig"/.test(readFileSync(join(tmp, "m2", "probes.jsonl"), "utf8")));
     const o3 = join(tmp, "o3");
     const bad3 = cli(["--run", "rig", "--intent", intent, "--out", o3], { RIG_RESULT: "fail", RIG_FINDING: "1" });
