@@ -30,6 +30,7 @@ export const FINDING_KINDS = ["functional", "crash", "ungraceful", "ux", "a11y",
 export const FINDING_SEVERITIES = ["critical", "high", "medium", "low"];
 export const FINDING_STATUSES = ["open", "fixed", "escalated", "wont-fix"];
 export const PROBE_RESULTS = ["pass", "fail", "skipped"];
+const RESERVED_NAMES = ["test", "api", "human", "custom"]; // ui and telemetry are the built-in aliases, handled by BUILTIN_ALIAS
 const ISO = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/;
 const IMAGE = /\.(png|jpe?g|gif|webp)$/i;
 const VIDEO = /\.(mp4|webm|mov)$/i;
@@ -83,6 +84,7 @@ export function validateManifest(w, root) {
   const out = [];
   if (!m || typeof m !== "object" || Array.isArray(m)) return [`${w.source} is not a map`];
   if (!/^[a-z0-9][a-z0-9-]*$/.test(name)) out.push(`witness name "${name}" must be lower-case letters, digits, and hyphens`);
+  if (RESERVED_NAMES.includes(name)) out.push(`the name "${name}" is a built-in proof method; intent refuses proof: custom ${name}, so no criterion could reach this witness`);
   for (const k of Object.keys(m)) if (!TOP_KEYS.includes(k)) out.push(`unknown key ${k} (takes ${TOP_KEYS.join(", ")})`);
   if (m.version != null && m.version !== 1) out.push("version must be 1");
   if (!DRIVERS.includes(m.driver)) return [...out, `driver must be one of ${DRIVERS.join(", ")}`];
@@ -641,6 +643,7 @@ if (process.env.RIG_FINDING) appendFileSync(out + "/findings.jsonl", JSON.string
     t("a later fractional second is not flagged as before", chk(`${row({ window_start: "2026-01-02T03:04:05Z", window_end: "2026-01-02T03:04:05.500Z" })}\n`).problems.length === 0);
     t("✗ evidence older than the run is a leftover", (() => { const old = join(o, "old.txt"); writeFileSync(old, "x"); utimesSync(old, 1000, 1000); writeFileSync(join(o, "probes.jsonl"), `${row({ evidence: [old] })}\n`); return checkOutput({ out: o, ids: ["AC-1"], prefix: "RIG", root: tmp, since: Date.now() }).problems.some((x) => x.includes("older than this run")); })());
     t("validate: ready.timeout_seconds 3s is refused", validateManifest({ name: "x", source: "x", dir: tmp, folder: false, manifest: { driver: "command", run: { command: "true" }, environment: { setup: ["a"], teardown: ["b"], ready: { run: "true", timeout_seconds: "3s" } } } }, tmp).some((x) => x.includes("ready.timeout_seconds")));
+    t("✗ validate: a name intent reserves is refused, ui stays an alias", ["test", "api", "human", "custom"].every((n) => validateManifest({ name: n, source: "x", dir: tmp, folder: false, manifest: { driver: "command", run: { command: "true" } } }, tmp).some((x) => x.includes("built-in proof method"))) && !bad({ driver: "ui" }, "built-in proof method"));
     t("validate: a witness named f collides with the browser prefix", validateManifest({ name: "f", source: "x", dir: tmp, folder: false, manifest: { driver: "command", run: { command: "true" } } }, tmp).some((x) => x.includes("finding prefix")));
 
     // The lock
