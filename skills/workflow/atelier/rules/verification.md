@@ -29,6 +29,25 @@ Under `aw-verify`, `prove --run` runs only the rows with a sealed command and ex
 It is `true` when `.agents/aw/environments.yml` exists, `adapters.verify` names a verifier other than `aw-verify`, or `stages.ready.proof: always` (legacy: `.agents/aw/merge.yml` `stage_requirements.proof`); `stages.ready.proof: never` turns it off.
 `false` → run no verifier, write no criteria, and report the proof as `not run — not configured for this repo`, never `hold` or `failed`.
 
+### Exempt kinds
+
+A PR whose every changed file is a kind of change CI already proves needs no sealed criteria: the gate prints `proof_exempt: <kind>` and `proof: not required (<kind>: CI proves it)`, and Ready records proof `not_required`.
+
+| Kind | Paths | Source |
+| --- | --- | --- |
+| `docs` | `docs/**`, `**/README.md`, `**/CHANGELOG.md`, `LICENSE*` | built-in |
+| `ci-config` | `.github/**`, lint and format config | built-in |
+| any | `stages.ready.proof_exempt: [{ kind, paths, why }]` in `.agents/aw/atelier.yml` | the repo |
+
+- Built-ins never match an agent instruction file (`AGENTS.md`, `CLAUDE.md`, `SKILL.md`, `REVIEW.md`, `.agents/**`, `.claude/**`); a repo kind may.
+- A repo kind's `why` names the CI check that proves it; add a kind only when that check exercises the files' behaviour, never when it only lints them.
+- One file outside every kind, a one-way door, or `stages.ready.proof: always` → proof is required as usual.
+
+```text
+✓ docs/guide.md, README.md, CI green, no criteria → MERGE_GATE: pass … proof not required (docs: CI proves it)
+✗ docs/guide.md, src/lib/math.ts, no criteria     → MERGE_GATE: refuse — no proof the criteria hold …
+```
+
 ## Prove
 
 1. Check: `node "$A/atelier.mjs" prove --check --pr <pr-url> --head <sha> [--ui] [--browser]`.
