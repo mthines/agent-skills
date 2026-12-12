@@ -39,7 +39,7 @@ A PR whose every changed file is a kind of change CI already proves needs no sea
 | `ci-config` | `.github/**`, lint and format config | built-in |
 | any | `stages.ready.proof_exempt: [{ kind, paths, why }]` in `.agents/aw/atelier.yml` | the repo |
 
-- Built-ins never match an agent instruction file (`AGENTS.md`, `CLAUDE.md`, `SKILL.md`, `REVIEW.md`, `.agents/**`, `.claude/**`); a repo kind may.
+- Built-ins never match an agent instruction file (`AGENTS.md`, `CLAUDE.md`, `SKILL.md`, `REVIEW.md`, `.agents/**`, `.claude/**`, `.cursor/**`, `.github/copilot-instructions.md`, `.github/{instructions,prompts,agents,chatmodes}/**`); a repo kind may.
 - A repo kind's `why` names the CI check that proves it; add a kind only when that check exercises the files' behaviour, never when it only lints them.
 - One file outside every kind, a one-way door, or `stages.ready.proof: always` → proof is required as usual.
 

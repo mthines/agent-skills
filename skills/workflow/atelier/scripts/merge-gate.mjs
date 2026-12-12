@@ -418,7 +418,7 @@ export const BUILTIN_PROOF_EXEMPT = [
 	{ kind: "docs", paths: ["docs/**", "**/README.md", "**/CHANGELOG.md", "LICENSE*"] },
 	{ kind: "ci-config", paths: [".github/**", "**/.markdownlint*", "**/.eslintrc*", "**/.prettierrc*", ".editorconfig"] },
 ];
-const INSTRUCTION_FILE = /(^|\/)(AGENTS|CLAUDE|GEMINI|SKILL|REVIEW)\.md$|^\.(agents|claude)\//;
+const INSTRUCTION_FILE = /(^|\/)(AGENTS|CLAUDE|GEMINI|SKILL|REVIEW)\.md$|^\.(agents|claude|cursor)\/|^\.github\/(copilot-instructions\.md$|(instructions|prompts|agents|chatmodes)\/)/;
 
 export async function proofExemptKind(files, repoDir) {
 	if (!files?.length) return null;
@@ -1340,6 +1340,8 @@ async function selfTest() {
 	t("✗ one file outside an exempt kind needs proof again", r.decision === "refuse" && r.refused_by === "proof" && r.proof_exempt === null, JSON.stringify(r));
 	r = await gate({ files: ["docs/AGENTS.md"], body: "no report", repoDir: empty, ci: greenCi, comments: [] });
 	t("✗ an agent instruction file is never built-in docs", r.refused_by === "proof", JSON.stringify(r));
+	r = await gate({ files: [".github/copilot-instructions.md"], body: "no report", repoDir: empty, ci: greenCi, comments: [] });
+	t("✗ Copilot's instruction file is never built-in ci-config", r.refused_by === "proof" && r.proof_exempt === null, JSON.stringify(r));
 	{
 		const own = mkdtempSync(join(tmpdir(), "atelier-exempt-"));
 		mkdirSync(join(own, ".agents", "aw"), { recursive: true });
