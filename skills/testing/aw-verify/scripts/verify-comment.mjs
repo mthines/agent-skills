@@ -23,6 +23,8 @@
 //     [--to body [--seed <comment.md>]] [--notice-out <file> --comment-url <url>]
 //   node verify-comment.mjs --pr <n|url> --section intent --marks '{"AC-1":{"status":"✅"},"AC-2":{"prod":true}}'
 //     changes only the leading status / 🚀 of existing criteria lines (a JSON string or a file); never their text
+//   node verify-comment.mjs --pr <n|url> --results <results.json> --from-intent <body-or-intent.md> [--dry-run --existing <body>]
+//     publishes both regions in one call: the criteria table marked from the results, and the aggregate rendered from them
 //   node verify-comment.mjs --pr <n|url> --section intent --from-intent <body-or-intent.md>
 //     renders the region from the sealed intent:v1 rows, every criterion ⬜, so no one renders the table by hand
 //   node verify-comment.mjs --pr <n|url> --check [--ui] [--proven]   (--proven, the merge's gate: also refuse a ❌ criterion or a ❌/⛔ verdict)
@@ -264,11 +266,39 @@ export function parseIntent(region, { local = false } = {}) {
 }
 
 // The `intent` region rendered from sealed intent:v1 rows ({ id, kind, target, statement, proof }), every criterion ⬜.
-export function intentTable(criteria) {
+// With `results` ({ "AC-1": { status: "✅", how: "seen in the browser at 320 px" } }) each row carries its result.
+export function intentTable(criteria, results = {}) {
   const cell = (s) => s.replace(/\|/g, "\\|");
-  const rows = criteria.map((c) => `| ⬜&nbsp;${c.id.replace("-", "\u2011")} | ${cell(c.statement)} | ${cell(`${c.kind}:${c.target}`)} · ${c.proof} |`);
-  return [`<details><summary>${summaryLine(criteria.map((c) => ({ id: c.id, kind: c.kind, status: "⬜" })))}</summary>`, "",
+  const st = (c) => results[c.id]?.status ?? "⬜";
+  const rows = criteria.map((c) => `| ${st(c)}&nbsp;${c.id.replace("-", "\u2011")} | ${cell(c.statement)} | ${cell(`${c.kind}:${c.target}`)} · ${cell(results[c.id]?.how ?? c.proof)} |`);
+  return [`<details><summary>${summaryLine(criteria.map((c) => ({ id: c.id, kind: c.kind, status: st(c) })))}</summary>`, "",
     "| | Criterion | Proven by |", "| :-- | :-- | :-- |", ...rows, "", "</details>"].join("\n");
+}
+
+// The `aggregate` region rendered from a results file, so a run never fills report.md.template by hand.
+// The verdict follows from the results: blocked → ⛔, any ❌ → ❌, any ⏭️ or ⬜ or an open item → ⚠️, else ✅.
+// r = { headline, summary, approach, env, url, head, pr, telemetry, criteria: { "AC-n": { status, how } },
+//       open: [<what needs a human>], notes: [<line>], media: [<local path or URL>] }
+export function renderResults(r, criteria) {
+  for (const k of ["headline", "summary", "approach", "env", "head"]) if (!r[k]) throw new Error(`--results needs "${k}"`);
+  const ids = criteria.map((c) => c.id);
+  for (const id of Object.keys(r.criteria || {})) if (!ids.includes(id)) throw new Error(`--results: the sealed region has no ${id}`);
+  for (const [id, v] of Object.entries(r.criteria || {})) if (!STATUSES.includes(v.status)) throw new Error(`--results: ${id} status "${v.status}" is not one of ${STATUSES.join(" ")}`);
+  const s = ids.map((id) => r.criteria?.[id]?.status ?? "⬜");
+  const open = r.open || [];
+  const [emoji, words] = r.blocked ? ["⛔", "Blocked"] : s.includes("❌") ? ["❌", "Not verified"]
+    : s.some((x) => x === "⏭️" || x === "⬜") || open.length ? ["⚠️", "Verified with open items"] : ["✅", "Verified"];
+  const media = (r.media || []).map((m) => `![${m.split("/").pop()}](${m})`).join(" ");
+  const findings = open.length ? `${open.length} open` : "0 findings";
+  return [`## ${emoji} ${words} — ${r.headline}`, "", r.summary, "",
+    ...(r.blocked ? [`**Blocked:** ${r.blocked}`, ""] : []),
+    ...(open.length ? ["**Needs a human**", ...open.map((o) => `- ${o}`), ""] : []),
+    ...(media ? [media, ""] : []),
+    "<details><summary>Details</summary>", "", `**How I tested it.** ${r.approach}`, "",
+    `**Telemetry** · ${r.telemetry || "not read (no criterion is about a signal)"}`, "",
+    ...(r.notes?.length ? ["**Notes**", ...r.notes.map((n) => `- ${n}`), ""] : []),
+    `${r.env}${r.url ? ` ${r.url}` : ""}`, ...(r.pr ? [`Re-run: \`/aw-verify run ${r.env} ${r.pr}\``] : []), "", "</details>", "",
+    `<sub>\`${r.head.slice(0, 7)}\` · ${r.env} · ${findings} · updated ${new Date().toISOString().slice(0, 16).replace("T", " ")}Z</sub>`].join("\n");
 }
 
 // The region with every status and 🚀 removed: what "the criteria text" means once the PR is merged.
@@ -906,6 +936,21 @@ function selfTest() {
     assert(checkReport(sealedUi.replace("[ui:/x]", "[lib:x]") + full, [], { ui: true }).some((p) => p.includes("ui-verify spec block")), "✗ a sealed region with no ui criterion does not");
     assert(checkReport(withBlock("t", splice("", "aggregate", aggOk))).some((p) => p.includes("no intent region")), "no intent region fails the gate");
     const rendered = parseIntent(intentTable([{ id: "AC-1", kind: "ui", target: "/x", statement: "a | b", proof: "ui" }, { id: "AC-2", kind: "lib", target: "y", statement: "c", proof: "test" }]));
+    {
+      const crit = [{ id: "AC-1", kind: "ui", target: "/x", statement: "s", proof: "ui" }, { id: "AC-2", kind: "api", target: "GET /y", statement: "t", proof: "api" }];
+      const base = { headline: "h", summary: "The flow works on the preview, both criteria checked in the browser.", approach: "a", env: "preview", head: "abcdef1234" };
+      const verdict = (criteria, extra = {}) => renderResults({ ...base, criteria, ...extra }, crit).split("\n")[0];
+      assert(verdict({ "AC-1": { status: "✅" }, "AC-2": { status: "✅" } }).startsWith("## ✅ Verified —"), "results: every criterion ✅ → ✅");
+      assert(verdict({ "AC-1": { status: "✅" } }).startsWith("## ⚠️"), "results: a criterion with no result stays ⬜ and caps at ⚠️, never ✅");
+      assert(verdict({ "AC-1": { status: "✅" }, "AC-2": { status: "✅" } }, { open: ["look at the hover"] }).startsWith("## ⚠️"), "results: an open item caps at ⚠️");
+      assert(verdict({ "AC-1": { status: "⏭️" }, "AC-2": { status: "❌" } }).startsWith("## ❌"), "results: ❌ outranks ⏭️");
+      assert(verdict({ "AC-1": { status: "❌" } }, { blocked: "auth" }).startsWith("## ⛔"), "results: blocked outranks ❌");
+      let threw = false; try { renderResults({ ...base, criteria: { "AC-9": { status: "✅" } } }, crit); } catch { threw = true; }
+      assert(threw, "results: an ID the sealed region lacks is refused");
+      const agg = renderResults({ ...base, criteria: { "AC-1": { status: "✅" }, "AC-2": { status: "✅" } } }, crit);
+      const body = withBlock("t", splice(splice("", "intent", intentTable(crit, { "AC-1": { status: "✅" }, "AC-2": { status: "✅" } })), "aggregate", agg, { head: "abcdef1234" }));
+      assert(checkReport(body, [], { ui: true }).length === 1 && browserProblems(body, [], { head: "abcdef1234" }).length === 0 && provenProblems(body, [], { head: "abcdef1234" }).length === 0, "results: the rendered regions pass the report, browser, and merge gates (only the ui spec check, met by a sealed ui row in a real PR body, is left)");
+    }
     assert(rendered.length === 2 && rendered[0].text === "a | b" && rendered[0].kind === "ui" && rendered[0].target.startsWith("/x") && rendered.every((c) => c.status === "⬜"), "--from-intent renders rows the gate parses, every criterion unrun");
     assert(checkReport("<!-- intent:v1 -->\n" + withBlock("t", splice("", "aggregate", aggOk))).some((p) => p.includes("the sealed intent:v1 block is there")), "with a sealed region, the gate names the missing checklist copy, not the criteria");
     assert(checkReport(withBlock("t", splice(splice("", "intent", intentOk.replace("✅&nbsp;AC", "⬜&nbsp;AC")), "aggregate", aggOk))).some((p) => p.includes("still ⬜")), "a criterion left ⬜ fails the gate");
@@ -1322,7 +1367,7 @@ function selfTest() {
 
 // Every flag the CLI reads; an unknown one exits 1, so a renamed flag fails loudly instead of being ignored.
 export const FLAGS = ["--pr", "--repo", "--section", "--file", "--replace-all", "--to", "--dry-run", "--existing", "--seed",
-  "--head", "--notice-out", "--comment-url", "--marks", "--print", "--self-test", "--check", "--ui", "--no-upload", "--local", "--proven", "--browser", "--fold-check", "--body-file", "--media-fresh", "--repo-dir", "--surface-json", "--from-intent"];
+  "--head", "--notice-out", "--comment-url", "--marks", "--print", "--self-test", "--check", "--ui", "--no-upload", "--local", "--proven", "--browser", "--fold-check", "--body-file", "--media-fresh", "--repo-dir", "--surface-json", "--from-intent", "--results"];
 const args = process.argv.slice(2);
 const opt = (k) => { const i = args.indexOf(k); return i === -1 ? undefined : args[i + 1]; };
 const has = (k) => args.includes(k);
@@ -1423,6 +1468,29 @@ else if (isMain) {
       const problems = [...checkReport(body, comments, { ui: has("--ui") }), ...(has("--proven") ? provenProblems(body, comments, { head: liveHead }) : []), ...(has("--browser") ? browserProblems(body, comments, { head: liveHead }) : []), ...mediaProblems];
       if (problems.length) { console.error(`verify-comment: the PR's report is incomplete:\n${problems.map((p) => `  - ${p}`).join("\n")}`); process.exit(1); }
       console.log("report complete: intent region ticked, aggregate in the template shape" + (has("--ui") ? ", browser checks published" : "") + (has("--proven") ? ", every criterion proven" : "") + (has("--browser") ? ", browser run on the preview at the head" : "") + (has("--media-fresh") ? ", media fresh at the head" : ""));
+      process.exit(0);
+    }
+    if (opt("--results")) {
+      if (!opt("--from-intent")) throw new Error("--results needs --from-intent <the PR body or .agent/<branch>/intent.md>");
+      const { parseIntent: parseSealed } = await import(new URL("../../../workflow/intent/scripts/intent.mjs", import.meta.url));
+      const p = parseSealed(readFileSync(opt("--from-intent"), "utf8"));
+      if (p.problems.length || !p.criteria.length) throw new Error(`--from-intent: ${p.problems[0] ?? "no criteria"}`);
+      const r = JSON.parse(readFileSync(opt("--results"), "utf8"));
+      const regions = { intent: intentTable(p.criteria, r.criteria || {}), aggregate: renderResults(r, p.criteria) };
+      if (has("--dry-run")) {
+        const prBody = opt("--existing") ? readFileSync(opt("--existing"), "utf8") : "";
+        let block = bodyBlock(prBody) || "";
+        for (const [sec, c] of Object.entries(regions)) block = splice(block, sec, c, { head: r.head, where: "body" });
+        process.stdout.write(withBlock(prBody, block));
+        process.exit(0);
+      }
+      if (!opt("--pr")) throw new Error("--pr is required unless --dry-run");
+      const slug = opt("--repo") || opt("--pr").match(/github\.com\/([^/]+\/[^/]+)\/pull\//)?.[1] || gh(["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]);
+      if (!has("--no-upload")) regions.aggregate = await uploadMedia(regions.aggregate, { slug, baseDirs: [process.cwd(), dirname(resolve(opt("--results")))] });
+      const rel = relativeMediaLine(regions.aggregate);
+      if (rel) { console.error(`refused: ${rel} is a local media path that was not uploaded; fix the path or drop it from "media"`); process.exit(1); }
+      upsert({ pr: opt("--pr"), repo: opt("--repo"), section: "intent", content: regions.intent, to: opt("--to") ?? "auto" });
+      console.log(upsert({ pr: opt("--pr"), repo: opt("--repo"), section: "aggregate", content: regions.aggregate, to: opt("--to") ?? "auto" }));
       process.exit(0);
     }
     const section = opt("--section");

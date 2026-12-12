@@ -86,6 +86,31 @@ Such an AC never shows `✅ pass`; its Proof cell in the criteria table names th
 ✓ Telemetry: ambiguous (4 of 5 signals; AC-4 signal missing)
 ```
 
+## Results file
+
+`results.json` is the only report a run writes; `verify-comment.mjs --results` renders both PR regions from it and derives the verdict, so never write the verdict by hand.
+
+| Key | Required | Value |
+| --- | --- | --- |
+| `headline` | yes | One line: what the change does, as the user sees it |
+| `summary` | yes | One or two sentences in the open: what was checked and what held |
+| `approach` | yes | How it was tested: witness, environment, widths, identity |
+| `env`, `head` | yes | `local` or `preview`, and the commit the run checked |
+| `url`, `pr` | no | The URL probed, and the PR (for the re-run line) |
+| `criteria` | yes | `{"AC-n": {"status": "✅", "how": "<how it was observed>"}}` for every runtime criterion; one left out stays `⬜` and caps the verdict at `⚠️` |
+| `open` | no | One line per item that needs a human: an open finding, an unreproduced base claim |
+| `blocked` | no | The reason the run could not check its criteria; the verdict becomes `⛔` |
+| `telemetry` | no | The telemetry verdict line, or step 4's `not read (…)` line |
+| `notes`, `media` | no | Lines for the Notes list; screenshot paths, uploaded by the call |
+
+```text
+✗ "criteria": {"AC-2": {"status": "✅", "how": "the unchanged build never wrapped either"}}   # an unreproduced base is open, not ✅
+✓ "criteria": {"AC-2": {"status": "✅", "how": "one line at 320/768/1280 px"}}, "open": ["AC-2's base (it wraps) did not reproduce in 20 tries"]
+```
+
+The verdict order, most severe first: `blocked` → `⛔`, any `❌` → `❌`, any `⏭️` or `⬜` or an `open` item → `⚠️`, else `✅`.
+The sections below describe the hand-written template, kept for a report `--results` cannot express.
+
 ## Placeholders
 
 The layout is [`pr-comment.md § Layout`](./pr-comment.md#layout-verdict-media-criteria-then-the-footer): the verdict, one sentence, the attention alert when a person is needed, the worth-a-look checklist when it has items, then the proof by promise; one closed **Details** block holds the rest, the criteria sit under it in the `intent` region, and the metadata line comes last.
