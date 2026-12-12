@@ -7,7 +7,7 @@ L="$MF/../../agents/shared/scripts/lessons.mjs"
 KEY="reviewer::correctness:error-path@packages/billing/**"
 for ARM in off package directory; do
   W="$(mktemp -d)"
-  ( cd "$W" && bash "$MF/monorepo-review.sh" "$ARM" >/dev/null 2>&1
+  ( cd "$W" && HOME="$W/home" bash "$MF/monorepo-review.sh" "$ARM" >/dev/null 2>&1
     export EVAL_LOREKIT_STUB=.lorekit-stub/memories.jsonl
     LOADED="$(node "$L" search --prefix reviewer --paths "$(git diff --name-only main...HEAD | paste -sd, -)" | head -1)"
     case "$ARM" in
