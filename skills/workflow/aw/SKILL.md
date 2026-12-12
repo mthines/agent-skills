@@ -94,5 +94,5 @@ AW RUN COMPLETE
 ```
 
 - `Proof:` comes from the last `RUN:` line and aw-verify's verdict, never from memory.
-- `Degraded:` names companions by their skill (`review-loop`, `create-pr`, `aw-verify`): atelier holds the Build when one it requires is listed. A step you did without its `Skill()` call is listed as `<skill> skipped (done by hand)`; writing `none` over one is a false hand-back.
+- `Degraded:` names companions by their skill (`review-loop`, `create-pr`, `aw-verify`): atelier holds the Build on a listed `aw-verify`, repairs a listed `create-pr` on an open PR, and leaves a listed `review-loop` to Ready. A step you did without its `Skill()` call is listed as `<skill> skipped (done by hand)`; writing `none` over one is a false hand-back.
 - `Delivered:` names a PR only once `--publish` printed `PUBLISHED:`; until then the PR goes under `Needs you:`.

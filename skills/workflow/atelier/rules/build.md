@@ -109,4 +109,4 @@ node "$A/atelier.mjs" state --checkpoint --pr <pr-url> --step <companions|sentin
 
 A Build that fails before a PR exists records nothing: run `node "$A/telemetry.mjs" finish --stage build --decision failed --reason "<r>"`, and stop.
 A resumed Build that bound a PR and ended `refuse` or `failed` starts at step 4 without rebuilding.
-A resumed `hold` whose reason starts `skipped:` continues at step 3 only when `--accept-skip` names every listed companion (reason `accepted skip: <names> (user)`); otherwise record the same hold.
+A resumed `hold` whose reason starts `skipped:` runs step 2 again: `COMPANIONS: proceed` or `repair` continues as there (a hold recorded before repair existed reaches it now), `--accept-skip` naming every listed companion continues at step 3 (reason `accepted skip: <names> (user)`), and any other line records the same hold.

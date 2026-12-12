@@ -123,6 +123,9 @@ A repo that has CI and reports nothing is refused as before: a path filter or a 
 
 ## A skipped companion holds Build
 
+Two skips no longer hold: a skipped `review-loop`, because Ready runs it on every PR before the merge gate, and a skipped `create-pr` on an open PR, which Build repairs with `create-pr --existing`.
+The rest of this section is why a skipped proof still holds.
+
 `aw` names every companion it did not run in its `Degraded:` line, but a line in a long terminal block is easy to miss, and a nested sub-agent that runs short skips the review, `create-pr`, and the quality pass to save context.
 Atelier merges, so a review that did not happen must stop the run where a human sees it: a Build `hold` with `skipped: <names>` shows on the state comment's status card and its `Needs you:` line.
 The waiver is the user's alone (`--accept-skip`), recorded in the PR's state comment, because an agent that could waive its own skipped review would learn to.

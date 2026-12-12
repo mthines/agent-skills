@@ -205,7 +205,7 @@ Why the slot exists: [`references/design-rationale.md`](./references/design-rati
 Run with `--existing <pr-url>` when the PR is already open and its body was not written by this skill; atelier's companions check runs it on a hand-opened PR.
 Run Step 0, Steps 1–5, and Step 6.2 on that PR, then report; never open a PR, run Step 6.5, or watch CI, because atelier's Ready owns review and CI.
 Read the current body first and write a new narrative to the contract above the first `<!-- name -->` marker.
-Carry every script-owned region forward verbatim, markers included: `<!-- intent:v1 -->` … `<!-- /intent -->`, `<!-- verify:report -->` … `<!-- /verify:report -->`, and `<!-- attach-media:v1 -->` … `<!-- /attach-media:v1 -->`.
+Carry every script-owned region forward verbatim, markers included: `<!-- intent:v1 -->` … `<!-- /intent -->`, `<!-- intent-report:v1 -->` … `<!-- /intent-report -->`, `<!-- verify:report -->` … `<!-- /verify:report -->`, and `<!-- attach-media:v1 -->` … `<!-- /attach-media:v1 -->`; dropping the proof region makes the merge gate refuse.
 Apply it with `gh pr edit <n> --title "<title>" --body-file <file>`.
 
 ```text
