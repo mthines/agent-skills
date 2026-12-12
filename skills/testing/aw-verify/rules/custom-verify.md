@@ -74,11 +74,20 @@ run: { instructions: "go check that it works" }
 
 `--up`, the script or the dispatch, `--down`, in that order; `--run <name>` does all three for a `command` witness.
 
-1. **Preconditions** run first. One that exits non-zero stops the run as `RUN: blocked — <the step's why>`; nothing else starts, and no teardown runs.
-2. **Lock** (`environment.lock`): one run holds it per machine. A held lock is `blocked` after `lock_wait_seconds`. `--run` holds it by its process, so a lock whose process died is taken over; the split flow (`--up`, a dispatch, `--down`) holds it by a one-hour lease, and only the run that took it (same `--out`) can release it.
+1. **Preconditions** run first.
+   One that exits non-zero stops the run as `RUN: blocked — <the step's why>`; nothing else starts, and no teardown runs.
+2. **Lock** (`environment.lock`): one run holds it per machine.
+   A held lock is `blocked` after `lock_wait_seconds`.
+   `--run` holds it by its process, so a lock whose process died is taken over.
+   The split flow (`--up`, a dispatch, `--down`) holds it by a one-hour lease, and only the run that took it (same `--out`) can release it.
+   One waiter at a time removes a stale lock, and it judges the lock stale again before it does, so six waiters on one expired lock give it to exactly one.
 3. **Setup**, then **ready** polled until it exits 0 or `timeout_seconds` passes.
-4. The witness runs within `run.timeout_seconds`, in its own process group. Over budget kills the whole group and is `inconclusive`, never a pass. A script that exits non-zero is `inconclusive` whatever it wrote.
-5. **Teardown** runs on every exit: success, failure, timeout, a failed setup, SIGINT or SIGTERM of `--run`. Every step runs even when one fails, and `--down` needs only a manifest that parses. A failed step makes `--run` `inconclusive` (`teardown failed: <step>`), because the environment is not known to be clean.
+4. The witness runs within `run.timeout_seconds`, in its own process group.
+   Over budget kills the whole group and is `inconclusive`, never a pass.
+   A script that exits non-zero is `inconclusive` whatever it wrote.
+5. **Teardown** runs on every exit: success, failure, timeout, a failed setup, SIGINT or SIGTERM of `--run`.
+   Every step runs even when one fails, and `--down` needs only a manifest that parses.
+   A failed step makes `--run` `inconclusive` (`teardown failed: <step>`), because the environment is not known to be clean.
 
 ```text
 ✗ teardown only on success → a failed run leaves the instance running and the next run finds it half-owned
@@ -91,7 +100,8 @@ The brief is `run.instructions` (or the skill), then `run.safety`, the criteria 
 ## Output contract
 
 The only fixed part; the report renders every witness from it.
-The witness writes both files into its output folder, `AW_VERIFY_OUT`, which the caller passes as `--out` (`.agent/{branch}/verify/<name>/` by convention). `--up` and `--run` clear what an earlier run left there first.
+The witness writes both files into its output folder, `AW_VERIFY_OUT`, which the caller passes as `--out` (`.agent/{branch}/verify/<name>/` by convention).
+`--up` and `--run` first tear down an earlier run that never reached `--down` (its teardown runs and its lock is released), then clear what that run left there.
 
 `probes.jsonl`: one row per criterion routed to the witness, exactly one.
 
@@ -110,7 +120,10 @@ The witness writes both files into its output folder, `AW_VERIFY_OUT`, which the
 `findings.jsonl` (optional; absent means none): the [`findings.md`](./findings.md) record, with `id` as `<PREFIX>-<n>`.
 
 `--check-output <name>` (also run by `--run`) refuses a row with no evidence file, a missing row, a second row, a window that is not UTC ISO, or a finding with an unknown `kind`, `severity`, or `status`, and prints `OUTPUT: pass|fail|inconclusive — AC-1 pass · …`.
-A broken or missing report is `inconclusive`; an open `high` or `critical` in-scope finding, or a `fail` row, is `fail`; a run whose rows are all `skipped` is `inconclusive`; passes beside skipped rows are `partial` (exit 1).
+A broken or missing report is `inconclusive`.
+An open `high` or `critical` in-scope finding, or a `fail` row, is `fail`.
+A run whose rows are all `skipped` is `inconclusive`.
+Passes beside skipped rows are `partial` (exit 1).
 `--merge-into <run dir>` puts the rows into the run's `probes.jsonl` (with `witness: <name>`) and `findings.jsonl`, replacing this witness's earlier rows (a re-run after a fix) and refusing a finding id another witness holds.
 
 ```text
@@ -122,13 +135,16 @@ A broken or missing report is `inconclusive`; an open `high` or `critical` in-sc
 
 Step 3 of the aw-verify run card, for criteria whose proof is `custom <name>`:
 
-1. `node "$CV" --resolve --intent .agent/{branch}/intent.md --base origin/main`: one `WITNESS:` line per witness, `SUGGEST:` lines, and `CUSTOM: <name>(<ids>)`. A `missing` witness stops the run `blocked`.
+1. `node "$CV" --resolve --intent .agent/{branch}/intent.md --base origin/main`: one `WITNESS:` line per witness, `SUGGEST:` lines, and `CUSTOM: <name>(<ids>)`.
+   A `missing` witness stops the run `blocked`.
+   With `--json`, it prints one JSON object (`witnesses`, `suggest`, `custom`) and no `CUSTOM:` line.
    `CV="${CLAUDE_SKILL_DIR}/scripts/custom-verify.mjs"`.
 2. `--validate <name>` for each; an invalid manifest is `blocked`, never a pass.
 3. A `command` witness: `--run <name> --intent … --out .agent/{branch}/verify/<name> --merge-into .agent/{branch}/verify --head <sha>`.
    An `agent` witness: `--up`, dispatch, `--down`, `--check-output … --merge-into …`.
 4. Record `window_start` / `window_end` from its rows in `probes.jsonl` (the merge does it); telemetry reads them in step 4 like any other window.
-5. Grade by `OUTPUT:`: `pass` writes `✅`, `fail` writes `❌` with its findings, `partial` writes `✅` only for the `pass` ids and `⏭️ not verified on target (skipped: <reason>)` for the rest, `inconclusive` writes `⏭️ not verified on target (<problem>)`, and `blocked` the same with the reason. Never write `✅` for an id the witness did not report `pass`.
+5. Grade by `OUTPUT:`: `pass` writes `✅`, `fail` writes `❌` with its findings, `partial` writes `✅` only for the `pass` ids and `⏭️ not verified on target (skipped: <reason>)` for the rest, `inconclusive` writes `⏭️ not verified on target (<problem>)`, and `blocked` the same with the reason.
+   Never write `✅` for an id the witness did not report `pass`.
 
 A criterion of a witness whose `applies.paths` do not cover the diff is still proven: the criterion decides, the paths only suggest.
 
