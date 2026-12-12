@@ -102,6 +102,7 @@ Such an AC never shows `✅ pass`; its Proof cell in the criteria table names th
 | `blocked` | no | The reason the run could not check its criteria; the verdict becomes `⛔` |
 | `telemetry` | no | The telemetry verdict line, or step 4's `not read (…)` line |
 | `notes`, `media` | no | Lines for the Notes list; screenshot paths, uploaded by the call |
+| `media` items | no | `{file, ac, caption}`; `video: true` for a recording whose URL has no extension; `width` for an uploaded screenshot (read from a local file otherwise). Under 800 px two share a row, wider ones get their own |
 | `built_with` | no | `"atelier"` only when the run was called with `--built-with atelier`; adds the credit row inside Details |
 
 ```text

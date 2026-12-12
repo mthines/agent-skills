@@ -62,7 +62,15 @@ Agent(subagent_type="general-purpose",
 - `aw-verify` owns the telemetry read, so both runs pass `--no-telemetry`; a window is never read twice.
 - `aw-verify` owns the PR comment, so every `ui-verify` and `telemetry-verify` call passes `--no-comment` ([`pr-comment.md § When to post`](./pr-comment.md#when-to-post)).
 
-**`ui-verify` or the browser MCP unavailable** (not installed, or it answers 403): load the `playwright-cli` skill, or run the repo's own Playwright from the package that depends on it (the root may resolve another version), and execute the same spec files step by step, capturing a full-page screenshot per `**Expected:**` item into `.agent/{branch}/verify/captures/`.
+**`ui-verify` or the browser MCP unavailable** (not installed, or it answers 403): load the `playwright-cli` skill, or run the repo's own Playwright from the package that depends on it (the root may resolve another version), and execute the same spec files step by step, capturing one screenshot per `**Expected:**` item into `.agent/{branch}/verify/captures/`, cropped to the element that item names (its box plus 24 px each side), or the viewport when the item is about the whole page.
+
+```js
+// ✗ a 1400 px window, unreadable at half width in the PR
+await page.screenshot({ path });
+// ✓ the tooltip the criterion is about
+const b = await page.getByRole("tooltip").boundingBox();
+await page.screenshot({ path, clip: { x: b.x - 24, y: b.y - 24, width: b.width + 48, height: b.height + 48 } });
+```
 
 ## Step 4 — API and worker probes
 

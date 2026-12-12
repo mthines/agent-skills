@@ -300,7 +300,8 @@ export function intentTable(criteria, results = {}) {
 // The verdict follows from the results: blocked → ⛔, any ❌ → ❌, any ⏭️ or ⬜ or an open item → ⚠️, else ✅.
 // r = { headline, summary, approach, env, url, head, pr, telemetry, criteria: { "AC-n": { status, how } },
 //       open: [<what needs a human>], notes: [<line>], media: [<path or URL> | { file, ac: "AC-n[,AC-m]", caption, video }], built_with: "atelier" }
-// `video: true` marks a recording whose URL has no extension (a GitHub user-attachments asset).
+// `video: true` marks a recording whose URL has no extension (a GitHub user-attachments asset). `width` is the
+// screenshot's pixel width; the CLI reads it from a local file, and an uploaded URL may carry it.
 // Layout: verdict, one sentence, what needs a human, then the media by criterion (recordings first, screenshots
 // two to a row, six shown), and everything else in one closed Details block.
 export function renderResults(r, criteria) {
@@ -326,6 +327,19 @@ export function renderResults(r, criteria) {
 }
 
 const RECORDING = /\.(?:mp4|mov|webm)$/i;
+export const WIDE = 800;
+// The pixel width of a local PNG or JPEG, read from its header; null for anything else.
+export function imageWidth(file) {
+  let b;
+  try { b = readFileSync(file); } catch { return null; }
+  if (b.length > 24 && b.readUInt32BE(0) === 0x89504e47) return b.readUInt32BE(16);
+  for (let i = 2; b[0] === 0xff && b[1] === 0xd8 && i + 9 < b.length;) {
+    if (b[i] !== 0xff) return null;
+    if (b[i + 1] >= 0xc0 && b[i + 1] <= 0xc3) return b.readUInt16BE(i + 7);
+    i += 2 + b.readUInt16BE(i + 2);
+  }
+  return null;
+}
 // A column header: the caption up to its first clause, cut at a word under 40 characters with an ellipsis.
 const short = (c) => { const t = c.split(/ → |, | — /)[0]; return t.length <= 40 ? t : `${t.slice(0, 39).replace(/\s+\S*$/, "")}…`; };
 // The media of a results file as Markdown: each recording as a caption line and its bare URL, then the screenshots
@@ -345,9 +359,19 @@ export function mediaGrid(r, ids = []) {
   const isVideo = (m) => m.video === true || RECORDING.test(m.file);
   for (const v of items.filter(isVideo)) out.push(`**▶ ${v.mark ? `${v.mark} ` : ""}${v.caption}**<sup>${v.prov}</sup>`, "", v.file, "");
   const shots = items.filter((m) => !isVideo(m));
+  // A crop under WIDE px reads at half width, so two share a row; a wider screenshot gets the row to itself.
+  const wide = (m) => (m.width ?? 0) >= WIDE;
   const table = (row) => [`| ${row.map((m) => `${m.mark ? `${m.mark} ` : ""}${short(m.caption)}`).join(" | ")} |`, `|${" :---: |".repeat(row.length)}`,
-    `| ${row.map((m) => `<img src="${m.file}" width="420" alt="${m.caption}${m.prov}">`).join(" | ")} |`, ""];
-  const rows = (list) => list.flatMap((_, i) => (i % 2 ? [] : table(list.slice(i, i + 2))));
+    `| ${row.map((m) => `<img src="${m.file}" width="${row.length === 1 && wide(m) ? 860 : 420}" alt="${m.caption}${m.prov}">`).join(" | ")} |`, ""];
+  const rows = (list) => {
+    const out = [];
+    for (let i = 0; i < list.length;) {
+      const pair = !wide(list[i]) && list[i + 1] && !wide(list[i + 1]);
+      out.push(...table(list.slice(i, i + (pair ? 2 : 1))));
+      i += pair ? 2 : 1;
+    }
+    return out;
+  };
   out.push(...rows(shots.slice(0, 6)));
   if (shots.length > 6) out.push(`<details><summary>+${shots.length - 6} more screenshots</summary>`, "", ...rows(shots.slice(6)), "</details>", "");
   return out;
@@ -1040,6 +1064,14 @@ function selfTest() {
         const g = mediaGrid({ ...base, criteria: { "AC-1": { status: "✅" } }, media: [{ file: "https://github.com/user-attachments/assets/abc", video: true, ac: "AC-1", caption: "Flow" }, { file: "https://github.com/user-attachments/assets/def", ac: "AC-1", caption: "Canvas at its widest, the rail still docked at x1091" }] }, ["AC-1"]).join("\n");
         assert(g.startsWith("**▶ ✅ Flow**") && !g.includes('src="https://github.com/user-attachments/assets/abc"') && g.includes("| ✅ Canvas at its widest |"), "a video-marked asset leads as a recording, and a header ends at a clause, never mid-word");
       }
+      {
+        const U = "https://github.com/user-attachments/assets/";
+        const g = mediaGrid({ ...base, criteria: { "AC-1": { status: "✅" } }, media: [{ file: `${U}a`, ac: "AC-1", caption: "A", width: 420 }, { file: `${U}b`, ac: "AC-1", caption: "B", width: 1400 }, { file: `${U}c`, ac: "AC-1", caption: "C", width: 420 }, { file: `${U}d`, ac: "AC-1", caption: "D" }] }, ["AC-1"]).join("\n");
+        assert(g.includes("| ✅ A |\n") && g.includes(`<img src="${U}b" width="860"`) && g.includes("| ✅ C | ✅ D |"), "a wide screenshot gets its own full-width row, and crops pair up around it");
+        const png = join(mkdtempSync(join(tmpdir(), "vc-w-")), "x.png");
+        const head = Buffer.alloc(33); head.writeUInt32BE(0x89504e47, 0); head.writeUInt32BE(1400, 16); head.writeUInt32BE(900, 20); writeFileSync(png, head);
+        assert(imageWidth(png) === 1400 && imageWidth("/nonexistent.png") === null, "the width comes from the PNG header");
+      }
       let badAc = false; try { renderResults({ ...base, media: [{ file: "x.png", ac: "AC-9" }] }, crit); } catch { badAc = true; }
       assert(badAc, "results media: a screenshot naming a criterion the sealed region lacks is refused");
       assert(checkReport(body, [], { ui: true }).length === 1 && browserProblems(body, [], { head: "abcdef1234" }).length === 0 && provenProblems(body, [], { head: "abcdef1234" }).length === 0, "results: the rendered regions pass the report, browser, and merge gates (only the ui spec check, met by a sealed ui row in a real PR body, is left)");
@@ -1569,6 +1601,12 @@ else if (isMain) {
       const p = parseSealed(readFileSync(opt("--from-intent"), "utf8"));
       if (p.problems.length || !p.criteria.length) throw new Error(`--from-intent: ${p.problems[0] ?? "no criteria"}`);
       const r = JSON.parse(readFileSync(opt("--results"), "utf8"));
+      const near = [dirname(resolve(opt("--results"))), process.cwd()];
+      r.media = (r.media || []).map((m) => (typeof m === "string" ? { file: m } : m)).map((m) => {
+        if (m.width || /^https?:/.test(m.file)) return m;
+        const f = [m.file, ...near.map((d) => resolve(d, m.file))].find((x) => existsSync(x));
+        return { ...m, width: f ? imageWidth(f) ?? undefined : undefined };
+      });
       const regions = { intent: intentTable(p.criteria, r.criteria || {}), aggregate: renderResults(r, p.criteria) };
       if (has("--dry-run")) {
         const prBody = opt("--existing") ? readFileSync(opt("--existing"), "utf8") : "";
