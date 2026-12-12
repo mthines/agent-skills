@@ -9,7 +9,7 @@
  * reads exactly as it does when the stages run by hand. It never retries and never skips a stage.
  *
  * usage: finish-review.mjs --context <ctx.json> --judgments <judgments.json> --out-dir <dir>
- *          [--dry-run] [--skip-gates] [--no-dispatch]
+ *          [--dry-run] [--skip-gates] [--no-dispatch] [--lessons <file>]
  *   --dry-run   finalize and execute-write-plan both run with --dry-run, so the pre-write checks and
  *               the step preview still run and nothing is written.
  *   --self-test
@@ -47,7 +47,7 @@ export function planStages(o) {
     {
       name: "finalize",
       argv: [node("finalize.mjs"), "--context", String(o.context), "--judgments", String(o.judgments),
-        "--out-dir", String(o["out-dir"]), ...(o["dry-run"] ? ["--dry-run"] : []), ...FINALIZE_FLAGS.filter((f) => o[f.slice(2)])],
+        "--out-dir", String(o["out-dir"]), ...(o["dry-run"] ? ["--dry-run"] : []), ...FINALIZE_FLAGS.filter((f) => o[f.slice(2)]), ...(typeof o.lessons === "string" ? ["--lessons", o.lessons] : [])],
     },
   ];
   const plan = join(String(o["out-dir"]), "write-plan.json");
@@ -86,6 +86,7 @@ function selfTest() {
   check("post reads <out-dir>/write-plan.json", planStages(base)[2].argv.at(-1) === "/r/out/write-plan.json");
   const fwd = planStages({ ...base, "skip-gates": true, "no-dispatch": true })[1].argv;
   check("finalize receives --skip-gates and --no-dispatch", ["--skip-gates", "--no-dispatch"].every((f) => fwd.includes(f)));
+  check("--lessons <file> reaches finalize", planStages({ ...base, lessons: "/r/l.json" })[1].argv.join(" ").includes("--lessons /r/l.json"));
   check("flags not given are not forwarded", !planStages(base)[1].argv.some((a) => ["--skip-gates", "--no-dispatch"].includes(a)));
   const miss = spawnSync(process.execPath, [fileURLToPath(import.meta.url)], { encoding: "utf8" });
   check("missing flags exit 2", miss.status === 2);

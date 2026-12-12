@@ -73,6 +73,7 @@ Act on each `CHECKS:` line per [repo-checks.md](./repo-checks.md#what-the-result
 2. Print `- Deliver: [green <run url> | verified PASS <run url> | verifying: <reason> | verify failed: <reason> | red: <reason> | fix PR <url> | revert PR <url> | reverted <url> | skipped: <reason> | not reached]`; a `hold` or `failed` also goes under `Needs you:`.
 3. `--no-deliver` or no merge commit after a recorded merge: record `skipped` with that reason.
    After a refused or held merge, record nothing (`record()` exits 2) and print `skipped: <reason>`.
+4. Then run [promote.md](./promote.md) once, whatever Deliver decided; it never changes the decision.
 
 ## After the merge
 

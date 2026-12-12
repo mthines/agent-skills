@@ -29,6 +29,7 @@ A script decides every question about it, never your judgment.
 
 1. **Read** every `AGENTS.md` and `CLAUDE.md` from the directories you will touch up to the repo root; the most specific wins ([`rules/profiles.md`](./rules/profiles.md#read-the-guidance-files)).
 2. **Write** `.agent/<branch>/intent.md` holding the region ([Write the region](#write-the-region)).
+   Before the first `--check`, read the fast lane once: `node "$L" search --prefix aw-verify --paths <the files you will touch, comma-separated>`. Each `- [aw-verify::<profile>:<item>@<glob>] <lesson>` line it prints is a past verification failure: append a criterion for it, or sharpen the row that covers that profile item; `arm=off` means none (`agents/shared/rules/memory-buckets.md` § Fast lane).
 3. **Check** with `intent.mjs --check --body-file .agent/<branch>/intent.md --since <base>`; fix every problem it prints, including each task profile it says applies ([Task profiles](#task-profiles)).
 4. **Seal** with `intent.mjs --seal --body-file .agent/<branch>/intent.md` before the first source edit; the first seal runs every test command and refuses one that already passes (a filter matching no test exits 0).
    A `ui` row's `(base: …)` clause is a claim the seal freezes: observe it once on the unchanged code first (one screenshot or measurement); when it does not reproduce, write what you saw instead, or drop the clause and name it under `Not checked:`.
@@ -160,6 +161,7 @@ A docs or copy change is one `test` row (`pnpm lint`, a `grep`, the build) and n
 
 ```bash
 I="${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/intent}/scripts/intent.mjs"
+L="$(cd -P "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/intent}/../../.." && pwd)/agents/shared/scripts/lessons.mjs"   # the fast lane
 node "$I" --check    --body-file <file> | --pr <url> [--since <base> | --changed-file <path>…]
 node "$I" --seal     --body-file <file> [--reseal | --after-build]
 node "$I" --publish  --pr <url> --body-file <file>

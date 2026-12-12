@@ -25,6 +25,7 @@ This file does not restate those — it only names the buckets and says which ki
 
 - [The kinds](#the-kinds)
 - [Retired reviewer buckets](#retired-reviewer-buckets)
+- [Fast lane (`loop::lessons`)](#fast-lane-looplessons)
 - [Master table](#master-table)
 - [First-class properties in LoreKit (`kind` + `host`)](#first-class-properties-in-lorekit-kind--host)
 - [Why the tags are not kind-prefixed](#why-the-tags-are-not-kind-prefixed)
@@ -53,10 +54,40 @@ The three **Bus** buckets and the single **Signal** bucket are tagged `loop::…
 
 ## Retired reviewer buckets
 
-`pr-reviewer` reads and writes no learned memory.
 The `review-outcomes` Bus, the `reviewer-lessons` Lessons, and the `reviewer-comment-relevance` Signal are retired: nothing in this repository reads them, so do not add a writer for them.
-A repository that wants the reviewer to stop raising a class of finding adds a `filters:` entry to `.agents/review/config.yaml` (`/pr-review remember` prints the diff).
-The reviewer's only LoreKit record is the `pr-review-state` state record below.
+The reviewer's learned memory is the [fast lane](#fast-lane-looplessons) only: it reads `reviewer::` lessons and writes none; the `pr-review-state` state record below is its only write.
+A repository that wants the reviewer to stop raising a class of finding for good adds a `filters:` entry to `.agents/review/config.yaml` (`/pr-review remember` prints the diff).
+
+---
+
+## Fast lane (`loop::lessons`)
+
+A lesson is written on one deterministic failure event, read on the next related run, and then either promoted into a repo file by atelier's [promotion step](../../../skills/workflow/atelier/rules/promote.md) and archived, or left to expire.
+Repo files (`AGENTS.md`, `.agents/review/lenses/`, `.agents/intent/profiles/`, `.review.yaml` `filters:`) are the slow lane and always win: a read drops archived keys and every key listed in `.agents/memory/promoted.txt`.
+
+Tag `loop::lessons` plus `lessons::<prefix>`, key `<prefix>::<sig>` (`reviewer::<finder>:<class>@<dir>/**`, `aw-verify::<profile>:<item>@<dir>/**`, `ci::<job>:<error-code>`), `kind: lesson`, `host` = the writing skill, scope `repo::{owner}/{repo}`, `ttl_days: 60` on every write, JSON value ≤ 400 bytes with a lesson ≤ 200 chars.
+
+[`agents/shared/scripts/lessons.mjs`](../scripts/lessons.mjs) owns the key, the value, the filter, and the arms; never build a call by hand.
+Agents run it as `$AGENT_SUPPORT/shared/scripts/lessons.mjs`; skills set `L="$(cd -P "${CLAUDE_SKILL_DIR}/../../.." && pwd)/agents/shared/scripts/lessons.mjs"`.
+
+| Arm | When | What the script does |
+| --- | --- | --- |
+| `off` | `AW_MEMORY=off`, no lorekit tools, no `repo::` scope, or a missing stub | prints `LESSONS: arm=off loaded=0` or `LESSON: skip`; the run continues |
+| `file` | `EVAL_LOREKIT_STUB=<memories.jsonl>` | reads that file; appends writes and archives to `ops.jsonl` beside it |
+| `on` | otherwise | prints one `CALL mcp__lorekit__<tool> <json>`; make that call, then for a read rerun the command with `--result <saved result>` |
+
+Every call is best-effort: a failed call, a missing tool, or a missing script is skipped silently and never stops a run.
+
+| Skill | Reads (`search`, one call, ≤ 5 records, ≤ 1 KB) | Writes (`write`, one per event) |
+| --- | --- | --- |
+| `branch-reviewer`, `pr-reviewer` | `reviewer`, with the changed files, before the finders; amplify lessons brief the finders, suppress lessons go only to `finalize.mjs --lessons` | — |
+| `implement-suggestion`, `review-loop` local mode | — | `reviewer` `suppress` on a declined verified finding (`trigger: declined`) |
+| `scripts/record-comment-relevance.mjs --human-comment` | — | `reviewer` `amplify` on a defect a human found that the reviewer missed (`trigger: missed`) |
+| `intent`, `aw` | `aw-verify` (`aw`: `aw-verify,ci`), with the files the change will touch, before the first `--check` | — |
+| `aw-verify` | — | `aw-verify` when a criterion failed, then passed after a fix commit (`trigger: verify-fail-fixed`) |
+| `ci-auto-fix`, `prepare` (through it), `atelier` Build | `ci`, before the first edit | `ci` after a red check went green on a fix that touched no test source (`trigger: ci-fix`) |
+
+`lessons.mjs applied --lessons <search out> --artifacts <files>` computes `memory.applied` from the run's artifacts, never from the model's say-so.
 
 ---
 

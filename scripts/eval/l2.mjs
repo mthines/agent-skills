@@ -165,6 +165,9 @@ function parseChoice(text, choices) {
 
 const summary = [];
 let anyBelowGate = false;
+// A suite's `hardGate.never` pairs (suites.mjs) fail the run on one hit, whatever the accuracy or the case floor.
+/** @type {string[]} */
+const hardGateHits = [];
 // Distinct API error messages → how many cases hit each. A blanket transport failure is one
 // entry with a count equal to the whole run; a genuine per-case problem is a small count.
 const apiErrors = new Map();
@@ -309,6 +312,10 @@ for (const suite of SUITES) {
   for (const m of misses) console.log(`    miss ${m.id}: ${m.expected}→${m.got}${m.raw !== null && m.raw !== m.got ? `  reply: «${m.raw.replace(/\s+/g, " ").slice(0, 80)}»` : ""}\n      case: «${m.input}»`);
   summary.push({ name: suite.name, pass, total: results.length, acc, misses, gating });
   if (gating && acc < GATE) anyBelowGate = true;
+  const never = suite.hardGate?.never;
+  const hard = never ? results.filter((r) => never.expected.includes(r.expected) && never.predicted.includes(r.got)) : [];
+  for (const h of hard) console.log(`    HARD GATE ${h.id}: ${h.expected}→${h.got}`);
+  if (hard.length) hardGateHits.push(`${suite.name} (${hard.map((h) => h.id).join(", ")})`);
 
   totalCases += results.length; totalPass += pass;
   T.gauge("eval.suite.accuracy", acc, { "eval.suite.name": suite.name, "eval.model": MODEL }, "%");
@@ -439,6 +446,10 @@ if (RUN_INVALID) {
   console.error(`\n✗ INVALID RUN — ${casesErrored}/${casesRun} cases never reached the model.`
     + ` The scores above measure nothing; fix the API errors listed above and re-run.`
     + ` Do NOT read this as a rubric or golden-set regression.`);
+  process.exit(1);
+}
+if (hardGateHits.length) {
+  console.error(`\n✗ hard gate: a forbidden prediction in ${hardGateHits.join("; ")}`);
   process.exit(1);
 }
 if (GATE !== null && anyBelowGate) {

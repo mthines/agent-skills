@@ -136,6 +136,16 @@ Three things this buys, each of which was a real loss under a rewrite model:
 3. **A lost write cannot corrupt earlier state.** Appending is atomic enough for this; a
    read-modify-write over a whole file is not.
 
+After appending a `declined` record, write the fast lane's `suppress` lesson for its `fp` once
+(`agents/shared/rules/memory-buckets.md` § Fast lane); make the `CALL` it prints, and skip on `skip`
+or a missing tool. `applied` and `flagged` records write nothing.
+
+```bash
+L="$(cd -P "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/review-loop}/../../.." && pwd)/agents/shared/scripts/lessons.mjs"
+node "$L" write --fp "<fp>" --direction suppress \
+  --trigger declined --lesson "<the record's note, ≤ 200 chars>"
+```
+
 ## The convergence predicate
 
 ```text

@@ -470,6 +470,12 @@ const renderReport = (payload) => {
       uncovered.length === 0, uncovered.length ? `no case labelled: ${uncovered.join(", ")}` : "");
     s.check(`G21j ${suite.name}: every golden label is one of the suite's choices`,
       unknown.length === 0, unknown.length ? `label not in choices: ${unknown.join(", ")}` : "");
+    // A hardGate label outside `choices` can never equal a parsed answer, so l2.mjs's hard gate would pass vacuously.
+    const never = suite.hardGate?.never;
+    if (never) {
+      const stray = [...never.expected, ...never.predicted].filter((c) => !suite.choices.includes(c));
+      s.check(`G21j ${suite.name}: every hardGate label is one of the suite's choices`, stray.length === 0, `not in choices: ${stray.join(", ")}`);
+    }
   }
   s.check("G21g the detection eval's declared inputs exist",
     [DETECTION.runner, ...DETECTION.rubrics, DETECTION.golden].every((p) => existsSync(join(REPO_ROOT, p))));

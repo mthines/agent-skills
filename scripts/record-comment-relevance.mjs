@@ -12,11 +12,12 @@
  * the table returns `{ skip, reason }` instead of a verdict.
  *
  * Usage: node scripts/record-comment-relevance.mjs --self-test
+ *        node scripts/record-comment-relevance.mjs --human-comment … (the fast lane's amplify write; see humanComment)
  */
 
 import { execSync, execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────────
 
@@ -291,6 +292,28 @@ export function decideMergeSweep({ thread, replies, thumbsDownBy, commentPath, c
   };
 }
 
+/**
+ * A human's review comment at `path:line` is a reviewer miss when no comment on the same PR carries a
+ * pr-reviewer fingerprint marker on that file within ±10 lines. Only a miss writes the fast lane's
+ * `amplify` lesson (agents/shared/rules/memory-buckets.md § Fast lane).
+ */
+export function decideMissed({ path, line, comments }) {
+  if (!path) return { skip: "no-anchor" };
+  const flagged = (comments ?? []).some((c) => c.path === path && /<!--\s*fp:v2:/.test(c.body ?? "")
+    && (!line || !(c.line ?? c.original_line) || Math.abs((c.line ?? c.original_line) - line) <= 10));
+  return flagged ? { skip: "reviewer-flagged" } : { missed: true };
+}
+
+// --human-comment --repo o/r --pr N --path P --line L --finder F --class C --lesson "<≤ 200 chars>":
+// the amplify write for one human comment on a defect, delegated to lessons.mjs (prints its CALL or skip line).
+function humanComment(o) {
+  const d = decideMissed({ path: o.path, line: Number(o.line) || 0, comments: ghApiAll(`repos/${o.repo}/pulls/${o.pr}/comments`) });
+  if (!d.missed) { log(`human-comment: no lesson (${d.skip})`); return; }
+  const lessons = fileURLToPath(new URL("../agents/shared/scripts/lessons.mjs", import.meta.url));
+  process.stdout.write(execFileSync(process.execPath, [lessons, "write", "--prefix", "reviewer", "--sig", `${o.finder}:${o.class}`,
+    "--path", o.path, "--direction", "amplify", "--pr", String(o.pr), "--trigger", "missed", "--lesson", o.lesson], { encoding: "utf8" }));
+}
+
 // ── Self-test ────────────────────────────────────────────────────────────────────
 
 function selfTest() {
@@ -461,6 +484,15 @@ function selfTest() {
     return true;
   });
 
+  // ── decideMissed: only a defect the reviewer did not flag nearby is a miss ──
+  t("human-comment: no pr-reviewer marker on the file is a miss; one within ±10 lines is not", () => {
+    const fp = { path: "lib/a.mjs", line: 12, body: "issue: x <!-- fp:v2:correctness:logic:f@lib/a.mjs -->" };
+    return decideMissed({ path: "lib/a.mjs", line: 40, comments: [fp] }).missed === true
+      && decideMissed({ path: "lib/a.mjs", line: 20, comments: [fp] }).skip === "reviewer-flagged"
+      && decideMissed({ path: "lib/a.mjs", line: 20, comments: [{ ...fp, body: "a human note" }] }).missed === true
+      && decideMissed({ path: "", line: 1, comments: [] }).skip === "no-anchor";
+  });
+
   let failed = 0;
   for (const [name, fn] of cases) {
     let ok = false;
@@ -473,6 +505,9 @@ function selfTest() {
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href;
 if (isMain) {
-  if (process.argv.includes("--self-test")) selfTest();
-  else { process.stderr.write("usage: node scripts/record-comment-relevance.mjs --self-test\n"); process.exit(2); }
+  const argv = process.argv.slice(2);
+  const o = Object.fromEntries(argv.flatMap((a, i) => (a.startsWith("--") && argv[i + 1] && !argv[i + 1].startsWith("--") ? [[a.slice(2), argv[i + 1]]] : [])));
+  if (argv.includes("--self-test")) selfTest();
+  else if (argv.includes("--human-comment") && ["repo", "pr", "path", "finder", "class", "lesson"].every((k) => o[k])) humanComment(o);
+  else { process.stderr.write("usage: node scripts/record-comment-relevance.mjs --self-test | --human-comment --repo o/r --pr N --path P [--line L] --finder F --class C --lesson <text>\n"); process.exit(2); }
 }

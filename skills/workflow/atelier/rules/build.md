@@ -29,6 +29,7 @@ The profile holds only `builder:` (`aw`, `session`, `skill:<name>`, or `command:
 | `skill:<name>`, `command:<cmd>` | `Skill("<name>", "<request> <build suffix>")`, or the command in the branch's worktree | as `session`, with `--adapter <builder>` |
 
 Every builder follows the [build suffix](./build-suffix.md).
+Before any builder starts, read the fast lane's CI lessons once (`agents/shared/rules/memory-buckets.md` § Fast lane): `node "$(cd -P "$A/../../../.." && pwd)/agents/shared/scripts/lessons.mjs" search --prefix ci --out .agent/atelier-lessons.json`, and add each `- [ci::…]` line it prints to the request under `CI lessons:`; `arm=off` adds nothing.
 `--evidence` takes one `<kind>=<ref>` (`review`, `pr`, `proof`) per companion that ran.
 For any builder but `aw`, run `node "$A/atelier.mjs" handback --check --file .agent/<branch>/handback.json --pr <url> --head <live head>`; `HANDBACK: invalid` → write it again; then pass `--handback-file .agent/<branch>/handback.json` wherever a step says `--aw-file aw.txt`.
 `state.mjs` refuses a hand-back from any builder but the configured one.

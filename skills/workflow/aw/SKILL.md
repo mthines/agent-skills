@@ -33,6 +33,7 @@ Run every step on every change; the intent region sizes the proof, not a tier.
 1. **Resume.** When the request is `continue`, `proceed`, `go`, or `execute` and `.agent/<branch>/intent.md` exists, start at the first step whose output is missing; never rewrite a sealed region and never open a second PR.
 2. **Worktree.** Create one with `gw add <branch>`, named by the repo's convention (`<type>/<slug>` when it has none), (the `git-worktree-workflows` skill explains `gw`) and work only there.
 3. **Intent.** Follow the intent skill's loop to a sealed `.agent/<branch>/intent.md`: read the `AGENTS.md` and `CLAUDE.md` files on the path, cover every task profile `--check --since origin/<base>` names, until it prints `INTENT: ok`, then `--seal` prints `SEALED:`.
+   Its fast-lane read uses `--prefix aw-verify,ci`: a `ci::` lesson is a CI rule your edits follow before the first commit.
    Ask one batched question only when a missing fact would change a criterion; under `--no-confirm`, stop with `Needs you: decide — <the question>` instead.
 4. **Build.** One criterion at a time: edit, then run its in-build check (the intent skill's § Build in small loops; for a `ui` criterion, render and look at a screenshot) before the next. Finish when `node "$I" --run --head "$(git rev-parse HEAD)" --body-file .agent/<branch>/intent.md` prints `RUN:` with no `failing:` (commit first, so the head is real).
    Entering a new directory, read its guidance files; when one, or the code, names a checkable requirement the region misses, append a criterion and run `--seal` again (it accepts only appended rows).
@@ -50,6 +51,7 @@ Run every step on every change; the intent region sizes the proof, not a tier.
 8. **Hand back** the [terminal block](#terminal-block).
 
 `I` is `${CLAUDE_SKILL_DIR}/../intent/scripts/intent.mjs`, else `$HOME/.claude/skills/intent/scripts/intent.mjs`.
+`L` is `$(cd -P "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/aw}/../../.." && pwd)/agents/shared/scripts/lessons.mjs`.
 
 ```text
 ✗ a one-line docs fix: skip intent, open the PR, call it done

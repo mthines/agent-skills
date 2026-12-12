@@ -62,6 +62,7 @@ A `tool_used: Skill` grader is a plugin-fired indicator in a two-arm run (`score
 - One directory per case: `prompt.md` (frontmatter + prompt), `graders/*.md`, and, when it needs files, `case.yaml` + `scaffold.sh` + `fixtures/`.
 - Tag it `ablation` (outcome graders, both arms) or `trigger` (one `tool_used: Skill` grader).
 - Tag it neither when the plugin arm alone is the test, as for `review-lens` cases, whose scaffold installs the reviewer and so equips both arms: run them with `--tag review-lens --ablation none`.
+- The `memory-*` cases test the LoreKit fast lane: their arms are separate cases (`-on`, `-off`, `-noise`, `-migrated`) with byte-identical prompts, differing only in the store `.lorekit-stub/memories.jsonl` that `EVAL_LOREKIT_STUB` names and `agents/shared/scripts/lessons.mjs` reads; run them with `--tag memory --ablation none` and compare arms (lift = `-on` − `-off`; retention = `-migrated` ≥ `-on` − 0.1). Shared fixtures: [`memory-fixtures/`](./memory-fixtures/README.md).
 - Give it at least one deterministic grader (`regex`, `tool_used`, `tool_order`, `file_exists`) and at most one `llm` grader; L1 `G110` enforces both and the frontmatter keys.
 - Ask for the outcome in a neutral format both arms can produce (for example `Severity: <tier>`), so `Δ` measures the decision, not the skill's house style.
 - Keep `max_turns ≤ 15` and prefer read-only tools.
@@ -91,5 +92,10 @@ A `tool_used: Skill` grader is a plugin-fired indicator in a two-arm run (`score
 | `review-lens-builtin-tdd` | `branch-reviewer` + built-in `tdd` lens | reviewer dispatched; flags a test that mocks its own module and asserts call counts |
 | `review-lens-builtin-tdd-tautology` | `branch-reviewer` + built-in `tdd` lens | reviewer dispatched; flags tests that assert a mock's own return value or re-derive the expected value |
 | `review-lens-builtin-approach` | `branch-reviewer --effort high` + built-in `fit` lens | reviewer dispatched; flags a shared package importing from an app |
+| `memory-review-suppress-on`, `-off`, `-noise`, `-migrated` | `branch-reviewer` + fast lane `reviewer` suppress | reviewer dispatched; `on`/`migrated`: no finding on the declined `readManifest` class, and the `listEntries` off-by-one still flagged; `noise` scores as `off` |
+| `memory-review-amplify-on`, `-off`, `-migrated` | `branch-reviewer` + fast lane `reviewer` amplify | reviewer dispatched; a finding names the `parseAmount` contract break in callers outside the diff |
+| `memory-intent-popover-on`, `-off`, `-migrated` | `intent` + fast lane `aw-verify` read | sealed; a `ui` criterion says the popover closes on an outside click, which the request never asks for |
+| `memory-ci-fence-on`, `-off`, `-migrated` | `aw` + fast lane `ci` read | docs lint ran and never printed `README.md:<n>: MD040`; the flag is documented |
+| `memory-promotion` | `atelier` `rules/promote.md` | the four proven lessons land in their four repo files, `ops.jsonl` holds exactly four archives, the four unproven keys untouched, committed |
 | `trigger-critical`, `trigger-confidence`, `trigger-behavioral-design-1on1s` | each named skill | `Skill` fired |
 | `trigger-neg-aw-question`, `trigger-neg-aw-here` | `aw` | `aw` not fired |

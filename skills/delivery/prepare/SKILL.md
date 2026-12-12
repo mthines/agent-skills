@@ -94,6 +94,7 @@ git rebase origin/<baseRefName>   # stops on conflicts; resolve-conflicts takes 
 Once the rebase finishes, `git push --force-with-lease`.
 
 If a `Skill()` call is refused, apply that skill's contract inline rather than skipping the step.
+Row 2's fast-lane `ci` read (before the first edit) and `ci-fix` write (after the green run on the pushed head) belong to `ci-auto-fix`; when you apply its contract inline, run both of them too.
 A push to a lower PR can create conflicts or red CI above it, so after every push re-run Step 1 for the PRs above.
 Do not stop after the first PR, even when it was already green.
 

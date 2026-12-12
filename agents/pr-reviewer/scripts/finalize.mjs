@@ -903,7 +903,7 @@ function parseArgs(argv) {
   return opts;
 }
 function usage() {
-  console.error("usage: finalize.mjs --context <ctx.json> --judgments <j.json> --out-dir <dir> [--writer github|findings-bus] [--bus-path <file>] [--dry-run] [--no-telemetry] [--no-dispatch] [--skip-gates] [--self-test] [--replay-fixtures]\n"
+  console.error("usage: finalize.mjs --context <ctx.json> --judgments <j.json> --out-dir <dir> [--writer github|findings-bus] [--bus-path <file>] [--lessons <file>] [--dry-run] [--no-telemetry] [--no-dispatch] [--skip-gates] [--self-test] [--replay-fixtures]\n"
     + "   or: finalize.mjs --dedupe-candidates <candidates.json> [--out <file>]\n"
     + "   or: finalize.mjs --check-shape <judgments.json>");
 }
@@ -2167,6 +2167,21 @@ async function selfTest() {
       existsSync(customBusPath) && !existsSync(join(busTestDir, "out2", "findings.jsonl")));
   }
 
+  // --lessons: a suppress lesson must drop only the verified finding its key covers, never a neighbour directory's.
+  {
+    mkdirSync(scratchRoot(), { recursive: true });
+    const lessonsPath = join(scratchRoot(), "self-test-lessons.json");
+    writeFileSync(lessonsPath, JSON.stringify({ arm: "file", loaded: 1, bytes: 90, ids: ["reviewer::correctness:error-path@scripts/build/**"],
+      records: [{ key: "reviewer::correctness:error-path@scripts/build/**", direction: "suppress", lesson: "x" }] }));
+    const cand = (/** @type {string} */ path, /** @type {string} */ cls) => ({ finder: "correctness", defect_class: cls, path, line: 4, verdict: "confirmed" });
+    const j = { candidates: [cand("scripts/build/m.mjs", "error-path"), cand("scripts/build/m.mjs", "logic"), cand("services/api/h.mjs", "error-path")] };
+    const attrs = await applyLessons(lessonsPath, j);
+    check("--lessons drops only the verified finding a suppress lesson's finder:class and directory cover",
+      j.candidates.length === 2 && !j.candidates.some((c) => c.path.startsWith("scripts/build/") && c.defect_class === "error-path")
+      && attrs["memory.applied_count"] === 1 && attrs["memory.arm"] === "file");
+    rmSync(lessonsPath, { force: true });
+  }
+
   // Run every finalize/*.mjs module's own --self-test too (each is independently
   // self-tested and independently spawned by L1 — this is belt-and-braces so a
   // `finalize.mjs --self-test` alone still proves the whole library is green).
@@ -2256,6 +2271,10 @@ async function main() {
 
   mkdirSync(outDir, { recursive: true });
 
+  // `--lessons <file>` (lessons.mjs search --out): a suppress lesson drops a verified, non-blocking finding whose
+  // finder:class and directory match its key, here at dispose and never before verification (memory-buckets.md § Fast lane).
+  const memoryAttrs = typeof opts.lessons === "string" ? await applyLessons(opts.lessons, judgments) : {};
+
   // The base commit's review config (context.reviewConfig, prepare-review.mjs) picks the profile
   // and bars; without one this is the `balanced` default, as before.
   const result = finalizeReview({
@@ -2287,7 +2306,7 @@ async function main() {
     }
     console.log(`finalize: wrote ${result.findingsBusRecords.length} record(s) to ${busPath} (findings-bus writer, no GitHub write plan built)`);
     console.log(`finalize: verdict=${result.verdict} inline=${result.inline.length} deferred=${result.deferred.length} anchorless=${result.anchorless.length}`);
-    if (!opts["no-telemetry"]) await exportAndSay({ runDir: dirname(/** @type {string} */ (opts.context)), startedAt: context?.generatedAt, attributes: runAttributes({ context, result }) });
+    if (!opts["no-telemetry"]) await exportAndSay({ runDir: dirname(/** @type {string} */ (opts.context)), startedAt: context?.generatedAt, attributes: { ...runAttributes({ context, result }), ...memoryAttrs } });
     return;
   }
 
@@ -2360,7 +2379,7 @@ async function main() {
   // it; a real run hands the span facts to execute-write-plan.mjs, which exports them with the
   // posted count. --no-telemetry (the impact-image preview render) records nothing.
   if (!opts["no-telemetry"]) {
-    const telemetry = { runDir: dirname(/** @type {string} */ (opts.context)), startedAt: context?.generatedAt, attributes: runAttributes({ context, result }) };
+    const telemetry = { runDir: dirname(/** @type {string} */ (opts.context)), startedAt: context?.generatedAt, attributes: { ...runAttributes({ context, result }), ...memoryAttrs } };
     if (isDryRun) await exportAndSay(telemetry);
     else writePlan.telemetry = telemetry;
   }
@@ -2375,6 +2394,33 @@ async function main() {
 
 /** The marker-only review body every write plan carries. */
 export const POINTER_BODY = "<!-- PR_REVIEWER_POINTER -->";
+
+/**
+ * Apply the fast lane's suppress lessons to `judgments.candidates` in place and return the run's `memory.*`
+ * attributes. Best-effort: an unreadable file or a missing lessons.mjs drops nothing and returns `{}`.
+ * @param {string} file @param {any} judgments @returns {Promise<Record<string, any>>} */
+export async function applyLessons(file, judgments) {
+  try {
+    const L = await import("../../shared/scripts/lessons.mjs");
+    const lessons = JSON.parse(readFileSync(file, "utf8"));
+    /** @type {string[]} */
+    const drops = [];
+    judgments.candidates = (judgments.candidates ?? []).filter((/** @type {any} */ c) => {
+      if (c.verdict === "contradicted" || c.blocking || c.finder === "standards") return true;
+      const hit = (lessons.records ?? []).find((/** @type {any} */ l) => l.direction === "suppress"
+        && l.key.split("@")[0] === `reviewer::${c.finder}:${c.defect_class}` && L.globMatches(l.key.split("@")[1], c.path));
+      if (hit) drops.push(`[lesson] DROP ${hit.key} ${c.path}:${c.line ?? "-"}`);
+      return !hit;
+    });
+    for (const d of drops) console.log(`finalize: ${d}`);
+    const applied = L.appliedKeys(lessons.records ?? [], [...drops, ...judgments.candidates.map((/** @type {any} */ c) => JSON.stringify(c))]);
+    return { "memory.arm": lessons.arm, "memory.loaded": lessons.loaded ?? 0, "memory.ids": (lessons.ids ?? []).join(",") || null,
+      "memory.bytes": lessons.bytes ?? 0, "memory.applied": applied.join(",") || null, "memory.applied_count": applied.length };
+  } catch (e) {
+    console.error(`finalize: --lessons ignored (${e instanceof Error ? e.message : e})`);
+    return {};
+  }
+}
 
 /** Export the root span and say what happened on stdout. Never throws.
  * @param {{ runDir: string, startedAt?: string, attributes: Record<string, any> }} t */

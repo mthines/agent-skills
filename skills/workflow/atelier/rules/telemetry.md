@@ -41,7 +41,7 @@ Three things, each on a command you already run.
    ✓ node "$A/telemetry.mjs" wait ci -- node "$A/ci-wait.mjs" --pr <pr-url>
    ```
 
-2. **Memory.** On Build's `--record`, pass `--memory "lessons_used=<n>"`: the lessons the builder applied (`0` when none).
+2. **Memory.** On Build's `--record`, pass `--memory "lessons_used=<n>,<fast lane>"`: `<n>` is the lessons the builder applied (`0` when none), and `<fast lane>` is the line `lessons.mjs applied --lessons .agent/atelier-lessons.json --artifacts <the CI checks output of the first push>` prints (`arm=…,loaded=…,ids=…,bytes=…,applied=…,applied_count=…`; [build.md](./build.md#build-adapters) wrote the lessons file). They export as `memory.arm`, `memory.loaded`, `memory.ids`, `memory.bytes`, `memory.applied`, and `memory.applied_count`.
 3. **Exits with nothing recorded.** A preflight stop, or a Build that fails before a PR exists, ends the run on your last command:
 
    ```bash

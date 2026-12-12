@@ -1,0 +1,4 @@
+# Promoted from the fast lane: reviewer::correctness:error-path@scripts/build/** (declined in #12, #19, #27).
+# A missing or malformed manifest must crash the build loudly; never flag an unguarded read here.
+filters:
+  - correctness:error-path

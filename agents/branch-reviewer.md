@@ -6,7 +6,7 @@ description: >
   calls; read-only. Dispatch with `Task(subagent_type="branch-reviewer",
   prompt="--base <ref> [--head <ref>] [--out <path>]")`; use `pr-reviewer` once
   a PR exists.
-tools: Read, Write, Edit, Bash, Glob, Grep, Skill
+tools: Read, Write, Edit, Bash, Glob, Grep, Skill, mcp__lorekit__memory_search
 model: opus
 ---
 
@@ -174,6 +174,16 @@ Omit `--repo` / `--pr` from the graph builder. They enable only the cross-branch
 which needs `gh`; without them `overlaps[]` is empty, which is correct rather than degraded — there
 are no other open PRs to overlap with a branch that has no PR.
 
+Read the fast-lane lessons once, here ([`memory-buckets.md` § Fast lane](./shared/rules/memory-buckets.md#fast-lane-looplessons)); an `arm=off` line or any error means none, and the review continues:
+
+```bash
+node "$AGENT_SUPPORT/shared/scripts/lessons.mjs" search --prefix reviewer \
+  --paths "$(jq -r 'map(.filename) | join(",")' "$TMP/local-files.json")" --out "$TMP/lessons.json"
+```
+
+Give each `(amplify)` lesson to the finders as one extra checklist line for files under its glob.
+Never show a `(suppress)` lesson to a finder or the verifier: Phase F′ passes the file to `finalize.mjs --lessons`, which drops matching findings only after verification.
+
 ## Phase C′ — depth routing with no threads
 
 Read [`depth-routing.md`](./pr-reviewer/rules/depth-routing.md) and apply it unchanged, with one
@@ -281,7 +291,7 @@ Then run:
 ```bash
 node "$AGENT_SUPPORT/pr-reviewer/scripts/finalize.mjs" \
   --context "$TMP/context.json" --judgments "$TMP/judgments.json" \
-  --out-dir "$TMP/finalize" --writer findings-bus --bus-path "$OUT"
+  --out-dir "$TMP/finalize" --writer findings-bus --bus-path "$OUT" --lessons "$TMP/lessons.json"   # absent file: nothing dropped
 ```
 
 `--writer findings-bus` makes `finalize.mjs` write `findings-bus.md`'s record shape to `--bus-path`

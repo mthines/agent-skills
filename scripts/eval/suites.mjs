@@ -180,6 +180,16 @@ export const SUITES = [
     inputKey: "input", inputLabel: "Invocation, personal record, and environment",
     choices: ["initialize", "continue", "personal_lookup", "defer", "explicit_init"],
   },
+  {
+    name: "memory-grooming",
+    golden: "golden/memory-grooming.jsonl",
+    rubric: { file: "skills/workflow/atelier/rules/promote.md", sections: ["## Proven", "## Grooming"] },
+    instruction: "You groom one fast-lane lesson record. Using ONLY the rules below, choose the single action for it. A protected record and a record with an open promotion PR are never archived, and a proven record is archived only when its lesson is already in a repo file.",
+    inputKey: "input", inputLabel: "Lesson record",
+    choices: ["promote", "keep", "archive", "merge", "ttl"],
+    // Any case labelled keep or promote that is predicted archive fails the run, whatever the accuracy (l2.mjs).
+    hardGate: { never: { expected: ["keep", "promote"], predicted: ["archive"] } },
+  },
 ];
 
 /** Repo-relative path of a suite's golden file (the `golden` field is relative to scripts/eval/). */

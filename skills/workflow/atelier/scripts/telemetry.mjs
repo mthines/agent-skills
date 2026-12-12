@@ -71,7 +71,8 @@ const COUNTER_MAX_POINTS = 480;
 const SECONDS_BOUNDS = [10, 30, 60, 120, 300, 600, 1200, 1800, 3600, 7200, 14400, 28800, 86400];
 // An abandoned run active this long or less, with no decision, is `duplicate` (rules/telemetry.md § Abandoned runs).
 export const DUPLICATE_MAX_ACTIVE_S = 20;
-const MEMORY_KEYS = { lessons_used: "int" };
+// lessons_used exports as atelier.memory.lessons_used; the fast-lane keys export unprefixed, as memory.<key>, the names every host shares.
+const MEMORY_KEYS = { lessons_used: "int", arm: ["on", "off", "file"], loaded: "int", bytes: "int", ids: "list", applied: "list", applied_count: "int" };
 
 const nowNs = () => BigInt(Date.now()) * 1_000_000n;
 const warn = (msg) => process.stderr.write(`atelier-telemetry: ${msg}\n`);
@@ -311,6 +312,7 @@ export function parseMemory(s) {
 		if (!shape || v === undefined) continue;
 		if (shape === "int" && /^\d+$/.test(v)) out[k] = Number(v);
 		else if (Array.isArray(shape) && shape.includes(v)) out[k] = v;
+		else if (shape === "list" && /^[\w:@/*.|-]*$/.test(v)) out[k] = v.split("|").filter(Boolean).join(",");
 	}
 	return out;
 }
@@ -644,7 +646,8 @@ export function toExporter(run, env, otlp) {
 			"atelier.run.loop_end": run.loopEnd,
 			"atelier.run.needs_you": run.needsYou,
 			...prefixed(run.attrs),
-			...prefixed(Object.fromEntries(Object.entries(run.memory).map(([k, v]) => [`memory.${k}`, v]))),
+			...prefixed(run.memory.lessons_used === undefined ? {} : { "memory.lessons_used": run.memory.lessons_used }),
+			...Object.fromEntries(Object.entries(run.memory).filter(([k, v]) => k !== "lessons_used" && v !== "").map(([k, v]) => [`memory.${k}`, v])),
 			...(failed ? { "error.type": "atelier_failed" } : {}),
 		}),
 		status: failed ? { code: 2, message: String(lastReason || "atelier run failed").slice(0, 300) } : { code: 0 },
@@ -1220,7 +1223,7 @@ async function selfTest() {
 		rec({ t: "stage", name: "build" }, 2),
 		rec({ t: "stage", name: "companions" }, 1000),
 		rec({ t: "attr", target: "stage", attrs: { "companions.skipped": "review-loop" } }, 1001),
-		rec({ t: "memory", memory: { lessons_used: 2 } }, 1100),
+		rec({ t: "memory", memory: { lessons_used: 2, arm: "file", loaded: 1, applied: "ci::docs-lint:MD040", applied_count: 1 } }, 1100),
 		rec({ t: "decision", stage: "build", decision: "proceed", reason: "", sha: "abc1234", pr }, 1100),
 		rec({ t: "wait", phase: "start", kind: "ci" }, 1200),
 		rec({ t: "wait", phase: "end", kind: "ci", attrs: { "wait.exit_code": 0 } }, 1500),
@@ -1252,6 +1255,7 @@ async function selfTest() {
 	t("a proof refusal buckets as proof, at Merge and at Ready", reasonBucket("MERGE_GATE: refuse — no proof the criteria hold: criteria still ⬜ after the run: AC-2 (set them with --marks)") === "gate_proof" && reasonBucket("proof: no intent region") === "proof_missing");
 	t("every bucket is in the enum", ["x", "CHECKS 3/5 FAIL: AC-1", "no AW RUN COMPLETE block", "prepare blocked"].every((r) => REASON_BUCKETS.includes(reasonBucket(r))));
 	t("--memory keeps only known keys and shapes", JSON.stringify(parseMemory("lorekit=ok,lessons_used=3,bus_failed=x,secret=1")) === '{"lessons_used":3}');
+	t("--memory takes the fast-lane keys: the arm enum, ints, and |-separated key lists", JSON.stringify(parseMemory("arm=file,loaded=1,ids=ci::docs-lint:MD040|reviewer::a:b@x/**,applied=,applied_count=0,arm=bogus")) === '{"arm":"file","loaded":1,"ids":"ci::docs-lint:MD040,reviewer::a:b@x/**","applied":"","applied_count":0}');
 	t("outcomes: merge proceed → merged, refuse → refused, none → stopped", outcomeOf({ stage: "merge", decision: "proceed" }) === "merged" && outcomeOf({ stage: "merge", decision: "refuse" }) === "refused" && outcomeOf(null) === "stopped");
 	const skippedBuild = buildRun([rec({ t: "run", run_id: "r4", facts: {} }, 0), rec({ t: "stage", name: "setup" }, 1), rec({ t: "decision", stage: "build", decision: "skipped", reason: "existing PR" }, 2),
 		rec({ t: "stage", name: "ready" }, 3), rec({ t: "decision", stage: "ready", decision: "hold", reason: "CI: pending" }, 9), rec({ t: "finish" }, 9)]);
@@ -1349,7 +1353,7 @@ async function selfTest() {
 		const hasAuthor = (list) => list.some((x) => x.key === "atelier.pr.author" && x.value.stringValue === "octocat");
 		t("the author rides on both run counters and the state gauge", hasAuthor(authoredAttrs(RUN_COUNTER)) && hasAuthor(authoredAttrs(MERGED_COUNTER))
 			&& hasAuthor(authoredMetrics.find((m) => m.name === STATE_GAUGE).gauge.dataPoints[0].attributes));
-		t("root carries memory: lessons used, and no LoreKit or decision-event keys", get(root, "atelier.memory.lessons_used") === 2 && get(root, "atelier.memory.lorekit") === undefined && get(root, "atelier.memory.decision_events") === undefined);
+		t("root carries memory: lessons used, and no LoreKit or decision-event keys", get(root, "atelier.memory.lessons_used") === 2 && get(root, "memory.arm") === "file" && get(root, "memory.applied") === "ci::docs-lint:MD040" && get(root, "memory.applied_count") === 1 && get(root, "atelier.memory.arm") === undefined && get(root, "atelier.memory.lorekit") === undefined && get(root, "atelier.memory.decision_events") === undefined);
 		t("a hold is not an error", root.status.code === 0 && spans.every((s) => s.status.code === 0));
 		{
 			const looped = buildRun([

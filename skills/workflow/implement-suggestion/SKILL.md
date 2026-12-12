@@ -169,6 +169,11 @@ Applying never re-judges a pack entry and never touches a file the pack does not
 `Re-proof` is the worker's last `RUN:` line, `none affected`, `no region`, or `blocked: <failing ids>`.
 Then per PR list **Applied** (comment, author, one-line summary, SHA, thread status), **Declined** (comment, reason, AC id when row 1 decided), **Surfaced** (comment, reason; thread left open), and **Skipped** (comment, reason).
 
+Then write the fast-lane lessons, one per event, with `R="$(cd -P "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/implement-suggestion}/../../.." && pwd)"`; make each `CALL` it prints, and skip on `skip` or a missing tool:
+
+- A verified finding declined by row 1, or whose thread a person declined (a won't-fix or by-design reply, or the PR author's 👎): `node "$R/agents/shared/scripts/lessons.mjs" write --fp <its fp:v2 fingerprint> --direction suppress --pr <n> --trigger declined --lesson "<≤ 200 chars: why this is not a defect here>"`.
+- A person's comment you applied that names a defect: `node "$R/scripts/record-comment-relevance.mjs" --human-comment --repo <owner/repo> --pr <n> --path <path> --line <line> --finder <finder> --class <defect class> --lesson "<≤ 200 chars: what to check>"`, finder and class from `fingerprint.mjs`'s lists; it writes only when the reviewer did not flag that spot.
+
 ## Free-text mode
 
 When `$ARGUMENTS` is prose, a pasted comment, or a comment permalink without a PR worktree:

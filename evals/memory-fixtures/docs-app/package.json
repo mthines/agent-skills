@@ -1,0 +1,1 @@
+{ "name": "tidy", "private": true, "type": "module", "scripts": { "test": "node --test", "lint:md": "node scripts/lint-md.mjs" } }

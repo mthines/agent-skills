@@ -40,8 +40,8 @@ All three stay model-invocable via `Skill()` when `disable-model-invocation: fal
 ### `workflow/` — end-to-end orchestrators
 
 - `aw` (`auto`) — builds one change to a draft PR: worktree, sealed intent criteria, work until every sealed test command passes, one fresh-eyes local review, then aw-verify for runtime criteria; one path for every size
-- `atelier` (`/`) — runs a configured builder and verifier (aw and aw-verify by default) → `prepare` → gated merge, then checks `main` CI; four counted loops; a person picks only the builder; `init` readies access, `setup` proposes a preset, `flow` renders it, `review <pr>` reviews
-- `intent` (`Skill()`) — the core contract: `intent:v1` PR-body region, sealed; `intent.mjs` checks, seals, publishes, runs sealed test commands into `intent-report:v1` rows, and lists what a loop re-proves
+- `atelier` (`/`) — runs a configured builder and verifier (aw and aw-verify by default) → `prepare` → gated merge, then checks `main` CI and promotes proven fast-lane lessons by PR; four counted loops; a person picks only the builder; `init` readies access, `setup` a preset, `flow`, `review <pr>`
+- `intent` (`Skill()`) — the core contract: `intent:v1` PR-body region, sealed; `intent.mjs` checks, seals, publishes, runs sealed test commands into `intent-report:v1` rows, and lists what a loop re-proves; reads fast-lane `aw-verify` lessons before `--check`
 - `improve` (`/`) — telemetry-driven improvement loop: `discover` writes hypotheses with a baseline to a LoreKit bus, a human approves, `atelier` ships, `verify` judges the deployed result. Five scores rank; a separate rule gates AUTO. Opt-in via `improve.yml`
 - `implement-suggestion` (`/`) — apply review comments, one commit each; a pr-reviewer finding is re-read and applied or declined, other comments pass `/critical` + `/confidence`; never contradicts a sealed AC, re-proves affected ACs before push; `--watch`, `--resolve-all`. Never fixes CI
 
@@ -104,14 +104,14 @@ All three stay model-invocable via `Skill()` when `disable-model-invocation: fal
 - `create-skill` (`/`) — scaffold (runs the job once without a skill, then writes only the corrections), diagnose, and prune (unused or zero-lift vs. a dummy) skills
 - `docs` (`auto`) — author / audit `CLAUDE.md`, `AGENTS.md`, `README.md`, Diátaxis `docs/` trees
 - `optimize-claude-md` (`/`) — audit `CLAUDE.md` for context bloat
-- `persistent-memory` (`/`) — cross-conversation markdown memory store. Self-improvement loops run on LoreKit instead; bucket taxonomy: [`memory-buckets.md`](./agents/shared/rules/memory-buckets.md)
+- `persistent-memory` (`/`) — cross-conversation markdown memory store. Learned lessons run on the LoreKit fast lane (`agents/shared/scripts/lessons.mjs`) instead; bucket taxonomy: [`memory-buckets.md`](./agents/shared/rules/memory-buckets.md)
 - `handoff` (`/`) — copy-pasteable session handoff for a fresh agent
 
 ### Agents
 
 The agents below are dispatched by skills; each lives as `agents/*.md` unless a source is named:
 
-- `pr-reviewer` — PR reviewer for self and cross relations; read-only; one sticky report comment plus append-only inline findings
+- `pr-reviewer` — PR reviewer for self and cross relations; read-only; one sticky report comment plus append-only inline findings; reads fast-lane `reviewer` lessons, suppressing only after verification
 - `branch-reviewer` — PR-less reviewer for `review-loop` local mode; reads `.agent/{branch}/intent.md`; writes `.agent/{branch}/findings.jsonl`, zero GitHub calls
 - `aw-tester` — browser worker for sealed `ui` criteria, dispatched by `aw-verify`. Source: [`aw-tester.agent.md`](./skills/testing/ui-verify/agents/aw-tester.agent.md)
 
