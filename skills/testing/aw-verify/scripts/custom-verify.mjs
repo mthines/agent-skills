@@ -352,7 +352,7 @@ function sh(cmd, { cwd, env, out, log, timeout, reap = false, track = null }) {
 }
 
 const statePath = (out) => join(out, "state.json");
-const readState = (out) => (existsSync(statePath(out)) ? JSON.parse(readFileSync(statePath(out), "utf8")) : {});
+const readState = (out) => { try { return JSON.parse(readFileSync(statePath(out), "utf8")); } catch { return {}; } };
 const writeState = (out, s) => writeFileSync(statePath(out), JSON.stringify(s, null, 2));
 
 export function witnessEnv(w, { root, out, ids, head, criteriaFile }) {
@@ -404,6 +404,15 @@ export async function up(w, ctx) {
   }
   save();
   return { ok: true };
+}
+
+// A split run that crashed between --up and --down left its state.json and a lease lock behind, and freshOut is about to delete the
+// state; tear that run down first, so the next --up is not blocked by its own lease for an hour.
+export async function recover(w, ctx) {
+  const s = readState(ctx.out);
+  if (!s.started && !s.lock) return false;
+  await down(w, ctx);
+  return true;
 }
 
 // Teardown runs every step, even after one fails, and always releases the lock this run took. It needs only the manifest to
@@ -503,11 +512,12 @@ async function main() {
     if (!ids.length) { say(`RUN: nothing — no criterion has proof: custom ${name}`); return; }
   }
   const criteriaFile = join(out, "criteria.json");
+  const ctx = { cwd: root, root, out, split: !!a.up, env: witnessEnv(w, { root, out, ids, head: typeof a.head === "string" ? a.head : undefined, criteriaFile }) };
   if (a.up || a.run) {
+    if (await recover(w, ctx)) console.error(`custom-verify: tore down an unfinished earlier run in ${out}`);
     freshOut(out);
     writeFileSync(criteriaFile, JSON.stringify(criteria.map(({ id, kind, target, statement }) => ({ id, kind, target, statement })), null, 2));
   }
-  const ctx = { cwd: root, root, out, split: !!a.up, env: witnessEnv(w, { root, out, ids, head: typeof a.head === "string" ? a.head : undefined, criteriaFile }) };
   const prefix = ctx.env.AW_VERIFY_FINDING_PREFIX;
   const finish = () => {
     const c = checkOutput({ out, ids, prefix, root, since: readState(out).started_at ?? null });
@@ -670,6 +680,14 @@ if (process.env.RIG_FINDING) appendFileSync(out + "/findings.jsonl", JSON.string
     const ok = cli(["--run", "rig", "--intent", intent, "--out", o2, "--merge-into", join(tmp, "m2")]);
     t("--run passes end to end", ok.status === 0 && /^OUTPUT: pass — AC-1 pass$/m.test(ok.stdout), ok.stdout + ok.stderr);
     t("teardown ran and the lock is released", existsSync(join(o2, "torn")) && !existsSync(join(o2, "up")) && acquireLock("rig").ok);
+    releaseLock("rig");
+    // A split run that crashed between --up and --down: its lease lock and state.json must not block the next --up.
+    const o7 = join(tmp, "o7"); mkdirSync(o7);
+    acquireLock("rig", { out: o7, lease: true });
+    writeState(o7, { started: true, lock: "rig", split: true });
+    const again = cli(["--up", "rig", "--intent", intent, "--out", o7]);
+    t("✗ --up after a crashed split run tears it down instead of being blocked by its lease", again.status === 0 && /^RUN: up — rig$/m.test(again.stdout) && existsSync(join(o7, "torn")), again.stdout + again.stderr);
+    t("--down after that --up releases the lease", cli(["--down", "rig", "--out", o7]).status === 0 && acquireLock("rig").ok);
     releaseLock("rig");
     t("the run's own probes.jsonl got the row", /"witness":"rig"/.test(readFileSync(join(tmp, "m2", "probes.jsonl"), "utf8")));
     const o3 = join(tmp, "o3");
