@@ -47,8 +47,11 @@ The body reads top to bottom as what, why, and then the proof; nothing is stated
 | 1 | The narrative: the template's summary, or Why and What changed | open | you |
 | 2 | One metadata table when the template has one: ticket, preview, flag | open | you |
 | 3 | The verify report: verdict, open items, criteria table, media, then a closed Details block | open, Details closed | `verify-comment.mjs` |
-| 4 | The sealed criteria, `<!-- intent:v1 -->` | closed fold, last | `intent.mjs --publish` |
+| 4 | The sealed criteria: the rendered table inside the verify report, and the raw `<!-- intent:v1 -->` region in a closed fold at the very end | table open, raw region closed, last | `aw-verify intent` (create-pr Step 6.3); `intent.mjs --publish` alone leaves bare text and is never the last write |
 
+- **A repo PR template wins over the lean default, every run.** Check the template locations in Step 1 first; with one, the body is the template filled in, and you add no `Why`, `What changed`, `How to verify`, or `Notes for reviewers` headings the template lacks. The Summary carries the why in 1–2 sentences, then at most 3–4 one-line bullets for what changed and anything a reviewer must know; the proof comes from the verify report, not from a "How to verify" section.
+- The metadata table keeps the template's header (`| Desc. | Value |`) and these rows, in this order, one per fact that exists: `Ticket`, `Preview link`, `Feature flagged`. Drop a row only when it has no value; never write `N/A` or a placeholder.
+- `Feature flagged` holds the flag name in backticks and `(existing)` when the flag was already in the repo or `(new)` when this PR adds it. A change with no flag omits the row and carries the `<!-- atelier:no-flag — … -->` marker; a flagged change that needs no new contract carries the same marker with its reason.
 - Put the ticket in the metadata table as a `Ticket` row, `Part of [AI-123](<url>)` (or `Closes …`), never as a loose line; the words stay, because the tracker reads them.
 - Deep-link the preview row to the page the change touches, `[Open /<route>](<preview>/<route>)`, the route of the first `ui:` criterion.
 - A note added after the PR opens goes in the narrative, above part 3; never between a `<details>` tag and a script-owned region, where it hides inside the fold.
@@ -60,10 +63,17 @@ Part of AI-3854
 | Preview link | https://app-git-x.preview.com |
 Door: two-way. One placement prop…
 
-<!-- ✅ RIGHT -->
-| Ticket       | Part of [AI-3854](https://linear.app/acme/issue/AI-3854) |
-| Preview link | [Open /agent0](https://app-git-x.preview.com/agent0)      |
+<!-- ✅ RIGHT — template header, fixed row names -->
+### Overview
+
+| Desc.           | Value                                                    |
+| --------------- | -------------------------------------------------------- |
+| Ticket          | Part of [AI-3854](https://linear.app/acme/issue/AI-3854) |
+| Preview link    | [Open /agent0](https://app-git-x.preview.com/agent0)      |
+| Feature flagged | `USE_AGENT0_PERSISTENT_SIDEBAR` (existing)               |
 ```
+
+The preview link is the branch's Vercel preview, `https://<project>-git-<branch-slug>.<preview-domain>/<route>`: read it from the PR's Vercel check or comment, never guess it.
 
 ## Core principles
 
