@@ -66,8 +66,6 @@ Load the extra rule files only when the code contains the trigger:
 | Hard-coded colors, theme tokens, dark mode, type sizes | [`rules/visual-design.md`](./rules/visual-design.md) |
 | User-facing strings | [`rules/ux-writing.md`](./rules/ux-writing.md) |
 | Consent, subscriptions, cancellation, checkout, sign-up, permissions, AI surfaces | [`rules/dark-patterns.md`](./rules/dark-patterns.md) |
-| Charts or dashboards | `Skill("charting")` for chart choice; keep contrast, labels, and targets here |
-| Style direction, brand, "make it less generic" | `Skill("visual-design")`; merge its output with this report |
 
 A missing companion skill never blocks; log `<name> — skipped (not installed)` and continue.
 

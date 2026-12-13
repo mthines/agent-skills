@@ -581,7 +581,7 @@ function selfTest() {
 
   const bundled = readBundledLenses([join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "skills")]);
   check("readBundledLenses finds this repo's lenses under skills/<category>/<name>/lens.md",
-    ["ux", "ai-engineering", "charting", "animations"].every((n) => bundled[n]?.text.includes("lens-version")), Object.keys(bundled).join(","));
+    ["ux", "ai-engineering", "animations"].every((n) => bundled[n]?.text.includes("lens-version")), Object.keys(bundled).join(","));
   check("readBundledLenses: a plain directory is `bundled`", ["ux", "tdd"].every((n) => bundled[n]?.origin === "bundled"));
 
   // Shipped vs installed: each lens keeps the origin of the first directory that provides it.

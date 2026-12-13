@@ -121,9 +121,7 @@ The locator ladder shifts:
 **Hard rule**: `accessibilityLabel` is for assistive tech, not for test
 selectors.
 Use `testID` for tests.
-Do **not** double-purpose `accessibilityLabel` as a locator hook — see
-[`e2e-testing-mobile`](../../../testing/e2e-testing-mobile/SKILL.md) for the same
-rule applied to Maestro.
+Do **not** double-purpose `accessibilityLabel` as a locator hook; the same rule holds for Maestro flows.
 
 Full template:
 [`templates/component.native.test.stories.tsx`](../templates/component.native.test.stories.tsx).

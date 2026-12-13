@@ -71,8 +71,6 @@ All three stay model-invocable via `Skill()` when `disable-model-invocation: fal
 
 ### `testing/` — E2E and fixture tooling
 
-- `e2e-testing` (`/`) — spec-first Playwright Test Agents loop
-- `e2e-testing-mobile` (`/`) — Maestro YAML flows for Expo / React Native
 - `aw-verify` (`/`) — proves a feature on `local` or `preview`: probes, guardrail faults, telemetry once via `telemetry-verify`, local fixes, proof and media in the PR's verify report; a repo adds its own witness (`proof: custom <name>`, `.agents/aw/verify/`). `setup` writes `.agents/aw/`
 - `ui-verify` (`Skill()` + `/`) — browser worker for sealed `ui` criteria: `aw-tester` explores to each outcome on Playwright MCP, a probe script, or Chrome, and returns evidence, a cropped screenshot, a layout sample, and a recording; `/ui-verify <pr>` runs `aw-verify --only ui`
 - `telemetry-verify` (`Skill()`) — telemetry witness: reads one traffic window's web events, traces, and logs; follows each criterion from web event to API to database; grades the brief's `telemetry:` criteria; run alone, posts its `telemetry` region
@@ -83,28 +81,21 @@ All three stay model-invocable via `Skill()` when `disable-model-invocation: fal
 - `animations` (`auto`) — CSS-first web animations and perceived performance; `is-motion-diff.mjs` gates its `lens.md` into `pr-reviewer` and a motion profile into `ui-verify`
 - `animations-native` (`auto`) — React Native / Expo animations (Reanimated, gesture-handler)
 - `behavioral-design` (`auto`) — behavior-change diagnosis (COM-B, B=MAP), ethical interventions (EAST, defaults, System 1 / System 2), and team-adoption workshops. Never recommends a dark pattern or sludge
-- `charting` (`auto`) — chart type + library for web and mobile
 - `storybook` (`auto`) — visual regression and Playground stories, jsdom tests first; Storybook interaction tests only for browser-only behavior and design decisions worth replaying
 - `ux` (`auto`) — UX, a11y, microcopy, dark-pattern review. Never recommends a dark pattern
-- `visual-design` (`auto`) — brand-aware visual direction
 
 ### `analysis/` — investigate data, diagnose issues
 
 - `ideate` (`auto`) — research-grounded brainstorming; divergence runs lessons-blind
 - `interview` (`auto`) — pre-plan scope-alignment interview; emits `.agent/{branch}/brief.md`
-- `playwright-trace-analyzer` (`/`) — analyze `trace.zip`; names the race behind a flake
-- `profile-optimizer` (`/`) — React DevTools / Chrome Performance trace analysis
 - `rum-tracking` (`auto`) — product analytics and RUM event tracking
 - `screencast` (`auto` + `Skill()`) — browser video engine: overlay (cursor, click ring, step captions), `finish.mjs` → mp4 + per-step `timings.json` + contact sheet with frozen waits cut, `capture.mjs` for a Chrome tab over DevTools; shared by `aw-tester`
-- `video-analyser` (`auto`) — analyze screen recordings for bugs
 - `youtube-transcript` (`auto`) — stdlib-only YouTube transcript fetch that works from cloud IPs where `youtube-transcript-api` and `yt-dlp` are bot-blocked
 
 ### `authoring/` — skills about Claude Code itself
 
 - `create-skill` (`/`) — scaffold (runs the job once without a skill, then writes only the corrections), diagnose, and prune (unused or zero-lift vs. a dummy) skills
 - `docs` (`auto`) — author / audit `CLAUDE.md`, `AGENTS.md`, `README.md`, Diátaxis `docs/` trees
-- `optimize-claude-md` (`/`) — audit `CLAUDE.md` for context bloat
-- `persistent-memory` (`/`) — cross-conversation markdown memory store. Learned lessons run on the LoreKit fast lane (`agents/shared/scripts/lessons.mjs`) instead; bucket taxonomy: [`memory-buckets.md`](./agents/shared/rules/memory-buckets.md)
 - `handoff` (`/`) — copy-pasteable session handoff for a fresh agent
 
 ### Agents

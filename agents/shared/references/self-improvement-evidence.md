@@ -105,5 +105,5 @@ The self-test asserts `floor(controlN × GATES.fp) >= 4` — the executable form
 ## See also
 
 - [`memory-buckets.md`](../rules/memory-buckets.md) — the canonical bucket taxonomy this file supplies evidence for.
-- [`write-pipeline.md § Lesson-scope entries`](../../../skills/authoring/persistent-memory/rules/write-pipeline.md#lesson-scope-entries) — the shared record schema and the `seen_count` UPDATE contract.
+- [`write-pipeline.md § Lesson-scope entries`](../rules/lesson-schema.md#lesson-entries) — the shared record schema and the `seen_count` UPDATE contract.
 - [`scripts/eval/README.md`](../../../scripts/eval/README.md) — the primary source: ten run write-ups, in order.

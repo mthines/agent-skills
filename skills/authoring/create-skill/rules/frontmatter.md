@@ -168,7 +168,7 @@ metadata:
   command.
 - **Reserved words in `name` (portable target).** The Skills API rejects a
   `name` containing `anthropic` or `claude` anywhere (`claude-tools`,
-  `optimize-claude-md`). Claude Code accepts them; the validator FAILs only
+  `my-claude-helper`). Claude Code accepts them; the validator FAILs only
   under `--portable` and warns otherwise.
 - **Mismatched name and directory.** The directory is the source of truth
   for invocation; the `name:` field should match.

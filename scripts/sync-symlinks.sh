@@ -80,7 +80,6 @@ AW_SKILLS=(
   implement-suggestion
   create-pr
   ci-auto-fix
-  persistent-memory
 )
 AW_AGENTS=(
   branch-reviewer.md
