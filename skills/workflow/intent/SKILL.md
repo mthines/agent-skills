@@ -187,6 +187,7 @@ The script refuses, and then you stop with `Needs you: decide — AC-<n> is wron
 | Refusal | Why |
 | --- | --- |
 | the region is unsealed | edit the row and `--seal` |
+| the region has no `Bound:` line, or the Door or the `Amended:` log changed after sealing | a person reviews the change and reseals |
 | the Door is past `--max-door` (`outward` and `irreversible` never amend) | a person approves a riskier change |
 | the row is not `proof: test` | the proof method never changes |
 | the row was amended before, or two rows already were | a third change means the criteria are wrong, not the instrument |
@@ -218,7 +219,7 @@ node "$I" --affected --since <proven head> [--head <sha>] [--failed <ids>] --bod
 | `--check` | `INTENT: ok — <n> criteria (<k> need a human[: ids]; <r> need a runtime[: ids]; sealed <hash>\|unsealed)[ · profiles: <names>]` or `INTENT: invalid — <first problem>` | 0 / 1 |
 | `--seal` | `SEALED: <hash>`; the first seal refuses a test command that passes on the unchanged code (`--after-build` skips that run when the change is already in the checkout); extends an existing seal only over appended rows (`--reseal` is a person's override) | 0 / 1 |
 | `--amend` | `AMENDED: AC-<n> (Sealed: <old>→<new>)`; rewrites one sealed test row's command or wording, reseals, and logs `Amended:` in the region; refuses beyond the limits in [Amend a sealed test row](#amend-a-sealed-test-row) | 0 / 1 |
-| `--publish` | `PUBLISHED: <n> criteria (Sealed: <hash>)`; refuses an unsealed body or a PR holding other sealed criteria | 0 / 1 |
+| `--publish` | `PUBLISHED: <n> criteria (Sealed: <hash>)`; refuses an unsealed body or a PR holding other sealed criteria; a PR's older seal passes only when re-hashing the rows with each `was:` row restored reaches it, the Door is unchanged, and the PR's own `Amended:` lines still lead the log | 0 / 1 |
 | `--affected` | `AFFECTED: <ids\|all\|none> — <reason>` | 0 |
 
 Exit 2 is a usage, read, or `git diff` error: report its stderr, never treat it as a verdict.

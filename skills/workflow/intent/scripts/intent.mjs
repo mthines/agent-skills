@@ -50,6 +50,8 @@ export const RUNTIME_METHODS = ["ui", "api", "telemetry", "custom"];
 const ROW = /^- (?:\[[ xX]\] )?(AC-\d+)\s+\[([a-z]+):([^\]]*)\](?:\{([^}]*)\})?\s+(.*?)\s+—\s+proof:\s*(\S+)(?:\s+([^`\s]+))?(?:\s+`([^`]+)`)?\s*$/;
 const CRITERION_LIKE = /^(?:[*+]|\d+[.)])?\s*(?:\[[ xX]\]\s*)?AC-\d+\b/;
 const SEAL = /^Sealed:\s*(\S*)$/i;
+// Ties what the seal leaves out (the Door tier and the Amended log) to the seal, so editing the Door or deleting a log line fails --check.
+const BOUND = /^Bound:\s*(\S*)$/i;
 // Build's own logged correction of a sealed test row: `Amended: AC-6 <old seal>→<new seal> — <reason> | was: <old row>`.
 const AMENDED = /^Amended:\s+(AC-\d+)\s+([0-9a-f]{12})→([0-9a-f]{12})\s+—\s+(.+?)\s+\|\s+was:\s+(.+)$/;
 // One amendment per row and two per region: a third means the criteria were wrong, not the instrument.
@@ -75,6 +77,10 @@ const region = (body) => {
 export function sealOf({ done, criteria }) {
 	const text = [done, ...criteria.map((c) => `${c.id} [${c.kind}:${c.target}]{${c.owned.join(",")}} ${c.statement} — ${c.proof}${c.witness ? ` ${c.witness}` : ""}${c.command ? ` ${c.command}` : ""}`)].join("\n");
 	return createHash("sha256").update(text).digest("hex").slice(0, 12);
+}
+
+export function boundOf({ sealed, door, amended }) {
+	return createHash("sha256").update([sealed, door ?? "", ...amended.map((m) => `${m.id} ${m.from}→${m.to}`)].join("\n")).digest("hex").slice(0, 12);
 }
 
 // `states=AC-3; motion=n/a — no animation` → { states: "AC-3", motion: "n/a — no animation" }.
@@ -104,6 +110,7 @@ export function parseIntent(body) {
 	const criteria = [];
 	let done = null;
 	let sealed = null;
+	let bound = null;
 	const covers = {};
 	let door = null;
 	const amended = [];
@@ -125,6 +132,12 @@ export function parseIntent(body) {
 		if (cv) {
 			if (covers[cv[1]]) problems.push(`more than one Covers ${cv[1]}: line`);
 			covers[cv[1]] = parseCovers(cv[2]);
+			continue;
+		}
+		const b = line.match(BOUND);
+		if (b) {
+			if (bound !== null) problems.push("more than one Bound: line");
+			bound = b[1];
 			continue;
 		}
 		const s = line.match(SEAL);
@@ -176,7 +189,12 @@ export function parseIntent(body) {
 			else problems.push(`criteria changed after sealing (Sealed: ${sealed || "empty"}, now ${now}); a person reviews the change and runs --seal`);
 		}
 	}
-	return { done, criteria, problems, sealed, covers, door, amended };
+	// A region sealed before Bound: existed has no such line and stays valid until it logs an amendment.
+	if (sealed !== null && !problems.length) {
+		if (bound !== null && bound !== boundOf({ sealed, door, amended })) problems.push("the Door or the Amended log changed after sealing; a person reviews the change and reseals");
+		else if (bound === null && amended.length) problems.push("the Amended log has no Bound: line; a person reviews the change and reseals");
+	}
+	return { done, criteria, problems, sealed, bound, covers, door, amended };
 }
 
 // The closed fold a new region sits in: a reviewer reads the criteria in the verify report, the gates read these lines.
@@ -202,7 +220,7 @@ function regionText(body) {
 
 // An existing seal may only be extended: every sealed row intact, new rows after them. Anything else is a person's --reseal.
 function seal(body, { reseal = false, root = null } = {}) {
-	const intent = parseIntent(body.replace(/^\s*Sealed:.*$/gim, ""));
+	const intent = parseIntent(body.replace(/^\s*(?:Sealed|Bound):.*$/gim, ""));
 	if (intent.problems.length) return { problem: intent.problems[0] };
 	const noWitness = root ? witnessProblems(intent.criteria, root) : [];
 	if (noWitness.length) return { problem: noWitness[0] };
@@ -216,9 +234,9 @@ function seal(body, { reseal = false, root = null } = {}) {
 	const bare = intent.criteria.find((c) => c.proof === "test" && !c.command);
 	if (bare) return { problem: `${bare.id}: a test proof needs its command in backticks before sealing` };
 	const hash = sealOf(intent);
-	const lines = body.split("\n").filter((l) => !SEAL.test(l.trim()));
+	const lines = body.split("\n").filter((l) => !SEAL.test(l.trim()) && !BOUND.test(l.trim()));
 	const at = lines.findIndex((l) => /^\s*Done when:/i.test(l));
-	lines.splice(at + 1, 0, `Sealed: ${hash}`);
+	lines.splice(at + 1, 0, `Sealed: ${hash}`, `Bound: ${boundOf({ sealed: hash, door: intent.door, amended: intent.amended })}`);
 	return { hash, body: lines.join("\n") };
 }
 
@@ -232,6 +250,7 @@ function amend(body, { id, command, statement, reason, maxDoor = "two-way" }) {
 	const intent = parseIntent(body);
 	if (intent.problems.length) return { problem: intent.problems[0] };
 	if (intent.sealed === null) return { problem: "not sealed; edit the unsealed row and run --seal instead" };
+	if (intent.bound === null) return { problem: "no Bound: line, so the Door and the Amended log are not tied to the seal; Needs you: decide — a person reseals this region" };
 	if (!AMEND_DOORS[maxDoor]) return { problem: `--max-door ${maxDoor} is not ${Object.keys(AMEND_DOORS).join("|")}` };
 	if (!AMEND_DOORS[maxDoor].includes(intent.door)) return { problem: `Door is ${intent.door}, past what this run may amend (${maxDoor}); stop with Needs you: decide — ${id} is wrong because <reason>` };
 	const c = intent.criteria.find((x) => x.id === id);
@@ -250,14 +269,34 @@ function amend(body, { id, command, statement, reason, maxDoor = "two-way" }) {
 	const box = lines[at].trim().match(/^- (\[[ xX]\] )?/)[1] ?? "";
 	const kt = `[${c.kind}:${c.target}]${c.owned.length ? `{${c.owned.join(",")}}` : ""}`;
 	lines[at] = `- ${box}${id} ${kt} ${next.statement} — proof: test \`${next.command}\``;
-	const rebuilt = lines.filter((l) => !SEAL.test(l.trim())).join("\n");
+	const rebuilt = lines.filter((l) => !SEAL.test(l.trim()) && !BOUND.test(l.trim())).join("\n");
 	const re = parseIntent(rebuilt.replace(/^\s*Amended:.*$/gim, ""));
 	if (re.problems.length) return { problem: re.problems[0] };
 	const hash = sealOf(re);
-	const out = rebuilt.split("\n");
+	// The log keeps chronological order: earlier lines stay, the new one goes last, so --publish can unwind it newest first.
+	const log = [...rebuilt.split("\n").filter((l) => /^\s*Amended:/i.test(l)), `Amended: ${id} ${intent.sealed}→${hash} — ${reason.trim().replace(/\s+/g, " ")} | was: ${was}`];
+	const out = rebuilt.split("\n").filter((l) => !/^\s*Amended:/i.test(l));
 	const done = out.findIndex((l) => /^\s*Done when:/i.test(l));
-	out.splice(done + 1, 0, `Sealed: ${hash}`, `Amended: ${id} ${intent.sealed}→${hash} — ${reason.trim().replace(/\s+/g, " ")} | was: ${was}`);
+	const bound = boundOf({ sealed: hash, door: intent.door, amended: [...intent.amended, { id, from: intent.sealed, to: hash }] });
+	out.splice(done + 1, 0, `Sealed: ${hash}`, `Bound: ${bound}`, ...log);
 	return { hash, body: out.join("\n"), from: intent.sealed };
+}
+
+// The seals a region held before its logged amendments, newest first: each amended row goes back to its `was:` text and the
+// rows are re-hashed. null when a `was:` row does not parse or a rebuilt hash is not the one the log names, so a log line
+// the agent wrote by hand, with no real row behind it, proves nothing.
+export function priorSeals({ done, criteria, amended }) {
+	let rows = criteria;
+	const seals = [];
+	for (const m of [...amended].reverse()) {
+		const old = parseIntent(`${OPEN}\nDone when: x\n- ${m.id} ${m.was}\n${CLOSE}`).criteria[0];
+		if (!old || !rows.some((c) => c.id === m.id)) return null;
+		rows = rows.map((c) => (c.id === m.id ? old : c));
+		const hash = sealOf({ done, criteria: rows });
+		if (hash !== m.from) return null;
+		seals.push(hash);
+	}
+	return seals;
 }
 
 // ─────────────── The proof rows: <!-- intent-report:v1 -->, written only from a run, a person's word, or git ───────────────
@@ -592,7 +631,13 @@ export function run(argv, { cwd = process.cwd(), readPr, writePr, exec, profileD
 		if (mine.sealed === null) return { code: 1, out: "INTENT: invalid — not sealed; run --seal before publishing" };
 		const theirs = parseIntent(prBody);
 		// The PR already holds sealed criteria that differ: a person edited them, or this is another run's intent.
-		if (theirs.sealed && theirs.sealed !== mine.sealed && !mine.amended.some((m) => m.from === theirs.sealed)) return { code: 1, out: `INTENT: invalid — the PR holds other sealed criteria (${theirs.sealed}); a person decides which stand` };
+		// Only a real amendment of the PR's own criteria passes: re-hashing the rows with each `was:` row put back must
+		// reach the PR's seal, the Door must be unchanged, and the PR's own log must still lead this one.
+		if (theirs.sealed && theirs.sealed !== mine.sealed) {
+			const prior = priorSeals(mine);
+			const kept = theirs.amended.every((m, i) => mine.amended[i] && mine.amended[i].id === m.id && mine.amended[i].from === m.from && mine.amended[i].to === m.to);
+			if (!prior?.includes(theirs.sealed) || mine.door !== theirs.door || !kept || mine.amended.length > MAX_AMENDMENTS) return { code: 1, out: `INTENT: invalid — the PR holds other sealed criteria (${theirs.sealed}); a person decides which stand` };
+		}
 		const next = upsertRegion(prBody, regionText(local));
 		try {
 			(writePr ?? ((pr, body) => execFileSync("gh", ["pr", "edit", pr, "--body-file", "-"], { input: body, encoding: "utf8" })))(a.pr, next);
@@ -964,6 +1009,21 @@ function selfTest() {
 				const onPr = (b) => ({ readPr: () => b, writePr: (_, x) => { w2 = x; } });
 				const prWithOld = `<!-- intent:v1 -->\nDone when: x.\nSealed: ${oldSeal}\nDoor: two-way — a revert undoes it\n- AC-1 [lib:x]{x/**} X works — proof: test \`grep -q x a\`\n<!-- /intent -->\n`;
 				t("--publish writes an amended region over the seal it amended", ["--publish", "--pr", pr, "--body-file", ap], /^PUBLISHED: 4 criteria \(Sealed: /, 0, onPr(prWithOld));
+				// A forged Amended: line must not exempt a rewritten body: the seal is rebuilt from the `was:` rows.
+				const fk = join(dir, "forged.md");
+				const forged = parseIntent(`${OPEN}\nDone when: x.\nDoor: two-way — forged\n- AC-1 [lib:x]{x/**} X works — proof: test \`true\`\n${CLOSE}`);
+				const fseal = sealOf(forged);
+				const fbound = boundOf({ sealed: fseal, door: "two-way", amended: [{ id: "AC-1", from: oldSeal, to: fseal }] });
+				writeFileSync(fk, `${OPEN}\nDone when: x.\nSealed: ${fseal}\nBound: ${fbound}\nAmended: AC-1 ${oldSeal}→${fseal} — forged to look like an amendment | was: [lib:x]{x/**} X works — proof: test \`grep -q x elsewhere\`\nDoor: two-way — forged\n- AC-1 [lib:x]{x/**} X works — proof: test \`true\`\n${CLOSE}\n`);
+				t("--check accepts the forged body, since its own seal and Bound agree", ["--check", "--body-file", fk], /^INTENT: ok/, 0);
+				t("✗ --publish refuses a hand-written Amended: line whose was: row does not rebuild the PR's seal", ["--publish", "--pr", pr, "--body-file", fk], /^INTENT: invalid — the PR holds other sealed criteria/, 1, onPr(prWithOld));
+				writeFileSync(fk, readFileSync(ap, "utf8").replace("grep -q x b", "true"));
+				t("✗ --publish refuses a body whose amended row was rewritten after the log", ["--publish", "--pr", pr, "--body-file", fk], /^INTENT: invalid — criteria changed after sealing/, 1, onPr(prWithOld));
+				writeFileSync(fk, readFileSync(ap, "utf8").replace("Door: two-way", "Door: one-way:outward"));
+				t("✗ editing the Door after sealing fails --check", ["--check", "--body-file", fk], /^INTENT: invalid — the Door or the Amended log changed after sealing/, 1);
+				writeFileSync(fk, readFileSync(ap, "utf8").replace(/^Amended:.*\n/m, ""));
+				t("✗ deleting the Amended log after sealing fails --check", ["--check", "--body-file", fk], /^INTENT: invalid — the Door or the Amended log changed after sealing/, 1);
+				t("✗ amend refuses a region whose log was deleted, so the per-run cap cannot be reset", ["--amend", "AC-2", "--command", "grep -q y b", "--reason", why, "--body-file", fk], /^INTENT: invalid — the Door or the Amended log changed after sealing/, 1);
 				t("✗ --publish still refuses a PR holding some other seal", ["--publish", "--pr", pr, "--body-file", ap], /the PR holds other sealed criteria/, 1, onPr(prWithOld.replace(oldSeal, "000000000000")));
 			}
 		} finally {
