@@ -94,7 +94,7 @@ All three stay model-invocable via `Skill()` when `disable-model-invocation: fal
 ### `authoring/` — skills about Claude Code itself
 
 - `create-skill` (`/`) — scaffold (runs the job once without a skill, then writes only the corrections), diagnose, and prune (unused or zero-lift vs. a dummy) skills
-- `docs` (`auto`) — keeps `CLAUDE.md`, `AGENTS.md`, and `.claude/rules/` accurate and small: routes each fact to its owning surface, places each rule in the innermost file, `scripts/drift.mjs` finds stale references; modes `update` / `audit`
+- `docs` (`auto`) — keeps `CLAUDE.md`, `AGENTS.md`, and `.claude/rules/` accurate and small: routes each fact to its owning surface, places each rule in the innermost file, `drift.mjs` finds stale references; modes `update` / `audit`
 - `handoff` (`/`) — copy-pasteable session handoff for a fresh agent
 
 ### Agents
