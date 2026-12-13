@@ -248,8 +248,6 @@ export function isGhPrCreate(command) {
 	return /(^|\s)(-f|-F|--field|--raw-field)[\s=]/.test(c);
 }
 export const isAtelierPrompt = (p) => /(^|\s)\/atelier(?::atelier)?(\s|$)/.test(String(p || "")) && !/^\s*\/atelier\s+setup\s*$/.test(String(p || ""));
-// A command that runs one of atelier's own scripts: the one atelier signal Amp shows, since it never reports skill loads.
-export const isAtelierScript = (command) => /\batelier\/scripts\/[\w-]+\.mjs\b|\batelier\.mjs\b|\bmerge-gate\.mjs\b/.test(String(command || ""));
 export const isAtelierSkill = (k) => /^(?:[\w-]+:)?atelier$/.test(String(k || ""));
 // `aw` is the dispatcher Build always delegates to (SKILL.md § Running a request step 3,
 // rules/stages.md's Build row: `Skill("aw", "<request> <build suffix>")`). Used only by the

@@ -70,6 +70,14 @@ async function run() {
 	// agent.start: not an /atelier message → no reaction.
 	t("a plain message does not start a session", JSON.stringify(await start("T-1", "fix the bug")) === "{}");
 
+	// Working on atelier's own scripts is not an /atelier run: no marker, so no merge denial and no drift block.
+	await call("T-dev", "shell_command", { command: "node skills/workflow/atelier/scripts/ready-reviews.mjs --pr 7 --head abc" });
+	await call("T-dev", "shell_command", { command: `gh pr create --title "fix atelier"` });
+	await result("T-dev", "shell_command", { command: `gh pr create --title "fix atelier"` }, `${U}\n`);
+	for (let i = 0; i < 5; i++) await call("T-dev", "shell_command", { command: `echo step ${i}` });
+	t("running an atelier script outside /atelier never guards the thread: merge allowed", (await call("T-dev", "shell_command", { command: `gh pr merge ${U} --squash` }))?.action === "allow");
+	t("… and a stop with a PR open and no stage recorded is not drift", (await end("T-dev", "opened the PR")) === undefined);
+
 	// agent.start: /atelier <pr> injects THREADS/CI and the rule, same as UserPromptSubmit.
 	const started = await start("T-2", `/atelier ${U}`);
 	const injected = started?.message?.content ?? "";
