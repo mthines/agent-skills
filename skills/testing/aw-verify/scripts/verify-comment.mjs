@@ -33,6 +33,9 @@
 //   node verify-comment.mjs --check --local <run-dir> [--ui]   the same gate before a PR exists, over <run-dir>/intent.md
 //     and report.md (with --ui, ui.md too); exit 1 lists every unmarked or untagged AC and report problem
 //   node verify-comment.mjs --local <run-dir> --marks '{"AC-1":{"status":"✅"}}'   marks intent.md's AC lines in place
+//   node verify-comment.mjs --normalize --pr <n|url> [--dry-run]
+//     puts the PR body in its canonical layout: narrative, the verify report, then the raw sealed
+//     intent:v1 region in the closed "Sealed criteria" fold at the very end. Every body write does this too.
 //   node verify-comment.mjs --fold-check --pr <n|url> [--repo <owner/name>]
 //     node verify-comment.mjs --fold-check --body-file <body.md|->
 //     asserts at least one image/video in the body is reachable without a click — not inside a
@@ -557,8 +560,31 @@ export function bodyBlock(prBody) {
 // The PR body with its report replaced by `block`, or appended after the author's text when it has
 // none; every character outside the region is kept. An empty `block` removes the region.
 const SEALED_FOLD = "<details><summary>Sealed criteria (read by the merge gate)</summary>";
-export function withBlock(prBody, block) {
+// The raw sealed `intent:v1` region, wherever the author left it, moved into the closed fold at the
+// very end of the body (below the report), markers and text unchanged. A region already inside the
+// fold, or none, leaves the body as it was. Every body write goes through withBlock, so the page
+// layout has one owner: this script.
+export function foldSealed(prBody) {
   const b = prBody || "";
+  const open = /^<!-- intent:v1 -->[ \t]*$/m.exec(b);
+  const closeRe = /^<!-- \/intent -->[ \t]*$/m;
+  if (!open) return b;
+  const tail = b.slice(open.index);
+  const close = closeRe.exec(tail);
+  if (!close) return b;
+  const end = open.index + close.index + close[0].length;
+  const before = b.slice(0, open.index).trimEnd();
+  if (before.endsWith(SEALED_FOLD) && /^\s*<\/details>/.test(b.slice(end))) {
+    const after = b.slice(end).replace(/^\s*<\/details>\s*/, "");
+    return after.trim() ? `${before.slice(0, -SEALED_FOLD.length).trimEnd()}\n\n${after.trim()}\n\n${SEALED_FOLD}\n\n${b.slice(open.index, end)}\n\n</details>\n` : b;
+  }
+  const region = b.slice(open.index, end);
+  const rest = `${before}\n\n${b.slice(end).trimStart()}`.trim();
+  return `${rest}\n\n${SEALED_FOLD}\n\n${region}\n\n</details>\n`;
+}
+
+export function withBlock(prBody, block) {
+  const b = foldSealed(prBody);
   const wrapped = block ? `${block.trimEnd()}\n${END}` : "";
   const at = locate(b);
   if (at) return b.slice(0, at[0]) + wrapped + b.slice(at[1]);
@@ -1045,6 +1071,9 @@ function selfTest() {
         const at = (t) => page.indexOf(t);
         const folded = withBlock("## Why\nx\n\n" + SEALED_FOLD + "\n\n<!-- intent:v1 -->\n<!-- /intent -->\n\n</details>\n", page);
         assert(folded.indexOf(MARKER) < folded.indexOf(SEALED_FOLD) && folded.startsWith("## Why"), "a first report goes between the narrative and the folded sealed criteria");
+        const loose = withBlock("## Why\nx\n\n<!-- intent:v1 -->\nDone when: y\n<!-- /intent -->\n\ntail\n", page);
+        assert(loose.indexOf(MARKER) < loose.indexOf(SEALED_FOLD) && loose.indexOf(SEALED_FOLD) < loose.indexOf("<!-- intent:v1 -->") && loose.trimEnd().endsWith("</details>") && loose.split("<!-- intent:v1 -->").length === 2 && loose.indexOf("tail") < loose.indexOf(SEALED_FOLD), "a loose sealed region is folded to the very end, below the report, and kept once");
+        assert(foldSealed(foldSealed(loose)) === foldSealed(loose) && foldSealed("no region") === "no region", "folding the sealed region is idempotent and leaves a body with none alone");
         assert(at("## ❌ Not verified") < at("📋 Acceptance criteria") && at("📋 Acceptance criteria") < at("flow.mp4") && at("flow.mp4") < at("<summary>Details"), "the page reads verdict, then criteria, then media, then Details");
         const meta = page.indexOf("<sub>`abcdef1`"), det = page.indexOf("<summary>Details");
         assert(meta > det && meta < page.indexOf("</details>", det) && !page.includes("verify:footer -->\n<sub>"), "the commit line sits inside the closed Details block, not under it");
@@ -1491,7 +1520,7 @@ function selfTest() {
 
 // Every flag the CLI reads; an unknown one exits 1, so a renamed flag fails loudly instead of being ignored.
 export const FLAGS = ["--pr", "--repo", "--section", "--file", "--replace-all", "--to", "--dry-run", "--existing", "--seed",
-  "--head", "--notice-out", "--comment-url", "--marks", "--print", "--self-test", "--check", "--ui", "--no-upload", "--local", "--proven", "--browser", "--fold-check", "--body-file", "--media-fresh", "--repo-dir", "--surface-json", "--from-intent", "--results"];
+  "--head", "--notice-out", "--comment-url", "--marks", "--print", "--self-test", "--check", "--ui", "--no-upload", "--local", "--proven", "--browser", "--fold-check", "--body-file", "--media-fresh", "--repo-dir", "--surface-json", "--from-intent", "--results", "--normalize"];
 const args = process.argv.slice(2);
 const opt = (k) => { const i = args.indexOf(k); return i === -1 ? undefined : args[i + 1]; };
 const has = (k) => args.includes(k);
@@ -1545,6 +1574,20 @@ else if (isMain) {
       const marks = JSON.parse(marksArg.trim().startsWith("{") ? marksArg : readFileSync(marksArg, "utf8"));
       writeFileSync(join(local, "intent.md"), applyMarks(intent, marks, { local: true }));
       console.log(`marked ${Object.keys(marks).join(", ")} in ${join(local, "intent.md")}`);
+      process.exit(0);
+    }
+    if (has("--normalize")) {
+      if (!opt("--pr")) throw new Error("--normalize needs --pr <n|url>");
+      const nPr = String(opt("--pr"));
+      const num = nPr.match(/(\d+)\/?$/)?.[1];
+      if (!num) throw new Error(`cannot read a PR number from "${nPr}"`);
+      const slug = opt("--repo") || nPr.match(/github\.com\/([^/]+\/[^/]+)\/pull\//)?.[1] || gh(["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]);
+      const body = Buffer.from(gh(["api", `repos/${slug}/pulls/${num}`, "--jq", ".body // \"\" | @base64"]).trim(), "base64").toString("utf8");
+      const next = withBlock(body, bodyBlock(body));
+      if (next.trim() === body.trim()) { console.log("NORMALIZE: ok (the body already has the canonical layout)"); process.exit(0); }
+      if (has("--dry-run")) { process.stdout.write(next); process.exit(0); }
+      const url = gh(["api", "-X", "PATCH", `repos/${slug}/pulls/${num}`, "--input", "-", "--jq", ".html_url"], JSON.stringify({ body: next }));
+      console.log(`NORMALIZE: done — ${url}`);
       process.exit(0);
     }
     if (has("--fold-check")) {
