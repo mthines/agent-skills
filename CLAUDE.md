@@ -122,7 +122,7 @@ pnpm install                             # from repo root, for packages/
 - A skill-local `install.sh` must accept `--development --quiet`, be idempotent, and write errors to stderr.
 - Name a file an installer symlinks verbatim `<agent-name>.agent.md` or `<name>.rule.md`; reserve `*.template.md` for boilerplate a skill fills in at runtime.
 - Plugins live in `plugins/<name>/` (no build step), listed in `.claude-plugin/marketplace.json`; validate with `claude plugin validate plugins/<name>`.
-- `atelier-guard` (plugin) — hooks for `/atelier` sessions (started by the prompt or the first atelier script): denies an ungated `gh pr merge`, bypassed git hooks, an agent `--reseal`, a hand-built `gh pr create` (Claude only), and Ready `proceed` with open threads; fails open
+- `atelier-guard` (plugin) — hooks for `/atelier` sessions, started only by a `/atelier` prompt or the Skill tool: denies an ungated merge, bypassed git hooks, an agent `--reseal`, a hand-built PR create (Claude only), Ready `proceed` with open threads
 - Packages live in `packages/` (Nx); never add one without updating `tsconfig.json` references and the `nx.json` release config.
 
 ## Evals

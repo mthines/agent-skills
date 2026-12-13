@@ -23,6 +23,14 @@ export function matchReviews(sources, reviews, head) {
 	return { head, pending, ids: ordered.map(review => review.id).join(","), receipt };
 }
 
+// A person's latest non-comment review is APPROVED: the same "standing approval" GitHub counts, so the
+// repo's dismiss-stale-approvals setting decides whether a later push cancels it.
+export function standingPersonApproval(reviews) {
+	const latest = new Map();
+	for (const review of reviews) if (review.user?.login && review.state !== "COMMENTED") latest.set(review.user.login, review);
+	return [...latest.values()].find(review => review.state === "APPROVED" && review.user.type === "User");
+}
+
 export function pullEndpoint({ url, number }) {
 	return `repos/${repoOfPr(url)}/pulls/${number}`;
 }
@@ -36,7 +44,7 @@ const configQuery = `query($owner: String!, $repo: String!, $head: GitObjectID!,
 
 export async function snapshot({ pr, head, repoDir }, readGitHub) {
 	const gh = readGitHub ?? (args => JSON.parse(execFileSync("gh", args, { cwd: repoDir, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })));
-	const view = gh(["pr", "view", String(pr), "--json", "url,number,headRefOid"]);
+	const view = gh(["pr", "view", String(pr), "--json", "url,number,headRefOid,reviewDecision"]);
 	if (!head || view.headRefOid !== head) throw new Error("PR head changed; restart review on " + view.headRefOid);
 	const [owner, repo] = repoOfPr(view.url).split("/");
 	const { repository } = gh(["api", "graphql", "-f", "query=" + configQuery, "-f", "owner=" + owner,
@@ -51,7 +59,13 @@ export async function snapshot({ pr, head, repoDir }, readGitHub) {
 	const live = gh(["api", endpoint]);
 	if (!head || live.head.sha !== head) throw new Error("PR head changed; restart review on " + live.head.sha);
 	if (live.draft) throw new Error("external review waits for a ready-for-review PR");
-	return matchReviews(sources, pages.flat(), head);
+	const reviews = pages.flat();
+	const result = matchReviews(sources, reviews, head);
+	// A person's approval stands in for reviewers that have not reached this head; GitHub's own decision must agree.
+	const approver = result.pending.length && view.reviewDecision === "APPROVED" ? standingPersonApproval(reviews) : null;
+	if (!approver) return result;
+	const receipt = createHash("sha256").update(JSON.stringify([result.receipt, "approved-by", approver.id])).digest("hex");
+	return { ...result, pending: [], waivedBy: approver.user.login, receipt };
 }
 
 export async function requireReviewedSnapshot(options) {

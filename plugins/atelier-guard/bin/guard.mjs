@@ -28,7 +28,6 @@ import {
 	driftDecision,
 	extractOutputText,
 	isAtelierPrompt,
-	isAtelierScript,
 	isAtelierSkill,
 	isAwSkill,
 	isGhPrCreate,
@@ -78,7 +77,7 @@ export async function handle(event, input, { dir = markerDir(), threads = lookup
 		}
 		if (input.tool_name !== "Bash") return null;
 		const command = input.tool_input?.command;
-		let marker = readMarker(dir, id) ?? (isAtelierScript(command) ? startSession(dir, id, null) : null);
+		let marker = readMarker(dir, id);
 		if (!marker) return null;
 		marker = noteBashCall(marker, command);
 		writeMarker(dir, id, marker);
