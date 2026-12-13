@@ -42,8 +42,11 @@ export function checkDoc(root, rel) {
 	for (const m of text.matchAll(/`((?:\.{0,2}\/)?[A-Za-z0-9_.][A-Za-z0-9_./-]*\.[A-Za-z0-9]+)(?::\d+){0,2}`/g)) {
 		const ref = m[1];
 		if (/^https?:/.test(ref) || !ref.includes("/")) continue;
-		const base = ref.startsWith("./") || ref.startsWith("../") ? dirname(join(root, rel)) : root;
-		if (!existsSync(resolve(base, ref))) add("path", ref);
+		const docDir = dirname(join(root, rel));
+		const found = ref.startsWith("./") || ref.startsWith("../")
+			? existsSync(resolve(docDir, ref))
+			: existsSync(resolve(root, ref)) || existsSync(resolve(docDir, ref));
+		if (!found) add("path", ref);
 	}
 
 	// 2. Documented package scripts.
