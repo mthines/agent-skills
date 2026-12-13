@@ -98,7 +98,6 @@ It never flips a flag or deploys: after the merge it tells you how to roll the c
 | [`impact-map`](./skills/quality/impact-map/SKILL.md) | An impact-first view of a PR: a verdict, one diagram, and the decisions a reviewer must make. |
 | [`critical`](./skills/quality/critical/SKILL.md) | A hostile pre-mortem of a plan or diff, with a steelman alternative. |
 | [`confidence`](./skills/quality/confidence/SKILL.md) | Scores how sure you can be that the work meets the requirement. |
-| [`tdd`](./skills/quality/tdd/SKILL.md) | Strict red-green-refactor, then checks each test exercises the production code. |
 | [`verify-behavior`](./skills/quality/verify-behavior/SKILL.md) | Proves a claim with the cheapest check that settles it, and returns the evidence. |
 | [`measurable`](./skills/quality/measurable/SKILL.md) | Ships each change with the telemetry that proves it worked. |
 | [`/ai-engineering`](./skills/quality/ai-engineering/SKILL.md) | Reviews an LLM app: prompts, RAG, agents, evals, safety, and cost. |
@@ -128,7 +127,7 @@ It never flips a flag or deploys: after the merge it tells you how to roll the c
 | [`screencast`](./skills/analysis/screencast/SKILL.md) | Records browser videos with a cursor and step captions, and outputs an mp4. |
 | [`youtube-transcript`](./skills/analysis/youtube-transcript/SKILL.md) | Fetches a YouTube video's captions as text. |
 | **`authoring/`** | *Skills about the agent itself* |
-| [`docs`](./skills/authoring/docs/SKILL.md) | Writes and audits CLAUDE.md, AGENTS.md, READMEs, and docs trees. |
+| [`docs`](./skills/authoring/docs/SKILL.md) | Routes each fact to the right CLAUDE.md or rules file and finds stale references. |
 | [`/create-skill`](./skills/authoring/create-skill/SKILL.md) | Writes a skill from what a real run got wrong, and diagnoses and prunes skills. |
 | [`/handoff`](./skills/authoring/handoff/SKILL.md) | Packs the session into a brief for a fresh agent. |
 

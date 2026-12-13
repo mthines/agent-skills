@@ -56,7 +56,6 @@ All three stay model-invocable via `Skill()` when `disable-model-invocation: fal
 - `review-loop` (`Skill()`) — bounded convergence loop, cap 5: `pr-reviewer` → `implement-suggestion --resolve-all`, one `polish simplify` per run; local mode with no PR; a configured merge-gate bot is read as a bounded feedback source
 - `pr-review` (`/`) — one read-only `pr-reviewer` dispatch at one PR; nested `REVIEW.md` files, read from the base, brief every finder automatically; `.agents/review/lenses/*.md` team lenses load by path; `/pr-review remember <fact>` prints a `filters:` diff for `.agents/review/config.yaml`
 - `impact-map` (`auto`) — impact-first PR view: What/Risk/Ask rows, one badged diagram of every interface, a "Where it shows up" table, ≤ 3 linked decisions, a one-screen migration figure when the diff has a migration; `--stack`; `--comment` / `--body` post PNGs
-- `tdd` (`auto`) — strict RED-GREEN-REFACTOR; `provenance` mode checks a test exercises the production code (static + mutation)
 - `verify-behavior` (`Skill()`) — cheapest-first three-tier verification ladder; emits an evidence receipt, never a score
 
 ### `delivery/` — Git, PR, CI
@@ -95,7 +94,7 @@ All three stay model-invocable via `Skill()` when `disable-model-invocation: fal
 ### `authoring/` — skills about Claude Code itself
 
 - `create-skill` (`/`) — scaffold (runs the job once without a skill, then writes only the corrections), diagnose, and prune (unused or zero-lift vs. a dummy) skills
-- `docs` (`auto`) — author / audit `CLAUDE.md`, `AGENTS.md`, `README.md`, Diátaxis `docs/` trees
+- `docs` (`auto`) — keeps `CLAUDE.md`, `AGENTS.md`, and `.claude/rules/` accurate and small: routes each fact to its owning surface, places each rule in the innermost file, `scripts/drift.mjs` finds stale references; modes `update` / `audit`
 - `handoff` (`/`) — copy-pasteable session handoff for a fresh agent
 
 ### Agents

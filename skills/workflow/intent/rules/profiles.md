@@ -14,7 +14,7 @@ A profile says what every task of its kind must also prove, so a UI component is
 
 | Source | Path | Wins |
 | --- | --- | --- |
-| built-in | `skills/workflow/intent/profiles/<name>.md` (`ui-component`, `api-endpoint`) | — |
+| built-in | `skills/workflow/intent/profiles/<name>.md` (`ui-component`, `api-endpoint`, `tests`, `docs-drift`) | — |
 | the repo | `.agents/intent/profiles/<name>.md` | a repo file of a built-in's name replaces it |
 
 ```markdown

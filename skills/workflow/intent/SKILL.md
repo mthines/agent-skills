@@ -113,7 +113,7 @@ An in-build check is the builder's feedback, never proof: the verifier still pro
 
 ## Task profiles
 
-A profile is the criteria every task of one kind needs: `ui-component` (primary task, disclosure, states, layout, keyboard, a11y, design tokens, consistency with existing components, repeat, interrupt, retry, invalid input, motion) and `api-endpoint` (lifecycle, contract, validation, idempotency, auth, errors, existing patterns, performance, telemetry).
+A profile is the criteria every task of one kind needs: `ui-component` (primary task, disclosure, states, layout, keyboard, a11y, design tokens, consistency with existing components, repeat, interrupt, retry, invalid input, motion) `api-endpoint` (lifecycle, contract, validation, idempotency, auth, errors, existing patterns, performance, telemetry), `tests` (provenance, red-first, branches, public API), and `docs-drift` (no stale references, placement, budget, earned lines).
 A repo adds or replaces one in `.agents/intent/profiles/<name>.md`.
 `--check` fails until the region covers each profile that applies, with a criterion per item (one criterion may cover several) or `n/a — <reason>`, listed on a `Covers <name>:` line.
 The edge cases (a double press, leaving mid-flow, a retry, wrong input) and the layout check are profile items, so they are sealed criteria whose failure fails the change.

@@ -83,7 +83,7 @@ If omitted, ask the user — do not guess.
 | Flag                 | Effect                                                                                              |
 | -------------------- | --------------------------------------------------------------------------------------------------- |
 | `--symptom "<text>"` | Verbatim user description of the failure. Becomes Section 1 of the report.                          |
-| `--scope <name>`     | Restrict analysis to a specific phase (`phase-3`), companion (`tdd`), or rule file in the target.   |
+| `--scope <name>`     | Restrict analysis to a specific phase (`phase-3`), companion (`confidence`), or rule file in the target.   |
 | `--apply`            | After report generation, apply the proposed diff to the target skill's local checkout. Confirm first. |
 | `--pr`               | After applying locally, open a PR against `agent-skills.git` with the improvement.                  |
 | `--no-write`         | Print the report to stdout only — do not write `.agent/{branch}/diagnose-*.md`.                     |

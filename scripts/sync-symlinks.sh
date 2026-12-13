@@ -23,7 +23,7 @@
 #
 # Usage:
 #   scripts/sync-symlinks.sh                  # apply changes (verbose per-action log)
-#   scripts/sync-symlinks.sh tdd pr-reviewer  # only these skills/agents (agent `.md` optional)
+#   scripts/sync-symlinks.sh confidence pr-reviewer  # only these skills/agents (agent `.md` optional)
 #   scripts/sync-symlinks.sh --aw             # only aw + its companions
 #   scripts/sync-symlinks.sh --aw docs        # names add to the --aw bundle
 #   scripts/sync-symlinks.sh --dry-run        # preview only, table view
@@ -73,7 +73,6 @@ AW_SKILLS=(
   telemetry-verify
   confidence
   polish
-  tdd
   ux
   docs
   review-loop

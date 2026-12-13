@@ -83,6 +83,19 @@ Capture the PR URL/number from the output.
 Skip on `--no-media`. Otherwise `rules/attach-media-step.md` — read now: it selects up to 6 images and 2 videos (`--attach` files, then this branch's captures newer than the merge base) and delegates to `Skill("attach-media", "<pr-url> <file>#<alt> ... --to body")`.
 Record its first report line for Step 10. Never write a media placeholder.
 
+## Step 6.3: Publish the acceptance criteria (delegated to `aw-verify intent`)
+
+Run on every PR that has sealed criteria, so the body always shows the rendered `📋 Acceptance criteria` table (`verify:section=intent`) and never the raw `<!-- intent:v1 -->` text; a PR counts when `.agent/{branch}/intent.md` exists or the body holds an `<!-- intent:v1 -->` region. Never skip it on `--no-media`, `--no-quality`, or `--existing`.
+
+1. Make the region valid and sealed: `intent.mjs --check --body-file <the PR body or .agent/{branch}/intent.md>` must print `INTENT: ok` with a seal; when it does not, fix the rows (every `test` row needs its command, a profile's `Covers` line) and `--seal --after-build` (the change is already built), never hand-edit a sealed row.
+2. Record the tests' evidence once: `intent.mjs --run --write --pr <pr-url> --head <sha>`, which runs each `test` command and writes the `intent-report:v1` rows the table shows. Skip it when the body already holds a passing `intent-report:v1` for the head, and when the user said not to run tests, say `criteria published without test evidence` in Step 10 instead.
+3. Publish: `Skill("aw-verify", "intent <pr-url>")`, which writes the table with `verify-comment.mjs --section intent`. Never publish with `intent.mjs --publish` alone: it writes only the bare region, which renders as unformatted text.
+4. Fold the raw region: the body ends with `<details><summary>Sealed criteria (read by the merge gate)</summary>` + a blank line + the verbatim `<!-- intent:v1 -->` … `<!-- /intent -->` region + a blank line + `</details>`, after the verify report and never above it. A region sitting loose in the body is wrong: move it into that fold, markers and text unchanged.
+5. A merged PR prints `the PR is merged, so its criteria are frozen`: keep it as is and record `criteria: frozen (merged)`.
+
+Record the outcome for Step 10 (`Criteria: <published (n) | published without test evidence | frozen (merged) | none (no sealed criteria)>`).
+The browser proof (`✅ Verified — …`, screenshots, recordings) is a separate `aw-verify run`; this step never fakes it.
+
 ## Step 6.5: Post-draft quality loop (delegated to `review-loop`)
 
 Skip entirely on `--no-quality`, `--no-post-review`, or a non-code-only diff (docs, generated artefacts, lockfiles, asset binaries).
@@ -178,6 +191,8 @@ Short summary: final check status, one line per auto-fix, and anything left for 
 PR: <pr-url>
 Title: <imperative title>
 
+Criteria (Step 6.3): <published (n) | published without test evidence | frozen (merged) | none (no sealed criteria)>
+
 Media (Step 6.2): <the attach-media summary line | none (no captures or --attach files) | none (merge base unresolved) | skipped (--no-media) | skipped (verify report owns media) | skipped (attach-media not available)>
 
 Review loop (review-loop / pr-reviewer):
@@ -203,7 +218,7 @@ Why the slot exists: [`references/design-rationale.md`](./references/design-rati
 ## Existing PR (`--existing`)
 
 Run with `--existing <pr-url>` when the PR is already open and its body was not written by this skill; atelier's companions check runs it on a hand-opened PR.
-Run Step 0, Steps 1–5, and Step 6.2 on that PR, then report; never open a PR, run Step 6.5, or watch CI, because atelier's Ready owns review and CI.
+Run Step 0, Steps 1–5, Step 6.2, and Step 6.3 on that PR, then report; never open a PR, run Step 6.5, or watch CI, because atelier's Ready owns review and CI.
 Read the current body first and write a new narrative to the contract above the first `<!-- name -->` marker.
 Carry every script-owned region forward verbatim, markers included: `<!-- intent:v1 -->` … `<!-- /intent -->`, `<!-- intent-report:v1 -->` … `<!-- /intent-report -->`, `<!-- verify:report -->` … `<!-- /verify:report -->`, and `<!-- attach-media:v1 -->` … `<!-- /attach-media:v1 -->`; dropping the proof region makes the merge gate refuse.
 Apply it with `gh pr edit <n> --title "<title>" --body-file <file>`.

@@ -61,9 +61,8 @@ update for changes under `<dir>` to `<dir>/CLAUDE.md` instead of root.
    - **Exists** — edit it. Do NOT also touch root `CLAUDE.md` for the
      same content.
    - **Missing** — ask the user via `AskUserQuestion` whether to
-     scaffold one. If yes, render `templates/claude-md.md` sized for the
-     subtree (Commands / Code Style / Architecture / Gotchas), tier-
-     appropriate.
+     scaffold one. If yes, write a short file for the subtree
+     (Commands / Code Style / Architecture / Gotchas).
 3. Run drift detection with `paths:` scoped to `<dir>/**`.
 4. **Migration check** — if root `CLAUDE.md` already contains content
    that should belong here (a rule that names `<dir>` paths verbatim),

@@ -50,7 +50,7 @@ For an agent, write `agents/<name>.md` and rerun `bash scripts/sync-symlinks.sh`
 - Invoke it with `bash` (or `./scripts/sync-symlinks.sh`), not `sh`: it uses bash arrays and process substitution, which POSIX `sh` does not support.
 - It is idempotent: it skips entries already linked correctly, repairs broken or wrong-target symlinks, and refuses to overwrite real files or directories.
 - `--dry-run` (or `-n`) previews without applying.
-- Pass skill or agent names (`bash scripts/sync-symlinks.sh tdd pr-reviewer`) to link only those; an unknown name exits 1.
+- Pass skill or agent names (`bash scripts/sync-symlinks.sh confidence pr-reviewer`) to link only those; an unknown name exits 1.
 - An agent a skill ships at `skills/<category>/<skill>/agents/<name>.agent.md` links as agent `<name>` (`~/.claude/agents/<name>.md` → `~/.agents/agents/<name>.md` → the file).
 - Every run prunes dangling links left by deleted skills or agents (`~/.agents` links into this repo, `~/.claude` links into `~/.agents`, and `~/.claude/agents` or `~/.claude/rules` links straight into `skills/`); `--no-prune` keeps them.
 

@@ -60,8 +60,7 @@ section only when there is literally nothing to say.
 - <Non-obvious behaviors>
 ```
 
-Tier-conditional appendix — append **only** for Medium and Large tiers
-(see [`docs-folder.md`](./docs-folder.md) §1 for tier definitions):
+Docs appendix — append **only** when the repo has a `docs/` tree:
 
 ```markdown
 ## Documentation
