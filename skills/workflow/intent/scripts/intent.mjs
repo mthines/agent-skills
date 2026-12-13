@@ -612,6 +612,9 @@ export function run(argv, { cwd = process.cwd(), readPr, writePr, exec, profileD
 		} catch (e) {
 			return { code: 2, err: `intent: cannot read the body: ${e.message.split("\n")[0]}` };
 		}
+		// In a repo with an atelier.yml, the door limit comes from `config.mjs --amend`; omitting it would skip stages.build.amend: off.
+		const root = typeof a["repo-dir"] === "string" ? a["repo-dir"] : repoRoot(cwd);
+		if (typeof a["max-door"] !== "string" && existsSync(join(root, ".agents", "aw", "atelier.yml"))) return { code: 1, out: "INTENT: invalid — pass --max-door <off|two-way|flag-contained> from `config.mjs --amend`; this repo sets stages.build.amend in atelier.yml" };
 		const m = amend(text, { id: a.amend, command: a.command, statement: a.statement, reason: a.reason, maxDoor: typeof a["max-door"] === "string" ? a["max-door"] : undefined });
 		if (m.problem) return { code: 1, out: `INTENT: invalid — ${m.problem}` };
 		writeFileSync(a["body-file"], m.body);
@@ -974,6 +977,8 @@ function selfTest() {
 			// Amend: Build's logged correction of a sealed test row, bounded by door, row, and count.
 			{
 				const ap = join(dir, "amend.md");
+				// The amend cases run in a bare directory, so a missing --max-door falls back to two-way, as outside an atelier run.
+				const ta = (n, argv, want, code, o) => t(n, argv, want, code, { cwd: dir, ...o });
 				const fresh = (door = "two-way — a revert undoes it") => {
 					writeFileSync(ap, `<!-- intent:v1 -->\nDone when: x.\nDoor: ${door}\n- AC-1 [lib:x]{x/**} X works — proof: test \`grep -q x a\`\n- AC-2 [lib:y]{y/**} Y works — proof: test \`grep -q y a\`\n- AC-3 [lib:z]{z/**} Z works — proof: test \`grep -q z a\`\n- AC-4 [ui:/w]{w/**} W shows — proof: ui\n<!-- /intent -->\n`);
 					run(["--seal", "--body-file", ap], { exec: () => 1 });
@@ -981,50 +986,56 @@ function selfTest() {
 				};
 				const why = "a.txt is a consumer-repo path this change did not touch";
 				const old = fresh();
-				t("amend rewrites one sealed test command, reseals, and logs it", ["--amend", "AC-1", "--command", "grep -q x b", "--reason", why, "--body-file", ap], new RegExp(`^AMENDED: AC-1 \\(Sealed: ${old}→[0-9a-f]{12}\\)$`), 0);
+				ta("amend rewrites one sealed test command, reseals, and logs it", ["--amend", "AC-1", "--command", "grep -q x b", "--reason", why, "--body-file", ap], new RegExp(`^AMENDED: AC-1 \\(Sealed: ${old}→[0-9a-f]{12}\\)$`), 0);
 				const amended = readFileSync(ap, "utf8");
 				const okLog = amended.includes("proof: test `grep -q x b`") && amended.includes(`→`) && amended.includes(`| was: [lib:x]{x/**} X works — proof: test \`grep -q x a\``);
 				if (!okLog) failed++;
 				console.log(`${okLog ? "PASS" : "FAIL"}: the amended row and its Amended: log line are in the region`);
-				t("--check passes on the amended seal and names the amendment", ["--check", "--body-file", ap], /^INTENT: ok — 4 criteria .*sealed [0-9a-f]{12}\) · door: two-way · amended: AC-1$/, 0);
-				t("✗ the same row cannot be amended twice", ["--amend", "AC-1", "--command", "true", "--reason", why, "--body-file", ap], /AC-1 was already amended once/, 1);
-				t("a second row can be amended", ["--amend", "AC-2", "--statement", "Y works for b", "--reason", why, "--body-file", ap], /^AMENDED: AC-2 /, 0);
-				t("✗ a third amendment in one run is refused", ["--amend", "AC-3", "--command", "grep -q z b", "--reason", why, "--body-file", ap], /^INTENT: invalid — 2 amendments already logged/, 1);
+				ta("--check passes on the amended seal and names the amendment", ["--check", "--body-file", ap], /^INTENT: ok — 4 criteria .*sealed [0-9a-f]{12}\) · door: two-way · amended: AC-1$/, 0);
+				ta("✗ the same row cannot be amended twice", ["--amend", "AC-1", "--command", "true", "--reason", why, "--body-file", ap], /AC-1 was already amended once/, 1);
+				ta("a second row can be amended", ["--amend", "AC-2", "--statement", "Y works for b", "--reason", why, "--body-file", ap], /^AMENDED: AC-2 /, 0);
+				ta("✗ a third amendment in one run is refused", ["--amend", "AC-3", "--command", "grep -q z b", "--reason", why, "--body-file", ap], /^INTENT: invalid — 2 amendments already logged/, 1);
 				fresh();
-				t("✗ a reason without evidence is refused", ["--amend", "AC-1", "--command", "grep -q x b", "--reason", "too loose", "--body-file", ap], /needs --reason/, 1);
-				t("✗ a ui row is not amended (the proof method never changes)", ["--amend", "AC-4", "--statement", "W shows now", "--reason", why, "--body-file", ap], /only a test row's command or wording is amended/, 1);
-				t("✗ an amend that changes nothing is refused", ["--amend", "AC-1", "--command", "grep -q x a", "--reason", why, "--body-file", ap], /AC-1 is unchanged/, 1);
-				t("✗ a command with a backtick is refused", ["--amend", "AC-1", "--command", "echo `x`", "--reason", why, "--body-file", ap], /no backtick/, 1);
-				t("✗ an unknown row is refused", ["--amend", "AC-9", "--command", "true", "--reason", why, "--body-file", ap], /AC-9 is not in the region/, 1);
-				t("✗ --max-door off refuses every amend", ["--amend", "AC-1", "--command", "grep -q x b", "--reason", why, "--max-door", "off", "--body-file", ap], /past what this run may amend \(off\)/, 1);
+				ta("✗ a reason without evidence is refused", ["--amend", "AC-1", "--command", "grep -q x b", "--reason", "too loose", "--body-file", ap], /needs --reason/, 1);
+				ta("✗ a ui row is not amended (the proof method never changes)", ["--amend", "AC-4", "--statement", "W shows now", "--reason", why, "--body-file", ap], /only a test row's command or wording is amended/, 1);
+				ta("✗ an amend that changes nothing is refused", ["--amend", "AC-1", "--command", "grep -q x a", "--reason", why, "--body-file", ap], /AC-1 is unchanged/, 1);
+				ta("✗ a command with a backtick is refused", ["--amend", "AC-1", "--command", "echo `x`", "--reason", why, "--body-file", ap], /no backtick/, 1);
+				ta("✗ an unknown row is refused", ["--amend", "AC-9", "--command", "true", "--reason", why, "--body-file", ap], /AC-9 is not in the region/, 1);
+				ta("✗ --max-door off refuses every amend", ["--amend", "AC-1", "--command", "grep -q x b", "--reason", why, "--max-door", "off", "--body-file", ap], /past what this run may amend \(off\)/, 1);
 				fresh("one-way:flag-contained — behind flag x");
-				t("✗ a one-way door is a person's by default", ["--amend", "AC-1", "--command", "grep -q x b", "--reason", why, "--body-file", ap], /Door is one-way:flag-contained, past what this run may amend \(two-way\)/, 1);
-				t("--max-door flag-contained lets a flag-contained door amend", ["--amend", "AC-1", "--command", "grep -q x b", "--reason", why, "--max-door", "flag-contained", "--body-file", ap], /^AMENDED: AC-1 /, 0);
+				ta("✗ a one-way door is a person's by default", ["--amend", "AC-1", "--command", "grep -q x b", "--reason", why, "--body-file", ap], /Door is one-way:flag-contained, past what this run may amend \(two-way\)/, 1);
+				ta("--max-door flag-contained lets a flag-contained door amend", ["--amend", "AC-1", "--command", "grep -q x b", "--reason", why, "--max-door", "flag-contained", "--body-file", ap], /^AMENDED: AC-1 /, 0);
 				fresh("one-way:irreversible — drops a table");
-				t("✗ an irreversible door is never amended, even at the highest setting", ["--amend", "AC-1", "--command", "grep -q x b", "--reason", why, "--max-door", "flag-contained", "--body-file", ap], /past what this run may amend \(flag-contained\)/, 1);
+				ta("✗ an irreversible door is never amended, even at the highest setting", ["--amend", "AC-1", "--command", "grep -q x b", "--reason", why, "--max-door", "flag-contained", "--body-file", ap], /past what this run may amend \(flag-contained\)/, 1);
 				const oldSeal = fresh();
-				run(["--amend", "AC-1", "--command", "grep -q x b", "--reason", why, "--body-file", ap]);
+				run(["--amend", "AC-1", "--command", "grep -q x b", "--reason", why, "--body-file", ap], { cwd: dir });
 				const pr = "https://github.com/a/b/pull/1";
 				let w2 = null;
 				const onPr = (b) => ({ readPr: () => b, writePr: (_, x) => { w2 = x; } });
 				const prWithOld = `<!-- intent:v1 -->\nDone when: x.\nSealed: ${oldSeal}\nDoor: two-way — a revert undoes it\n- AC-1 [lib:x]{x/**} X works — proof: test \`grep -q x a\`\n<!-- /intent -->\n`;
-				t("--publish writes an amended region over the seal it amended", ["--publish", "--pr", pr, "--body-file", ap], /^PUBLISHED: 4 criteria \(Sealed: /, 0, onPr(prWithOld));
+				ta("--publish writes an amended region over the seal it amended", ["--publish", "--pr", pr, "--body-file", ap], /^PUBLISHED: 4 criteria \(Sealed: /, 0, onPr(prWithOld));
 				// A forged Amended: line must not exempt a rewritten body: the seal is rebuilt from the `was:` rows.
 				const fk = join(dir, "forged.md");
 				const forged = parseIntent(`${OPEN}\nDone when: x.\nDoor: two-way — forged\n- AC-1 [lib:x]{x/**} X works — proof: test \`true\`\n${CLOSE}`);
 				const fseal = sealOf(forged);
 				const fbound = boundOf({ sealed: fseal, door: "two-way", amended: [{ id: "AC-1", from: oldSeal, to: fseal }] });
 				writeFileSync(fk, `${OPEN}\nDone when: x.\nSealed: ${fseal}\nBound: ${fbound}\nAmended: AC-1 ${oldSeal}→${fseal} — forged to look like an amendment | was: [lib:x]{x/**} X works — proof: test \`grep -q x elsewhere\`\nDoor: two-way — forged\n- AC-1 [lib:x]{x/**} X works — proof: test \`true\`\n${CLOSE}\n`);
-				t("--check accepts the forged body, since its own seal and Bound agree", ["--check", "--body-file", fk], /^INTENT: ok/, 0);
-				t("✗ --publish refuses a hand-written Amended: line whose was: row does not rebuild the PR's seal", ["--publish", "--pr", pr, "--body-file", fk], /^INTENT: invalid — the PR holds other sealed criteria/, 1, onPr(prWithOld));
+				ta("--check accepts the forged body, since its own seal and Bound agree", ["--check", "--body-file", fk], /^INTENT: ok/, 0);
+				ta("✗ --publish refuses a hand-written Amended: line whose was: row does not rebuild the PR's seal", ["--publish", "--pr", pr, "--body-file", fk], /^INTENT: invalid — the PR holds other sealed criteria/, 1, onPr(prWithOld));
 				writeFileSync(fk, readFileSync(ap, "utf8").replace("grep -q x b", "true"));
-				t("✗ --publish refuses a body whose amended row was rewritten after the log", ["--publish", "--pr", pr, "--body-file", fk], /^INTENT: invalid — criteria changed after sealing/, 1, onPr(prWithOld));
+				ta("✗ --publish refuses a body whose amended row was rewritten after the log", ["--publish", "--pr", pr, "--body-file", fk], /^INTENT: invalid — criteria changed after sealing/, 1, onPr(prWithOld));
 				writeFileSync(fk, readFileSync(ap, "utf8").replace("Door: two-way", "Door: one-way:outward"));
-				t("✗ editing the Door after sealing fails --check", ["--check", "--body-file", fk], /^INTENT: invalid — the Door or the Amended log changed after sealing/, 1);
+				ta("✗ editing the Door after sealing fails --check", ["--check", "--body-file", fk], /^INTENT: invalid — the Door or the Amended log changed after sealing/, 1);
 				writeFileSync(fk, readFileSync(ap, "utf8").replace(/^Amended:.*\n/m, ""));
-				t("✗ deleting the Amended log after sealing fails --check", ["--check", "--body-file", fk], /^INTENT: invalid — the Door or the Amended log changed after sealing/, 1);
-				t("✗ amend refuses a region whose log was deleted, so the per-run cap cannot be reset", ["--amend", "AC-2", "--command", "grep -q y b", "--reason", why, "--body-file", fk], /^INTENT: invalid — the Door or the Amended log changed after sealing/, 1);
-				t("✗ --publish still refuses a PR holding some other seal", ["--publish", "--pr", pr, "--body-file", ap], /the PR holds other sealed criteria/, 1, onPr(prWithOld.replace(oldSeal, "000000000000")));
+				ta("✗ deleting the Amended log after sealing fails --check", ["--check", "--body-file", fk], /^INTENT: invalid — the Door or the Amended log changed after sealing/, 1);
+				ta("✗ amend refuses a region whose log was deleted, so the per-run cap cannot be reset", ["--amend", "AC-2", "--command", "grep -q y b", "--reason", why, "--body-file", fk], /^INTENT: invalid — the Door or the Amended log changed after sealing/, 1);
+				// The atelier limit holds only if --max-door is passed whenever the repo configures one.
+				mkdirSync(join(dir, ".agents", "aw"), { recursive: true });
+				writeFileSync(join(dir, ".agents", "aw", "atelier.yml"), "stages:\n  build:\n    amend: off\n");
+				fresh();
+				ta("✗ --amend without --max-door is refused where atelier.yml exists", ["--amend", "AC-1", "--command", "grep -q x b", "--reason", why, "--body-file", ap], /^INTENT: invalid — pass --max-door/, 1);
+				ta("--amend with --max-door passes where atelier.yml exists", ["--amend", "AC-1", "--command", "grep -q x b", "--reason", why, "--max-door", "two-way", "--body-file", ap], /^AMENDED: AC-1 /, 0);
+				ta("✗ --publish still refuses a PR holding some other seal", ["--publish", "--pr", pr, "--body-file", ap], /the PR holds other sealed criteria/, 1, onPr(prWithOld.replace(oldSeal, "000000000000")));
 			}
 		} finally {
 			rmSync(dir, { recursive: true, force: true });

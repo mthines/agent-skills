@@ -178,7 +178,7 @@ A docs or copy change is one `test` row (`pnpm lint`, a `grep`, the build) and n
 Build learns things the first read of the request missed: a checker that flags a path the repo already owns, a test command that needs a flag.
 When a sealed `proof: test` row fails for a reason the code or the output shows, and the fix keeps the row checking the same outcome, amend it instead of stopping.
 
-1. Read `node "$A/atelier.mjs" config --amend` (`AMEND: off|two-way|flag-contained`; outside an atelier run: `two-way`) and pass the value as `--max-door`.
+1. Read `node "$A/atelier.mjs" config --amend` (`AMEND: off|two-way|flag-contained`; outside an atelier run: `two-way`) and pass the value as `--max-door`; in a repo with `.agents/aw/atelier.yml`, `--amend` refuses to run without it.
 2. Run `intent.mjs --amend AC-<n> --command "<new>" [--statement "<new>"] --reason "<what you found, citing the file or output>"`.
 3. Run `--run` again, then `--publish`: the PR keeps the old row under `Amended:`, so the reviewer and the person see what moved.
 
