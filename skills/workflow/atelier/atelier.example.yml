@@ -40,7 +40,7 @@ preflight:
 stages:
   ready:
     proof: auto                # auto: prove when a verifier is configured | always | never
-    # review_sources:          # external reviewers that must all review the head before Ready passes
+    # review_sources:          # external reviewers that must all review the head before Ready passes (a person's approval waives pending ones)
     #   - login: coderabbitai[bot]
     #     contains: "Review completed"
 

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { loadSchema, validate } from "./config.mjs";
 import { companionDecision } from "./lib.mjs";
-import { matchReviews, pullEndpoint, snapshot } from "./ready-reviews.mjs";
+import { matchReviews, pullEndpoint, snapshot, standingPersonApproval } from "./ready-reviews.mjs";
 
 const sources = [{ login: "one[bot]", contains: "**Findings (" }, { login: "two" }];
 const review = (id, login, extra = {}) => ({ id, user: { login }, commit_id: "head", state: "COMMENTED", body: "**Findings (0)**", ...extra });
@@ -59,4 +59,23 @@ test("an edited body invalidates the receipt for the same submitted review", () 
 	assert.equal(before.ids, after.ids);
 	assert.notEqual(before.receipt, after.receipt);
 	assert.equal(before.receipt, matchReviews(source, [reviewBefore], "head").receipt);
+});
+
+test("a person's standing approval waives reviewers that have not reached the head", async () => {
+	const pr = "https://github.com/acme/app/pull/42";
+	const head = "a".repeat(40);
+	const person = (id, state, extra = {}) => ({ id, user: { login: "eran", type: "User" }, commit_id: "b".repeat(40), state, body: "", ...extra });
+	const run = async (reviews, reviewDecision) => snapshot({ pr, head, repoDir: "/x" }, args => {
+		if (args[0] === "pr") return { url: pr, number: 42, headRefOid: head, reviewDecision };
+		if (args[1] === "graphql") return { data: { repository: { commit: { oid: head }, config: { text: "version: 1\nstages:\n  ready:\n    review_sources:\n      - login: \"dash0-dev[bot]\"\n", isTruncated: false } } } };
+		if (args.includes("--paginate")) return [reviews];
+		return { head: { sha: head }, draft: false };
+	});
+	const waived = await run([person(1, "APPROVED")], "APPROVED");
+	assert.deepEqual([waived.pending, waived.waivedBy], [[], "eran"]);
+	assert.notEqual(waived.receipt, (await run([person(1, "APPROVED")], "REVIEW_REQUIRED")).receipt);
+	assert.deepEqual((await run([person(1, "APPROVED")], "REVIEW_REQUIRED")).pending, ["dash0-dev[bot]"]);
+	assert.deepEqual((await run([person(1, "APPROVED"), person(2, "CHANGES_REQUESTED")], "APPROVED")).pending, ["dash0-dev[bot]"]);
+	assert.deepEqual((await run([person(1, "APPROVED", { user: { login: "bot", type: "Bot" } })], "APPROVED")).pending, ["dash0-dev[bot]"]);
+	assert.equal(standingPersonApproval([person(1, "APPROVED"), person(2, "COMMENTED")]).id, 1);
 });
