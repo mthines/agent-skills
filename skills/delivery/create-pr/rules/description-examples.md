@@ -31,21 +31,18 @@ Agent0 emits the same logical dashboard several times as it iterates. Today each
 
 ### Overview
 
-| Desc.        | Value                                |
-| ------------ | ------------------------------------ |
-| Preview link | https://example/preview              |
-| Feature flag | `USE_AGENT0_SDK`                     |
+| Desc.            | Value                                                    |
+| ---------------- | -------------------------------------------------------- |
+| Ticket           | Part of [AI-1234](https://linear.app/acme/issue/AI-1234) |
+| Preview link     | [Open /agent0](https://example/preview/agent0)           |
+| Feature flagged  | `USE_AGENT0_SDK` (existing)                              |
+```
 
-## What changed
+The template has no What changed or How to verify headings, so the example adds none; the verify report carries the proof. Bullets, when the Summary needs them, stay under it:
 
-- Floating ArtifactsList above the prompt input — one card per logical artifact
-- Cross-chain dedup at the data layer so floating list + dialog tabs share one revisions array
-- Revision tabs inside the create dialog with a `Show source` toggle for the YAML diff
-- Removed the standalone revision sidebar (~600 LOC deleted)
-
-## How to verify
-
-- Generate a dashboard in the preview, ask the agent to refine it, confirm the card shows one entry with `v{N}` + `Create dashboard`
+```markdown
+- One floating card per logical artifact above the prompt input, always the latest revision.
+- Revision tabs and a `Show source` toggle moved into the create dialog; the standalone revision sidebar is gone.
 ```
 
 ## Good — bug fix
