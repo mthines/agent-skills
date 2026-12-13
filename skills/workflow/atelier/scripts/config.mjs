@@ -18,6 +18,7 @@
 //        runs the checks; `CHECK_RESULT:` per check, then `CHECKS: pass|fail|human|hold — <reason>`
 //        exit 0 pass, 1 fail (a block check failed), 3 hold, 5 human, 2 error
 //   node config.mjs --rollback [--repo-dir <path>] [--repo <owner/name>]   ROLLBACK: auto|ask|never — <source>
+//   node config.mjs --amend   [--repo-dir <path>]            AMEND: off|two-way|flag-contained — <source>; Build passes it to intent.mjs --amend --max-door
 //   node config.mjs --self-test
 //
 // Exit 2 on any config this script cannot read: a run never proceeds on a misread config.
@@ -734,6 +735,8 @@ async function selfTest() {
 	t("run exit codes are distinct and never 2", new Set(Object.values(RUN_EXIT)).size === 4 && !Object.values(RUN_EXIT).includes(2));
 
 	const home = mkdtempSync(join(tmpdir(), "atelier-home-"));
+	t("the shipped defaults let Build amend a sealed row behind a two-way door only", defaults.stages.build.amend === "two-way");
+	t("stages.build.amend accepts off, two-way, and flag-contained; ✗ anything else", ["off", "two-way", "flag-contained"].every((v) => validate(schema, { ...base, stages: { build: { amend: v } } }).length === 0) && validate(schema, { ...base, stages: { build: { amend: "irreversible" } } }).some((e) => /amend/.test(e)));
 	t("rollback: no atelier.yml and no user setting is auto", (await resolveRollback({ repoConfig: null, home })).policy === "auto");
 	t("rollback: inherit with no user setting is auto too", (await resolveRollback({ repoConfig: { stages: { deliver: { rollback: "inherit" } } }, home })).policy === "auto");
 	t("rollback: atelier.yml's value wins", (await resolveRollback({ repoConfig: { stages: { deliver: { rollback: "never" } } }, home })).policy === "never");
@@ -884,6 +887,11 @@ async function main() {
 			console.log(`ROLLBACK: ${r.policy} — ${r.source}`);
 			return;
 		}
+		if (a.amend) {
+			const { config, provenance } = await loadLayered(repoDir);
+			console.log(`AMEND: ${config.stages.build.amend} — ${provenance["stages.build.amend"] ?? "atelier.defaults.yml"}`);
+			return;
+		}
 		if (a.eval || a.run) {
 			const hook = hookOf(a);
 			const { config } = await loadConfig(repoDir);
@@ -910,7 +918,7 @@ async function main() {
 			console.log(`CHECKS: ${o.state} — ${checks.length ? o.reason : `no checks at ${hook}`}`);
 			process.exit(RUN_EXIT[o.state]);
 		}
-		throw new Error("pass one of --explain, --validate, --setup, --eval, --run, --rollback, --self-test");
+		throw new Error("pass one of --explain, --validate, --setup, --eval, --run, --rollback, --amend, --adapters, --self-test");
 	} catch (e) {
 		console.error(`config.mjs: ${e.message}`);
 		console.log(`CONFIG: ${e instanceof InvalidConfigError ? "invalid" : "error"} — ${e.message}`);

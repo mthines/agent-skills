@@ -103,4 +103,4 @@ Never force-push. A rejected push (the branch moved) → `git pull --rebase`, re
 
 - One commit for all fixes. **Fix:** one finding, one commit; a reviewer must be able to revert one.
 - Marking fixed after the unit test passes. **Fix:** fixed means the original browser or API probe now passes and its telemetry window is clean.
-- Fixing a finding by loosening the criterion. **Fix:** a sealed criterion changes only when a person reseals it; a PR that disagrees with its ticket is `spec-drift`, reported.
+- Fixing a finding by loosening the criterion. **Fix:** a sealed criterion changes only through `intent.mjs --amend` (a test row's command or wording, logged on the PR, within the intent skill's limits) or when a person reseals it; a PR that disagrees with its ticket is `spec-drift`, reported.

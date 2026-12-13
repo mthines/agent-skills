@@ -27,6 +27,9 @@ preflight:
   accept: {}
 
 stages:
+  build:
+    amend: two-way              # off | two-way | flag-contained: the riskiest door Build may amend a sealed test row behind (intent.mjs --amend)
+
   ready:
     proof: auto                 # required once .agents/aw/environments.yml exists
     proof_exempt: []            # kinds CI already proves, added to the built-in docs and ci-config (rules/verification.md § Exempt kinds)

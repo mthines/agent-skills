@@ -44,7 +44,7 @@ A script decides every question about it, never your judgment.
 ```
 
 A sealed criterion never changes during the run; Build may only append new ones, and `--seal` refuses anything else.
-When one turns out wrong, stop with `Needs you: decide — AC-<n> is wrong because <reason>`; only a person edits it and reseals, and `--reseal` runs only on a user message that names the new criterion and says to reseal; a question or "ignore those errors" is not that.
+When one turns out wrong, [amend it](#amend-a-sealed-test-row) when the fix is small and the Door allows it; otherwise stop with `Needs you: decide — AC-<n> is wrong because <reason>`. Only a person edits a sealed row any other way and reseals, and `--reseal` runs only on a user message that names the new criterion and says to reseal; a question or "ignore those errors" is not that.
 
 ## Write the region
 
@@ -173,6 +173,35 @@ Proof depth follows the methods the region holds, never a tier label.
 `--check` prints which criteria need a runtime; when the count is 0, no stack, browser, or telemetry query runs.
 A docs or copy change is one `test` row (`pnpm lint`, a `grep`, the build) and nothing more: cheap, never absent.
 
+## Amend a sealed test row
+
+Build learns things the first read of the request missed: a checker that flags a path the repo already owns, a test command that needs a flag.
+When a sealed `proof: test` row fails for a reason the code or the output shows, and the fix keeps the row checking the same outcome, amend it instead of stopping.
+
+1. Read `node "$A/atelier.mjs" config --amend` (`AMEND: off|two-way|flag-contained`; outside an atelier run: `two-way`) and pass the value as `--max-door`; in a repo with `.agents/aw/atelier.yml`, `--amend` refuses to run without it.
+2. Run `intent.mjs --amend AC-<n> --command "<new>" [--statement "<new>"] --reason "<what you found, citing the file or output>"`.
+3. Run `--run` again, then `--publish`: the PR keeps the old row under `Amended:`, so the reviewer and the person see what moved.
+
+The script refuses, and then you stop with `Needs you: decide — AC-<n> is wrong because <reason>`, when:
+
+| Refusal | Why |
+| --- | --- |
+| the region is unsealed | edit the row and `--seal` |
+| the region has no `Bound:` line, or the Door or the `Amended:` log changed after sealing | a person reviews the change and reseals |
+| the Door is past `--max-door` (`outward` and `irreversible` never amend) | a person approves a riskier change |
+| the row is not `proof: test` | the proof method never changes |
+| the row was amended before, or two rows already were | a third change means the criteria are wrong, not the instrument |
+| `--reason` is under 20 characters | the log must name what the build learned |
+
+Amend only to make the command or wording fit the intended outcome. Never amend to make the current code pass:
+
+```text
+✓ AC-6 flags promoted.txt, a ledger path lessons.mjs already writes → --amend AC-6 --command "… | grep -vE '…|promoted\.txt'" --reason "promoted.txt is written by lessons.mjs, not this change"
+✗ AC-2 expects 403, the code returns 200 → --amend AC-2 --statement "returns 200"      # the outcome changed: Needs you: decide
+```
+
+**Why:** the agent that writes a criterion and fails it is the worst judge of loosening it, so the rule bounds the change (one row, twice a run, a limited Door) and logs it, instead of trusting the agent's reading of "low risk".
+
 ## Decide with the script
 
 ```bash
@@ -180,6 +209,7 @@ I="${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/intent}/scripts/intent.mjs"
 L="$(cd -P "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/intent}/../../.." && pwd)/agents/shared/scripts/lessons.mjs"   # the fast lane
 node "$I" --check    --body-file <file> | --pr <url> [--since <base> | --changed-file <path>…]
 node "$I" --seal     --body-file <file> [--reseal | --after-build]
+node "$I" --amend    AC-<n> (--command "<new command>" | --statement "<new wording>") --reason "<what the build learned>" --max-door <off|two-way|flag-contained> --body-file <file>
 node "$I" --publish  --pr <url> --body-file <file>
 node "$I" --affected --since <proven head> [--head <sha>] [--failed <ids>] --body-file <file> | --pr <url> [--changed-file <path>…] [--shared <glob,…>]
 ```
@@ -188,7 +218,8 @@ node "$I" --affected --since <proven head> [--head <sha>] [--failed <ids>] --bod
 | --- | --- | --- |
 | `--check` | `INTENT: ok — <n> criteria (<k> need a human[: ids]; <r> need a runtime[: ids]; sealed <hash>\|unsealed)[ · profiles: <names>]` or `INTENT: invalid — <first problem>` | 0 / 1 |
 | `--seal` | `SEALED: <hash>`; the first seal refuses a test command that passes on the unchanged code (`--after-build` skips that run when the change is already in the checkout); extends an existing seal only over appended rows (`--reseal` is a person's override) | 0 / 1 |
-| `--publish` | `PUBLISHED: <n> criteria (Sealed: <hash>)`; refuses an unsealed body or a PR holding other sealed criteria | 0 / 1 |
+| `--amend` | `AMENDED: AC-<n> (Sealed: <old>→<new>)`; rewrites one sealed test row's command or wording, reseals, and logs `Amended:` in the region; refuses beyond the limits in [Amend a sealed test row](#amend-a-sealed-test-row) | 0 / 1 |
+| `--publish` | `PUBLISHED: <n> criteria (Sealed: <hash>)`; refuses an unsealed body or a PR holding other sealed criteria; a PR's older seal passes only when re-hashing the rows with each `was:` row restored reaches it, the Door is unchanged, and the PR's own `Amended:` lines still lead the log | 0 / 1 |
 | `--affected` | `AFFECTED: <ids\|all\|none> — <reason>` | 0 |
 
 Exit 2 is a usage, read, or `git diff` error: report its stderr, never treat it as a verdict.
