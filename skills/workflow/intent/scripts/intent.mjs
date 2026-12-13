@@ -54,6 +54,7 @@ const SEAL = /^Sealed:\s*(\S*)$/i;
 const BOUND = /^Bound:\s*(\S*)$/i;
 // Build's own logged correction of a sealed test row: `Amended: AC-6 <old seal>→<new seal> — <reason> | was: <old row>`.
 const AMENDED = /^Amended:\s+(AC-\d+)\s+([0-9a-f]{12})→([0-9a-f]{12})\s+—\s+(.+?)\s+\|\s+was:\s+(.+)$/;
+const AMENDED_LINE = /^\s*Amended:/i;
 // One amendment per row and two per region: a third means the criteria were wrong, not the instrument.
 export const MAX_AMENDMENTS = 2;
 // The door decision, made from the request before Build: it decides flag, contract, or a person's approval.
@@ -274,8 +275,8 @@ function amend(body, { id, command, statement, reason, maxDoor = "two-way" }) {
 	if (re.problems.length) return { problem: re.problems[0] };
 	const hash = sealOf(re);
 	// The log keeps chronological order: earlier lines stay, the new one goes last, so --publish can unwind it newest first.
-	const log = [...rebuilt.split("\n").filter((l) => /^\s*Amended:/i.test(l)), `Amended: ${id} ${intent.sealed}→${hash} — ${reason.trim().replace(/\s+/g, " ")} | was: ${was}`];
-	const out = rebuilt.split("\n").filter((l) => !/^\s*Amended:/i.test(l));
+	const log = [...rebuilt.split("\n").filter((l) => AMENDED_LINE.test(l)), `Amended: ${id} ${intent.sealed}→${hash} — ${reason.trim().replace(/\s+/g, " ")} | was: ${was}`];
+	const out = rebuilt.split("\n").filter((l) => !AMENDED_LINE.test(l));
 	const done = out.findIndex((l) => /^\s*Done when:/i.test(l));
 	const bound = boundOf({ sealed: hash, door: intent.door, amended: [...intent.amended, { id, from: intent.sealed, to: hash }] });
 	out.splice(done + 1, 0, `Sealed: ${hash}`, `Bound: ${bound}`, ...log);
