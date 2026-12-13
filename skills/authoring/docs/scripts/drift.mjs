@@ -3,9 +3,10 @@
 //   node drift.mjs [--root <dir>] [<doc file>...]   no files = every CLAUDE.md, AGENTS.md, README.md, .claude/rules/*.md, docs/**/*.md
 //   node drift.mjs --self-test
 // Exit 0 = nothing stale, 1 = at least one STALE line, 2 = usage error.
-import { existsSync, readFileSync, readdirSync, statSync, mkdtempSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync, mkdtempSync, writeFileSync, mkdirSync, rmSync, realpathSync } from "node:fs";
 import { join, dirname, resolve, relative } from "node:path";
 import { tmpdir } from "node:os";
+import { pathToFileURL } from "node:url";
 
 const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "build", ".next", ".agent"]);
 
@@ -92,7 +93,7 @@ function selfTest() {
 
 const args = process.argv.slice(2);
 if (args.includes("--self-test")) selfTest();
-else if (import.meta.url === `file://${process.argv[1]}`) {
+else if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
 	const i = args.indexOf("--root");
 	const root = resolve(i >= 0 ? args[i + 1] : ".");
 	const files = args.filter((a, j) => !a.startsWith("--") && !(i >= 0 && j === i + 1));
