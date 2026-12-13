@@ -178,7 +178,7 @@ memory.write { scope: "repo::{owner}/{repo}", key: "ci-auto-fix-lessons::<slug>"
 `<body>` is **markdown and nothing else** — the shared lesson body shape
 (title, `**Applies when:**`, `**What happened:**`, `**Why:**`,
 `**Do this instead:**`, `**Promotion target:**`) defined by
-[`persistent-memory/rules/write-pipeline.md`](../../../authoring/persistent-memory/rules/write-pipeline.md#lesson-scope-entries).
+[`lesson-schema.md`](../../../../agents/shared/rules/lesson-schema.md#lesson-entries).
 No `<!-- meta: … -->` block, no hand-written count, no hand-written expiry date.
 
 - **No filesystem opt-in ceremony.** The loop just picks the scope; LoreKit's

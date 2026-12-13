@@ -98,7 +98,6 @@ It never flips a flag or deploys: after the merge it tells you how to roll the c
 | [`impact-map`](./skills/quality/impact-map/SKILL.md) | An impact-first view of a PR: a verdict, one diagram, and the decisions a reviewer must make. |
 | [`critical`](./skills/quality/critical/SKILL.md) | A hostile pre-mortem of a plan or diff, with a steelman alternative. |
 | [`confidence`](./skills/quality/confidence/SKILL.md) | Scores how sure you can be that the work meets the requirement. |
-| [`tdd`](./skills/quality/tdd/SKILL.md) | Strict red-green-refactor, then checks each test exercises the production code. |
 | [`verify-behavior`](./skills/quality/verify-behavior/SKILL.md) | Proves a claim with the cheapest check that settles it, and returns the evidence. |
 | [`measurable`](./skills/quality/measurable/SKILL.md) | Ships each change with the telemetry that proves it worked. |
 | [`/ai-engineering`](./skills/quality/ai-engineering/SKILL.md) | Reviews an LLM app: prompts, RAG, agents, evals, safety, and cost. |
@@ -115,31 +114,22 @@ It never flips a flag or deploys: after the merge it tells you how to roll the c
 | [`/ui-verify`](./skills/testing/ui-verify/SKILL.md) | The browser worker: checks each sealed UI criterion with Playwright MCP by default, and returns evidence, a cropped screenshot, a layout check, and a recording. |
 | [`telemetry-verify`](./skills/testing/telemetry-verify/SKILL.md) | Reads back what the services recorded during a run and follows each criterion from web event to database. |
 | [`/deployment-verify`](./skills/testing/deployment-verify/SKILL.md) | After the merge, rolls the feature flag out step by step and turns it back off when the telemetry says it hurts. |
-| [`/e2e-testing`](./skills/testing/e2e-testing/SKILL.md) | Plans, writes, and heals Playwright end-to-end tests. |
-| [`/e2e-testing-mobile`](./skills/testing/e2e-testing-mobile/SKILL.md) | Maestro flows for Expo and React Native. |
 | **`design/`** | *UI, visual, interaction* |
 | [`ux`](./skills/design/ux/SKILL.md) | Walks the user's real path, then accessibility, microcopy, and dark patterns. |
-| [`visual-design`](./skills/design/visual-design/SKILL.md) | Brand-aware visual direction: color, type, and hierarchy. |
 | [`animations`](./skills/design/animations/SKILL.md) | Performant web motion and perceived performance. |
 | [`animations-native`](./skills/design/animations-native/SKILL.md) | Reanimated and gesture motion for React Native. |
-| [`charting`](./skills/design/charting/SKILL.md) | Picks the right chart and library for your data. |
 | [`storybook`](./skills/design/storybook/SKILL.md) | Stories and jsdom tests first, interaction tests only for browser-only behavior. |
 | [`behavioral-design`](./skills/design/behavioral-design/SKILL.md) | Helps people adopt a new behavior or tool, ethically. |
 | **`analysis/`** | *Investigate data, diagnose issues* |
 | [`ideate`](./skills/analysis/ideate/SKILL.md) | Research-grounded brainstorming with independent judges. |
 | [`interview`](./skills/analysis/interview/SKILL.md) | Aligns on scope before planning, and asks only what research can't answer. |
 | [`rum-tracking`](./skills/analysis/rum-tracking/SKILL.md) | Decides which product analytics to track, and what is PII. |
-| [`video-analyser`](./skills/analysis/video-analyser/SKILL.md) | Pulls bugs and repro steps out of a screen recording. |
 | [`screencast`](./skills/analysis/screencast/SKILL.md) | Records browser videos with a cursor and step captions, and outputs an mp4. |
-| [`/playwright-trace-analyzer`](./skills/analysis/playwright-trace-analyzer/SKILL.md) | Names the race behind a flaky Playwright test. |
-| [`/profile-optimizer`](./skills/analysis/profile-optimizer/SKILL.md) | Turns a React or Chrome performance trace into fixes. |
 | [`youtube-transcript`](./skills/analysis/youtube-transcript/SKILL.md) | Fetches a YouTube video's captions as text. |
 | **`authoring/`** | *Skills about the agent itself* |
-| [`docs`](./skills/authoring/docs/SKILL.md) | Writes and audits CLAUDE.md, AGENTS.md, READMEs, and docs trees. |
+| [`docs`](./skills/authoring/docs/SKILL.md) | Routes each fact to the right CLAUDE.md or rules file and finds stale references. |
 | [`/create-skill`](./skills/authoring/create-skill/SKILL.md) | Writes a skill from what a real run got wrong, and diagnoses and prunes skills. |
-| [`/optimize-claude-md`](./skills/authoring/optimize-claude-md/SKILL.md) | Trims context bloat from CLAUDE.md. |
 | [`/handoff`](./skills/authoring/handoff/SKILL.md) | Packs the session into a brief for a fresh agent. |
-| [`/persistent-memory`](./skills/authoring/persistent-memory/SKILL.md) | Plain-markdown memory that carries across sessions. |
 
 A `/` name is a slash command; the rest also trigger from plain language.
 The skills dispatch three agents of their own: [`pr-reviewer`](./agents/pr-reviewer.md), [`branch-reviewer`](./agents/branch-reviewer.md), and [`aw-tester`](./skills/testing/ui-verify/agents/aw-tester.agent.md).

@@ -24,7 +24,7 @@ there, write the result to `.agents/aw/observability-profile.md`, and tell
 the user the legacy directory can be deleted. Never write both.
 
 ```text
-✗ Skill("persistent-memory", "write", "observability-profile", "--tier project-shared")   # lands in memory/, a second home
+✗ write <repo>/memory/observability-profile/INDEX.md                                      # a second home
 ✓ write .agents/aw/observability-profile.md from the template, then show the diff for review
 ```
 

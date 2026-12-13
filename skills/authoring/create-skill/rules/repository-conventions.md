@@ -147,7 +147,7 @@ metadata:
 consistently:
 
 - `advisory` — read-only review skill (`critical`, `ux`).
-- `applied` — writes code (`tdd`, `implement-suggestion`).
+- `applied` — writes code (`implement-suggestion`, `polish`).
 - `orchestrator` — calls other skills (`atelier`,
   `review-loop`).
 - `scaffolder` — generates new artefacts (`docs`, `create-skill`).

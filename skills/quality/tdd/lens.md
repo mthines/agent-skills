@@ -73,7 +73,7 @@ Write `bad_outcome` as one of these sentences, naming real code:
 | Class | `bad_outcome` must state | `verify_by` |
 | --- | --- | --- |
 | `test-brittle` | A behaviour-preserving change to the production code that makes this test fail: "inlining `formatRow` into `render` (same rendered rows) fails `table.test.tsx:42`." | Name the edit and the test to run after it. |
-| `test-tautology` | A behaviour-breaking change the test does not catch: "making `getUser` return the repo row unchanged still passes `user.test.ts:18`." | Stub or break the function and run the test (the [`provenance`](./rules/test-provenance.md) mutation check). |
+| `test-tautology` | A behaviour-breaking change the test does not catch: "making `getUser` return the repo row unchanged still passes `user.test.ts:18`." | Stub or break the function and run the test (the `provenance` item of the `tests` intent profile: stub the function and run the test). |
 | `test-redundant` | The tests that fail and pass together: "`cart.test.ts:30` and `:41` take the same branch; no change fails one without the other." | Point at the shared branch. |
 | `test-gap` | The branch with no test: "the new `catch` at `refund.ts:77` is taken by no test." | Name the branch. |
 

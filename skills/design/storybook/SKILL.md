@@ -69,7 +69,7 @@ Do **not** reach for this skill when:
   bootstrap Storybook.
 - The component is a hook or non-visual primitive with no rendered
   surface.
-  Defer to [`tdd`](../../quality/tdd/SKILL.md).
+  Write it as a plain unit test.
 
 ---
 
@@ -362,18 +362,14 @@ live in
 | Storybook URL is `http://localhost:6006/...` (or similar) | Iterate via Playwright CLI. No auth needed.                              |
 | Storybook URL is gated (login form, SSO, basic auth)      | Resolve `--auth <profile>` first. Load [`rules/auth.md`](./rules/auth.md).|
 | Visual evidence requested in the PR                       | Delegate to [`pr-reviewer`](../../../agents/pr-reviewer.md) or `screencast`. |
-| Component is a hook or non-visual                         | Stop. Defer to [`tdd`](../../quality/tdd/SKILL.md).                                 |
+| Component is a hook or non-visual                         | Stop. Write it as a plain unit test.                                                 |
 | Storybook isn't installed                                 | Halt. Ask the user to install Storybook before re-running.               |
 
 ---
 
 ## Composes with
 
-- [`tdd`](../../quality/tdd/SKILL.md) — owns hook and non-visual tests; component
-  jsdom tests are written here (Phase 4a).
-  This skill defers below the visual surface to it.
-- [the `tdd` provenance check](../../quality/tdd/rules/test-provenance.md) —
-  run on the generated `.test.tsx` and `.test.stories.tsx` to ensure the
+- The `tests` intent profile (`provenance` item) — covers the generated `.test.tsx` and `.test.stories.tsx`: each
   test imports production component code, not a private shim.
 - [`pr-reviewer`](../../../agents/pr-reviewer.md) — runs the visual check pass
   and posts screenshots on the PR (Critical / High motion findings,
@@ -383,12 +379,6 @@ live in
   prove the change (transitions, focus order, hover-revealed UI).
 - [`ux`](../ux/SKILL.md) — call after stories are scaffolded to audit
   the rendered states for accessibility and microcopy.
-- [`visual-design`](../visual-design/SKILL.md) — call **before**
-  scaffolding when the component is new and the visual direction is
-  not yet committed (palette, type, signature details). Call **after**
-  scaffolding in `review` mode if the rendered variants look generic
-  or drift from the chosen direction. Pairs with `ux` — `ux` audits
-  the floor, `visual-design` shapes the ceiling.
 - [`confidence`](../../quality/confidence/SKILL.md) — gate before declaring the
   scaffold done if the user disputes a generated variant.
 

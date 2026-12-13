@@ -212,8 +212,7 @@ Detect the release tool:
 
 If a tool is detected and the project's convention is to write changes
 to that tool's input format (e.g. `.changeset/*.md` for changesets),
-write there instead of `CHANGELOG.md` directly. See
-[`maintenance.md`](./maintenance.md) §7.
+write there instead of `CHANGELOG.md` directly.
 
 ## 7. Failure Modes — Watch For
 

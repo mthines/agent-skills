@@ -101,10 +101,10 @@ available, skip with one report line.
 `branch::{owner}/{repo}::{branch}` (`::` is the only separator; segments are
 lowercased). The loop maps its two tiers onto scope:
 
-| Loop tier (old `persistent-memory` name) | LoreKit scope |
-| ---------------------------------------- | ------------- |
-| **Universal** — follows the user across every repo (was `home`) | `global` |
-| **Project-bound** — specific to the cwd repo (was `project-shared`) | `repo::{owner}/{repo}` |
+| Loop tier | LoreKit scope |
+| --------- | ------------- |
+| **Universal** — follows the user across every repo | `global` |
+| **Project-bound** — specific to the cwd repo | `repo::{owner}/{repo}` |
 
 `branch::` is reserved and **not used** by this loop. Where a `repo::` lesson
 physically lives — LoreKit's hosted server (`remote`, the default) or on-disk
@@ -187,7 +187,7 @@ a separate field.
 An HTML comment is the worst of both worlds: markdown renders it to *nothing*,
 so a human sees a lesson that starts mid-thought, while the fields inside it
 silently disagree with the store's own columns. The schema authority is
-[`persistent-memory/rules/write-pipeline.md#lesson-scope-entries`](../../../skills/authoring/persistent-memory/rules/write-pipeline.md#lesson-scope-entries).
+[`lesson-schema.md`](./lesson-schema.md#lesson-entries).
 
 ---
 
@@ -466,7 +466,7 @@ disabling the fast tier.
   (SSGM governance work; "LLM Agents Are Not Always Faithful Self-Evolvers") —
   the basis for the entrenchment guards above.
 
-See also [`scaling-tiers.md`](../../../skills/authoring/persistent-memory/rules/scaling-tiers.md)
-for how LoreKit fits the markdown → managed-memory scaling ladder. The
+See also [`lesson-schema.md`](./lesson-schema.md#lorekit-backend)
+for the LoreKit tools, scopes, and tag/key namespace. The
 operational read/write skill is `lorekit-memory` (installed via
 `npx @lorekit/cli install`), which wraps the `memory.*` tools this loop calls.

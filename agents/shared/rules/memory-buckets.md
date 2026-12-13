@@ -16,7 +16,7 @@ This is the single map of every LoreKit bucket the skills and agents use.
 Read it when a bucket name is unclear, when wiring a new read or write, or before proposing to rename one.
 
 Every bucket is a LoreKit **tag** plus a **key namespace**, written to a **scope** (`global` or `repo::{owner}/{repo}`).
-The shared record schema and the `seen_count` UPDATE contract are owned by [`write-pipeline.md § Lesson-scope entries`](../../../skills/authoring/persistent-memory/rules/write-pipeline.md#lesson-scope-entries); the loop design (read step, promotion gate, entrenchment guards) is the `lorekit-setup` skill.
+The shared record schema and the `seen_count` UPDATE contract are owned by [`lesson-schema.md § Lesson entries`](./lesson-schema.md#lesson-entries); the loop design (read step, promotion gate, entrenchment guards) is the `lorekit-setup` skill.
 This file does not restate those — it only names the buckets and says which kind each one is.
 
 ---
@@ -222,6 +222,6 @@ If a tag rename is ever undertaken anyway, it must land in one change across the
 
 ## See also
 
-- [`write-pipeline.md § Lesson-scope entries`](../../../skills/authoring/persistent-memory/rules/write-pipeline.md#lesson-scope-entries) — the shared record schema (a markdown body led by an **Applies when** line, with `seen_count`, `ttl_days`, and the `status::<value>` / `source::<trigger>` tags carried as first-class `memory.write` fields rather than in the body).
+- [`lesson-schema.md § Lesson entries`](./lesson-schema.md#lesson-entries) — the shared record schema (a markdown body led by an **Applies when** line, with `seen_count`, `ttl_days`, and the `status::<value>` / `source::<trigger>` tags carried as first-class `memory.write` fields rather than in the body).
 - [`self-improvement-evidence.md`](../references/self-improvement-evidence.md) — the evidence for why this taxonomy is worth the wiring: one fully-recorded ten-run episode, the four lessons that were re-derived because nothing carried them, the one that was not, and the failure modes on the other side.
 - `lorekit-setup` skill, `rules/ci-state-records.md` (external) — the state-record contract: cardinality, the JSON envelope, TTL-as-liveness-guard, and the guards that replace the entrenchment ones.

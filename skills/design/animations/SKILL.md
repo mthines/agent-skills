@@ -157,7 +157,7 @@ For any animation task — author or review — walk these phases:
 | 6     | Respect motion prefs     | [`rules/accessibility.md`](./rules/accessibility.md)                          | `@media (prefers-reduced-motion: reduce)` block is present and tested. For state morphs, see the dedicated accessibility section in [`rules/state-choreography.md`](./rules/state-choreography.md). |
 | 7     | Measure                | [`rules/debugging.md`](./rules/debugging.md)                                    | Animation hits 60 fps in DevTools Performance; no purple Layout / green Paint bars during the frame.       |
 | 7.5   | Record evidence (optional) | [`screencast` skill](../../analysis/screencast/SKILL.md)                                 | For non-trivial animations (View Transitions, Motion `layout`, scroll timelines, state-choreography morphs) **or** when the user asks "show me", invoke `Skill("screencast")` twice — once with `"reducedMotion": false`, once with `true` — with the `recording.json` in [`rules/record-and-iterate.md § Recording inputs`](./rules/record-and-iterate.md#recording-inputs) (`crop` to the animated element, `maxWidth: 768`). If the skill is not installed, skip it with one report line (`screencast — skipped (not installed)`). |
-| 7.6   | Analyse and iterate    | [`video-analyser` skill](../../analysis/video-analyser/SKILL.md)                            | Feed the recordings from Phase 7.5 into `Skill("video-analyser")` to validate the animation contract end-to-end. The analyser returns structured findings (errors, UI state at key frames, recommended next steps). If a finding contradicts the animation contract (jank, missing reduced-motion branch, dropped focus ring, unintended layout flash), apply the fix and return to Phase 7.5. Cap the loop at 3 iterations — escalate via `Skill("confidence", analysis)` on the 4th. Full record → analyse → iterate procedure: [`rules/record-and-iterate.md`](./rules/record-and-iterate.md). If `video-analyser` is not installed, skip it with one report line (`video-analyser — skipped (not installed)`). |
+| 7.6   | Analyse and iterate    | [`screencast` contact sheet](../../analysis/screencast/SKILL.md)                            | Read the contact sheet and `timings.json` that `screencast` wrote in Phase 7.5 and grade each frame against the animation contract. If a finding contradicts the animation contract (jank, missing reduced-motion branch, dropped focus ring, unintended layout flash), apply the fix and return to Phase 7.5. Cap the loop at 3 iterations — escalate via `Skill("confidence", analysis)` on the 4th. Full record → analyse → iterate procedure: [`rules/record-and-iterate.md`](./rules/record-and-iterate.md). |
 
 ---
 
@@ -276,15 +276,6 @@ Load on demand — do not preload.
 
 ## Composes with
 
-- **`/visual-design`** — motion personality is a brand signal (a Brutalist
-  hard-press vs a Soft-UI gentle lift), and the easing / duration choices
-  belong inside a chosen **style direction**. When designing a new
-  component's motion from scratch, run `/visual-design` first to commit to
-  a direction, then return here for the mechanics. When auditing motion
-  that feels off, ask whether the issue is mechanical (jank, GPU, easing
-  curve — this skill) or signature (the wrong *kind* of motion for the
-  brand — `/visual-design/rules/signature-details.md` covers hover / press
-  / focus as signature moves).
 - **`/ux`** — `prefers-reduced-motion`, focus-visible during transitions,
   and motion-triggered vestibular concerns are accessibility-floor checks
   owned by `/ux/rules/accessibility.md`.

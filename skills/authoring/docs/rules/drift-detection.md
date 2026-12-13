@@ -147,8 +147,7 @@ grep -rEho '\]\((\./|\.\./)[^)]+\)' docs/ 2>/dev/null \
   | sed -E 's/^\]\(|\)$//g'
 ```
 
-Run `lychee` or `markdown-link-check` for a thorough sweep — see
-[`maintenance.md`](./maintenance.md) §3.
+Run `lychee` or `markdown-link-check` for a thorough sweep.
 
 ### 3.6 Hot-path leakage
 
@@ -212,8 +211,7 @@ npx lychee --no-progress --include-fragments \
 ```
 
 Block delivery on any broken local link. Warn on broken external links
-(rate-limit / temporary outage). See
-[`maintenance.md`](./maintenance.md) §3 for the CI workflow.
+(rate-limit / temporary outage).
 
 ### 3.8 Duplication between surfaces
 

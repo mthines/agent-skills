@@ -5,15 +5,14 @@ tags:
   - feedback-loop
   - validation
   - screencast
-  - video-analyser
   - iteration
 ---
 
 # Record → Analyse → Iterate
 
 Closes the feedback loop on a non-trivial animation by recording the
-running animation, feeding the recording into the `video-analyser`
-skill, and iterating on findings.
+running animation, reading its contact sheet and `timings.json`, and
+iterating on findings.
 The loop runs after Phase 7 ("Measure") and replaces eyeballing
 DevTools traces with structured per-frame analysis.
 
@@ -55,8 +54,8 @@ analyser pass on a 200 ms fade is wasteful.
    └──────┬───────┘                               │  <slug>.mp4    │
           │                                       └────────┬───────┘
           │                                                │
-          │              Skill("video-analyser",           ▼
-          │                      <recording path>) ┌──────────────┐
+          │              Read contact sheet +               ▼
+          │                      timings.json      ┌──────────────┐
           │                                        │  Structured  │
           │ ◀──────────────────────────────────────┤  findings    │
           │   Apply fix from "Recommended next     │  + next-     │
@@ -71,7 +70,7 @@ analyser pass on a 200 ms fade is wasteful.
 1. **Build / edit** — make the change.
 2. **Record** — `Skill("screencast")` (one default, one
    `"reducedMotion": true`).
-3. **Analyse** — `Skill("video-analyser")` with a contract-shaped goal.
+3. **Analyse** — read the contact sheet and `timings.json` against a contract-shaped goal.
 4. **Iterate** — apply the analyser's top-priority "Recommended next
    step"; loop. Cap at 3 rounds.
 
@@ -98,10 +97,9 @@ animation — never ship a single-variant claim.
 
 ## Analyser goal — what to ask
 
-The default goal in
-[`video-analyser`](../../../analysis/video-analyser/SKILL.md) is "identify bugs,
-errors, UI state issues, and reproduction steps".
-That is right for a bug report; it is **wrong** for animation
+A default "identify bugs,
+errors, UI state issues, and reproduction steps" goal
+is right for a bug report; it is **wrong** for animation
 validation because it scores against a generic rubric.
 
 Pass a **contract-shaped goal** that names the animation's invariants:

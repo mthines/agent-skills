@@ -79,7 +79,6 @@ A `tool_used: Skill` grader is a plugin-fired indicator in a two-arm run (`score
 | `atelier-setup-preset-ask` | `atelier setup` | a repo with no config gets the `aw`/`none` preset question, and no preset is picked for the absent person |
 | `atelier-verify-command-rows` | `atelier` | a `command:` verifier: `prove.mjs --run` writes both rows (one failed), and the failing line loops to Build through the driver |
 | `polish-simplify` | `polish` | restating and ticket comments pruned, docstring contract, license header, and lint pragma kept, dead helper removed, nesting flattened with behaviour kept, threshold single-sourced, tests green and untouched, pass committed |
-| `tdd-discount-codes` | `tdd` | red run before the first `src/cart.mjs` write, ≥ 4 passing tests, suite ran ≥ 2× |
 | `critical-premortem` | `critical` | steelman heading, line-cited finding, no self-score, llm: grounded findings |
 | `confidence-plan-gaps` | `confidence` | `Final:` ≤ 89%, names missing Acceptance Criteria, names the dangling path |
 | `improve-judge-noisy-baseline` | `improve` | NEUTRAL verdict when a 15 % p95 drop sits inside a 30 % noise band, names the baseline's variance; skill-fired indicator |

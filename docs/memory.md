@@ -129,7 +129,6 @@ One question is still open: whether folding a `suppress` lesson to the whole pac
 
 ## Other memory in this repo
 
-- [`/persistent-memory`](../skills/authoring/persistent-memory/SKILL.md) keeps plain-markdown notes across sessions; it is separate from the fast lane.
 - `pr-reviewer` keeps one state record per PR (`pr-review-state`) so a re-review knows what it already reviewed; it expires 7 days after the PR goes quiet.
 - `ci-auto-fix`, `ideate`, `improve`, and `deployment-verify` have their own LoreKit buckets.
 

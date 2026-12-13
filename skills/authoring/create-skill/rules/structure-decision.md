@@ -74,7 +74,7 @@ my-skill/
     └── concern-c.md
 ```
 
-Used by: `tdd`, `verify-behavior`, `animations-native` (`rules/` only —
+Used by: `verify-behavior`, `animations-native` (`rules/` only —
 no `references/` or `templates/`). Best for advisory or applied skills
 with multiple orthogonal concerns and no worked-example or emitted-artefact
 needs; each rule loads only when relevant.

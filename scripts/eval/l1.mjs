@@ -1275,7 +1275,7 @@ const renderReport = (payload) => {
   const skillFiles = walk(join(REPO_ROOT, "skills")).filter((f) => f.endsWith("/SKILL.md"));
   // Guards the discovery itself (L1 admission rule's own example): a glob that stopped matching would
   // pass vacuously at zero. The repo has 54 today; a wide floor tolerates skills added or removed.
-  s.check("G137 discovery finds every skill's SKILL.md", skillFiles.length > 40, `found ${skillFiles.length}`);
+  s.check("G137 discovery finds every skill's SKILL.md", skillFiles.length > 30, `found ${skillFiles.length}`);
   const over = skillFiles.map((f) => [rel(f), readFileSync(f, "utf8").length]).filter(([, n]) => n >= MAX_SKILL);
   s.check(`G137 every skill's SKILL.md stays under ${MAX_SKILL} chars`, over.length === 0,
     over.map(([f, n]) => `${f}: ${n} chars`).join(", "));

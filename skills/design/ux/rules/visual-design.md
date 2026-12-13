@@ -1,7 +1,6 @@
 # Visual design floor
 
 This file enforces minimums: type size, dark mode, tokens, and color-as-meaning.
-Style direction, brand, palette construction, and type pairing belong to [`/visual-design`](../../visual-design/SKILL.md).
 Contrast math lives in [`accessibility.md`](./accessibility.md#contrast--compute-do-not-eyeball).
 
 ## Type minimums

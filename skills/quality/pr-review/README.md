@@ -168,7 +168,6 @@ These ship with the reviewer and turn themselves on when your diff calls for the
 | --- | --- |
 | `ux` | touches UI files (`*.tsx`, `*.jsx`, `*.vue`, `*.svelte`) |
 | `ai-engineering` | adds LLM SDK code (`@anthropic-ai/`, `openai`, `ai`, `langchain`, model ids, prompts) |
-| `charting` | touches chart, graph, or dashboard components |
 | `tdd` | adds or changes tests: do they test behaviour, not implementation? |
 | `fit` | is reviewed at `deep` (large or risky PRs): architecture fit, one way to do it, complexity, and race-free shape |
 | `animations` | adds motion (its own motion check decides) |

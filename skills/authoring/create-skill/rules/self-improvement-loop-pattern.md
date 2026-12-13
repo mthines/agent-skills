@@ -102,7 +102,7 @@ Reflexion / SSGM self-reinforcing-error guards.
   owns `seen_count`, `ttl_days` sets the expiry, `status::<value>` and
   `source::<trigger>` are tags, and the phase a lesson applies to is carried by
   its **Promotion target** line. Schema authority:
-  [`write-pipeline.md#lesson-scope-entries`](../../persistent-memory/rules/write-pipeline.md#lesson-scope-entries).
+  [`lesson-schema.md § Lesson entries`](../../../../agents/shared/rules/lesson-schema.md#lesson-entries).
 - **Autonomous writes skip consent** (the loop can't pause) — but the privacy
   pre-flight still runs; never store secrets/PII.
 
@@ -168,10 +168,9 @@ list are for.
 ## Don't reinvent the contract
 
 The lesson schema and the LoreKit read/write/dedup mechanics live in
-[`persistent-memory`](../../persistent-memory/SKILL.md) (see its
-[`scaling-tiers.md`](../../persistent-memory/rules/scaling-tiers.md#lorekit--the-self-improvement-loop-backend)
-LoreKit section and [`write-pipeline.md`](../../persistent-memory/rules/write-pipeline.md#lesson-scope-entries)
-lesson schema). The canonical loop contract lives in
+[`lesson-schema.md`](../../../../agents/shared/rules/lesson-schema.md)
+(the [LoreKit backend](../../../../agents/shared/rules/lesson-schema.md#lorekit-backend)
+and the [lesson schema](../../../../agents/shared/rules/lesson-schema.md#lesson-entries)). The canonical loop contract lives in
 [`agents/shared/rules/self-improvement-loop.md`](../../../../agents/shared/rules/self-improvement-loop.md),
 and the promotion engine in [`diagnose-mode.md`](./diagnose-mode.md). Your loop
 file only declares **which bucket (tag), which read/write points, and the
