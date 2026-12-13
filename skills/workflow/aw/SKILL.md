@@ -70,10 +70,10 @@ Run every step on every change; the intent region sizes the proof, not a tier.
 ## Stop, never guess
 
 - **Attempts:** the same criterion fails `--run` after 3 fix rounds → stop with `BLOCKED: AC-<n> still failing after 3 rounds — <last error line>`.
-- **A wrong criterion:** stop with `Needs you: decide — AC-<n> is wrong because <reason>`; never edit a sealed row.
+- **A wrong criterion:** stop with `Needs you: decide — AC-<n> is wrong because <reason>`; never edit a sealed row by hand.
 - **A missing tool:** a step whose skill or tool is absent is named under `Degraded:`, never skipped silently.
 - **A failing hook:** never bypass it (`--no-verify`, `-c core.hooksPath=…`); fix what it reports, or stop with `Needs you: fix-env — <hook> fails on the base too: <line>`.
-- **A sealed command that fails for the environment** (an import, package, or flag error, not the behaviour): that is a wrong criterion, so stop with `Needs you: decide`; never reseal it yourself.
+- **A sealed command that fails for the environment** (an import, package, or flag error, not the behaviour) or flags something the repo already owns: that is a wrong instrument, so `intent.mjs --amend` it per the intent skill's § Amend a sealed test row, within its limits; past them, stop with `Needs you: decide`. Never reseal it yourself.
 
 ```text
 ✗ AC-2 keeps failing → reword AC-2 so the current code passes, reseal

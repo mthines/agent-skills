@@ -146,6 +146,22 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "build": {
+          "description": "The build stage: who builds is under adapters; this holds what Build may change on its own.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "amend": {
+              "description": "How risky a change Build may make to a sealed acceptance criterion with no person, by intent.mjs --amend. Build learns things the first read of the request missed (a checker that flags a path the repo already owns); an amendment rewrites one sealed test row's command or wording, once per row and twice per run, logs the reason and the old row in the PR's criteria, and never touches the Done line, the proof method, or the row set. The value is the riskiest door the change may sit behind. off: Build never amends; a wrong criterion stops the run with Needs you: decide. two-way: only a change a plain revert undoes (the default, and the lowest setting that amends). flag-contained: also a one-way change a feature flag contains. Outward and irreversible doors, and a Door that is not decided, always stop for a person.",
+              "enum": [
+                "off",
+                "two-way",
+                "flag-contained"
+              ],
+              "default": "two-way"
+            }
+          }
+        },
         "ready": {
           "description": "The ready stage: undraft the PR, wait for CI, resolve review threads, and prove the acceptance criteria.",
           "type": "object",

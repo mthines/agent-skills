@@ -126,6 +126,12 @@ The PR's sealed acceptance criteria are the strongest statement of what the chan
 2. When the region is present, check every criterion row against the diff. A criterion the diff does not implement, or implements differently, is a candidate with `defect_class: intent-mismatch`, citing the criterion id and the code line.
 3. When the region is absent, fall back to the PR title, body, commit messages, and linked tickets.
 4. In both cases, flag scope creep and any behavior change the criteria and the description do not mention.
+5. An `Amended: AC-<n> <old>→<new> — <reason> | was: <old row>` line in the region is Build's own correction of a sealed test row. Compare the `was:` row with the current one: a candidate with `defect_class: intent-mismatch` when the new command or wording checks less than the old one for an outcome the change still owes (a weaker `grep`, a broader allowlist that hides a real hit, a dropped assertion), citing the criterion id. An amendment whose `<reason>` the diff or repo confirms, and that checks the same outcome, is not a finding.
+
+```text
+✅ RIGHT — "AC-2 was amended from `test -f out.json && jq .ok out.json` to `test -f out.json`; the ok check is gone." (intent-mismatch)
+❌ WRONG — "AC-6 was amended to also allow promoted.txt." (lessons.mjs writes that path and the diff does not touch it: same outcome, no finding)
+```
 
 ```text
 ✅ RIGHT — "AC3 says an empty filter returns all rows; handlers/list.ts:41 returns [] for an empty filter."

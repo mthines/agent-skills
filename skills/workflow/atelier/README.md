@@ -154,7 +154,7 @@ On a repo with no config, `/atelier setup` asks for a preset: `aw` pins aw and a
 - **`preflight.baseline`** (opt-in) records the base branch's failing tests once per base SHA in a throwaway worktree; `atelier.mjs baseline --compare` then calls a suite failure pre-existing or introduced.
 - **The merge forecast** (`atelier.mjs forecast`) runs once the PR's diff exists and names what will need a person at Merge: a required review no `wait_for` check gives, code owners, `manual_merge_paths`, and matching `human:` rules. It never blocks; Merge still decides.
 - **`human:`** rules say when a person must act before the merge, from facts a script reads (changed paths, labels, diff size, user-visible, the gate's door, flagged): `approve` waits for `/atelier <pr> --merge`, `review` for a person's approving review of the head commit, `verify` for a person's recorded `--human-verified`.
-- **`stages:`** holds the existing settings: `ready.proof`, `merge.approval`, `merge.flag_policy`, and `deliver.rollback` (default `auto`: a failed deploy is reverted through a gated revert PR).
+- **`stages:`** holds the existing settings: `build.amend` (default `two-way`: Build may correct one sealed test row behind a two-way door, once per row and twice per run, with the reason logged on the PR; `off` stops instead, `flag-contained` also allows a flag-contained one-way change), `ready.proof`, `merge.approval`, `merge.flag_policy`, and `deliver.rollback` (default `auto`: a failed deploy is reverted through a gated revert PR).
 
 A worked example, with an advisory profile-verify check after the deploy verify ([`atelier.dash0.example.yml`](./atelier.dash0.example.yml)):
 

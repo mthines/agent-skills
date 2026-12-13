@@ -67,6 +67,9 @@ stages:
       classes: [bugfix, copy, style, a11y, refactor, internal, already-flagged]
       # require_flag: always   # every user-visible change needs a flag, even a two-way one
 
+  build:
+    amend: two-way             # off | two-way | flag-contained: how risky a sealed test row Build may correct itself, logged on the PR
+
   deliver:
     verify: false              # true: verify deployed health with deployment-verify after the merge (needs its setup)
     rollback: auto             # auto: open a revert when the pipeline stays red after one fix | ask | never | inherit
