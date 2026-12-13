@@ -232,7 +232,9 @@ function seal(body, { reseal = false, root = null } = {}) {
 		if (!intact) return { problem: `sealed criteria changed (Sealed: ${old}); only new rows may be added — a person reviews the change and runs --seal --reseal` };
 		// A plain --seal must not re-stamp Bound: over an edited Door or a trimmed Amended log: that resets the cap and the door limit.
 		const oldBound = body.split("\n").map((l) => l.trim().match(BOUND)).find(Boolean)?.[1];
-		if (oldBound !== undefined && oldBound !== boundOf({ sealed: old, door: intent.door, amended: intent.amended })) return { problem: "the Door or the Amended log changed after sealing; a person reviews the change and runs --seal --reseal" };
+		// A sealed region with no Bound: line is a deleted one or one sealed before Bound: existed; only a person's reseal stamps it.
+		if (oldBound === undefined) return { problem: "the sealed region has no Bound: line, so the Door and the Amended log are not tied to the seal; a person reviews the change and runs --seal --reseal" };
+		if (oldBound !== boundOf({ sealed: old, door: intent.door, amended: intent.amended })) return { problem: "the Door or the Amended log changed after sealing; a person reviews the change and runs --seal --reseal" };
 	}
 	if (!intent.door) return { problem: "missing Door: line (two-way — <why>, or one-way:<tier> — <why>); decide it from the request before sealing" };
 	const bare = intent.criteria.find((c) => c.proof === "test" && !c.command);
@@ -1036,6 +1038,13 @@ function selfTest() {
 				ta("✗ a plain --seal refuses to re-stamp Bound: over a deleted Amended log", ["--seal", "--body-file", fk], /^INTENT: invalid — the Door or the Amended log changed after sealing.*--reseal/, 1);
 				writeFileSync(fk, readFileSync(ap, "utf8").replace("Door: two-way", "Door: one-way:outward"));
 				ta("✗ a plain --seal refuses to re-stamp Bound: over an edited Door", ["--seal", "--body-file", fk], /^INTENT: invalid — the Door or the Amended log changed after sealing.*--reseal/, 1);
+				// Deleting Bound: must not turn the region into a pre-Bound one that a plain --seal re-stamps.
+				const noBound = /^Bound:.*\n/m;
+				writeFileSync(fk, readFileSync(ap, "utf8").replace(noBound, "").replace("Door: two-way", "Door: one-way:outward"));
+				ta("✗ a plain --seal refuses to re-stamp Bound: after it was deleted and the Door edited", ["--seal", "--body-file", fk], /^INTENT: invalid — the sealed region has no Bound: line.*--reseal/, 1);
+				writeFileSync(fk, readFileSync(ap, "utf8").replace(noBound, "").replace(/^Amended:.*\n/m, ""));
+				ta("✗ a plain --seal refuses to re-stamp Bound: after both Bound: and the Amended log were deleted", ["--seal", "--body-file", fk], /^INTENT: invalid — the sealed region has no Bound: line.*--reseal/, 1);
+				ta("--seal with the person's override re-stamps Bound: over it", ["--seal", "--reseal", "--body-file", fk], /^SEALED: /, 0);
 				writeFileSync(fk, readFileSync(ap, "utf8"));
 				ta("a plain --seal still accepts a region whose Door and Amended log match Bound:", ["--seal", "--body-file", fk], /^SEALED: /, 0);
 				// The atelier limit holds only if --max-door is passed whenever the repo configures one.

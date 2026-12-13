@@ -24,7 +24,7 @@ Covers <profile>: <item>=AC-<n>[ AC-<m>]; <item>=n/a — <reason>   # one per pr
 | --- | --- |
 | `Done when:` | exactly one, non-empty |
 | `Door:` | exactly one before `--seal`: `two-way` when a plain revert undoes the change, else `one-way:<tier>` as atelier's flag policy defines the tiers; then ` — <why>`. Not part of the seal; `Bound:` ties it to the seal |
-| `Bound:` | written by `--seal` and `--amend`, never by hand; hashes the seal, the Door tier, and the `Amended:` log, so `--check` fails after an edit to the Door or a deleted log line. A region sealed before `Bound:` existed stays valid until a person reseals it for an amendment |
+| `Bound:` | written by `--seal` and `--amend`, never by hand; hashes the seal, the Door tier, and the `Amended:` log, so `--check` fails after an edit to the Door or a deleted log line. A region sealed before `Bound:` existed stays valid for `--check` until it logs an amendment, but a plain `--seal` and `--amend` refuse it: only a person's reseal stamps `Bound:` on an already-sealed region |
 | `Sealed:` | at most one; `--check` fails when it no longer matches the Done line and the rows |
 | `Covers <profile>:` | at most one per profile; every item of an applying profile names a criterion in the region or `n/a — <reason>`; `Covers <profile>: n/a — <reason>` waives a change with no behavior, layout, or style effect |
 | `AC-<n>` | unique in the region; an optional `[ ]` or `[x]` checkbox may precede it |
