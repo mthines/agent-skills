@@ -67,7 +67,7 @@ The user's verdict is the loop's ground truth — a run without a verdict writes
 
 The lesson body is **markdown and nothing else** — never a `<!-- meta: … -->` block, and never a hand-written count or expiry date.
 Every store-backed fact has its own first-class `memory.write` field: the store owns `seen_count`, `ttl_days` sets the expiry, and `status::<value>` / `source::<trigger>` are tags; the concrete matching signal travels as a visible **Applies when:** line directly under the title.
-Full body shape: [`write-pipeline.md#lesson-scope-entries`](../../../../agents/shared/rules/lesson-schema.md#lesson-entries).
+Full body shape: [`lesson-schema.md § Lesson entries`](../../../../agents/shared/rules/lesson-schema.md#lesson-entries).
 A lesson that recurs resolves to UPDATE (same scope + key overwrites in place).
 A recurrence resolves to an UPDATE: the store increments `seen_count` by 1 for you, and re-passing `ttl_days` refreshes the expiry.
 

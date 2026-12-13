@@ -102,7 +102,7 @@ Reflexion / SSGM self-reinforcing-error guards.
   owns `seen_count`, `ttl_days` sets the expiry, `status::<value>` and
   `source::<trigger>` are tags, and the phase a lesson applies to is carried by
   its **Promotion target** line. Schema authority:
-  [`write-pipeline.md#lesson-scope-entries`](../../../../agents/shared/rules/lesson-schema.md#lesson-entries).
+  [`lesson-schema.md § Lesson entries`](../../../../agents/shared/rules/lesson-schema.md#lesson-entries).
 - **Autonomous writes skip consent** (the loop can't pause) — but the privacy
   pre-flight still runs; never store secrets/PII.
 
