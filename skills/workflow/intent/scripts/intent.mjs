@@ -230,6 +230,9 @@ function seal(body, { reseal = false, root = null } = {}) {
 		const n = intent.criteria.length;
 		const intact = Array.from({ length: n }, (_, i) => i + 1).some((k) => sealOf({ done: intent.done, criteria: intent.criteria.slice(0, k) }) === old);
 		if (!intact) return { problem: `sealed criteria changed (Sealed: ${old}); only new rows may be added — a person reviews the change and runs --seal --reseal` };
+		// A plain --seal must not re-stamp Bound: over an edited Door or a trimmed Amended log: that resets the cap and the door limit.
+		const oldBound = body.split("\n").map((l) => l.trim().match(BOUND)).find(Boolean)?.[1];
+		if (oldBound !== undefined && oldBound !== boundOf({ sealed: old, door: intent.door, amended: intent.amended })) return { problem: "the Door or the Amended log changed after sealing; a person reviews the change and runs --seal --reseal" };
 	}
 	if (!intent.door) return { problem: "missing Door: line (two-way — <why>, or one-way:<tier> — <why>); decide it from the request before sealing" };
 	const bare = intent.criteria.find((c) => c.proof === "test" && !c.command);
@@ -1030,6 +1033,11 @@ function selfTest() {
 				writeFileSync(fk, readFileSync(ap, "utf8").replace(/^Amended:.*\n/m, ""));
 				ta("✗ deleting the Amended log after sealing fails --check", ["--check", "--body-file", fk], /^INTENT: invalid — the Door or the Amended log changed after sealing/, 1);
 				ta("✗ amend refuses a region whose log was deleted, so the per-run cap cannot be reset", ["--amend", "AC-2", "--command", "grep -q y b", "--reason", why, "--body-file", fk], /^INTENT: invalid — the Door or the Amended log changed after sealing/, 1);
+				ta("✗ a plain --seal refuses to re-stamp Bound: over a deleted Amended log", ["--seal", "--body-file", fk], /^INTENT: invalid — the Door or the Amended log changed after sealing.*--reseal/, 1);
+				writeFileSync(fk, readFileSync(ap, "utf8").replace("Door: two-way", "Door: one-way:outward"));
+				ta("✗ a plain --seal refuses to re-stamp Bound: over an edited Door", ["--seal", "--body-file", fk], /^INTENT: invalid — the Door or the Amended log changed after sealing.*--reseal/, 1);
+				writeFileSync(fk, readFileSync(ap, "utf8"));
+				ta("a plain --seal still accepts a region whose Door and Amended log match Bound:", ["--seal", "--body-file", fk], /^SEALED: /, 0);
 				// The atelier limit holds only if --max-door is passed whenever the repo configures one.
 				mkdirSync(join(dir, ".agents", "aw"), { recursive: true });
 				writeFileSync(join(dir, ".agents", "aw", "atelier.yml"), "stages:\n  build:\n    amend: off\n");
