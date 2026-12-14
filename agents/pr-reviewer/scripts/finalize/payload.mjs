@@ -325,6 +325,7 @@ export function buildReportPayload({ gates, run, findings, notes = [], deferred,
   const payload = {
     VERDICT: gates.verdict,
     SUMMARY: run.summary || "",
+    ...(run.intentReview ? { INTENT_REVIEW: run.intentReview } : {}),
     QUALITY: quality,
     INTEGRATIONS: run.integrations || "none",
     ...(run.optimalityLog ? { OPTIMALITY_LOG: run.optimalityLog } : {}),

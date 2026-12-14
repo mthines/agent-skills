@@ -108,7 +108,7 @@ An unknown value exits non-zero rather than producing a key nothing else will ev
 | **correctness** | delta hunks + enclosing function + the graph's consumer list per touched symbol | logic, edge cases, error paths, races, state assumptions; the shape checklists kept verbatim | Persona 1, with `critical`'s code-mode taxonomy folded in as a checklist |
 | **consumer-impact** | every changed export with ≥ 1 consumer (all of them in `deep`, delta-only in `standard`) | per consumer, does its expectation still hold — return value, throws, ordering, nullability, async-ness, defaults — and does the diff update it? | the old holistic escalation's selection-and-trace, plus the consequence surface that did not exist. See [`finder-consumer-impact.md`](./finder-consumer-impact.md) |
 | **dependency** | `impact.json.dependencies[]` | changelog for `(from, to]`, breaking and deprecated APIs, intersected with `usage_sites` | Persona 4, which never resolved a version. See [`finder-dependency.md`](./finder-dependency.md) |
-| **intent** | the whole PR | the sealed acceptance criteria and the description vs the diff: an unmet criterion, scope creep, an unmentioned behavior change | the retired Gate 1, Persona 3, and holistic intent-match |
+| **intent** | the whole PR, after the blind review | derived intent vs stated intent, each acceptance criterion, scope creep, and unmentioned behavior changes | the retired Gate 1, Persona 3, and holistic intent-match |
 | **standards** | delta files (all files in `deep`) | the repo's own governing docs | [`standards-conformance.md`](../../shared/rules/standards-conformance.md), unchanged |
 | **quality** | delta | maintainability, tests, naming — **material only**; cosmetic emits nothing inline outside `deep` | Persona 2, judged against the `quality` checklist in [`rubric-composition.md` § Load order](../../shared/rules/rubric-composition.md#load-order) |
 | `ux`, `critical`, `--with …` | as today | as today | unchanged |
@@ -120,11 +120,12 @@ An unknown value exits non-zero rather than producing a key nothing else will ev
 
 ## The intent finder reads the sealed criteria
 
-The PR's sealed acceptance criteria are the strongest statement of what the change must do, so the intent finder reads them before the description.
+On PRs, run this finder only after the blind review, following [`intent-review.md`](./intent-review.md).
+Branch-only review keeps its existing intent-file and brief fallback below; it does not produce a PR intent section.
 
-1. Read the review packet's `## Sealed acceptance criteria` section: the PR body's `<!-- intent:v1 -->` … `<!-- /intent:v1 -->` region, which `review-packet.mjs` copies whole, ahead of the truncated description. On a branch review with no PR, `branch-reviewer` passes the branch's `.agent/<branch>/intent.md` instead.
+1. On a PR, read the deferred `context.paths.intent` only after deriving intent from the diff. On a branch review with no PR, `branch-reviewer` passes the branch's `.agent/<branch>/intent.md` instead.
 2. When the region is present, check every criterion row against the diff. A criterion the diff does not implement, or implements differently, is a candidate with `defect_class: intent-mismatch`, citing the criterion id and the code line.
-3. When the region is absent, fall back to the PR title, body, commit messages, and linked tickets.
+3. When the region is absent on a PR, compare only with its cached title and body, and show the derived intent for correction; fetch no linked tickets. Branch review retains its own fallback order.
 4. In both cases, flag scope creep and any behavior change the criteria and the description do not mention.
 5. An `Amended: AC-<n> <old>→<new> — <reason> | was: <old row>` line in the region is Build's own correction of a sealed test row. Compare the `was:` row with the current one: a candidate with `defect_class: intent-mismatch` when the new command or wording checks less than the old one for an outcome the change still owes (a weaker `grep`, a broader allowlist that hides a real hit, a dropped assertion), citing the criterion id. An amendment whose `<reason>` the diff or repo confirms, and that checks the same outcome, is not a finding.
 
@@ -140,7 +141,7 @@ The PR's sealed acceptance criteria are the strongest statement of what the chan
 
 ## Independence, and what breaks it
 
-Run finders concurrently where the runtime allows parallel calls in one turn; serially otherwise.
+Run blind finders concurrently where the runtime allows parallel calls in one turn; run the intent finder after the blind review, never alongside it.
 
 **The split is about independence of framing, not speed.** Two things break it even when the calls are parallel:
 
@@ -155,7 +156,7 @@ Run finders concurrently where the runtime allows parallel calls in one turn; se
 | `impact.json` | yes | leads, never verdicts ([`impact-graph.md`](./impact-graph.md)) |
 | its own scope | yes | from the tier ([`depth-routing.md`](./depth-routing.md)) |
 | telemetry leads | correctness, consumer-impact, intent | [`telemetry.md`](./telemetry.md) — read the code the lead points at |
-| the sealed criteria (packet `## Sealed acceptance criteria`), the PR description, and linked tickets | intent | criteria first ([above](#the-intent-finder-reads-the-sealed-criteria)) |
+| cached stated intent and PR description (`context.paths.intent`) | intent, after the blind review only | derive first, then compare ([intent-review.md](./intent-review.md)); no ticket fetch |
 
 Everything in that list is a **pointer at code to read**.
 None of it is evidence on its own, and a finding whose evidence is a graph edge or a span count rather than a line of code is not a finding yet.

@@ -17,7 +17,7 @@ The dispatch substitutions are in [`agent0-host.md`](../../shared/rules/agent0-h
 
 - [The four host facts](#the-four-host-facts)
 - [The install](#the-install)
-- [Phase D: two workers in one message; never expect a second rung](#phase-d-two-workers-in-one-message-never-expect-a-second-rung)
+- [Phase D: blind worker before reviewer](#phase-d-blind-worker-before-reviewer)
 - [Dispatched as a sub-agent: your caller ran the workers](#dispatched-as-a-sub-agent-your-caller-ran-the-workers)
 - [The dispatch prompt is short on purpose](#the-dispatch-prompt-is-short-on-purpose)
 - [What this rule does not do](#what-this-rule-does-not-do)
@@ -48,10 +48,11 @@ gh api "repos/$RESOLVED_REPO/issues/$PR_NUMBER/comments" --paginate --jq '.[].id
 
 Run every script in the foreground with the Bash timeout at 600000 ms; a backgrounded process is killed before it writes its output.
 
-## Phase D: two workers in one message; never expect a second rung
+## Phase D: blind worker before reviewer
 
 A sub-agent here runs while its caller waits, so the only concurrency is several dispatches in one message.
-On a `hybrid` budget the caller sends the intent worker and the other-finders worker together, exactly as [`pr-review` § Step 2](../../../skills/quality/pr-review/SKILL.md#step-2-dispatch-the-agent) describes, and dispatches the reviewer after both return.
+On a `hybrid` budget the caller sends only the blind other-finders worker, exactly as [`pr-review` § Step 2](../../../skills/quality/pr-review/SKILL.md#step-2-dispatch-the-agent) describes, and dispatches the reviewer after it returns.
+The reviewer derives and compares intent after the blind review; no parallel intent worker reads the author's criteria.
 Never dispatch anything else: verification runs in the reviewer's own turn, one candidate batch at a time.
 When a worker returns no readable file, never dispatch it again (a retry runs in series against the timeout); the reviewer runs that worker's finders itself.
 
@@ -61,12 +62,11 @@ When the files sit beside `--context`, fold them in instead of running those fin
 
 | Directory beside `--context` | Worker | Files |
 | --- | --- | --- |
-| `<dir>/intent/` | intent | `intent.json` |
 | `<dir>/others/` | other finders | `others.json`, `others.trace.json` |
 
-1. Read both files and pool their candidates for Step 2.5. Fold `others.trace.json` into `judgments.impact_trace`; a missing trace folds as `[]`.
+1. Read `others.json` and pool its candidates for Step 2.5. Fold `others.trace.json` into `judgments.impact_trace`; a missing trace folds as `[]`.
 2. A missing or unparseable file: run that worker's finders here and add `<worker> worker returned no readable candidates — ran its finders in-context` to `context.render.RUN_ANOMALY`.
-3. No `<dir>/intent/` on a `hybrid` budget: run every finder here and pass `--no-dispatch` to `finish-review.mjs`.
+3. No `<dir>/others/` on a `hybrid` budget: run the blind finders here and pass `--no-dispatch` to `finish-review.mjs`.
 4. Verify every pooled candidate here; a candidate is never trusted because a worker raised it.
 
 End the final message with the verdict line, the new-finding count, and the sticky URL.

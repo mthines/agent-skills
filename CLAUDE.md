@@ -54,7 +54,7 @@ All three stay model-invocable via `Skill()` when `disable-model-invocation: fal
 - `fit` (`/`) — is this the best approach for the intent (codebase-fit, simplicity, performance, robustness); at most two material proposals, silent when sound; `--inventory` gives each thing the diff adds a reuse / extend / new verdict. Report only
 - `polish` (`/`) — re-runnable pre-PR branch quality gate: review, then simplify the diff and prune restating or ticket comments, each change behind a test check; `debt` lists every `shortcut: <limit>, <trigger>` marker as a read-only ledger
 - `review-loop` (`Skill()`) — bounded convergence loop, cap 5: `pr-reviewer` → `implement-suggestion --resolve-all`, one `polish simplify` per run; local mode with no PR; a configured merge-gate bot is read as a bounded feedback source
-- `pr-review` (`/`) — one read-only `pr-reviewer` dispatch at one PR; nested `REVIEW.md` files, read from the base, brief every finder automatically; `.agents/review/lenses/*.md` team lenses load by path; `/pr-review remember <fact>` prints a `filters:` diff for `.agents/review/config.yaml`
+- `pr-review` (`/`) — one read-only PR review: blind code review, then derived intent and acceptance-criteria comparison; base `REVIEW.md` context and team lenses; `/pr-review remember <fact>` prints a review-config filter diff
 - `impact-map` (`auto`) — impact-first PR view: What/Risk/Ask rows, one badged diagram of every interface, a "Where it shows up" table, ≤ 3 linked decisions, a one-screen migration figure when the diff has a migration; `--stack`; `--comment` / `--body` post PNGs
 - `verify-behavior` (`Skill()`) — cheapest-first three-tier verification ladder; emits an evidence receipt, never a score
 

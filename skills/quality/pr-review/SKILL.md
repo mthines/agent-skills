@@ -26,7 +26,7 @@ Why each choice exists: [`references/design-rationale.md`](./references/design-r
 - [Locating the support tree](#locating-the-support-tree)
 - [Host routes](#host-routes)
 - [Step 0: Parse the argument](#step-0-parse-the-argument) · [Step 1: Resolve the PR](#step-1-resolve-the-pr)
-- [Step 2: Dispatch the agent](#step-2-dispatch-the-agent) · [Worker preamble](#worker-preamble--the-intent-worker) · [When sub-agent dispatch is unavailable](#when-sub-agent-dispatch-is-unavailable)
+- [Step 2: Dispatch the agent](#step-2-dispatch-the-agent) · [Worker preamble](#worker-preamble) · [When sub-agent dispatch is unavailable](#when-sub-agent-dispatch-is-unavailable)
 - [Step 3: Report](#step-3-report)
 - [Repo knowledge the reviewer reads](#repo-knowledge-the-reviewer-reads)
 - [Hard rules](#hard-rules)
@@ -95,9 +95,9 @@ Dispatch it once; iterating against fixes is [`review-loop`](../review-loop/SKIL
    ```
 
 4. **Stop on a head the last review already judged, unless `FORCE=1`.** When `.mode` is `zero-delta`, run `prepare-review.mjs --cleanup <dir>/context.json`, dispatch nothing, and print the skip line from Step 3. Any other mode, or a failed read, continues.
-5. **Workers, on a `hybrid` topology only.** In one message, dispatch two general sub-agents, each with the [worker preamble](#worker-preamble--the-intent-worker) and `<dir>/context.json`, and wait for both:
-   - the **intent worker** acts as the `intent` finder only, from `finders.md`, and writes `<dir>/intent/intent.json`;
-   - the **other-finders worker** runs every other finder `context.budget.finders` turns on, from `finders.md` plus `finder-consumer-impact.md` and `finder-dependency.md` when those are on, and writes `<dir>/others/others.json` and `<dir>/others/others.trace.json` (an `impact_trace` array, `[]` when neither consumer-impact nor dependency ran).
+5. **Worker, on a `hybrid` topology only.** Dispatch one general sub-agent with the [worker preamble](#worker-preamble) and `<dir>/context.json`, and wait for it:
+   - the **other-finders worker** runs every finder except `intent` that `context.budget.finders` turns on, from `finders.md` plus `finder-consumer-impact.md` and `finder-dependency.md` when those are on, and writes `<dir>/others/others.json` and `<dir>/others/others.trace.json` (an `impact_trace` array, `[]` when neither consumer-impact nor dependency ran).
+   The reviewer derives and compares intent after the blind review; do not dispatch a parallel intent worker or include author framing in any dispatch prompt.
 
    Pass the workers' model (`.reviewConfig.models.workers`) as each dispatch's `model` parameter when it is set.
    A worker that returns no readable file is never dispatched again; the reviewer runs its finders.
@@ -108,17 +108,16 @@ When prepare fails for any reason other than a bad flag, dispatch `pr-reviewer` 
 When the dispatch tool has no model parameter, dispatch without one and print `models: not applied (<role>)` under the report's run line.
 
 ```text
-✅ RIGHT — prepare, then the two workers in one message, then the reviewer
-Task(subagent_type="general-purpose", prompt="<worker preamble> … read /…/context.json … act as the intent finder … write /…/intent/intent.json")
+✅ RIGHT — prepare, then the blind worker, then the reviewer
 Task(subagent_type="general-purpose", prompt="<worker preamble> … read /…/context.json … run the other finders … write /…/others/others.json and others.trace.json")
-→ both return →
+→ worker returns →
 Task(subagent_type="pr-reviewer", prompt="<PR_REF> --context /…/context.json")
 
 ❌ WRONG — the reviewer in the workers' message: it starts before their files exist and runs every finder twice
 ❌ WRONG — a worker told to run prepare-review.mjs: a second set of GitHub reads, and a leaked worktree
 ```
 
-### Worker preamble — the intent worker
+### Worker preamble
 
 Prepend this preamble, verbatim, to each worker's prompt:
 
@@ -129,9 +128,10 @@ You are one finder worker for one pr-reviewer run, not the full pr-reviewer agen
   the dispatch already isolated you from.
 - Do NOT call Skill(). Read the rule files you were given instead.
 - Do NOT run prepare-review.mjs. Read context.packet.path from the context file you were given.
-- Read the review packet first: the sealed acceptance criteria, the PR description, and every hunk
-  widened against the head file, with head line numbers to cite. Open a workspace file only for what
-  it does not show.
+- Read the blind review packet first: every hunk widened against the head file, with head line
+  numbers to cite. Open a workspace file only for what it does not show.
+- Leave context.paths.intent, author intent files, PR descriptions, and linked tickets unread.
+  Run no intent finder; the reviewer owns the post-blind intent comparison.
 - Write your JSON output to the path you were given, as an array of finders.md candidate records.
   Return ONLY that path in your final message.
 ```
@@ -184,7 +184,7 @@ Report the verdict as returned: never soften a `FAIL` or upgrade a `PASS`.
 ## Hard rules
 
 - **Read-only, always.** Never edit a file, commit, push, resolve a thread, or write to GitHub.
-- **One prepare, two workers on `hybrid`, one reviewer dispatch, one cleanup per invocation.** Do not loop.
+- **One prepare, one blind worker on `hybrid`, one reviewer dispatch, one cleanup per invocation.** Do not loop.
 - **Absent sub-agent dispatch is a skip, decided by capability.** A dispatch tool that cannot name `pr-reviewer` is the generic route, not a skip.
 - **An already-reviewed head is a skip.** `zero-delta` without `--force` dispatches nothing; `--force` forwards `--full`.
 - **Never re-adjudicate the verdict.**

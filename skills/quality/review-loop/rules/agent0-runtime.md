@@ -71,8 +71,8 @@ The reviewer is one level deep and cannot dispatch, so the loop, which holds the
    ```
 
    A non-zero exit: dispatch step 3's prompt with its `Start from the prepared context` line replaced by `Start from Step 0; prepare your own context.` (the reviewer then runs every finder itself), and skip steps 2 and 4.
-2. **On `hybrid`, send the workers in one message,** never with the reviewer: the intent worker and the other-finders worker, each a `general` sub-agent with the prompt [`agents/pr-reviewer/rules/agent0-runtime.md` § Phase D](../../../../agents/pr-reviewer/rules/agent0-runtime.md#phase-d-two-workers-in-one-message-never-expect-a-second-rung) lists, writing `<dir>/intent/intent.json` and `<dir>/others/others.json` (plus `<dir>/others/others.trace.json`).
-   Before the message, run `mkdir -p <dir>/intent <dir>/others && date +%s | tee <dir>/intent/dispatched_at > <dir>/others/dispatched_at`.
+2. **On `hybrid`, send the blind worker before the reviewer:** one `general` sub-agent following [`agents/pr-reviewer/rules/agent0-runtime.md` § Phase D](../../../../agents/pr-reviewer/rules/agent0-runtime.md#phase-d-blind-worker-before-reviewer), writing `<dir>/others/others.json` and `<dir>/others/others.trace.json`.
+   Run `mkdir -p <dir>/others && date +%s > <dir>/others/dispatched_at` first; leave author intent unread for the reviewer's post-blind step.
    On `in-context`, send no workers.
 3. **When every worker has returned, dispatch the reviewer:**
 

@@ -2189,6 +2189,7 @@ async function prepare(opts) {
   // (review-packet.mjs). Deterministic and never a gate: a failure is an anomaly, and the diff
   // sidecar is still there.
   const packetPath = join(sidecarDir, "review-packet.md");
+  const intentPath = join(sidecarDir, "intent-context.json");
   let packet = null;
   try {
     const packetInput = {
@@ -2197,6 +2198,7 @@ async function prepare(opts) {
     };
     const built = buildReviewPacket(packetInput);
     writeFileSync(packetPath, built.text, "utf8");
+    writeFileSync(intentPath, JSON.stringify(built.intentContext, null, 2), "utf8");
     packet = { path: packetPath, lines: built.lines, files: built.files, maxLines: built.maxLines, contextLines: built.contextLines };
   } catch (e) {
     anomalies.push(`review packet not built: ${String(e && e.message || e).slice(0, 200)} — read the diff sidecar instead`);
@@ -2507,8 +2509,6 @@ async function prepare(opts) {
 
     target: { repo, owner, name, number, url: meta.url || `https://github.com/${repo}/pull/${number}` },
     meta: {
-      title: meta.title,
-      body: meta.body,
       state: meta.state,
       isDraft: meta.isDraft,
       author: authorLogin,
@@ -2557,6 +2557,7 @@ async function prepare(opts) {
       impact: impactPath,
       undiffable: undiffablePath,
       packet: packet ? packetPath : null,
+      intent: packet ? intentPath : null,
       standards: standards ? standardsPath : null,
     },
     packet,

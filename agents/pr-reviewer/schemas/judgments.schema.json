@@ -34,6 +34,30 @@
       "type": "string",
       "maxLength": 240
     },
+    "intent_review": {
+      "description": "Post-blind comparison only; omit on zero delta. Derived intent is fixed before opening paths.intent.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["derived", "criteria", "comparison", "assessments"],
+      "properties": {
+        "derived": { "type": "string", "minLength": 1 },
+        "criteria": { "type": "array", "minItems": 3, "maxItems": 5, "items": { "type": "string", "minLength": 1 } },
+        "comparison": { "type": "string", "minLength": 1 },
+        "assessments": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["id", "criterion", "status", "evidence"],
+            "properties": {
+              "id": { "type": "string", "pattern": "^AC-[0-9]+$" },
+              "criterion": { "type": "string", "minLength": 1 },
+              "status": { "type": "string", "enum": ["met", "not met", "unverifiable"] },
+              "evidence": { "type": "string", "minLength": 1 }
+            }
+          }
+        }
+      }
+    },
     "scanned_files": {
       "description": "SCANNED_FILES (pr-reviewer.md Step 2): every changed file this run read, as repo-relative paths. finalize.mjs derives the report's `Checked` line (COVERAGE) from it against context.scopePaths. Omit it and the line drops its files-read part.",
       "type": "array",

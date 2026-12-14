@@ -2,6 +2,12 @@
   "v": 1,
   "head_sha": "0123456789abcdef0123456789abcdef01234567",
   "summary": "Adds a stroke halo to impact-map band labels and row headers so edges can run behind them, and documents the new paint order in diagram.md.",
+  "intent_review": {
+    "derived": "Diagram labels stay readable when edges pass behind them. Halos match each label's background.",
+    "criteria": ["Band labels mask crossing edges.", "Row headers mask crossing edges.", "Context-band halos match the sheet background."],
+    "comparison": "No existing intent region was supplied. Author: please correct this derived intent if it misses the intended outcome.",
+    "assessments": []
+  },
   "scanned_files": [
     "skills/quality/impact-map/templates/page.html",
     "skills/quality/impact-map/rules/diagram.md"

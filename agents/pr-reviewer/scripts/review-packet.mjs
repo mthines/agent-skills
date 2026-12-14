@@ -12,7 +12,7 @@
  * the three-line diff context hides, then re-reading to get a line number to cite. None of that is
  * judgment. This script does it once, deterministically, before any model turn:
  *
- *   - the PR description (the intent finder's input) at the top;
+ *   - author framing parked separately until the blind review finishes;
  *   - a file index in reading order — source first (largest change first), then config, docs,
  *     tests, generated — with each file's line range IN THE PACKET, so a worker can read one
  *     file's section by offset. Reading order, never a triage order: every listed file is in scope;
@@ -39,26 +39,13 @@ import { readFileSync, writeFileSync, existsSync, mkdtempSync, mkdirSync, rmSync
 import { join, dirname, basename } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
+// Repository/plugin layout, then Agent0's flattened support-tree install.
+const intentModule = new URL("../../../skills/workflow/intent/scripts/intent.mjs", import.meta.url);
+const { parseIntent } = await import(existsSync(intentModule) ? intentModule.href
+  : new URL("../../skills/intent/scripts/intent.mjs", import.meta.url).href);
 
 export const DEFAULT_MAX_LINES = 9000;
 export const DEFAULT_CONTEXT_LINES = 10;
-const DESCRIPTION_MAX_CHARS = 8000;
-const INTENT_OPEN = "<!-- intent:v1 -->";
-const INTENT_CLOSE = "<!-- /intent:v1 -->";
-
-/**
- * The sealed acceptance criteria: the text between the PR body's intent markers, or null when the
- * body carries no complete region. The intent finder reads it before the description.
- * @param {string|undefined|null} body
- * @returns {string|null}
- */
-export function intentRegion(body) {
-  const text = String(body || "");
-  const start = text.indexOf(INTENT_OPEN);
-  const end = start === -1 ? -1 : text.indexOf(INTENT_CLOSE, start + INTENT_OPEN.length);
-  if (start === -1 || end === -1) return null;
-  return text.slice(start + INTENT_OPEN.length, end).trim() || null;
-}
 const REMOVED_FILE_MAX_LINES = 60;
 
 /** Role order is the packet order: what a finder needs first comes first. */
@@ -252,14 +239,7 @@ export function buildReviewPacket(a) {
     "Every file below is in scope. The order is reading order (largest change first), not permission",
     "to skip: only Step 1.4 (more than 30 changed files) drops files, and only generated/vendored ones.",
     "",
-    // The sealed criteria, never truncated, so a long body cannot push them past the description cap.
-    ...(intentRegion(a.body) ? ["## Sealed acceptance criteria", "", ...String(intentRegion(a.body)).split("\n"), ""] : []),
-    "## PR description",
-    "",
-    `**${a.title || "(no title)"}**`,
-    "",
-    ...String(a.body || "(no description)").slice(0, DESCRIPTION_MAX_CHARS).split("\n"),
-    ...(String(a.body || "").length > DESCRIPTION_MAX_CHARS ? ["", `… description truncated at ${DESCRIPTION_MAX_CHARS} characters`] : []),
+    "Author intent is deferred until after the blind review and diff-derived intent.",
     "",
     // The maintainers' REVIEW.md notes (review-context.mjs), already rendered. Not counted against
     // maxLines: their own budget is spent at discovery.
@@ -291,7 +271,8 @@ export function buildReviewPacket(a) {
   /** @type {Record<string, number>} */
   const stats = { full: 0, diff: 0, listed: 0 };
   for (const s of sections) stats[s.mode] += 1;
-  return { text, lines: text.split("\n").length, files: stats, maxLines, contextLines: ctx };
+  return { text, lines: text.split("\n").length, files: stats, maxLines, contextLines: ctx,
+    intentContext: { title: a.title || "", body: a.body || "", intent: parseIntent(a.body || "") } };
 }
 
 /**
@@ -331,8 +312,9 @@ async function main(argv) {
   const files = readJsonl(context.paths?.files || context.filesPath);
   const impactPath = context.paths?.impact;
   const impact = impactPath && existsSync(impactPath) ? JSON.parse(readFileSync(impactPath, "utf8")) : null;
+  const framing = context.paths?.intent ? JSON.parse(readFileSync(context.paths.intent, "utf8")) : context.meta;
   const packet = buildReviewPacket({
-    title: context.meta?.title, body: context.meta?.body, repo: context.target?.repo, number: context.target?.number,
+    title: framing?.title, body: framing?.body, repo: context.target?.repo, number: context.target?.number,
     headSha: context.headSha, files, consumers: consumersByFile(impact), workspaceDir: context.workspace?.dir || null,
     maxLines: opt("--max-lines") ? Number(opt("--max-lines")) : undefined,
     ctx: opt("--context-lines") ? Number(opt("--context-lines")) : undefined,
@@ -407,19 +389,17 @@ function selfTest() {
   const withRc = buildReviewPacket({ title: "T", body: "B", files: [{ filename: "src/a.ts", status: "modified", additions: 1, deletions: 0, patch: "@@ -1 +1,2 @@\n a\n+b" }],
     reviewContext: ["## Review context (REVIEW.md, read from the base commit)", "", "note"] });
   const rcIdx = withRc.text.split("\n");
-  check("the review context sits between the description and the file index, and the index ranges still point at their sections",
-    withRc.text.indexOf("## Review context") > withRc.text.indexOf("## PR description") && withRc.text.indexOf("## Review context") < withRc.text.indexOf("## Files")
+  check("the review context precedes the file index, and the index ranges still point at their sections",
+    withRc.text.indexOf("## Review context") > 0 && withRc.text.indexOf("## Review context") < withRc.text.indexOf("## Files")
       && (() => { const m = /\| (\d+)–\d+ \|$/m.exec(withRc.text); return !!m && rcIdx[Number(m[1]) - 1] === "## src/a.ts"; })());
-  check("the PR description is in the packet", p.text.includes("## PR description") && p.text.includes("The description."));
+  check("the PR description is deferred, not in the blind packet", !p.text.includes("The description.") && p.intentContext.body === "The description.");
   {
-    const body = `${"x".repeat(9000)}\n<!-- intent:v1 -->\n| AC1 | empty filter returns all rows |\n<!-- /intent:v1 -->`;
+    const body = `${"x".repeat(9000)}\n<!-- intent:v1 -->\nDone when: filtering works.\n- AC-1 [api:GET /rows] Empty filter returns all rows — proof: api\n<!-- /intent -->`;
     const sealed = buildReviewPacket({ title: "T", body, files: [], workspaceDir: dir, ctx: 3 });
-    check("the sealed criteria precede the description and survive its truncation",
-      sealed.text.indexOf("## Sealed acceptance criteria") !== -1
-        && sealed.text.indexOf("## Sealed acceptance criteria") < sealed.text.indexOf("## PR description")
-        && sealed.text.includes("AC1 | empty filter returns all rows"));
-    check("a body without a complete intent region adds no criteria section",
-      intentRegion("<!-- intent:v1 --> no close") === null && !p.text.includes("## Sealed acceptance criteria"));
+    check("the shared parser preserves all criteria outside the blind packet",
+      !sealed.text.includes("AC-1") && sealed.intentContext.intent.criteria[0]?.id === "AC-1");
+    check("a missing region is reported by the shared parser",
+      p.intentContext.intent.problems.length > 0 && !p.text.includes("## Sealed acceptance criteria"));
   }
   const order = idx.filter((l) => /^\| \d+ \|/.test(l)).map((l) => l.split("|")[2].trim().replace(/`/g, ""));
   const leaf = buildReviewPacket({ title: "T", body: "B", files: [

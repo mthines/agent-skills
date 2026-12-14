@@ -655,6 +655,7 @@ export function finalizeReview({ context, judgments, profile = "balanced", flatO
     ...(tier && context?.routing?.sizeScaled === true ? { scaled: true } : {}),
     ...(depth ? { depth } : {}),
     summary: judgments?.summary || "",
+    intentReview: judgments?.intent_review,
     integrations: context?.render?.INTEGRATIONS,
     optimalityLog: judgments?.lenses?.optimality_log,
     standardsLog: judgments?.lenses?.standards_log,

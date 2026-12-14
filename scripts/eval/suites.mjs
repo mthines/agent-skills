@@ -27,6 +27,14 @@
 // a filter the labels never accounted for.
 export const SUITES = [
   {
+    name: "review-intent-status",
+    golden: "golden/review-intent-status.jsonl",
+    rubric: { file: "agents/pr-reviewer/rules/intent-review.md", section: "## Criterion status" },
+    instruction: "You are assessing one stated acceptance criterion after a blind PR review. Using only the cached evidence and the status rules below, choose its review status. A claimed command result is not an executed result.",
+    inputKey: "input", inputLabel: "Criterion and already-collected evidence",
+    choices: ["met", "not met", "unverifiable"],
+  },
+  {
     name: "atelier-session-intent",
     golden: "golden/atelier-session-intent.jsonl",
     rubric: { file: "skills/workflow/atelier/rules/from-session.md", section: "## Capture intent" },

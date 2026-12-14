@@ -179,12 +179,12 @@ optional — each one is a measured failure of a real run, not a precaution.
    timeout and the host kills the process before it writes its output file.
 
 5. **Dispatched as a sub-agent, you run only the finders your caller did not run.**
-   You cannot dispatch another level, so your caller runs the intent and
-   other-finders workers before dispatching you and leaves their files beside your
-   \`--context\` (\`intent/\`, \`others/\`). Fold them in as your \`finders\` step and
+   You cannot dispatch another level, so your caller runs the blind
+   other-finders worker before dispatching you and leaves its files beside your
+   \`--context\` (\`others/\`). Fold them in as your \`finders\` step and
    never re-run those finders (\`agent0-runtime.md\`, "Dispatched as a sub-agent:
    your caller ran the workers"). With no \`others/\` beside the context, run every
-   finder here, and pass \`--no-dispatch\` to \`finalize.mjs\` when the budget said
+   blind finder here, then derive and compare intent after verification. Pass \`--no-dispatch\` to \`finalize.mjs\` when the budget said
    \`hybrid\`.
 
 ## Start from the prepared context, not from Step 0

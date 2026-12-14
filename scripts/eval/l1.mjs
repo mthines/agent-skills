@@ -612,6 +612,9 @@ const renderReport = (payload) => {
 // ── G25 / G19 / G46m / G61f / G84 / G89 / G94: render-report.mjs has no self-test; these are its tests ──
 // A renderer that accepts a bad payload posts a wrong report; one that rejects a good one posts nothing.
 {
+  const intent = spawnSync(process.execPath, ["--test", "agents/pr-reviewer/scripts/intent-review.test.mjs"], { cwd: REPO_ROOT, encoding: "utf8" });
+  s.check("G25 blind packet and intent assessment producer/renderer contracts hold", intent.status === 0,
+    (intent.stdout + intent.stderr).slice(-1500));
   const FIX = REPORT_FIX;
   // Snapshot parity: a renderer or template change must land with a regenerated, reviewed snapshot.
   for (const name of REPORT_FIXTURES) {
