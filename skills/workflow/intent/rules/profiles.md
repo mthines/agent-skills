@@ -80,11 +80,11 @@ The most specific file wins on a conflict; a deeper file adds to a shallower one
 
 ## Add criteria during Build
 
-Build may add a criterion; it never edits or removes a sealed one.
+Build may add a criterion; changing or removing a sealed one requires an amendment or a human-approved reseal.
 
 1. A guidance file or the code reveals a checkable requirement the region misses ("every endpoint validates with zod", "this folder's components ship a story") → append a row with the next `AC-<n>`, after the sealed rows.
 2. Run `intent.mjs --seal`: it extends the seal over appended rows and refuses anything else.
-3. A sealed test criterion whose command or wording is slightly off → `intent.mjs --amend` ([SKILL.md § Amend a sealed test row](../SKILL.md#amend-a-sealed-test-row)); any other wrong criterion → stop with `Needs you: decide — AC-<n> is wrong because <reason>`; only a person runs `--seal --reseal`.
+3. A sealed test criterion whose command or wording is slightly off → `intent.mjs --amend` ([SKILL.md § Amend a sealed test row](../SKILL.md#amend-a-sealed-test-row)); any other wrong criterion → request a [human-approved reseal](../SKILL.md#human-approved-reseal).
 
 ```text
 ✓ AC-1..AC-4 sealed; Build reads apps/api/AGENTS.md ("validate with zod") → appends AC-5, --seal prints SEALED: <new hash>

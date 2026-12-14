@@ -9,7 +9,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const WEEK_MS = 7 * 24 * 3600 * 1000;
@@ -201,6 +201,39 @@ export function classify(command) {
 	if (/\bgit\b/.test(c) && (/--no-verify\b/.test(c) || /core\.hooksPath\s*=/.test(c))) return "hook-bypass";
 	if (/intent\.mjs\b/.test(c) && /--reseal\b/.test(c)) return "reseal";
 	return null;
+}
+
+// Only a standalone invocation with literal paths can be shown for approval: shell expansion or
+// another command could change what gets sealed after the person reads the dialog.
+export function resealRequest(command) {
+	if (/[\r\n]/.test(command)) return null;
+	const literal = /(?:^|\s)('[^']*'|"[^"$`\\]*"|[A-Za-z0-9_./:@+,-]+)(?=\s|$)/g;
+	const words = [...String(command || "").matchAll(literal)].map((m) => m[1]);
+	if (String(command || "").replace(literal, "").trim()) return null;
+	const args = words.map((w) => /^["']/.test(w) ? w.slice(1, -1) : w);
+	if (!/^(?:\/[^\s]+\/)?node$/.test(args.shift() ?? "") || !/(?:^|\/)intent\.mjs$/.test(args.shift() ?? "")) return null;
+	const flags = new Map();
+	while (args.length) {
+		const flag = args.shift();
+		if (flags.has(flag) || !["--seal", "--reseal", "--after-build", "--body-file", "--repo-dir"].includes(flag)) return null;
+		const value = ["--body-file", "--repo-dir"].includes(flag) ? args.shift() : true;
+		if (!value || (typeof value === "string" && !isAbsolute(value))) return null;
+		flags.set(flag, value);
+	}
+	if (!flags.has("--seal") || !flags.has("--reseal") || !flags.has("--body-file")) return null;
+	const file = flags.get("--body-file");
+	try {
+		const body = readFileSync(file, "utf8");
+		if (!/^<!-- intent:v1 -->$/m.test(body) || !/^Sealed: [0-9a-f]{12}$/m.test(body)) return null;
+		const indent = (s) => s.split("\n").map((l) => `    ${l}`).join("\n");
+		return {
+			file,
+			body,
+			message: `Approve replacing the sealed acceptance criteria in ${file}? This authorizes this reseal only; proof, review, CI, and merge gates still apply.\n\nProposed contract:\n\n${indent(body)}\n\nCommand:\n\n${indent(command)}`,
+		};
+	} catch {
+		return null;
+	}
 }
 
 // The real merge gate: a merge-gate.mjs call whose decision actually governs a merge. `--early` (right
@@ -417,7 +450,7 @@ export function bashDecision({ command, threads, marker = null }) {
 	const kind = classify(command);
 	if (!kind) return null;
 	if (kind === "hook-bypass") return { what: "Bypassing git hooks", reason: "Atelier rule: never bypass git hooks (--no-verify, -c core.hooksPath=…). Fix what the hook reports; when it fails on the base branch too, stop with Needs you: fix-env — <hook> fails on the base too: <line>." };
-	if (kind === "reseal") return { what: "Resealing the criteria", reason: "Atelier rule: only a person reseals changed criteria. Stop with Needs you: decide — AC-<n> is wrong because <reason>; the user runs intent.mjs --seal --reseal after reviewing the change." };
+	if (kind === "reseal") return { what: "Resealing the criteria", reason: "Atelier rule: a person must approve the proposed criterion change in the reseal confirmation. Show the old and new criteria and why they change, then run one standalone node <literal intent.mjs path> --seal --reseal --after-build --body-file <absolute file path> command to request approval. Questions, chat approval, and ship it never replace the confirmation. If confirmation is unavailable, stop with Needs you: approve; the person can run the command directly instead." };
 	if (kind === "merge") {
 		const rawPr = prTarget(command) ?? marker?.pr ?? null;
 		const pr = rawPr ? qualifyBareNumber(rawPr) : null;

@@ -22,6 +22,16 @@ Both hosts call the same `core.mjs` functions for every decision (what a command
 deny it, what to inject, when to block a stop), so a change to the rule only needs one file, and
 the two hosts cannot drift apart on what counts as a violation.
 
+## Human-approved reseals
+
+An agent requests approval by running a standalone `node <literal intent.mjs path> --seal --reseal --after-build --body-file <absolute path>` command after showing the old and proposed criteria in the thread.
+The guard reads the proposed contract from that file and presents it with the exact command.
+Amp uses a human-only confirmation that can be answered in the thread on a phone; Claude Code returns `permissionDecision: "ask"` for its native command approval.
+Approval covers that invocation only, never another reseal, a bypassed hook, or a merge.
+Amp checks the file again after confirmation and rejects execution if its contents changed while waiting.
+Compound commands, shell-expanded paths, missing files, and an unavailable or declined confirmation remain blocked.
+The executor must stay connected for a phone approval to run the command.
+
 ## Claude Code install
 
 ```bash

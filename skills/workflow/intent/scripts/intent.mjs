@@ -180,14 +180,14 @@ export function parseIntent(body) {
 	if (done === null) problems.unshift("missing Done when: line");
 	else if (!done) problems.unshift("empty Done when: line");
 	if (!criteria.length && !problems.length) problems.push("no criteria");
-	// A sealed region whose criteria changed was edited after Build started: a person reseals it, never the agent.
+	// Replacing sealed criteria requires a person's approval; the guard owns the confirmation.
 	if (sealed !== null && !problems.length) {
 		const now = sealOf({ done, criteria });
 		if (sealed !== now) {
 			// Rows appended after the seal, with every sealed row intact, only add proof: --seal may extend it.
 			const k = criteria.findIndex((_, i) => i > 0 && sealOf({ done, criteria: criteria.slice(0, i) }) === sealed);
 			if (k > 0) problems.push(`${criteria.slice(k).map((c) => c.id).join(",")} added after sealing; the sealed rows are intact, so --seal extends the seal`);
-			else problems.push(`criteria changed after sealing (Sealed: ${sealed || "empty"}, now ${now}); a person reviews the change and runs --seal`);
+			else problems.push(`criteria changed after sealing (Sealed: ${sealed || "empty"}, now ${now}); a person must review and approve --seal --reseal`);
 		}
 	}
 	// A region sealed before Bound: existed has no such line and stays valid until it logs an amendment.
@@ -229,12 +229,12 @@ function seal(body, { reseal = false, root = null } = {}) {
 	if (old && !reseal) {
 		const n = intent.criteria.length;
 		const intact = Array.from({ length: n }, (_, i) => i + 1).some((k) => sealOf({ done: intent.done, criteria: intent.criteria.slice(0, k) }) === old);
-		if (!intact) return { problem: `sealed criteria changed (Sealed: ${old}); only new rows may be added — a person reviews the change and runs --seal --reseal` };
+		if (!intact) return { problem: `sealed criteria changed (Sealed: ${old}); only new rows may be added — a person must review and approve --seal --reseal` };
 		// A plain --seal must not re-stamp Bound: over an edited Door or a trimmed Amended log: that resets the cap and the door limit.
 		const oldBound = body.split("\n").map((l) => l.trim().match(BOUND)).find(Boolean)?.[1];
 		// A sealed region with no Bound: line is a deleted one or one sealed before Bound: existed; only a person's reseal stamps it.
-		if (oldBound === undefined) return { problem: "the sealed region has no Bound: line, so the Door and the Amended log are not tied to the seal; a person reviews the change and runs --seal --reseal" };
-		if (oldBound !== boundOf({ sealed: old, door: intent.door, amended: intent.amended })) return { problem: "the Door or the Amended log changed after sealing; a person reviews the change and runs --seal --reseal" };
+		if (oldBound === undefined) return { problem: "the sealed region has no Bound: line, so the Door and the Amended log are not tied to the seal; a person must review and approve --seal --reseal" };
+		if (oldBound !== boundOf({ sealed: old, door: intent.door, amended: intent.amended })) return { problem: "the Door or the Amended log changed after sealing; a person must review and approve --seal --reseal" };
 	}
 	if (!intent.door) return { problem: "missing Door: line (two-way — <why>, or one-way:<tier> — <why>); decide it from the request before sealing" };
 	const bare = intent.criteria.find((c) => c.proof === "test" && !c.command);

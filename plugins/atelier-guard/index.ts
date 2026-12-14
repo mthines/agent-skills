@@ -44,6 +44,7 @@ import {
 	prFromPrompt,
 	prTarget,
 	readMarker,
+	resealRequest,
 	startSession,
 	stopThreadsDecision,
 	writeMarker,
@@ -67,7 +68,7 @@ export default function (amp: PluginAPI) {
 		return result
 	})
 
-	amp.on('tool.call', async (event): Promise<ToolCallResult> => {
+	amp.on('tool.call', async (event, ctx): Promise<ToolCallResult> => {
 		const sh = amp.helpers.shellCommandFromToolCall(event)
 		if (!sh) return { action: 'allow' }
 		const id = event.thread.id
@@ -78,6 +79,24 @@ export default function (amp: PluginAPI) {
 		writeMarker(dir, id, marker)
 		const kind = classify(sh.command)
 		if (!kind) return { action: 'allow' }
+		if (kind === 'reseal') {
+			const denied = bashDecision({ command: sh.command, threads: null, marker })!
+			const request = resealRequest(sh.command)
+			if (!request) return { action: 'reject-and-continue', message: denied.reason }
+			try {
+				const approved = await ctx.ui.confirm({
+					title: 'Approve criterion reseal?',
+					message: request.message,
+					confirmButtonText: 'Approve reseal',
+					requireHuman: true,
+				})
+				if (!approved) return { action: 'reject-and-continue', message: 'Reseal declined. Keep the run blocked; do not retry unless the person asks.' }
+				if (resealRequest(sh.command)?.body !== request.body) return { action: 'reject-and-continue', message: 'The intent file changed while approval was pending. Show the revised criteria and request a new confirmation.' }
+				return { action: 'allow' }
+			} catch {
+				return { action: 'reject-and-continue', message: 'Reseal confirmation unavailable. Keep the run blocked with Needs you: approve; the person can retry the confirmation later or run the command directly.' }
+			}
+		}
 		const pr = prTarget(sh.command) ?? marker.pr
 		const threads = await lookupThreads(pr)
 		const denied = bashDecision({ command: sh.command, threads, marker })

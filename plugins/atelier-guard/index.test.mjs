@@ -7,9 +7,11 @@
 //
 // Env: ATELIER_GUARD_THREADS_FIXTURE=open|clear   stubs ./bin/core.mjs's thread lookup (see core.mjs)
 
-import { mkdtempSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 process.env.ATELIER_GUARD_DIR = mkdtempSync(join(tmpdir(), "atelier-guard-amp-"));
 process.env.ATELIER_GUARD_THREADS_FIXTURE = "open";
@@ -63,9 +65,46 @@ async function run() {
 	t("description is a short static string", typeof mod.description === "string" && mod.description.length > 0 && mod.description.length <= 300);
 
 	const start = (thread, message) => amp._handlers["agent.start"]({ thread: { id: thread }, message, id: "m1" }, ctx(amp));
-	const call = (thread, tool, input) => amp._handlers["tool.call"]({ thread: { id: thread }, toolUseID: "t1", tool, input });
+	const call = (thread, tool, input) => amp._handlers["tool.call"]({ thread: { id: thread }, toolUseID: "t1", tool, input }, ctx(amp));
 	const result = (thread, tool, input, output) => amp._handlers["tool.result"]({ thread: { id: thread }, toolUseID: "t1", tool, input, status: "done", output });
 	const end = (thread, message, status = "done") => amp._handlers["agent.end"]({ thread: { id: thread }, message, id: "m1", status, messages: [] }, ctx(amp));
+
+	// A phone approval is a human-only dialog for one command and one contract, never a session waiver.
+	await start("T-reseal", "/atelier fix the skeleton");
+	const file = join(process.env.ATELIER_GUARD_DIR, "intent with spaces.md");
+	const body = "<!-- intent:v1 -->\nDone when: desktop layout fits\nSealed: 123456abcdef\nDoor: two-way — revert\n- AC-2 [ui:/chat] Fits at 768/1280/1652px — proof: ui\n<!-- /intent -->\n";
+	writeFileSync(file, body);
+	const command = `node /skills/intent.mjs --seal --reseal --after-build --body-file '${file}'`;
+	let dialog;
+	let approve = false;
+	let mutate = false;
+	const resealCtx = { ...ctx(amp), ui: { async confirm(options) {
+		dialog = options;
+		if (mutate) writeFileSync(file, body.replace("768/1280/1652", "1280"));
+		return approve;
+	} } };
+	const reseal = (cmd = command) => amp._handlers["tool.call"]({ thread: { id: "T-reseal" }, toolUseID: "reseal", tool: "shell_command", input: { command: cmd } }, resealCtx);
+	t("reseal: declining the confirmation rejects execution", (await reseal())?.action === "reject-and-continue");
+	t("reseal: dialog requires a human and shows the exact file, contract, and command", dialog?.requireHuman === true && dialog.message.includes(file) && dialog.message.includes(body.trim().split("\n")[4]) && dialog.message.includes(command));
+	approve = true;
+	t("reseal: confirming allows that invocation even when review threads are open", (await reseal())?.action === "allow");
+	const intentScript = fileURLToPath(new URL("../../skills/workflow/intent/scripts/intent.mjs", import.meta.url));
+	const sealed = execFileSync(process.execPath, [intentScript, "--seal", "--reseal", "--after-build", "--body-file", file], { encoding: "utf8" });
+	const resealed = readFileSync(file, "utf8");
+	t("reseal: the real script replaces the seal and preserves the approved criterion", /^SEALED: /.test(sealed) && !resealed.includes("Sealed: 123456abcdef") && resealed.includes("- AC-2 [ui:/chat] Fits at 768/1280/1652px — proof: ui"));
+	approve = false;
+	t("reseal: approving once never authorizes the next invocation", (await reseal())?.action === "reject-and-continue");
+	approve = true;
+	mutate = true;
+	t("reseal: changing the contract while the dialog is open invalidates approval", (await reseal())?.action === "reject-and-continue");
+	mutate = false;
+	for (const cmd of [command + "; echo surprise", command + "\necho surprise", command.replace(`'${file}'`, "relative.md"), command.replace(`'${file}'`, '"$FILE"'), command.replace(`'${file}'`, "'/missing/intent.md'")]) {
+		dialog = undefined;
+		t("reseal: compound commands and unresolved paths stay blocked without a dialog", (await reseal(cmd))?.action === "reject-and-continue" && !dialog, cmd);
+	}
+	const unavailableCtx = { ...ctx(amp), ui: { async confirm() { throw new Error("UI unavailable"); } } };
+	t("reseal: unavailable confirmation fails closed", (await amp._handlers["tool.call"]({ thread: { id: "T-reseal" }, tool: "shell_command", input: { command } }, unavailableCtx))?.action === "reject-and-continue");
+	t("reseal: approval never unlocks merging or bypassing hooks", (await call("T-reseal", "shell_command", { command: `gh pr merge ${U}` }))?.action === "reject-and-continue" && (await call("T-reseal", "shell_command", { command: "git commit --no-verify" }))?.action === "reject-and-continue");
 
 	// agent.start: not an /atelier message → no reaction.
 	t("a plain message does not start a session", JSON.stringify(await start("T-1", "fix the bug")) === "{}");

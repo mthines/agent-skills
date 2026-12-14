@@ -43,8 +43,24 @@ A script decides every question about it, never your judgment.
 ✓ write → --check → --seal → edit src/
 ```
 
-A sealed criterion never changes during the run; Build may only append new ones, and `--seal` refuses anything else.
-When one turns out wrong, [amend it](#amend-a-sealed-test-row) when the fix is small and the Door allows it; otherwise stop with `Needs you: decide — AC-<n> is wrong because <reason>`. Only a person edits a sealed row any other way and reseals, and `--reseal` runs only on a user message that names the new criterion and says to reseal; a question or "ignore those errors" is not that.
+Build may append sealed criteria, but never changes or removes an existing one on its own authority; `--seal` refuses anything else.
+When one turns out wrong, [amend it](#amend-a-sealed-test-row) when the fix is small and the Door allows it; otherwise request a [human-approved reseal](#human-approved-reseal).
+
+## Human-approved reseal
+
+Show the old and proposed criteria, their IDs, and why the requirement changes before editing the local intent file as a proposal.
+Run one standalone command with literal paths and an absolute `--body-file` path; the guard presents the proposed contract and command for a person's confirmation in the thread, including on a phone:
+
+```bash
+node /absolute/path/intent/scripts/intent.mjs --seal --reseal --after-build --body-file /absolute/path/.agent/branch/intent.md
+```
+
+In Amp, only the human-only confirmation authorizes execution; in Claude Code, approve the native command permission prompt.
+Chat approval can request that confirmation, but never substitutes for it, and a question, "ignore those errors", or "ship it" grants no reseal permission.
+Approval covers only this invocation; Amp rejects it if the intent file changes while the confirmation is pending.
+Declined or unavailable confirmation → stop with `Needs you: approve — reseal AC-<n> as proposed`; retry only when the person asks, or let them run the command directly.
+Without the guard, require a user message naming the proposed criterion change and explicitly authorizing its reseal before running the command.
+After resealing, run `--check`, re-prove the changed criteria, and publish the contract; reseal approval waives no proof, review, CI, or merge gate.
 
 ## Write the region
 

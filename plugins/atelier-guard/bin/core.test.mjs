@@ -72,7 +72,7 @@ t("✓ classify: a plain commit is allowed", classify("git commit -m x") === nul
 t("✗ classify: an agent-run reseal", classify("node intent.mjs --seal --reseal --after-build --body-file i.md") === "reseal");
 t("✓ classify: an appending --seal is allowed", classify("node intent.mjs --seal --body-file i.md") === null);
 t("a hook bypass is denied with the fix-env route", /fix-env/.test(bashDecision({ command: "git commit --no-verify -m x", threads: null })?.reason ?? ""));
-t("a reseal is denied, naming the person", /only a person reseals/.test(bashDecision({ command: "node intent.mjs --seal --reseal --body-file i.md", threads: null })?.reason ?? ""));
+t("a reseal requires human confirmation, never chat approval alone", /person must approve/.test(bashDecision({ command: "node intent.mjs --seal --reseal --body-file i.md", threads: null })?.reason ?? ""));
 t("prFrom: REST path → pull URL", prFrom("gh api -X PUT repos/acme/web/pulls/41/merge") === U);
 t("stageOf: a Build record names build", stageOf(`node state.mjs --record --stage build --decision proceed --head a1`) === "build");
 t("stageOf: a quoted stage still parses", stageOf(`node state.mjs --record --stage "ready" --decision proceed`) === "ready");

@@ -44,6 +44,7 @@ import {
 	prFromPrompt,
 	prTarget,
 	readMarker,
+	resealRequest,
 	startSession,
 	stopThreadsDecision,
 	writeMarker,
@@ -80,6 +81,11 @@ export async function handle(event, input, { dir = markerDir(), threads = lookup
 		if (!marker) return null;
 		marker = noteBashCall(marker, command);
 		writeMarker(dir, id, marker);
+		if (classify(command) === "reseal") {
+			const request = resealRequest(command);
+			const reason = request?.message ?? bashDecision({ command, threads: null, marker }).reason;
+			return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: request ? "ask" : "deny", permissionDecisionReason: reason } };
+		}
 		if (isGhPrCreate(command)) {
 			const denied = prCreateDecision(marker);
 			if (denied) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: denied.reason } };
@@ -159,6 +165,13 @@ async function selfTest() {
 	t("/atelier <pr> injects the THREADS and CI lines and the rule", /THREADS: open/.test(text) && /CI: green/.test(text) && /never record Ready proceed with open threads/.test(text), text);
 	t("/atelier <pr> also injects the merge-gate rule", /nothing merges .* until .* merge-gate\.mjs/.test(text) && /Ship it.* never skips or overrides/.test(text), text);
 	t("/atelier <pr> writes the session marker with the PR", readMarker(dir, "s1")?.pr === U);
+	const intentFile = join(dir, "intent.md");
+	writeFileSync(intentFile, "<!-- intent:v1 -->\nDone when: desktop layout fits\nSealed: 123456abcdef\n- AC-2 [ui:/chat] Fits at 768/1280/1652px — proof: ui\n<!-- /intent -->\n");
+	const reseal = `node /skills/intent.mjs --seal --reseal --after-build --body-file '${intentFile}'`;
+	const resealAsk = (await bash("s1", reseal))?.hookSpecificOutput;
+	t("reseal asks for native command approval with the proposed contract", resealAsk?.permissionDecision === "ask" && resealAsk.permissionDecisionReason.includes("768/1280/1652"));
+	t("reseal approval is requested on every invocation, not remembered", (await bash("s1", reseal))?.hookSpecificOutput?.permissionDecision === "ask");
+	t("reseal with additional shell commands remains denied", denied(await bash("s1", `${reseal}; echo surprise`)));
 	t("open threads, no gate call yet: gh pr merge is denied", denied(await bash("s1", `gh pr merge ${U} --squash`)));
 	t("open threads, no gate call yet: the REST merge is denied", denied(await bash("s1", "gh api -X PUT repos/acme/web/pulls/41/merge")));
 	t("open threads: a Ready proceed record is denied (not a merge, so threads alone decide it)", denied(await bash("s1", `node state.mjs --record --stage ready --decision proceed --head abc --pr ${U}`)));
