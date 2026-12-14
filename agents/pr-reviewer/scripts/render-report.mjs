@@ -51,7 +51,7 @@ const GATES = [
   ["Code review", "GATE_CODEREVIEW", "The multi-lens review found no blocking issues.", "Code review"],
 ];
 /** The one-line gate strip: every gate, in report order, `<glyph> <strip label>` joined by ` · `. */
-const GATE_STRIP_RE = /^(?:✅|⚠️|❌|⏭️) Prior feedback · (?:✅|⚠️|❌|⏭️) Self-review · (?:✅|⚠️|❌|⏭️) Code review$/mu;
+const GATE_STRIP_RE = /^(?:✅|⚠️|❌|⏭️) Prior feedback · (?:✅|⚠️|❌|⏭️) Self-review · (?:✅|⚠️|❌|⏭️) Code review(?: · (?:✅|⚠️|➖) Intent)?$/mu;
 /** Gates whose ⚠️ is a merge to-do (other reviewers' threads), not a code problem. */
 const HOUSEKEEPING_GATES = new Set(["GATE_PRIOR"]);
 const VALID_MODES = new Set(["full", "incremental", "incremental-quick", "zero-delta"]);
@@ -108,7 +108,7 @@ const isPlainObject = (v) => v !== null && typeof v === "object" && !Array.isArr
 // an item is silent: it changes nothing and reports nothing, so a misremembered field name reads
 // as accepted. Caught exactly that with a `delta_note` typo inside RUN.
 const SHAPES = {
-  INTENT_REVIEW: ["derived", "criteria", "comparison", "assessments"],
+  INTENT_REVIEW: ["derived", "criteria", "comparison", "assessments", "has_findings"],
   RUN: ["mode", "sha", "prior_sha", "delta_lines", "at", "tier", "depth", "thoroughness", "scaled"],
   PARTIAL_REVIEW: ["calls", "scanned", "total"],
   RESOLVED_SINCE: ["count", "sha"],
@@ -454,6 +454,7 @@ function main() {
   if (data.INTENT_REVIEW != null) {
     const r = data.INTENT_REVIEW;
     const nonempty = (v) => typeof v === "string" && v.trim().length > 0;
+    if (r.has_findings !== undefined && typeof r.has_findings !== "boolean") fail("INTENT_REVIEW.has_findings must be a boolean");
     if (!nonempty(r.derived) || !nonempty(r.comparison)) fail("INTENT_REVIEW needs derived intent and comparison");
     if (!Array.isArray(r.criteria) || r.criteria.length < 3 || r.criteria.length > 5 || !r.criteria.every(nonempty)) {
       fail("INTENT_REVIEW.criteria needs 3–5 nonempty strings");
@@ -1416,7 +1417,13 @@ function main() {
   // Every gate shows as a glyph in one strip line above the fold, and the reasons line above it
   // already names what needs attention. Inside the accordion, each gate whose Details is not its
   // static text is one bullet, ⚠️ / ❌ first, so opening Review details shows every reason at once.
-  const gateStrip = GATES.map(([, , , short], i) => `${gateStatuses[i]} ${short}`).join(" · ");
+  let gateStrip = GATES.map(([, , , short], i) => `${gateStatuses[i]} ${short}`).join(" · ");
+  if (data.INTENT_REVIEW) {
+    const r = data.INTENT_REVIEW;
+    const status = r.has_findings || r.assessments.some((a) => a.status === "not met") ? "⚠️"
+      : r.assessments.length && r.assessments.every((a) => a.status === "met") && !data.PARTIAL_REVIEW ? "✅" : "➖";
+    gateStrip += ` · ${status} Intent`;
+  }
   const RANK = { "❌": 0, "⚠️": 1, "✅": 2, "⏭️": 3 };
   const gateNotes = GATES
     .map(([label, k, staticDetails], i) => ({ label, i, details: String(data[`${k}_DETAILS`]).trim(), staticDetails }))

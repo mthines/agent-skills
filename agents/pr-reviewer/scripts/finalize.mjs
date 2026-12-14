@@ -655,7 +655,11 @@ export function finalizeReview({ context, judgments, profile = "balanced", flatO
     ...(tier && context?.routing?.sizeScaled === true ? { scaled: true } : {}),
     ...(depth ? { depth } : {}),
     summary: judgments?.summary || "",
-    intentReview: judgments?.intent_review,
+    intentReview: judgments?.intent_review ? {
+      ...judgments.intent_review,
+      has_findings: [...inlineClaims, ...overCapDeferred].some((f) => f.finder === "intent"
+        || f._also_flagged_by?.includes("intent") || f._semantic_merged?.some((/** @type {any} */ m) => m.finder === "intent")),
+    } : undefined,
     integrations: context?.render?.INTEGRATIONS,
     optimalityLog: judgments?.lenses?.optimality_log,
     standardsLog: judgments?.lenses?.standards_log,
