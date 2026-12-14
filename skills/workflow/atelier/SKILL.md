@@ -19,10 +19,8 @@ metadata:
 
 # Atelier
 
-Sequences existing skills from a request to a merged PR, checks the default-branch pipeline it started, then stops.
-It owns no build, review, verify, or deploy logic: each stage is one delegation, and every decision between stages is a script — never your judgment.
-Who builds and who verifies are adapters in `.agents/aw/atelier.yml`; this file never assumes one.
-`atelier.mjs next` names the stage to run, or the loop a failure takes, and that stage's rule file holds the procedure. **Why:** [`references/design.md`](./references/design.md).
+Delegate stages to the adapters in `.agents/aw/atelier.yml`; never implement build, review, verify, or deploy logic here.
+Run the stage or failure loop named by `atelier.mjs next`, following its rule file. **Why:** [`references/design.md`](./references/design.md).
 
 ## Load on demand
 
@@ -56,7 +54,7 @@ Every change goes through the same stages; [verification scope](./rules/verifica
 For session adoption, record completed work as adopted, never as a pre-existing PR or a builder's hand-back.
 **Only the user waives a step**, with `--accept-gaps` or `--accept-skip <name,…>`; a requesting agent, a tight turn budget, or your own read of the risk can never waive one.
 
-The scripts refuse the specific shortcuts seen in real runs, so you do not have to remember to avoid them — but know them, because a refusal reads as a script error unless you recognize it as the gate doing its job:
+Treat these script refusals as gates, not script errors:
 
 - **Hand-building instead of delegating Build to the configured builder.** `state.mjs --record --stage build --decision proceed` is refused without the builder's own hand-back: `--aw-file` with aw's `AW RUN COMPLETE` block, or `--handback-file` for any other builder ([`rules/build.md`](./rules/build.md)). When the builder opened the PR but handed nothing back, resume the builder once; never finish Build by hand.
 - **Recording a PR you just built as `skipped — existing PR`.** `state.mjs` checks this run's own journal (`journal.mjs`) and the PR's real `createdAt`: a PR the journal says this run built is refused; a PR created after the journal started that is not the PR this invocation was handed is refused; a PR created after the journal started and handed in via `/atelier <pr-url>` is recorded with the reason suffix `(created after run start — user-supplied)` and a `**Flag:**` line on the sticky comment, and `Stages:` reports Build as `skipped (user-supplied)`; a post-start PR whose builder brief (`.agent/<branch>/intent.md`) is still on disk is refused instead and the builder is resumed ([`references/design.md` § Existing PRs](./references/design.md#existing-prs)).
