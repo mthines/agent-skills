@@ -41,7 +41,7 @@ On a re-run, every band rule reads the blast radius of this push, not the whole 
 | `standard` | correctness, quality, and intent; consumer-impact and standards on the delta; dependency over this push's deltas | `hybrid` on a whole-PR mode |
 | `quick` | correctness, quality, and intent on the delta with enclosing-function context; gates; thread reconciliation | `in-context`, lean, no impact image |
 
-`hybrid` means the caller runs the intent finder and the other finders as two workers in one message before it dispatches the reviewer ([`pr-review` § Step 2](../../../skills/quality/pr-review/SKILL.md#step-2-dispatch-the-agent)).
+`hybrid` means the caller runs the blind finders as one worker before dispatching the reviewer, which derives and compares intent after verification ([`pr-review` § Step 2](../../../skills/quality/pr-review/SKILL.md#step-2-dispatch-the-agent)).
 
 ## Capability cap
 

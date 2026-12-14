@@ -188,15 +188,16 @@ Gate 4 starts from `context.gate4_precandidates` ([`gate4-scan.mjs`](./pr-review
 ## Step 2: Find candidates (Phase D)
 
 Skip this step on a zero delta.
-Read [`finders.md`](./pr-reviewer/rules/finders.md) once, here: the polarity rule, the candidate record, the finder table, and the intent finder's sealed-criteria check.
+Read [`finders.md`](./pr-reviewer/rules/finders.md) once, here: the polarity rule, the candidate record, and the finder table.
+Keep author intent blind through Step 2.6: open neither `context.paths.intent` nor intent files, PR descriptions, or linked tickets; the packet and context omit author framing.
 **Finders flag; the verifier filters.** A finder never sees the confidence bar, the placement caps, the review config's filters, or another finder's output, and every candidate carries a concrete `bad_outcome` and a `verify_by`.
 
-On a `hybrid` budget the caller has already run the intent worker and the other-finders worker and left their files in `intent/` and `others/` beside `--context`: fold them in and run only what they did not, per [`agent0-runtime.md` § Dispatched as a sub-agent](./pr-reviewer/rules/agent0-runtime.md#dispatched-as-a-sub-agent-your-caller-ran-the-workers), which holds on every host.
+On a `hybrid` budget the caller has run the blind other-finders worker in `others/` beside `--context`: fold it in and run only missing finders per [`agent0-runtime.md` § Dispatched as a sub-agent](./pr-reviewer/rules/agent0-runtime.md#dispatched-as-a-sub-agent-your-caller-ran-the-workers).
 With no worker files, run every finder below here.
 
 Run the finders `context.budget.finders` turns on, at the scope `context.budget.finderScope` gives:
 
-- **correctness**, **quality**, and **intent** at every tier.
+- **correctness** and **quality** at every tier; **intent** runs once after the blind review, in Step 2.7.
 - **consumer-impact** ([`finder-consumer-impact.md`](./pr-reviewer/rules/finder-consumer-impact.md)) and **dependency** ([`finder-dependency.md`](./pr-reviewer/rules/finder-dependency.md)) at `deep` and `standard`. The dependency finder sets the report's required `INTEGRATIONS` slot through `context.render`.
 - **standards** ([`standards-conformance.md`](./shared/rules/standards-conformance.md)) at `deep` and `standard`, unless `--no-standards` or the trivial skip; log `lenses.standards_log`.
 - **measurability** ([`measurability-review.md`](./shared/rules/measurability-review.md)) at every tier, unless `--no-measurable` or the trivial skip: `Skill("measurable", "audit")` only, never `implement`; log `lenses.measurability_log`.
@@ -213,7 +214,7 @@ When the diff carries one of these shapes, the correctness finder also walks its
 | `api-contract` | a field removed, renamed, or retyped that a deployed consumer still uses; required and optional flipped; a changed error shape; no versioning on a breaking change; a webhook payload extended without tolerant parsing |
 | `error-handling` | a catch that swallows where the caller assumes success; error detail leaked to an external surface; a retry without backoff or cap |
 
-Read the review packet (`context.packet.path`) first: the sealed criteria, the PR description, and every hunk widened against the head file, with head line numbers to cite.
+Read the blind review packet (`context.packet.path`) first: every hunk widened against the head file, with head line numbers to cite.
 Open a workspace file only for what the packet does not show: a caller, a definition, or a file its index marks *listed*.
 Bind `SCANNED_FILES` as you go: every path the walk actually read, never `REVIEW_DIFF` itself, so a triaged or budget-cut run never claims files nobody read.
 On a PR over 30 files, skip generated, lock, and vendored files and leave them out of `SCANNED_FILES`.
@@ -260,6 +261,11 @@ Then drop the verified findings the review config's `filters:` suppress, categor
 Candidates that no finder produced (the `quick` rubrics, `ux`, `critical`, `--with` lenses) are scored by `Skill("confidence", "code")`; log `lenses.confidence_log`.
 An unscored candidate is dropped.
 `finalize.mjs` applies the thresholds, the defer band, the caps, and placement ([`per-comment-confidence.md`](./shared/rules/per-comment-confidence.md)); never pre-filter against them.
+
+## Step 2.7: Compare intent after the blind review
+
+Read [`intent-review.md`](./pr-reviewer/rules/intent-review.md) and run its derive → compare → assess step once.
+Write `judgments.intent_review`; keep blind findings and all existing gates, confidence rules, and posting behavior.
 
 ## Step 2.9c: Reconcile prior threads
 

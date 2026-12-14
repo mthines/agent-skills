@@ -31,6 +31,7 @@ tags:
 | Field | Content |
 | --- | --- |
 | `summary` | The report's top-level `SUMMARY` scalar (≤ 240 chars) — the one line of prose `finalize.mjs` cannot derive from the candidates. |
+| `intent_review` | Step 2.7's `{derived, criteria: [3–5 testable outcomes], comparison, assessments: [{id, criterion, status, evidence}]}`; status is `met`, `not met`, or `unverifiable`. Omit only on a skipped or zero-delta review. See [`intent-review.md`](./intent-review.md). |
 | `gates.gate4` | Self-review-signals judgment (Gate 4): each pre-candidate marked `confirm` or `exempt`, plus any finding the scan cannot see. |
 | `candidates[]`, `threads[]`, `lenses` | Everything Steps 2–2.9c produced. `finalize.mjs` computes thresholds, the defer band, placement, caps, and the gates and verdict from these; it invents none of it. |
 | `lenses.*_log` | One line per lens step, starting `ran` or `skipped (<reason>)`: `standards_log` and `measurability_log` always; `verify_behavior_log` and `confidence_log` on every run that reaches Step 2.6. |

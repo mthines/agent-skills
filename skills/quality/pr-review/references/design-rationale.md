@@ -19,10 +19,10 @@ A missing `gh` is a resolution problem only — the agent itself is MCP-capable.
 
 ## Why the caller dispatches the workers first
 
-The dispatched reviewer holds no dispatch tool of its own, so on a `hybrid` budget the caller runs the intent finder and the other finders as two workers in one message, then dispatches the reviewer with their files beside its context.
-An isolated intent finder catches high-severity defects that the same finder misses when it runs in the reviewer's context, because the reviewer's context is already full of the other finders' framing.
-Workers first, then the reviewer, is the one shape every host can run: a host whose sub-agents block the caller (Agent0) still gets the two workers concurrently, and no reviewer has to poll for a file that may not exist yet.
-One shared `prepare-review.mjs` run serves all three: a worker that runs its own prepare repeats the GitHub reads and leaves a worktree behind.
+The dispatched reviewer holds no dispatch tool of its own, so on a `hybrid` budget the caller runs the blind finders as one worker, then dispatches the reviewer with its files beside the context.
+The reviewer derives intent after verifying the blind findings, then reads cached author intent; a parallel intent worker would expose author framing before that boundary.
+Worker first, then reviewer, also works on hosts whose sub-agents block the caller, without polling for files.
+One shared `prepare-review.mjs` run serves both: a worker that runs its own prepare repeats the GitHub reads and leaves a worktree behind.
 
 ## Why absent dispatch is a skip, not an inline review
 

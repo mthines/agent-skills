@@ -95,7 +95,7 @@ const OPTIONAL_SCALARS = ["CI_NOTE", "VERIFIED_NOTE", "QUALITY_DROPPED", "RUN_NO
 const STRUCTURED = ["RUN", "PARTIAL_REVIEW", "RESOLVED_SINCE",
   "FINDINGS", "FAIL_REASONS", "WARN_REASONS",
   "OPEN_THREADS", "NOTES", "ADDITIONAL_FINDINGS", "LOW_CONFIDENCE_FINDINGS", "OPTIMALITY_CARDS",
-  "IMPACT", "IMPACT_IMAGE", "WITHHELD", "COVERAGE", "ROUNDS"];
+  "IMPACT", "IMPACT_IMAGE", "WITHHELD", "COVERAGE", "ROUNDS", "INTENT_REVIEW"];
 
 function fail(msg) {
   process.stderr.write(`render-report: ${msg}\n`);
@@ -108,6 +108,7 @@ const isPlainObject = (v) => v !== null && typeof v === "object" && !Array.isArr
 // an item is silent: it changes nothing and reports nothing, so a misremembered field name reads
 // as accepted. Caught exactly that with a `delta_note` typo inside RUN.
 const SHAPES = {
+  INTENT_REVIEW: ["derived", "criteria", "comparison", "assessments"],
   RUN: ["mode", "sha", "prior_sha", "delta_lines", "at", "tier", "depth", "thoroughness", "scaled"],
   PARTIAL_REVIEW: ["calls", "scanned", "total"],
   RESOLVED_SINCE: ["count", "sha"],
@@ -449,6 +450,23 @@ function main() {
   const missing = REQUIRED_SCALARS.filter(
     (k) => data[k] === undefined || data[k] === null || String(data[k]).trim() === "");
   if (missing.length) fail(`missing required slot(s): ${missing.join(", ")}`);
+
+  if (data.INTENT_REVIEW != null) {
+    const r = data.INTENT_REVIEW;
+    const nonempty = (v) => typeof v === "string" && v.trim().length > 0;
+    if (!nonempty(r.derived) || !nonempty(r.comparison)) fail("INTENT_REVIEW needs derived intent and comparison");
+    if (!Array.isArray(r.criteria) || r.criteria.length < 3 || r.criteria.length > 5 || !r.criteria.every(nonempty)) {
+      fail("INTENT_REVIEW.criteria needs 3–5 nonempty strings");
+    }
+    if (!Array.isArray(r.assessments)) fail("INTENT_REVIEW.assessments must be an array");
+    r.assessments.forEach((a, i) => {
+      if (!isPlainObject(a)) fail(`INTENT_REVIEW.assessments[${i}] must be an object`);
+      assertNoStrayFields(`INTENT_REVIEW.assessments[${i}]`, a, ["id", "criterion", "status", "evidence"]);
+      if (![a.id, a.criterion, a.evidence].every(nonempty) || !["met", "not met", "unverifiable"].includes(a.status)) {
+        fail(`INTENT_REVIEW.assessments[${i}] needs an id, criterion, evidence, and met/not met/unverifiable status`);
+      }
+    });
+  }
 
   // ── gate cells ────────────────────────────────────────────────────────────────────────────
   for (const [k, v] of Object.entries(data)) {
@@ -1408,6 +1426,23 @@ function main() {
   const gateNotesHeading = gateNotes.every((l) => /^- (?:❌|⚠️) /u.test(l)) ? "**Gates needing attention**" : "**Gates**";
 
   const derived = {
+    INTENT_SECTION: data.INTENT_REVIEW ? [
+      "### Intent and acceptance criteria",
+      "",
+      "**Derived from the diff, before reading author intent**",
+      "",
+      cellText(data.INTENT_REVIEW.derived),
+      "",
+      ...data.INTENT_REVIEW.criteria.map((c) => `- ${cellText(c)}`),
+      "",
+      cellText(data.INTENT_REVIEW.comparison),
+      "",
+      ...(data.INTENT_REVIEW.assessments.length ? [
+        "| Criterion | Status | Evidence or limitation |",
+        "|---|---|---|",
+        ...data.INTENT_REVIEW.assessments.map((a) => `| ${cellText(a.id)}: ${cellText(a.criterion)} | ${cellText(a.status)} | ${cellText(a.evidence)} |`),
+      ] : []),
+    ].join("\n") : "",
     HEADLINE: headline,
     GATE_STRIP: gateStrip,
     GATE_NOTES: gateNotes.length ? [gateNotesHeading, "", ...gateNotes].join("\n") : "",
