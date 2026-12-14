@@ -32,23 +32,26 @@ Run every step on every change; the intent region sizes the proof, not a tier.
 
 1. **Resume.** When the request is `continue`, `proceed`, `go`, or `execute` and `.agent/<branch>/intent.md` exists, start at the first step whose output is missing; never rewrite a sealed region and never open a second PR.
 2. **Worktree.** Name the branch by the repo's convention (`<type>/<slug>` when it has none), create an isolated worktree, and work only there.
-   Check `command -v gw`: when found, use `gw add <branch>` (follow `git-worktree-workflows` when that skill is available); otherwise, use `git worktree add -b <branch> <unused-path> <base-ref>` from the intended base ref, using the local base when no remote exists.
+   Bind `<base-ref>` to the intended base ref (`origin/<base>` with that remote, or the local base when no remote exists), and retain it for the intent checks in steps 3 and 4.
+   Check `command -v gw`: when found, use `gw add <branch>` (follow `git-worktree-workflows` when that skill is available); otherwise, use `git worktree add -b <branch> <unused-path> <base-ref>` from the selected base ref.
    Missing `gw` or its companion skill is not a blocker; native Git worktrees are supported and do not count as `Degraded:`.
    With native Git, follow the repo's setup instructions in the new worktree; `gw`'s auto-copy and post-checkout hooks did not run.
    If an installed `gw` fails, diagnose that failure rather than treating it as absent or bypassing its hooks with native Git.
 
    ```text
    ✓ gw absent → git worktree add -b fix/export ../export-fix origin/main → repo setup → continue
+   ✓ no remote, gw absent → base-ref=main → native worktree from main → repo setup → both intent checks use --since main
+   ✗ base-ref=main → intent check uses --since origin/main
    ✗ gw absent → Needs you: fix-env — install gw before Build can run
    ✗ gw installed, checkout hook fails → retry with git worktree add to bypass the hook
    ```
 
-3. **Intent.** Follow the intent skill's loop to a sealed `.agent/<branch>/intent.md`: read the `AGENTS.md` and `CLAUDE.md` files on the path, cover every task profile `--check --since origin/<base>` names, until it prints `INTENT: ok`, then `--seal` prints `SEALED:`.
+3. **Intent.** Follow the intent skill's loop to a sealed `.agent/<branch>/intent.md`: read the `AGENTS.md` and `CLAUDE.md` files on the path, cover every task profile `--check --since <base-ref>` names, until it prints `INTENT: ok`, then `--seal` prints `SEALED:`.
    Its fast-lane read uses `--prefix aw-verify,ci`: a `ci::` lesson is a CI rule your edits follow before the first commit.
    Ask one batched question only when a missing fact would change a criterion; under `--no-confirm`, stop with `Needs you: decide — <the question>` instead.
 4. **Build.** One criterion at a time: edit, then run its in-build check (the intent skill's § Build in small loops; for a `ui` criterion, render and look at a screenshot) before the next. Finish when `node "$I" --run --head "$(git rev-parse HEAD)" --body-file .agent/<branch>/intent.md` prints `RUN:` with no `failing:` (commit first, so the head is real).
    Entering a new directory, read its guidance files; when one, or the code, names a checkable requirement the region misses, append a criterion and run `--seal` again (it accepts only appended rows).
-   Before step 5, run `--check --since origin/<base>` again; a profile the diff now applies gets its criteria appended and built the same way.
+   Before step 5, run `--check --since <base-ref>` again; a profile the diff now applies gets its criteria appended and built the same way.
 5. **Review.** `Skill("review-loop", "--cap 2")` in local mode: a reviewer that did not write the code reads the diff against the intent region. Skip only with `--defer-review-to-ready` and record `review-loop deferred to external Ready review` under `Degraded:`.
 6. **PR.** `Skill("create-pr", "--no-pre-review --no-post-review")` opens the draft (drop `--no-post-review` under `--pr-review`). Then:
 
