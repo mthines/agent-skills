@@ -34,8 +34,9 @@
 //     and report.md (with --ui, ui.md too); exit 1 lists every unmarked or untagged AC and report problem
 //   node verify-comment.mjs --local <run-dir> --marks '{"AC-1":{"status":"✅"}}'   marks intent.md's AC lines in place
 //   node verify-comment.mjs --normalize --pr <n|url> [--dry-run]
-//     puts the PR body in its canonical layout: narrative, the verify report, then the raw sealed
-//     intent:v1 region in the closed "Sealed criteria" fold at the very end. Every body write does this too.
+//     puts the PR body in its canonical layout: narrative, then the verify report with the raw sealed
+//     intent:v1 and intent-report:v1 regions in one closed "Sealed criteria" fold inside its Details block
+//     (at the very end of the body while the report has no Details). Every body write does this too.
 //   node verify-comment.mjs --fold-check --pr <n|url> [--repo <owner/name>]
 //     node verify-comment.mjs --fold-check --body-file <body.md|->
 //     asserts at least one image/video in the body is reachable without a click — not inside a
@@ -551,47 +552,75 @@ function locate(b) {
 }
 
 // The verify report inside a PR body, from its marker up to the end marker, or "" when it has none.
+// The sealed regions nested in its Details block (placeSealed) are not part of the report, so they are left out.
 export function bodyBlock(prBody) {
   const b = prBody || "";
   const at = locate(b);
-  return at ? b.slice(at[0], at[1] - END.length).trimEnd() + "\n" : "";
+  return at ? liftSealed(b.slice(at[0], at[1] - END.length)).body.trimEnd() + "\n" : "";
 }
 
 // The PR body with its report replaced by `block`, or appended after the author's text when it has
 // none; every character outside the region is kept. An empty `block` removes the region.
 const SEALED_FOLD = "<details><summary>Sealed criteria (read by the merge gate)</summary>";
-// The raw sealed `intent:v1` region, wherever the author left it, moved into the closed fold at the
-// very end of the body (below the report), markers and text unchanged. A region already inside the
-// fold, or none, leaves the body as it was. Every body write goes through withBlock, so the page
-// layout has one owner: this script.
-export function foldSealed(prBody) {
-  const b = prBody || "";
-  const open = /^<!-- intent:v1 -->[ \t]*$/m.exec(b);
-  const closeRe = /^<!-- \/intent -->[ \t]*$/m;
-  if (!open) return b;
-  const tail = b.slice(open.index);
-  const close = closeRe.exec(tail);
-  if (!close) return b;
-  const end = open.index + close.index + close[0].length;
-  const before = b.slice(0, open.index).trimEnd();
-  if (before.endsWith(SEALED_FOLD) && /^\s*<\/details>/.test(b.slice(end))) {
-    const after = b.slice(end).replace(/^\s*<\/details>\s*/, "");
-    return after.trim() ? `${before.slice(0, -SEALED_FOLD.length).trimEnd()}\n\n${after.trim()}\n\n${SEALED_FOLD}\n\n${b.slice(open.index, end)}\n\n</details>\n` : b;
+// The two raw sealed regions, which move together: the criteria and the proof rows `intent.mjs --run --write` adds.
+const SEALED_REGIONS = [[/^<!-- intent:v1 -->[ \t]*$/m, /^<!-- \/intent -->[ \t]*$/m], [/^<!-- intent-report:v1 -->[ \t]*$/m, /^<!-- \/intent-report -->[ \t]*$/m]];
+// `prBody` without its sealed regions (markers and text unchanged) and the closed fold they sat in, plus the
+// regions themselves joined as one fold, wherever the author or a script left them. { body, fold: "" } when
+// the body has no `intent:v1` region. The proof rows follow the criteria whichever order they were found in.
+export function liftSealed(prBody) {
+  let body = prBody || "";
+  const found = [];
+  for (const [openRe, closeRe] of SEALED_REGIONS) {
+    const open = openRe.exec(body);
+    const close = open && closeRe.exec(body.slice(open.index));
+    if (!close) continue;
+    const end = open.index + close.index + close[0].length;
+    found.push(body.slice(open.index, end));
+    body = `${body.slice(0, open.index).trimEnd()}\n\n${body.slice(end).trimStart()}`;
   }
-  const region = b.slice(open.index, end);
-  const rest = `${before}\n\n${b.slice(end).trimStart()}`.trim();
-  return `${rest}\n\n${SEALED_FOLD}\n\n${region}\n\n</details>\n`;
+  if (found.length === 0 || !/^<!-- intent:v1 -->/.test(found[0])) return { body: prBody || "", fold: "" };
+  // A fold the regions left empty goes with them, so a body that was split across two folds comes back as none.
+  const emptyFold = new RegExp(`${SEALED_FOLD.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*</details>[ \\t]*\\n?`, "g");
+  body = body.replace(emptyFold, "").trim();
+  return { body: body ? `${body}\n` : "", fold: `${SEALED_FOLD}\n\n${found.join("\n\n")}\n\n</details>` };
+}
+
+// Puts a lifted `fold` into `body`: nested at the end of the report's Details block (above its metadata line), where
+// a reviewer who opens Details finds it; at the very end of the body when the report has no Details block.
+function placeSealed(body, fold) {
+  if (!fold) return body;
+  const at = locate(body);
+  if (at) {
+    const report = body.slice(at[0], at[1]);
+    // Only the aggregate's own Details (in its footer, else in its section): a `ui` or `telemetry` region's is not the report's.
+    const scope = [`<!-- ${FOOTER} -->`, open("aggregate")].map((m) => report.indexOf(m)).find((i) => i !== -1) ?? -1;
+    let last = null;
+    if (scope !== -1) for (const m of report.slice(scope).matchAll(new RegExp(DETAILS_BLOCK.source, "g"))) last = { index: scope + m.index };
+    const close = last ? report.indexOf("</details>", last.index) : -1;
+    if (close !== -1) {
+      const head = report.slice(0, close).trimEnd();
+      const meta = head.split("\n").pop();
+      const cut = META_LINE.test(meta.trim()) ? head.length - meta.length : head.length;
+      return body.slice(0, at[0]) + `${report.slice(0, cut).trimEnd()}\n\n${fold}\n\n${report.slice(cut, close).trim() ? `${report.slice(cut, close).trim()}\n\n` : ""}${report.slice(close)}` + body.slice(at[1]);
+    }
+  }
+  return `${body.trimEnd()}\n\n${fold}\n`;
+}
+
+// The raw sealed regions, wherever the author left them, moved into one closed "Sealed criteria" fold
+// (markers and text unchanged): inside the report's Details block, else at the very end. Every body write
+// goes through withBlock, so the page layout has one owner: this script.
+export function foldSealed(prBody) {
+  const { body, fold } = liftSealed(prBody);
+  return fold ? placeSealed(body, fold) : prBody || "";
 }
 
 export function withBlock(prBody, block) {
-  const b = foldSealed(prBody);
+  const { body: b, fold } = liftSealed(prBody);
   const wrapped = block ? `${block.trimEnd()}\n${END}` : "";
   const at = locate(b);
-  if (at) return b.slice(0, at[0]) + wrapped + b.slice(at[1]);
-  // A first report goes above the folded sealed criteria (intent.mjs FOLD_OPEN), which stay last.
-  const fold = b.indexOf(SEALED_FOLD);
-  if (fold !== -1 && wrapped) return `${b.slice(0, fold).trimEnd()}\n\n${wrapped}\n\n${b.slice(fold)}`;
-  return `${b.trimEnd()}${b.trim() ? "\n\n" : ""}${wrapped}\n`;
+  const out = at ? b.slice(0, at[0]) + wrapped + b.slice(at[1]) : `${b.trimEnd()}${b.trim() ? "\n\n" : ""}${wrapped}\n`;
+  return placeSealed(out, fold);
 }
 
 // The one-line comment a run posts when it changes the verdict a reader saw last: the section's
@@ -1072,8 +1101,27 @@ function selfTest() {
         const folded = withBlock("## Why\nx\n\n" + SEALED_FOLD + "\n\n<!-- intent:v1 -->\n<!-- /intent -->\n\n</details>\n", page);
         assert(folded.indexOf(MARKER) < folded.indexOf(SEALED_FOLD) && folded.startsWith("## Why"), "a first report goes between the narrative and the folded sealed criteria");
         const loose = withBlock("## Why\nx\n\n<!-- intent:v1 -->\nDone when: y\n<!-- /intent -->\n\ntail\n", page);
-        assert(loose.indexOf(MARKER) < loose.indexOf(SEALED_FOLD) && loose.indexOf(SEALED_FOLD) < loose.indexOf("<!-- intent:v1 -->") && loose.trimEnd().endsWith("</details>") && loose.split("<!-- intent:v1 -->").length === 2 && loose.indexOf("tail") < loose.indexOf(SEALED_FOLD), "a loose sealed region is folded to the very end, below the report, and kept once");
+        const metaAt = (t) => t.indexOf("<sub>`abcdef1`");
+        assert(loose.split("<!-- intent:v1 -->").length === 2 && loose.indexOf("tail") < loose.indexOf(MARKER) && loose.split(SEALED_FOLD).length === 2, "a loose sealed region is folded once and kept once, below the narrative");
+        assert(loose.indexOf("<summary>Details") < loose.indexOf(SEALED_FOLD) && loose.indexOf(SEALED_FOLD) < metaAt(loose) && metaAt(loose) < loose.indexOf("</details>", metaAt(loose)) && loose.indexOf("<!-- /intent -->") < metaAt(loose), "the sealed fold sits inside the report's Details block, above its metadata line, which stays last");
+        assert(bodyBlock(loose) === bodyBlock(withBlock("", bodyBlock(loose))) && !bodyBlock(loose).includes("intent:v1") && !bodyBlock(loose).includes(SEALED_FOLD), "reading the report leaves the nested sealed fold out");
         assert(foldSealed(foldSealed(loose)) === foldSealed(loose) && foldSealed("no region") === "no region", "folding the sealed region is idempotent and leaves a body with none alone");
+        // The thread's body: criteria published, `--run --write` added its rows to the same fold, then the report was written.
+        const rows = "<!-- intent-report:v1 -->\n- AC-1 pass @abc1234 — run: true exit 0\n<!-- /intent-report -->";
+        const sealedBody = `## Why\nx\n\n${SEALED_FOLD}\n\n<!-- intent:v1 -->\nDone when: y\n<!-- /intent -->\n\n${rows}\n\n</details>\n`;
+        const once = (t) => t.split(SEALED_FOLD).length === 2 && t.split("<!-- intent:v1 -->").length === 2 && t.split("<!-- intent-report:v1 -->").length === 2;
+        const written = withBlock(sealedBody, page);
+        assert(once(written) && written.indexOf("<!-- intent:v1 -->") < written.indexOf("<!-- intent-report:v1 -->"), "criteria and proof rows written before the report stay in one fold, criteria first");
+        const split = `## Why\nx\n\n${MARKER}\n\n${SEALED_FOLD}\n\n${rows}\n\n</details>\n\n${SEALED_FOLD}\n\n<!-- intent:v1 -->\nDone when: y\n<!-- /intent -->\n\n</details>\n`;
+        assert(once(foldSealed(split)) && !/<summary>Sealed criteria[^]*<summary>Sealed criteria/.test(foldSealed(split)), "a body already split across two folds is repaired to one");
+        const rewritten = withBlock(written, page.replace("## ❌ Not verified", "## ⚠️ Verified with open items"));
+        assert(once(rewritten) && rewritten.includes("Verified with open items") && !rewritten.includes("Not verified"), "rewriting the report keeps the one nested sealed fold");
+        assert(withBlock(written, bodyBlock(written)) === written, "normalizing a body in its canonical layout changes nothing");
+        const witness = splice(splice("", "intent", intentTable(crit, res)), "ui", "### ✅ ui\n\n<details><summary>Details</summary>\n\nui notes\n\n<sub>`abcdef1` · local · 0 findings · updated 2026-12-14 07:57Z</sub>\n\n</details>", { head: "abcdef1234" });
+        const nestedInUi = withBlock(sealedBody, witness);
+        assert(once(nestedInUi) && nestedInUi.indexOf(SEALED_FOLD) > nestedInUi.indexOf(END), "a witness region's own Details block never holds the sealed fold");
+        const noDetails = withBlock(sealedBody, "## ✅ Verified — z\n\nIt works on the preview, checked in the browser here and there.");
+        assert(once(noDetails) && noDetails.trimEnd().endsWith("</details>") && noDetails.indexOf(END) < noDetails.indexOf(SEALED_FOLD), "a report with no Details block leaves the sealed fold at the very end");
         assert(at("## ❌ Not verified") < at("📋 Acceptance criteria") && at("📋 Acceptance criteria") < at("flow.mp4") && at("flow.mp4") < at("<summary>Details"), "the page reads verdict, then criteria, then media, then Details");
         const meta = page.indexOf("<sub>`abcdef1`"), det = page.indexOf("<summary>Details");
         assert(meta > det && meta < page.indexOf("</details>", det) && !page.includes("verify:footer -->\n<sub>"), "the commit line sits inside the closed Details block, not under it");
