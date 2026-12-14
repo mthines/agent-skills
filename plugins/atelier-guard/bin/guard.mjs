@@ -67,8 +67,10 @@ export async function handle(event, input, { dir = markerDir(), threads = lookup
 	if (event === "PreToolUse") {
 		if (input.tool_name === "Skill") {
 			const skill = input.tool_input?.skill;
-			if (isAtelierSkill(skill)) startSession(dir, id, prFromPrompt(input.tool_input?.args), { fromSession: readMarker(dir, id)?.fromSession ?? false });
-			else {
+			if (isAtelierSkill(skill)) {
+				const args = input.tool_input?.args ?? "";
+				startSession(dir, id, prFromPrompt(args), { fromSession: /(?:^|\s)--from-session(?:\s|$)/.test(args) || (!args.trim() && (readMarker(dir, id)?.fromSession ?? false)) });
+			} else {
 				const marker = readMarker(dir, id);
 				if (marker) writeMarker(dir, id, noteSkillCall(marker, skill));
 			}
@@ -222,8 +224,21 @@ async function selfTest() {
 	t("a user-selected session route opens its PR through create-pr without aw", (await bash("adopt", "gh pr create --title x --body y")) === null);
 	t("adopting a session does not authorize an ungated merge", denied(await bash("adopt", `gh pr merge ${U}`)));
 	await handle("PreToolUse", { session_id: "agent-only", tool_name: "Skill", tool_input: { skill: "atelier", args: "--from-session" } }, opts);
+	t("automatic adoption still denies a bare PR create before create-pr runs", denied(await bash("agent-only", "gh pr create --title x --body y")));
 	await handle("PreToolUse", { session_id: "agent-only", tool_name: "Skill", tool_input: { skill: "create-pr" } }, opts);
-	t("an agent cannot select the session escape route without the user's flag", denied(await bash("agent-only", "gh pr create --title x --body y")));
+	t("the skill can select session adoption without a literal user flag", (await bash("agent-only", "gh pr create --title x --body y")) === null);
+	t("automatic adoption does not authorize an ungated merge", denied(await bash("agent-only", `gh pr merge ${U}`)));
+	await handle("PreToolUse", { session_id: "agent-only", tool_name: "Skill", tool_input: { skill: "atelier", args: "Add SSO" } }, opts);
+	await handle("PreToolUse", { session_id: "agent-only", tool_name: "Skill", tool_input: { skill: "create-pr" } }, opts);
+	t("a new skill request also clears adoption without a slash-command prompt", denied(await bash("agent-only", "gh pr create --title x --body y")));
+	await handle("UserPromptSubmit", { session_id: "auto", prompt: "/atelier" }, opts);
+	await handle("PreToolUse", { session_id: "auto", tool_name: "Skill", tool_input: { skill: "atelier", args: "--from-session --stop-before merge" } }, opts);
+	await handle("PreToolUse", { session_id: "auto", tool_name: "Skill", tool_input: { skill: "create-pr" } }, opts);
+	t("bare atelier can adopt completed work through the skill-selected route", (await bash("auto", "gh pr create --title x --body y")) === null);
+	await handle("UserPromptSubmit", { session_id: "auto", prompt: "/atelier Add SSO" }, opts);
+	await handle("PreToolUse", { session_id: "auto", tool_name: "Skill", tool_input: { skill: "atelier", args: "Add SSO" } }, opts);
+	await handle("PreToolUse", { session_id: "auto", tool_name: "Skill", tool_input: { skill: "create-pr" } }, opts);
+	t("a new request cannot inherit the previous adoption route", denied(await bash("auto", "gh pr create --title x --body y")));
 
 	// Once the gate has passed, a threads-lookup failure (not the gate, which is a local, recorded fact,
 	// never a live lookup) still fails open: the gate check is deterministic and never the thing retried here.

@@ -6,13 +6,42 @@ tags: [atelier, session, intent, adoption]
 
 # From session
 
-Run this route only when the user passes `/atelier --from-session` for completed work in the current checkout.
+## Select route
+
+Before choosing Build, select the first matching route from the user's invocation, the conversation, and the checkout:
+
+| Condition | Route |
+| --- | --- |
+| Sole `init`, `setup`, or `flow`, first argument `review <pr>`, or a supplied PR reference | `command` or `existing`: keep that route; combining it with `--from-session` asks which route the user means. `init a new client` and `setup SSO` are implementation requests, not commands. |
+| Explicit `--from-session` | `session`: adopt completed work; a conflicting new implementation request asks which route the user means. |
+| The user requests new or unfinished implementation, even alongside completed work | `build`: run the configured builder for the requested implementation. |
+| No positional request (bare `/atelier` or run options only), or a request to finish, review, or merge work from this session; the initial implementation is complete; one intended change is identifiable from accepted conversation requirements or existing sealed intent, and matching local changes or branch commits are present | `session`: adopt that change; remaining tests, review, and gates do not require another initial Build. |
+| No identifiable completed change or implementation request, multiple possible changes, or missing/conflicting requirements | `ask`: ask which work or requirement the user means; under `--unattended`, report the blocking question and stop. |
+
+A dirty checkout alone never establishes session ownership or completion; preserve unrelated edits.
+Read the conversation and inspect the matching diff or branch commits before selecting automatic adoption, including when the working tree is clean.
+
+```text
+✓ implementation complete → /atelier → adopt the identified change
+✓ "Run the remaining eval, then merge using atelier if it passes" → adopt, run the eval and normal gates
+✗ unrelated dirty files → /atelier → assume they are completed session work
+✓ export complete → /atelier Add SSO → Build SSO, preserve the export
+```
+
+## Enter adoption
+
+Run this route when [Select route](#select-route) chooses `session`, automatically or with the explicit `--from-session` override.
 Keep the checkout and its changes; do not invoke the configured builder for the initial implementation or change `adapters.build`.
+Announce which completed change you are adopting.
+When selected automatically and the current skill invocation lacks `--from-session`, re-enter once with `Skill("atelier", "--from-session <run options>")` (Amp: `name: atelier`, `arguments: --from-session <run options>`), so the Claude hook observes the selected route.
+Carry forward run options and user-imposed limits, never positional continuation text; capture that text's requirements in intent instead.
 The flag composes with run options such as `--ticket`, `--unattended`, and `--stop-before merge`, but not with a positional request, PR reference, `init`, `setup`, `flow`, or `review`.
 For an incompatible invocation, ask the user to choose the session route or the other route; under `--unattended`, report the conflict and stop.
 
 ```text
 ✓ /atelier --from-session --stop-before merge
+✓ completed export → /atelier → Skill("atelier", "--from-session") → capture intent
+✗ Skill("atelier", "--from-session Merge the finished export")   # drop continuation text
 ✗ /atelier --from-session Add SSO   # a new request belongs to Build
 ```
 
