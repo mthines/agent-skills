@@ -116,6 +116,8 @@ node skills/authoring/create-skill/scripts/validate-skill.mjs skills/<category>/
 pnpm install                             # from repo root, for packages/
 ```
 
+- In this repository, do not use `--defer-review-to-ready`; finish `review-loop` before Build completes, and keep Ready's checks.
+  Correct: `/aw <request>` followed by `/review-loop <pr-url>` before Build completes; incorrect: `/aw <request> --defer-review-to-ready`.
 - Run `sync-symlinks.sh` with `bash`, never `sh` (it uses bash arrays and process substitution).
 - Edit skills in this checkout, never through the `~/.claude` or `~/.agents` symlinks; the symlinked path hides which worktree the edit lands in.
 - A new skill needs `SKILL.md`, a `sync-symlinks.sh` run, an inventory hook above, and a `README.md` entry.
