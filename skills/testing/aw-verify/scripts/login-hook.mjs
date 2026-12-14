@@ -107,6 +107,9 @@ export function urlProblem(envName, envCfg, rawUrl) {
   if (typeof url === "string") {
     let want;
     try { want = new URL(url); } catch { return `environments.${envName}.url is not a URL`; }
+    if (envName === "local" && want.origin === "http://localhost:3000" && u.protocol === "http:"
+      && !u.username && !u.password && /^300[0-9]$/.test(u.port)
+      && /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)*localhost$/.test(u.hostname)) return null;
     return u.origin === want.origin ? null : `${u.origin} is not environments.${envName}.url (${want.origin})`;
   }
   if (u.protocol !== "https:") return `${u.origin} is not https`;
@@ -408,6 +411,15 @@ async function selfTest() {
     rmSync(outside, { recursive: true, force: true });
 
     t("dotenv: export, quotes, comments", JSON.stringify(parseDotenv("export A=1\nB=\"x y\" \nC=z # note\n# D=4\n")) === JSON.stringify({ A: "1", B: "x y", C: "z" }));
+    const local = { url: "http://localhost:3000" };
+    for (const url of ["http://iterate-secrets.localhost:3000/agent0", "http://branch.localhost:3009", "http://localhost:3001"]) {
+      t(`local: accepts ${url}`, urlProblem("local", local, url) === null);
+    }
+    for (const url of ["http://branch.localhost:3010", "http://branch.localhost:30000", "http://branch.localhost.example:3000", "http://notlocalhost:3000", "https://branch.localhost:3000", "http://user@branch.localhost:3000"]) {
+      t(`local: refuses ${url}`, urlProblem("local", local, url) !== null);
+    }
+    t("preview does not inherit local worktree origins", urlProblem("preview", local, "http://branch.localhost:3000") !== null);
+    t("other configured local origins remain exact", urlProblem("local", { url: "http://localhost:5173" }, "http://branch.localhost:3000") !== null);
     t("template host check", urlProblem("preview", { url: { template: "https://shop-pr-{pr}.vercel.app" } }, "https://shop-pr-42.vercel.app") === null
       && urlProblem("preview", { url: { template: "https://shop-pr-{pr}.vercel.app" } }, "https://shop-pr-x.vercel.app") !== null);
     t("template: only the {pr} slot is a number", urlProblem("preview", { url: { template: "https://preview-10-{pr}.x.dev" } }, "https://preview-1999-3.x.dev") !== null
