@@ -592,8 +592,10 @@ function placeSealed(body, fold) {
   const at = locate(body);
   if (at) {
     const report = body.slice(at[0], at[1]);
+    // Only the aggregate's own Details (in its footer, else in its section): a `ui` or `telemetry` region's is not the report's.
+    const scope = [`<!-- ${FOOTER} -->`, open("aggregate")].map((m) => report.indexOf(m)).find((i) => i !== -1) ?? -1;
     let last = null;
-    for (const m of report.matchAll(new RegExp(DETAILS_BLOCK.source, "g"))) last = m;
+    if (scope !== -1) for (const m of report.slice(scope).matchAll(new RegExp(DETAILS_BLOCK.source, "g"))) last = { index: scope + m.index };
     const close = last ? report.indexOf("</details>", last.index) : -1;
     if (close !== -1) {
       const head = report.slice(0, close).trimEnd();
@@ -1115,6 +1117,9 @@ function selfTest() {
         const rewritten = withBlock(written, page.replace("## ❌ Not verified", "## ⚠️ Verified with open items"));
         assert(once(rewritten) && rewritten.includes("Verified with open items") && !rewritten.includes("Not verified"), "rewriting the report keeps the one nested sealed fold");
         assert(withBlock(written, bodyBlock(written)) === written, "normalizing a body in its canonical layout changes nothing");
+        const witness = splice(splice("", "intent", intentTable(crit, res)), "ui", "### ✅ ui\n\n<details><summary>Details</summary>\n\nui notes\n\n<sub>`abcdef1` · local · 0 findings · updated 2026-12-14 07:57Z</sub>\n\n</details>", { head: "abcdef1234" });
+        const nestedInUi = withBlock(sealedBody, witness);
+        assert(once(nestedInUi) && nestedInUi.indexOf(SEALED_FOLD) > nestedInUi.indexOf(END), "a witness region's own Details block never holds the sealed fold");
         const noDetails = withBlock(sealedBody, "## ✅ Verified — z\n\nIt works on the preview, checked in the browser here and there.");
         assert(once(noDetails) && noDetails.trimEnd().endsWith("</details>") && noDetails.indexOf(END) < noDetails.indexOf(SEALED_FOLD), "a report with no Details block leaves the sealed fold at the very end");
         assert(at("## ❌ Not verified") < at("📋 Acceptance criteria") && at("📋 Acceptance criteria") < at("flow.mp4") && at("flow.mp4") < at("<summary>Details"), "the page reads verdict, then criteria, then media, then Details");
