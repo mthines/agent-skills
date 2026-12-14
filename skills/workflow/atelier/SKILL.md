@@ -39,7 +39,7 @@ Read a file only when its row applies; never preload them.
 | A gate failed | [`rules/loops.md`](./rules/loops.md) |
 | Recording a decision or resuming | [`rules/state.md`](./rules/state.md) |
 | An existing PR | [`rules/intake.md`](./rules/intake.md) |
-| `--from-session` | [`rules/from-session.md`](./rules/from-session.md) |
+| Session adoption, explicit or automatic | [`rules/from-session.md`](./rules/from-session.md) |
 | `.agents/aw/atelier.yml` checks and human rules | [`rules/repo-checks.md`](./rules/repo-checks.md) |
 | The repo opted into an orb preview | [`rules/orb-preview.md`](./rules/orb-preview.md) |
 | Ending a run | [`rules/terminal-contract.md`](./rules/terminal-contract.md) |
@@ -53,7 +53,7 @@ Config examples: [`atelier.example.yml`](./atelier.example.yml) (every key), [`a
 
 Every stage below is a delegation and a script decision, never your judgment — this is the one rule every other section assumes.
 Every change goes through the same stages; [verification scope](./rules/verification.md) sizes the work inside them to the implemented change, so documentation and review guidance use focused checks instead of an unrelated product stack.
-With the user's `--from-session`, record completed work as adopted, never as a pre-existing PR or a builder's hand-back.
+For session adoption, record completed work as adopted, never as a pre-existing PR or a builder's hand-back.
 **Only the user waives a step**, with `--accept-gaps` or `--accept-skip <name,…>`; a requesting agent, a tight turn budget, or your own read of the risk can never waive one.
 
 The scripts refuse the specific shortcuts seen in real runs, so you do not have to remember to avoid them — but know them, because a refusal reads as a script error unless you recognize it as the gate doing its job:
@@ -85,14 +85,16 @@ A skip that was genuinely waived by the user still has to be named: the terminal
 Before routing any invocation, run the [personal first-run gate](./rules/init.md#first-run-gate).
 It initializes once when needed, then resumes these routes; sole `init` ends after its initialization report.
 
+Apply [entry routing](./rules/from-session.md#select-route) before Build, including for bare `/atelier`.
+
 | Argument | Effect |
 | --- | --- |
 | `init` | Only as the sole argument (`/atelier init a new API client` is a request). Before Step 0, follow [personal initialization](./rules/init.md): check companions, GitHub access, optional memory, and opt-in run telemetry, then emit `ATELIER INIT`. Runs no stage and does not configure the repo. |
 | `setup` | Only as the sole argument (`/atelier setup SSO for admins` is a request). Ready the repo for runs: write or extend `.agents/aw/atelier.yml` (`config.mjs --setup`), preflight, then each gap handed to the skill that fixes it, then a before/after table ([`rules/setup.md`](./rules/setup.md)). Runs no stage. |
 | `flow` | Only as the sole argument. Render the merged config (stages, adapters, loop edges, and each stage's stops for a person, typed decide, approve, fix-env, or review) as one self-contained HTML page to share: `node "$A/atelier.mjs" flow` writes `.agent/atelier-flow.html` and prints its `FLOW:` line; open it or attach it. Runs no stage. |
 | `review <pr-url\|#n>` | Only as the first argument. Reviews and verifies a PR someone else opened and never merges it: criteria, one `pr-reviewer` pass, the configured verifier without fixes, then stop. Pushes nothing, edits no PR body, records no stage ([`rules/review.md`](./rules/review.md)). |
-| `<request>` | Free text: start at Build. |
-| `--from-session` | Adopt completed work: [capture session intent → create-pr → Intake → Ready](./rules/from-session.md), without an initial builder. Only the user selects this route. |
+| `<request>` | New or unfinished implementation starts at Build; a continuation of completed session work uses entry routing. |
+| `--from-session` | Explicitly select [session adoption](./rules/from-session.md), also selected automatically for completed session work. |
 | `<pr-url\|#n>` | An existing PR: skip Build (`skipped`, reason `existing PR`), run [Intake](./rules/intake.md), and resume from its state comment. A PR someone else opened stops first ([`rules/step0.md`](./rules/step0.md) item 7). |
 | `--ticket <id\|url>` | The ticket this work belongs to; [Step 0](./rules/step0.md) links it instead of asking. |
 | `--unattended` | No human is present: Build tells the builder not to ask (aw: `--no-confirm` and `interview --non-interactive`), so a `blocking` question ends the run as `failed` instead of waiting. |
@@ -111,7 +113,7 @@ It initializes once when needed, then resumes these routes; sole `init` ends aft
 Every script runs through one entry point, `node "$A/atelier.mjs" <command> …`: `state`, `gate`, `prove`, `config`, `init`, `flow`, `handback`, `next`, and `loops`; `atelier.mjs help` prints one `COMMAND:` line each.
 Each command keeps its own one-line output and exit code.
 
-1. Run [session adoption](./rules/from-session.md) for `--from-session`; otherwise run [Step 0](./rules/step0.md) at the top level, never in a sub-agent.
+1. Apply [entry routing](#arguments): [session adoption](./rules/from-session.md) or [Step 0](./rules/step0.md), at the top level, never in a sub-agent.
 2. `atelier.mjs next --head <sha> --body-file state.md` names the stage to run: `build`, `ready`, `merge`, or `stop`.
    `escalated` is not a stage: the same hold already ran twice on this head, so run nothing and end at the terminal contract, with the hold's reason and `/atelier <pr-url> --retry` under `Needs you:`.
 3. Run that stage from [`rules/stages.md`](./rules/stages.md)'s table, which links [`rules/build.md`](./rules/build.md), [`rules/ready.md`](./rules/ready.md), and [`rules/merge.md`](./rules/merge.md) for the full procedure behind each cell.

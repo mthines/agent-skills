@@ -476,7 +476,7 @@ export function bashDecision({ command, threads, marker = null }) {
 }
 
 export const BUILD_RULE =
-	"Atelier rule: Build delegates to aw (Skill(\"aw\", \"<request> <build suffix>\")); a PR is opened by create-pr as part of that delegation, never by a bare gh pr create run on the agent's own authority. Run aw first. A user-started /atelier --from-session instead adopts completed work and must delegate PR creation to create-pr.";
+	"Atelier rule: Build delegates to aw (Skill(\"aw\", \"<request> <build suffix>\")); a PR is opened by create-pr as part of that delegation, never by a bare gh pr create run on the agent's own authority. Run aw first. Session adoption, explicitly selected or detected by Atelier, instead declares --from-session through the atelier skill and must delegate PR creation to create-pr.";
 
 // Claude-only (guard.mjs calls this; the Amp plugin cannot, since it has no Skill-call visibility
 // to ever set `awDelegated` — see README.md § Gap). Denies `gh pr create` in a session that has not

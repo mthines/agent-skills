@@ -50,11 +50,13 @@ Every hook acts only in a session that started `/atelier`: a prompt that starts 
 `${ATELIER_GUARD_DIR:-~/.claude/state/atelier-guard}/<session_id>.json`.
 Markers older than 7 days are pruned.
 
-When the user starts `/atelier --from-session`, the Claude hooks permit PR creation after observing `Skill("create-pr", …)` without requiring `aw`.
-The flag alone never permits a bare `gh pr create`, an agent's Skill arguments cannot grant the exception, and the merge checks remain unchanged.
+When the user or Atelier selects session adoption through `--from-session`, the Claude hooks permit PR creation after observing `Skill("create-pr", …)` without requiring `aw`.
+The skill judges completion and ownership from the conversation and checkout; the hook observes the declared route, not that semantic decision.
+The flag alone never permits a bare `gh pr create`, a later user invocation resets the adoption route, and the merge checks remain unchanged.
 
 ```text
 ✓ user: /atelier --from-session → Skill("create-pr", "--no-post-review") → gh pr create
+✓ completed session work → user: /atelier → Skill("atelier", "--from-session") → Skill("create-pr") → gh pr create
 ✗ user: /atelier Add SSO → Skill("create-pr") → gh pr create   # still requires aw
 ```
 

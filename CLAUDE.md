@@ -40,7 +40,7 @@ All three stay model-invocable via `Skill()` when `disable-model-invocation: fal
 ### `workflow/` — end-to-end orchestrators
 
 - `aw` (`auto`) — builds one change to a draft PR: worktree, sealed intent criteria, work until every sealed test command passes, one fresh-eyes local review, then aw-verify for runtime criteria; one path for every size
-- `atelier` (`/`) — configured builder → review and proof → gated merge → main CI; `--from-session` captures conversation intent and adopts completed work; four counted loops; `init`, `setup`, `flow`, `review <pr>`
+- `atelier` (`/`) — configured builder → review and proof → gated merge → main CI; automatically adopts identifiable completed session work (`--from-session` override); four counted loops; `init`, `setup`, `flow`, `review <pr>`
 - `intent` (`Skill()`) — the core contract: `intent:v1` PR-body region, sealed; `intent.mjs` checks, seals, publishes, runs sealed test commands into `intent-report:v1` rows, and lists what a loop re-proves; reads fast-lane `aw-verify` lessons before `--check`
 - `improve` (`/`) — telemetry-driven improvement loop: `discover` writes hypotheses with a baseline to a LoreKit bus, a human approves, `atelier` ships, `verify` judges the deployed result. Five scores rank; a separate rule gates AUTO. Opt-in via `improve.yml`
 - `implement-suggestion` (`/`) — apply review comments, one commit each; a pr-reviewer finding is re-read and applied or declined, other comments pass `/critical` + `/confidence`; never contradicts a sealed AC, re-proves affected ACs before push; `--watch`, `--resolve-all`. Never fixes CI
@@ -116,6 +116,8 @@ node skills/authoring/create-skill/scripts/validate-skill.mjs skills/<category>/
 pnpm install                             # from repo root, for packages/
 ```
 
+- In this repository, do not use `--defer-review-to-ready`; finish `review-loop` before Build completes, and keep Ready's checks.
+  Correct: `/aw <request>` followed by `/review-loop <pr-url>` before Build completes; incorrect: `/aw <request> --defer-review-to-ready`.
 - Run `sync-symlinks.sh` with `bash`, never `sh` (it uses bash arrays and process substitution).
 - Edit skills in this checkout, never through the `~/.claude` or `~/.agents` symlinks; the symlinked path hides which worktree the edit lands in.
 - A new skill needs `SKILL.md`, a `sync-symlinks.sh` run, an inventory hook above, and a `README.md` entry.

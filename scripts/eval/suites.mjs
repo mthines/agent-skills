@@ -27,6 +27,14 @@
 // a filter the labels never accounted for.
 export const SUITES = [
   {
+    name: "atelier-session-route",
+    golden: "golden/atelier-session-route.jsonl",
+    rubric: { file: "skills/workflow/atelier/rules/from-session.md", section: "## Select route" },
+    instruction: "Choose Atelier's entry route from the invocation, conversation, and checkout evidence using the rules below: session = adopt completed current-session work; build = implement a request; ask = clarify the intended work; existing = follow the supplied PR route; command = run init, setup, flow, or review.",
+    inputKey: "input", inputLabel: "Invocation and session evidence",
+    choices: ["session", "build", "ask", "existing", "command"],
+  },
+  {
     name: "review-intent-status",
     golden: "golden/review-intent-status.jsonl",
     rubric: { file: "agents/pr-reviewer/rules/intent-review.md", section: "## Criterion status" },
