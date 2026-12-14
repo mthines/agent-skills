@@ -40,6 +40,13 @@ skills:
 | `states.<stage>` | per provider | The state a ticket moves to when that stage proceeds |
 | `skills.create` | — | A skill name passed to `Skill()` to create the ticket |
 
+Set `states.merge: none` to disable completion on merge, including automatic closure through the PR link:
+
+```yaml
+states:
+  merge: none                   # --pr-line emits Refs AI-12 or Refs #12, never Closes.
+```
+
 ```yaml
 # ~/.agents/aw/config.yml — personal, never committed
 repos:

@@ -102,7 +102,7 @@
         },
         "merge": {
           "$ref": "#/$defs/state",
-          "description": "The state when the PR merges. The value none leaves the ticket as it is. Default: Done for linear, closed for github, none for none. For github, the PR's `Closes #n` line closes the issue; the skill never closes it by hand."
+          "description": "The state when the PR merges. The value none leaves the ticket as it is and makes --pr-line emit Refs instead of Closes, preventing automatic closure through the PR link. Default: Done for linear, closed for github, none for none. For github, the PR's `Closes #n` line closes the issue; the skill never closes it by hand."
         }
       }
     },

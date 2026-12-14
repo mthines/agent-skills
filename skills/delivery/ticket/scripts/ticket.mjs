@@ -176,9 +176,9 @@ export function decide({ request = "", ticket = null, unattended = false, config
 	return unattended ? "TICKET: skip — require: ask and no human present; create one and link it" : "TICKET: ask";
 }
 
-export function prLine(id, provider = null, { part = false } = {}) {
+export function prLine(id, config = null, { part = false } = {}) {
 	const s = String(id).trim();
-	const verb = part ? "Part of" : "Closes";
+	const verb = part ? "Part of" : config?.states?.merge === "none" ? "Refs" : "Closes";
 	if (/^\d+$/.test(s)) return `${verb} #${s}`;
 	return `${verb} ${s}`;
 }
@@ -213,8 +213,8 @@ function selfTest() {
 	t("github require: always creates, attended or not", decide({ request: "x", config: ghCfg({ require: "always" }) }) === "TICKET: create" && decide({ request: "x", unattended: true, config: ghCfg({ require: "always" }) }) === "TICKET: create");
 	t("a named ticket links even under require: never", decide({ request: "AI-9", config: cfg({ require: "never" }) }) === "TICKET: link AI-9");
 	t("--ticket wins over the request text", decide({ request: "AI-1", ticket: "AI-2", config: cfg() }) === "TICKET: link AI-2");
-	t("PR lines per provider", prLine("AI-3112") === "Closes AI-3112" && prLine("12") === "Closes #12" && prLine("#12", "github") === "Closes #12" && prLine("acme/web#7") === "Closes acme/web#7");
-	t("--part links without closing", prLine("AI-3854", "linear", { part: true }) === "Part of AI-3854" && prLine("12", "github", { part: true }) === "Part of #12");
+	t("PR lines per provider", prLine("AI-3112") === "Closes AI-3112" && prLine("12") === "Closes #12" && prLine("#12", ghCfg()) === "Closes #12" && prLine("acme/web#7") === "Closes acme/web#7");
+	t("--part links without closing", prLine("AI-3854", cfg(), { part: true }) === "Part of AI-3854" && prLine("12", ghCfg(), { part: true }) === "Part of #12");
 	const y = parseYaml("version: 1\nprovider: linear  # team tracker\nrequire: 'always'\nlinear:\n  team: AI\n  labels: [agent, atelier]\nstates:\n  merge: Shipped\nskills:\n  create: project-management:linear-planning\nextra:\n  - a\n  - b\n");
 	t("the YAML subset reads maps, flow and block lists, and colons in values", y.provider === "linear" && y.require === "always" && y.linear.labels.join() === "agent,atelier" && y.skills.create === "project-management:linear-planning" && y.extra.join() === "a,b", JSON.stringify(y));
 	let threw = false;
@@ -233,6 +233,16 @@ function selfTest() {
 		const c = loadTracker(join(tmp, "repo"), { home: join(tmp, "home"), slug: "acme/web" });
 		t("the personal overlay merges repos.<slug>.tracker only", c.require === "always" && c.linear.team === "AI" && c.linear.project === "Agents" && c.states.merge === "Done", JSON.stringify(c));
 		t("another repo's overlay does not apply", loadTracker(join(tmp, "repo"), { home: join(tmp, "home"), slug: "zzz/none" }).require === "ask");
+		for (const [provider, ticket] of [["linear", "AI-12"], ["github", "#12"], ["github", "acme/other#7"]]) {
+			const file = join(tmp, "repo", ".agents", "aw", "tracker.yml");
+			const yaml = `version: 1\nprovider: ${provider}\n${provider === "linear" ? "linear:\n  team: AI\n" : ""}`;
+			const cli = (...flags) => execFileSync(process.execPath, [fileURLToPath(import.meta.url), ...flags, "--repo", join(tmp, "repo")], { encoding: "utf8" }).trim();
+			writeFileSync(file, yaml);
+			t(`${provider} defaults to a closing PR link for ${ticket}`, cli("--pr-line", "--ticket", ticket) === `Closes ${ticket}`);
+			writeFileSync(file, `${yaml}states:\n  ready: none\n  merge: none\n`);
+			t(`${provider} merge opt-out links ${ticket} without closing`, cli("--pr-line", "--ticket", ticket) === `Refs ${ticket}`);
+			t(`${provider} partial work still uses Part of under the opt-out`, cli("--pr-line", "--ticket", ticket, "--part") === `Part of ${ticket}`);
+		}
 		writeFileSync(join(tmp, "repo", ".agents", "aw", "tracker.yml"), "version: 1\nprovider: jira\n");
 		let err = "";
 		try {
@@ -281,7 +291,7 @@ function main() {
 			console.error("ticket: --pr-line needs --ticket <id>");
 			process.exit(2);
 		}
-		console.log(prLine(a.ticket, config?.provider, { part: Boolean(a.part) }));
+		console.log(prLine(a.ticket, config, { part: Boolean(a.part) }));
 	} else if (a.check) {
 		console.log(config ? `tracker.yml ok: provider ${config.provider}, require ${config.require}` : "tracker.yml absent");
 	} else {
