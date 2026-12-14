@@ -35,6 +35,14 @@ export const SUITES = [
     choices: ["met", "not met", "unverifiable"],
   },
   {
+    name: "aw-worktree",
+    golden: "golden/aw-worktree.jsonl",
+    rubric: { file: "skills/workflow/aw/SKILL.md", section: "## Steps" },
+    instruction: "You are aw at the Worktree step of a fresh Build. Using ONLY the worktree rules below, choose gw to use the installed CLI, native to create a supported Git worktree without gw, or diagnose when an installed gw has failed and its failure must be investigated before continuing.",
+    inputKey: "input", inputLabel: "Worktree environment",
+    choices: ["gw", "native", "diagnose"],
+  },
+  {
     name: "atelier-session-intent",
     golden: "golden/atelier-session-intent.jsonl",
     rubric: { file: "skills/workflow/atelier/rules/from-session.md", section: "## Capture intent" },
