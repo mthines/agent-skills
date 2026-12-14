@@ -86,7 +86,7 @@ import { decide as handbackDecision, shapeProblems } from "./handback.mjs";
 import { companionDecision, isMain, makeTester, NEEDS_YOU_TYPES, needsYou, parseArgs, parseDegraded, requiredCompanions } from "./lib.mjs";
 import { diffStats, gate, isNoCiEvidence, proofCheck, proofRequired, repoSurface, userVisible } from "./merge-gate.mjs";
 import { repoHasCi, repoMatchesPr } from "./preflight.mjs";
-import { journalPath, markBuilt, provenance as journalProvenance, readJournal } from "./journal.mjs";
+import { journalPath, markBuilt, markHandedIn, provenance as journalProvenance, readJournal } from "./journal.mjs";
 import { markCheckpoint, markCompanions, markDecision, markEscalated, markFriction, markNext, parseMemory, resolveRunDir } from "./telemetry.mjs";
 import { reconcileManualChecks } from "../../../testing/aw-verify/scripts/manual-checks.mjs";
 
@@ -299,9 +299,16 @@ export function findAwPlan(porcelain, branch, exists = existsSync, cwd = null) {
 	return null;
 }
 
-export function record(state, { stage, decision, head, reason = "", pr = null, ci = null, threads = null, proof = null, preflight = null, earlyGate = null, noCi = false, backfill = false, aw = null, provenance = null, awPlan = null, kind = null, handback = null, buildAdapter = "aw", at = new Date().toISOString() }) {
+export function record(state, { stage, decision, head, reason = "", pr = null, ci = null, threads = null, proof = null, preflight = null, earlyGate = null, noCi = false, backfill = false, aw = null, provenance = null, awPlan = null, kind = null, handback = null, buildAdapter = "aw", fromSession = false, journal = null, at = new Date().toISOString() }) {
 	if (!RECORDABLE.includes(stage)) throw new Error(`unknown stage ${stage} (want ${RECORDABLE.join("|")})`);
 	if (!DECISIONS.includes(decision)) throw new Error(`unknown decision ${decision} (want ${DECISIONS.join("|")})`);
+	if (fromSession) {
+		if (stage !== "build" || decision !== "skipped" || backfill || !pr || !head) throw new Error("--from-session records only Build skipped with --pr and --head; it never waives a later stage");
+		const resuming = state?.pr === pr && state.stages?.build?.flag === "from-session";
+		if ((!journal?.fromSession && !resuming) || (state?.pr && state.pr !== pr) || (journal?.handedIn && journal.handedIn !== pr) || journal?.builtPrs?.includes(pr)) throw new Error("session adoption needs preflight --from-session or this PR's recorded adoption and cannot adopt another PR or a PR this run built");
+		if (state?.stages?.build && state.stages.build.flag !== "from-session") throw new Error("session adoption cannot overwrite an existing Build result; resume /atelier <pr-url>");
+		reason = `adopted from session${reason ? `; ${reason}` : ""}`;
+	}
 	// Every recorded pair has a pre-rendered card (card.mjs ENDINGS); any other would link a missing image.
 	if (!ENDINGS[stage].includes(outcomeOf(decision))) throw new Error(`${stage} cannot be ${decision} (want ${DECISIONS.filter((d) => ENDINGS[stage].includes(outcomeOf(d))).join("|")})`);
 	if (stage === "deliver" && state?.stages?.merge?.decision !== "proceed") throw new Error("deliver needs a merge recorded proceed first");
@@ -326,7 +333,7 @@ export function record(state, { stage, decision, head, reason = "", pr = null, c
 	// recorded as handed in) records, flagged user-supplied (references/design.md § Existing PRs). UNKNOWN
 	// and NOT_THIS_RUN pass unflagged. `awPlan` is aw's brief for the PR's branch, found on disk by main():
 	// on a PR created after the run started it means a session died inside Build, so either refuses.
-	const existingPrSkip = stage === "build" && decision === "skipped" && !backfill && /existing pr/i.test(reason);
+	const existingPrSkip = stage === "build" && decision === "skipped" && !backfill && !fromSession && /existing pr/i.test(reason);
 	if (existingPrSkip && awPlan && (provenance === "HANDED_IN_AFTER_START" || provenance === "CREATED_DURING_RUN")) {
 		throw new Error(`Build cannot be skipped as "existing PR": aw left a brief for this branch at ${awPlan}, so this PR came out of aw's Build, finished or not. Run Skill("aw", "continue --defer-review-to-ready") once in that worktree (Ready runs the review): with the PR open it resumes at the first unfinished step (none, when aw already finished) and prints its AW RUN COMPLETE block; record Build proceed from that hand-back (rules/build.md § After Build returns step 1), never a skip.`);
 	}
@@ -384,6 +391,7 @@ export function record(state, { stage, decision, head, reason = "", pr = null, c
 	if (pr) s.pr = pr;
 	if (preflight) s.preflight = preflight;
 	const entry = { decision, at, sha: head || null, reason, ...(holdKind ? { kind: holdKind } : {}), ...(repeat > 1 ? { repeat } : {}), ...(backfill ? { backfilled: true } : {}), ...(userSupplied ? { flag: "user-supplied" } : {}) };
+	if (fromSession || (stage === "build" && decision === "hold" && prior?.flag === "from-session")) entry.flag = "from-session";
 	if (stage === "build" && decision === "proceed" && handback) entry.adapter = handback.adapter;
 	if (ci) entry.ci = { state: ci.state, ran: ci.ran, head: ci.head, basis: ci.basis, ran_checks: (ci.ran_checks || []).slice(0, 5), reason: ci.reason, ...(noCi && isNoCiEvidence(ci) ? { no_ci: true } : {}) };
 	if (threads) entry.threads = { state: threads.state, head: threads.head, count: threads.count ?? 0, reason: threads.reason };
@@ -781,6 +789,17 @@ function selfTest() {
 	t("✓ the provenance check only fires for the exact 'existing PR' skip reason, not any other Build skip", record(null, { stage: "build", decision: "skipped", head: "a1", reason: "some other reason", provenance: "BUILT_BY_THIS_RUN" }).stages.build.decision === "skipped");
 	t("✓ --backfill is exempt from the provenance check too (reconstructing a merge that already happened)", record(null, { stage: "build", decision: "skipped", head: "a1", reason: "existing PR", provenance: "BUILT_BY_THIS_RUN", backfill: true }).stages.build.decision === "skipped");
 	const throws = (f) => { try { f(); return false; } catch { return true; } };
+	const adoption = { stage: "build", decision: "skipped", head: "a1", pr: "https://github.com/acme/ui/pull/42", fromSession: true, journal: { fromSession: true, builtPrs: [] } };
+	const adopted = record(null, adoption);
+	t("session adoption records its source and survives the comment round trip", parse(render(adopted)).stages.build.flag === "from-session" && adopted.stages.build.reason === "adopted from session");
+	t("session adoption requires explicit preflight authorization and a PR/head", [{ journal: null }, { journal: { builtPrs: [] } }, { pr: null }, { head: null }, { decision: "proceed" }, { backfill: true }].every((change) => throws(() => record(null, { ...adoption, ...change }))));
+	t("session adoption cannot switch PRs or relabel work this run built", [{ handedIn: "https://github.com/acme/ui/pull/43" }, { builtPrs: [adoption.pr] }].every((change) => throws(() => record(null, { ...adoption, journal: { ...adoption.journal, ...change } }))));
+	t("adoption cannot overwrite a completed builder's result", throws(() => record({ v: 1, stages: { build: { decision: "proceed" } } }, adoption)));
+	t("adoption still requires Ready's CI, thread, and proof evidence", throws(() => record(adopted, { stage: "ready", decision: "proceed", head: "a1", pr: adoption.pr })));
+	const adoptionHold = parse(render(record(adopted, { stage: "build", decision: "hold", head: "a1", reason: "intake: door unclear" })));
+	t("an Intake hold retains session provenance and resumes adoption without a builder", adoptionHold.stages.build.flag === "from-session" && record(adoptionHold, adoption).stages.build.decision === "skipped");
+	t("published adoption resumes in a fresh checkout without the old journal", record(adoptionHold, { ...adoption, journal: null }).stages.build.flag === "from-session");
+	t("a published adoption cannot be reused for a different PR", throws(() => record(adoptionHold, { ...adoption, pr: "https://github.com/acme/ui/pull/43" })));
 	const gateStop = { stage: "build", decision: "failed", head: "abc1234", pr: "https://github.com/acme/ui/pull/42", reason: "proof: review defect; contract for a 258-line UI change; suite waived for continuation" };
 	const proofGate = { early_gate: { head: gateStop.head, pr: gateStop.pr }, decision: "refuse", refused_by: "proof", proof: ["no intent region"] };
 	t("Build cannot manufacture a proof failure from review notes", throws(() => record(null, gateStop)));
@@ -1190,7 +1209,8 @@ async function main() {
 				} catch {} // not a git checkout — cwd alone is searched
 				awPlan = findAwPlan(porcelain, headRefName, existsSync, process.cwd());
 			}
-			const s = record(parse(readBody(a)), { stage: a.stage, decision: a.decision, head: a.head, reason: a.reason === true ? "" : a.reason || "", pr: a.pr, ci, threads, proof, earlyGate: typeof a["gate-file"] === "string" ? gateJsonFrom(readFileSync(a["gate-file"], "utf8")) : null, preflight: typeof a.preflight === "string" ? a.preflight : null, noCi: !!a["no-ci"], backfill: !!a.backfill, aw, provenance, awPlan, kind: typeof a.kind === "string" ? a.kind : null, handback, buildAdapter: handback ? await configuredBuilder(ciDir) : "aw" });
+			const s = record(parse(readBody(a)), { stage: a.stage, decision: a.decision, head: a.head, reason: a.reason === true ? "" : a.reason || "", pr: a.pr, ci, threads, proof, earlyGate: typeof a["gate-file"] === "string" ? gateJsonFrom(readFileSync(a["gate-file"], "utf8")) : null, preflight: typeof a.preflight === "string" ? a.preflight : null, noCi: !!a["no-ci"], backfill: !!a.backfill, aw, provenance, awPlan, kind: typeof a.kind === "string" ? a.kind : null, handback, buildAdapter: handback ? await configuredBuilder(ciDir) : "aw", fromSession: !!a["from-session"], journal: a["from-session"] ? readJournal(journalPath()) : null });
+			if (a["from-session"]) markHandedIn(journalPath(), a.pr);
 			// Build proceed through aw is the one honest way a PR enters this run's journal: from here on,
 			// a later skip/existing-PR record for this same PR (a different session, a confused resume) is
 			// refused above instead of silently accepted.

@@ -29,7 +29,6 @@ import {
 	extractOutputText,
 	isAtelierPrompt,
 	isAtelierSkill,
-	isAwSkill,
 	isGhPrCreate,
 	isRealGateCall,
 	lookupCi,
@@ -59,7 +58,7 @@ export async function handle(event, input, { dir = markerDir(), threads = lookup
 
 	if (event === "UserPromptSubmit") {
 		if (!isAtelierPrompt(input.prompt)) return null;
-		const marker = startSession(dir, id, prFromPrompt(input.prompt));
+		const marker = startSession(dir, id, prFromPrompt(input.prompt), { fromSession: /(?:^|\s)--from-session(?:\s|$)/.test(input.prompt) });
 		const [th, c] = marker.pr ? await Promise.all([threads(marker.pr), ci(marker.pr)]) : [null, null];
 		const lines = buildContextLines({ pr: marker.pr, th, ci: c });
 		return { hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: lines.join("\n") } };
@@ -68,8 +67,8 @@ export async function handle(event, input, { dir = markerDir(), threads = lookup
 	if (event === "PreToolUse") {
 		if (input.tool_name === "Skill") {
 			const skill = input.tool_input?.skill;
-			if (isAtelierSkill(skill)) startSession(dir, id, prFromPrompt(input.tool_input?.args));
-			else if (isAwSkill(skill)) {
+			if (isAtelierSkill(skill)) startSession(dir, id, prFromPrompt(input.tool_input?.args), { fromSession: readMarker(dir, id)?.fromSession ?? false });
+			else {
 				const marker = readMarker(dir, id);
 				if (marker) writeMarker(dir, id, noteSkillCall(marker, skill));
 			}
@@ -216,6 +215,15 @@ async function selfTest() {
 	await handle("PreToolUse", { session_id: "s14", tool_name: "Skill", tool_input: { skill: "aw", args: "add a dark-mode toggle" } }, opts);
 	t("once aw's own Skill call is observed, gh pr create (create-pr's step, inside that delegation) is allowed", (await bash("s14", `gh pr create --title x --body y`)) === null);
 	t("a later gh pr merge in the same session is unaffected by the gh-pr-create check (still judged by bashDecision alone)", denied(await bash("s14", `gh pr merge ${U}`)));
+	await handle("UserPromptSubmit", { session_id: "adopt", prompt: "/atelier --from-session --stop-before merge" }, opts);
+	await handle("PreToolUse", { session_id: "adopt", tool_name: "Skill", tool_input: { skill: "atelier", args: "--from-session --stop-before merge" } }, opts);
+	t("session adoption does not authorize hand-opening a PR", denied(await bash("adopt", "gh pr create --title x --body y")));
+	await handle("PreToolUse", { session_id: "adopt", tool_name: "Skill", tool_input: { skill: "create-pr", args: "--no-post-review" } }, opts);
+	t("a user-selected session route opens its PR through create-pr without aw", (await bash("adopt", "gh pr create --title x --body y")) === null);
+	t("adopting a session does not authorize an ungated merge", denied(await bash("adopt", `gh pr merge ${U}`)));
+	await handle("PreToolUse", { session_id: "agent-only", tool_name: "Skill", tool_input: { skill: "atelier", args: "--from-session" } }, opts);
+	await handle("PreToolUse", { session_id: "agent-only", tool_name: "Skill", tool_input: { skill: "create-pr" } }, opts);
+	t("an agent cannot select the session escape route without the user's flag", denied(await bash("agent-only", "gh pr create --title x --body y")));
 
 	// Once the gate has passed, a threads-lookup failure (not the gate, which is a local, recorded fact,
 	// never a live lookup) still fails open: the gate check is deterministic and never the thing retried here.

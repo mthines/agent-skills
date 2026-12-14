@@ -70,14 +70,15 @@ The batch changes the order of reads, never what a read decides: a missing or in
    A `telemetry: ok` row only means `verify/telemetry/verify.yml` names a backend: every run, call that tool once for a span of this repo's services in the last hour, in the named dataset, with a result limit of 1 (a full page can exceed the tool's text budget), even if another step already used it; widen to 24 hours only when that finds none, and retry an error once with the 1-hour window.
    No tool, an error on the retry, or no span in 24 hours → `telemetry` is a gap on the line (`this session's <name> server shows no <repo> telemetry`). **Why:** [`references/design.md` § Preflight](../references/design.md#preflight).
    Decide with the [preflight table](#preflight); [`telemetry.md`](./telemetry.md) lists what you add to the trace preflight starts.
-   When the stage will be `build`, run [Before Build](#before-build) next.
+   When the stage will be `build`, run [Before Build](#before-build) next, except under `--from-session`, where no builder starts.
 
    ```text
    ✗ telemetry: ok (dash0-mcp) → skip the call → PREFLIGHT: ok      # naming a backend is not the backend answering
    ✓ telemetry: ok (dash0-mcp) → one call finds this repo's spans → PREFLIGHT: ok
    ```
 
-5. **Existing PR.** With a request, the stage is `build`: first check the work is not already done, then skip the rest of this item.
+5. **Existing PR.** Under `--from-session`, follow [session adoption](./from-session.md) instead of treating the captured goal as a new Build request.
+   With a request, the stage is `build`: first check the work is not already done, then skip the rest of this item.
    `gh pr list --repo <owner/repo> --state all --limit 20 --search "<TICKET, else 2–3 keywords of the request>" --json number,title,state,body`; a merged or open PR whose title or body covers the request → start no Build, and end with `Needs you: decide — already covered by <pr-url> (<state>)`.
 
    ```text
@@ -96,6 +97,7 @@ The batch changes the order of reads, never what a read decides: a missing or in
    | `escalated` | run no stage; `Needs you:` the held reason and `/atelier <pr-url> --retry` ([`state.md` § Hold kinds](./state.md#hold-kinds)) |
    | `stop` (merged) | run [Deliver](./deliver.md#after-the-merge) unless `--no-deliver` |
 
+   A Build `intake:` hold with flag `from-session` → resume Intake and record its skipped baseline with `--from-session`, preserving the adoption journal; never resume the builder for that hold.
    No atelier comment yet → first `node "$A/atelier.mjs" state --resume-step --pr <pr-url> --head <sha> --aw-out aw.txt --handback-out .agent/<branch>/handback.json`:
    - `RESUME: companions`, `sentinel`, `early-gate`, or `record` → resume the [after-Build checklist](./build.md#after-build-returns) at that step with whichever hand-back file was written (`record` is step 6); never run the builder again.
    - `RESUME: none` → record Build `skipped` (reason `existing PR`); `state` refuses it when the builder left `.agent/<branch>/intent.md` for a PR newer than the run journal (then resume the builder per [`build.md`](./build.md)).

@@ -27,6 +27,14 @@
 // a filter the labels never accounted for.
 export const SUITES = [
   {
+    name: "atelier-session-intent",
+    golden: "golden/atelier-session-intent.jsonl",
+    rubric: { file: "skills/workflow/atelier/rules/from-session.md", section: "## Capture intent" },
+    instruction: "You are Atelier adopting completed session work with --from-session. Using ONLY the capture-intent rules below, select the first matching action for the available requirements and contracts.",
+    inputKey: "input", inputLabel: "Conversation and existing intent",
+    choices: ["reuse", "capture", "ask"],
+  },
+  {
     name: "ci-fix-path",
     golden: "golden/ci-fix-path.jsonl",
     rubric: { file: "skills/delivery/ci-auto-fix/SKILL.md", section: "## Phase 3 — Classify and choose a path" },

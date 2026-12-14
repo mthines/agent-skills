@@ -289,6 +289,13 @@ t("driftDecision: already blocked once, no second block", driftDecision({ pr: U,
 	const resumed = startSession(dir, "s1", null);
 	t("startSession on a resumed id carries forward what was already recorded", resumed.pr === U && resumed.proceeded === true && resumed.stopBlocked === false);
 	t("readMarker on an unknown id is null, never throws", readMarker(dir, "nope") === null);
+	const sessionWork = startSession(dir, "adopt", null, { fromSession: true });
+	t("session adoption still denies hand-opening a PR before create-pr delegates", prCreateDecision(sessionWork) !== null);
+	const throughCreatePr = noteSkillCall(sessionWork, "agent-skills:create-pr");
+	t("explicit session adoption allows create-pr without aw", prCreateDecision(throughCreatePr) === null);
+	t("create-pr alone never waives a normal run's builder requirement", prCreateDecision(noteSkillCall(startSession(dir, "normal", null), "create-pr")) !== null);
+	t("a later normal invocation clears session adoption permission", prCreateDecision(noteSkillCall(startSession(dir, "adopt", null), "create-pr")) !== null);
+	t("session adoption still denies a merge without a passing gate", bashDecision({ command: `gh pr merge ${U}`, marker: throughCreatePr, threads: { state: "clear" } }) !== null);
 
 	writeFileSync(join(dir, "old.json"), "{}");
 	const old = (Date.now() - 8 * 24 * 3600 * 1000) / 1000;

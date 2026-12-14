@@ -40,6 +40,14 @@ Every hook acts only in a session that started `/atelier`: a prompt that starts 
 `${ATELIER_GUARD_DIR:-~/.claude/state/atelier-guard}/<session_id>.json`.
 Markers older than 7 days are pruned.
 
+When the user starts `/atelier --from-session`, the Claude hooks permit PR creation after observing `Skill("create-pr", …)` without requiring `aw`.
+The flag alone never permits a bare `gh pr create`, an agent's Skill arguments cannot grant the exception, and the merge checks remain unchanged.
+
+```text
+✓ user: /atelier --from-session → Skill("create-pr", "--no-post-review") → gh pr create
+✗ user: /atelier Add SSO → Skill("create-pr") → gh pr create   # still requires aw
+```
+
 | Event | Does |
 | --- | --- |
 | `UserPromptSubmit` | `/atelier [<pr-url>]` → writes the marker and adds the PR's `THREADS:`/`CI:` lines, the rule "never record Ready proceed with open threads", and the rule "nothing merges until merge-gate.mjs itself prints MERGE_GATE: pass" to context |

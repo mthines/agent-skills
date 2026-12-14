@@ -647,13 +647,25 @@ async function selfTest() {
 			}
 			t("✗ a copy with no skills/ siblings and no HOME install blocks before the gap table, naming every companion",
 				threw?.status === 2 && new RegExp(`PREFLIGHT: blocked — cannot resolve ${Object.keys(COMPANION_SKILLS).length} companion skills`).test(threw.stderr) && /aw:/.test(threw.stderr) && /ticket:/.test(threw.stderr), threw?.stderr);
-			t("✓ the real checkout (every companion a sibling of this script) resolves and prints its normal table", (() => {
+			t("✓ session preflight resolves companions and the CLI adopts its PR, binds the journal, and advances to Ready", (() => {
 				try {
-					const out = execFileSync(process.execPath, ["preflight.mjs", "--repo", targetRepo], {
+					const runDir = join(targetRepo, "run");
+					const env = { ...process.env, ATELIER_RUN_DIR: runDir, ATELIER_TELEMETRY: "off", ATELIER_SMOKE: "1" };
+					const out = execFileSync(process.execPath, ["preflight.mjs", "--repo", targetRepo, "--from-session"], {
 						encoding: "utf8", cwd: dirname(fileURLToPath(import.meta.url)),
+						env,
 					});
-					return /^PREFLIGHT: (ok|limited)/m.test(out);
-				} catch {
+					const driver = join(dirname(fileURLToPath(import.meta.url)), "atelier.mjs");
+					const pr = "https://github.com/acme/ui/pull/42";
+					const opts = { encoding: "utf8", cwd: targetRepo, env: { ...env, PATH: "" } };
+					const adopted = execFileSync(process.execPath, [driver, "state", "--record", "--stage", "build", "--decision", "skipped", "--from-session", "--pr", pr, "--head", "a1"], { ...opts, input: "" });
+					const stateFile = join(targetRepo, "state.md");
+					writeFileSync(stateFile, adopted);
+					const next = execFileSync(process.execPath, [driver, "next", "--head", "a1", "--body-file", stateFile], opts);
+					const journal = JSON.parse(readFileSync(journalPath(runDir), "utf8"));
+					return /^PREFLIGHT: (ok|limited)/m.test(out) && journal.fromSession === true && journal.handedIn === pr && /adopted from session/.test(adopted) && /^NEXT: ready/m.test(next);
+				} catch (e) {
+					console.error(e.stderr || e.message);
 					return false;
 				}
 			})());
@@ -712,7 +724,7 @@ async function main() {
 		// PR as handed in, so its existing-PR skip is flagged, not refused; no `--pr` is a new run, so reset
 		// it, or startedAt and builtPrs stay pinned to the first run a long-lived checkout ever did.
 		if (typeof a.pr === "string" && a.pr) markHandedIn(journalPath(), a.pr);
-		else resetJournal(journalPath());
+		else resetJournal(journalPath(), { fromSession: !!a["from-session"] });
 		await markPreflight({
 			startNs, status: gaps.length ? "limited" : "ok", gaps, accepted: took,
 			pr: typeof a.pr === "string" ? a.pr : null, model: typeof a.model === "string" ? a.model : null,

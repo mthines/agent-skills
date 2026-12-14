@@ -6,7 +6,8 @@ tags: [atelier, intake, criteria, contract, existing-pr]
 
 # Intake
 
-Run Intake once on a PR atelier did not build, right after the Build `skipped (existing PR)` record and before Ready.
+Run Intake once on a PR atelier did not build, right after the Build `skipped` baseline and before Ready.
+For a Build flagged `from-session`, retain that source on holds and re-record its skipped baseline with `--from-session`; never replace it with `existing PR`.
 It reads state each time, so a re-run repeats nothing done and keeps no checkpoint.
 **Why:** a skipped Build never ran the early gate, so the review had no criteria and a missing contract surfaced only as a terminal `refuse` at Merge.
 
@@ -34,7 +35,7 @@ It reads state each time, so a re-run repeats nothing done and keeps no checkpoi
    Exit 2 → Build `failed`, reason = its stderr.
 5. **Forecast.** `node "$A/atelier.mjs" forecast --pr <pr-url>`; append its `FORECAST:` line to the Build `skipped` reason as [Build step 4](./build.md#checklist) does. It never holds Intake.
 
-A resumed Build `hold` whose reason starts `intake:` re-runs Intake and records Build `skipped` (reason `existing PR`) once the criteria are confirmed, the door is settled, or `--accept-gaps` is given; it never rebuilds the PR.
+A resumed Build `hold` whose reason starts `intake:` re-runs Intake and records Build `skipped` with its original source (`--from-session`, otherwise reason `existing PR`) once the criteria are confirmed, the door is settled, or `--accept-gaps` is given; it never rebuilds the PR.
 
 ```text
 ✗ INTENT: diff only → continue                                         # the criteria restate the code

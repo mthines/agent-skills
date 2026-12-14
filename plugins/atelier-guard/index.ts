@@ -59,7 +59,7 @@ export default function (amp: PluginAPI) {
 		if (!isAtelierPrompt(event.message)) return {}
 		const id = event.thread.id
 		const dir = markerDir()
-		const marker = startSession(dir, id, prFromPrompt(event.message))
+		const marker = startSession(dir, id, prFromPrompt(event.message), { fromSession: /(?:^|\s)--from-session(?:\s|$)/.test(event.message) })
 		const [th, c] = marker.pr ? await Promise.all([lookupThreads(marker.pr), lookupCi(marker.pr)]) : [null, null]
 		const lines = buildContextLines({ pr: marker.pr, th, ci: c })
 		ctx.logger.log(`atelier-guard: session ${id} started${marker.pr ? ` for ${marker.pr}` : ''}`)

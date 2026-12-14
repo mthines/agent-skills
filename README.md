@@ -67,6 +67,7 @@ The builder is a config, so it runs with `aw` or any other builder.
 
 ```text
 /atelier Add a CSV export to the reports page
+/atelier --from-session   # capture this conversation's intent and adopt the completed changes
 /atelier https://github.com/owner/repo/pull/123
 /atelier review https://github.com/owner/repo/pull/123   # someone else's PR: criteria, review, proof; never merges
 /atelier setup
