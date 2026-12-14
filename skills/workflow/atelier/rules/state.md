@@ -21,6 +21,15 @@ Only Merge can be `ask`: the gate and approval passed and a person's go is neede
 3. A `hold` with no valid kind ([Hold kinds](#hold-kinds)).
 4. A stage and decision pair `card.mjs` has no card for, or `--stage deliver` before Merge recorded `proceed`.
 
+`--record --stage build --decision skipped --from-session --pr <url> --head <sha>` adopts completed session work after `preflight.mjs --from-session` started this run, or resumes that PR's recorded adoption.
+It binds the journal to one PR, refuses work this run built or an existing builder result, and records `adopted from session` with flag `from-session`.
+An Intake hold retains that flag; resume it through Intake, never the builder.
+
+```text
+✓ preflight --from-session → create-pr → state --record --stage build --decision skipped --from-session --pr <url> --head <sha>
+✗ state --record --stage ready --decision proceed --from-session   # adoption cannot waive proof, CI, or review
+```
+
 Top-level fields, kept by every later record: the preflight line (first `--record … --preflight "<line>"`) and `human_verified`, written by `state.mjs --human-verified --by "<who>" --head <sha> [--note "<text>"]` (`--clear` removes it; [`flag-policy.md` § Human-verified](./flag-policy.md#human-verified)).
 `merge-gate.mjs --pr` refuses (`refused_by: state`) unless Ready is a live `proceed` on the head it judges; a `--backfill` entry never is.
 

@@ -73,8 +73,8 @@ export function readJournal(path) {
 // Idempotent: a run calls this once at Step 0 (preflight.mjs); a second call in the same run (a
 // resumed session, a retried preflight) must never reset startedAt, or every provenance check
 // below would read the resumed run as starting "now" and miss a PR it built minutes ago.
-function writeFreshJournal(path) {
-	const j = { v: 1, startedAt: new Date().toISOString(), builtPrs: [] };
+function writeFreshJournal(path, { fromSession = false } = {}) {
+	const j = { v: 1, startedAt: new Date().toISOString(), builtPrs: [], ...(fromSession ? { fromSession: true } : {}) };
 	mkdirSync(join(path, ".."), { recursive: true });
 	writeFileSync(path, `${JSON.stringify(j)}\n`, "utf8");
 	return j;
@@ -94,8 +94,8 @@ export function ensureJournal(path) {
 // existing PR must NOT call this — resetting there would wipe the very provenance a resumed run
 // after compaction depends on, which is the whole point of this file (adherence fix plan § 2/§ 3,
 // cause 5: the journal, not the agent's memory, is what proves a PR's provenance across compaction).
-export function resetJournal(path) {
-	return writeFreshJournal(path);
+export function resetJournal(path, options) {
+	return writeFreshJournal(path, options);
 }
 
 // Records the PR this invocation was handed (`/atelier <pr-url>` → preflight --pr). Idempotent, and
@@ -177,6 +177,10 @@ function selfTest() {
 		t("resetJournal always writes a fresh ISO timestamp", typeof j5.startedAt === "string" && !Number.isNaN(Date.parse(j5.startedAt)));
 		t("after reset, the earlier run's PR no longer provenances BUILT_BY_THIS_RUN (a stale journal can no longer falsely refuse this PR's honest existing-PR skip)", provenance(readJournal(path), { pr: U }) !== "BUILT_BY_THIS_RUN");
 		t("after reset, ensureJournal sees the fresh file and does not reset it again (idempotent from here on, same as before)", ensureJournal(path).startedAt === j5.startedAt);
+		resetJournal(path, { fromSession: true });
+		t("session adoption authorization survives journal reads and binding its PR", readJournal(path).fromSession === true && markHandedIn(path, U).fromSession === true);
+		resetJournal(path);
+		t("a later normal run cannot inherit session adoption authorization", !readJournal(path).fromSession);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

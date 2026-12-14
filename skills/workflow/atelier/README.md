@@ -29,6 +29,18 @@ Point atelier at it, and it picks up from where the PR is:
 /atelier https://github.com/owner/repo/pull/123
 ```
 
+Already built the change in this conversation?
+Capture the session's intent and let Atelier create or reuse the PR, review it, and prove it without rebuilding:
+
+```text
+/atelier --from-session
+/atelier --from-session --stop-before merge   # review the result before authorizing the merge
+```
+
+This route preserves existing sealed criteria or captures requirements from your conversation, including your later corrections, and seals new criteria with `--after-build`.
+If the goal is missing or unresolved, it asks instead of defining success from the finished diff.
+The PR records that Build was adopted from the session; review, CI, configured verification, and the merge gate still run.
+
 The first interactive Atelier invocation checks your companion skills, GitHub access, optional memory connection, and personal run telemetry, then continues your request.
 Recheck personal setup explicitly with:
 

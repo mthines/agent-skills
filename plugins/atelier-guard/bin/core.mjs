@@ -56,10 +56,12 @@ export function writeMarker(dir, id, data) {
 
 // Start (or refresh) a session's marker: called once a prompt or a Skill call shows /atelier runs
 // in this session/thread. Carries forward anything already recorded (a resumed thread).
-export function startSession(dir, id, pr) {
+export function startSession(dir, id, pr, { fromSession = false } = {}) {
 	const prev = readMarker(dir, id) ?? {};
 	const marker = {
 		...prev,
+		fromSession,
+		createPrDelegated: false,
 		pr: pr ?? prev.pr ?? null,
 		startedAt: prev.startedAt ?? new Date().toISOString(),
 		proceeded: !!prev.proceeded,
@@ -81,6 +83,7 @@ export function startSession(dir, id, pr) {
 // Once `aw` has run, Build has been delegated for the rest of the session; nothing clears the flag,
 // since a Build that already delegated does not un-delegate because a later tool call happens.
 export function noteSkillCall(marker, skillName) {
+	if (/^(?:[\w-]+:)?create-pr$/.test(String(skillName || ""))) return { ...marker, createPrDelegated: true };
 	if (!isAwSkill(skillName) || marker.awDelegated) return marker;
 	return { ...marker, awDelegated: true };
 }
@@ -440,7 +443,7 @@ export function bashDecision({ command, threads, marker = null }) {
 }
 
 export const BUILD_RULE =
-	"Atelier rule: Build delegates to aw (Skill(\"aw\", \"<request> <build suffix>\")); a PR is opened by create-pr as part of that delegation, never by a bare gh pr create run on the agent's own authority. Run aw first.";
+	"Atelier rule: Build delegates to aw (Skill(\"aw\", \"<request> <build suffix>\")); a PR is opened by create-pr as part of that delegation, never by a bare gh pr create run on the agent's own authority. Run aw first. A user-started /atelier --from-session instead adopts completed work and must delegate PR creation to create-pr.";
 
 // Claude-only (guard.mjs calls this; the Amp plugin cannot, since it has no Skill-call visibility
 // to ever set `awDelegated` — see README.md § Gap). Denies `gh pr create` in a session that has not
@@ -450,6 +453,7 @@ export const BUILD_RULE =
 // after the fact. Returns null to allow, or { what, reason } to deny.
 export function prCreateDecision(marker) {
 	if (marker?.awDelegated) return null;
+	if (marker?.fromSession && marker.createPrDelegated) return null;
 	return { what: "Opening a PR", reason: BUILD_RULE };
 }
 
