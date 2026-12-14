@@ -59,10 +59,13 @@ Choose the first matching action:
 | The goal is missing after compaction, only implementation/diff evidence remains, or requirements conflict | `ask`: show the missing decision and ask for confirmation before sealing or creating a PR; under `--unattended`, report the blocking question and stop. |
 
 Name the conversation requirements each criterion covers when presenting the captured intent.
+Capture user prohibitions as criteria for behavior that must remain absent; exclude only the rejected feature, not the prohibition itself.
 Do not add features inferred from the implementation, claim retrospective red/green proof, or replace an unavailable requirement with what the code currently does.
 
 ```text
 ✓ user: "Export filtered rows"; later: "CSV only" → CSV contains only the filtered rows
+✓ user: "Return data; do not send messages" → criterion requires returned data with no message sent
+✗ user: "Do not send messages" → "delivery is out of scope, so no criterion covers it"
 ✗ diff exports every row → criterion says "CSV contains every row"
 ✓ sealed AC expects filtered rows, code exports all rows → preserve AC; verification finds the defect
 ✗ goal lost after compaction → seal a summary of the diff as the user's intent
