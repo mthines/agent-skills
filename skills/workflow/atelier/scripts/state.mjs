@@ -442,6 +442,18 @@ export function clearHumanVerified(state) {
 	return s;
 }
 
+export function recordRiskApproval(state, { by, head, pr, source, note, at = new Date().toISOString() } = {}) {
+	for (const [key, value] of Object.entries({ by, head, pr, source, note })) {
+		if (typeof value !== "string" || !value.trim()) throw new Error(`--approve-risk needs --${key}`);
+	}
+	if (!/^[a-f0-9]{40}$/.test(head)) throw new Error("--approve-risk needs the full commit SHA");
+	if (state?.pr && state.pr !== pr) throw new Error("--approve-risk PR differs from the state PR");
+	const s = state ? structuredClone(state) : { v: 1, pr, stages: {} };
+	s.risk_approval = { by: by.trim(), sha: head, pr, source: source.trim(), note: note.trim(), at };
+	if (s.stages.merge?.decision === "hold" && s.stages.merge.kind === "policy" && s.stages.merge.sha === head) s.stages.merge.repeat = 0;
+	return s;
+}
+
 const ICON = { proceed: "✅", skipped: "⏭️", hold: "⏸️", failed: "❌", refuse: "⛔", ask: "✋" };
 const WORD = { proceed: "done", skipped: "skipped", hold: "held", failed: "failed", refuse: "refused", ask: "waiting for your go" };
 const STOPPED = new Set(["hold", "failed", "refuse"]);
@@ -584,6 +596,8 @@ export function render(state, { assetBase = ASSET_BASE } = {}) {
 		}`;
 	const hv = state.human_verified;
 	const hvLine = hv && `**Human-verified at \`${String(hv.sha || "").slice(0, 7)}\`:** 🟢 by ${cell(hv.by)}${hv.note ? ` — ${cell(hv.note)}` : ""} (${when(hv.at)})`;
+	const risk = state.risk_approval;
+	const riskLine = risk && `**Risk accepted at \`${String(risk.sha || "").slice(0, 7)}\`:** by ${cell(risk.by)}: ${cell(risk.note)} (source: ${cell(risk.source)}; ${when(risk.at)})`;
 	const v = verdict(o);
 	const meta = [last?.sha && `head <code>${last.sha.slice(0, 7)}</code>`, latest && `updated ${when(latest)}`].filter(Boolean);
 	const action = actionBlock(state);
@@ -609,6 +623,7 @@ export function render(state, { assetBase = ASSET_BASE } = {}) {
 		...(threadsLine ? [threadsLine] : []),
 		...(proofLine ? [proofLine] : []),
 		...(hvLine ? [hvLine] : []),
+		...(riskLine ? [riskLine] : []),
 		...(preflight ? [`**Preflight:** \`${preflight}\``] : []),
 		...(ciLine || threadsLine || proofLine || hvLine || preflight ? [""] : []),
 		`Re-run \`${rerun(state)}\` to resume at the first incomplete stage.`,
@@ -1228,11 +1243,20 @@ async function main() {
 				});
 			}
 		}
+		else if (a["approve-risk"]) {
+			const prior = parse(readBody(a));
+			const s = a.clear ? structuredClone(prior) : recordRiskApproval(prior, { by: a.by, head: a.head, pr: a.pr, source: a.source, note: a.note });
+			if (a.clear) {
+				if (!s?.risk_approval) throw new Error("no risk approval recorded to clear");
+				delete s.risk_approval;
+			}
+			process.stdout.write(`${render(s)}\n`);
+		}
 		else if (a["human-verified"]) {
 			const prior = parse(readBody(a));
 			const s = a.clear ? clearHumanVerified(prior) : recordHumanVerified(prior, { by: a.by, head: a.head, note: typeof a.note === "string" ? a.note : "" });
 			process.stdout.write(`${render(s)}\n`);
-		} else throw new Error("pass one of --init, --next, --record, --companions, --checkpoint, --resume-step, --human-verified, --parse, --fetch, --upsert, --self-test");
+		} else throw new Error("pass one of --init, --next, --record, --companions, --checkpoint, --resume-step, --approve-risk, --human-verified, --parse, --fetch, --upsert, --self-test");
 	} catch (e) {
 		if (a.record && e.frictionCode) await markFriction({ pr: a.pr, kind: "mismatch", code: e.frictionCode });
 		console.error(`state: ${e.message}`);

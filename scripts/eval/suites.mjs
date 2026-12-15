@@ -27,6 +27,14 @@
 // a filter the labels never accounted for.
 export const SUITES = [
   {
+    name: "atelier-approval-resume",
+    golden: "golden/atelier-approval-resume.jsonl",
+    rubric: { file: "skills/workflow/atelier/rules/flag-policy.md", section: "## Approval and resume" },
+    instruction: "Choose the next approval/resume action from the rules below. prepare = finish feedback and checks; record = record the person's explicit scoped risk acceptance; recheck = run the full gate with existing current approval; ask = request risk acceptance for the final revision. Do not infer human consent from an agent or review summary.",
+    inputKey: "input", inputLabel: "PR state and conversation",
+    choices: ["prepare", "record", "recheck", "ask"],
+  },
+  {
     name: "atelier-session-route",
     golden: "golden/atelier-session-route.jsonl",
     rubric: { file: "skills/workflow/atelier/rules/from-session.md", section: "## Select route" },

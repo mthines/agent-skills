@@ -14,7 +14,8 @@ Load this file when `--next` returns `merge`: gate the live head, wait for the r
 node "$A/atelier.mjs" gate --pr <pr-url> > gate.json; echo $? > gate.exit; cat gate.json   # GATED = the head it judged
 ```
 
-Send a `MERGE_GATE: refuse …` line to `atelier.mjs next --failure-line "<line>"` first ([loops.md](./loops.md)); "the line" is the row's printed line.
+On a human reply to a scoped risk question, first follow [Approval and resume](./flag-policy.md#approval-and-resume), then rerun the gate.
+Send a remaining `MERGE_GATE: refuse …` line to `atelier.mjs next --failure-line "<line>"` first ([loops.md](./loops.md)); "the line" is the row's printed line.
 
 | Outcome | Record | Next |
 | --- | --- | --- |
@@ -24,7 +25,7 @@ Send a `MERGE_GATE: refuse …` line to `atelier.mjs next --failure-line "<line>
 | other `refused_by: ci`, or a CI wait still `pending` | **Ready** `hold` (`not-run`, `pending`) or `failed` (`red`), reason = the line | `--next` runs Ready |
 | `refused_by: threads` or `proof` | **Ready** `failed`, reason = the line | Ready's `prepare` or [proof](./ready.md#proof) step |
 | `refused_by: state` | Ready `proceed` on the live head (`--ci-file ci.json --threads-file threads.json`) | the gate once more |
-| `refused_by: contract`, `a one-way change needs a person's approval` | Merge `hold` (kind `policy`), reason = the line | `Needs you: approve:` an approving review of this revision ([No flags](./flag-policy.md#no-flags)) |
+| `refused_by: contract`, `door.merge: human-required` | Merge `hold` (kind `policy`), reason = the line | ask for scoped [risk acceptance](./flag-policy.md#approval-and-resume) in this conversation |
 | other `refused_by: contract` | Merge `refuse`, reason = the line | the gate's how-to under `Needs you:`; never edit the PR body |
 | `APPROVAL_WAIT: approved`, then `merge.before` `CHECKS: pass` | — | `Skill("prepare", "<pr-url> --merge --single")`, requiring head `GATED` |
 | `APPROVAL_WAIT: ask` | Merge `ask`, reason = the line | `Needs you: /atelier <pr-url> --merge` ([the go](#the-go-before-a-merge)) |

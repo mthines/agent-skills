@@ -31,6 +31,7 @@ An Intake hold retains that flag; resume it through Intake, never the builder.
 ```
 
 Top-level fields, kept by every later record: the preflight line (first `--record … --preflight "<line>"`) and `human_verified`, written by `state.mjs --human-verified --by "<who>" --head <sha> [--note "<text>"]` (`--clear` removes it; [`flag-policy.md` § Human-verified](./flag-policy.md#human-verified)).
+`risk_approval` is separate: record or clear it only through [Approval and resume](./flag-policy.md#approval-and-resume); it accepts a named risk without claiming manual testing.
 `merge-gate.mjs --pr` refuses (`refused_by: state`) unless Ready is a live `proceed` on the head it judges; a `--backfill` entry never is.
 
 ```text

@@ -747,7 +747,7 @@ function decideNoFlag({ marker, triggers, contract, hosted, policy, flagRefusal 
 // still whatever it actually was — a one-way door a person approved reads as "one-way" in the audit trail, not
 function decideHumanVerified({ humanVerified: hv, contract, hosted, visible = "user-visible", triggers = null }) {
 	const doorTier = triggerSummary(triggers).tier;
-	const label = `human-verified by ${hv.by} at \`${hv.sha.slice(0, 7)}\`${hv.note ? `: ${hv.note}` : ""}`;
+	const label = `${hv.source ? "risk accepted" : "human-verified"} by ${hv.by} at \`${hv.sha.slice(0, 7)}\`${hv.note ? `: ${hv.note}` : ""}`;
 	if (contract.has) {
 		// A contract may already carry its own warning (no provider to step it): never drop it silently.
 		const warning = [contract.warning, ...(doorTier === "two-way" || doorTier === "n/a" ? [flagRemovableWarning(contract.flag)] : [])].filter(Boolean).join("; ");
@@ -794,6 +794,7 @@ function decideNonUI({ contract, hosted, opt, triggers, humanVerified }) {
 	const needsHuman = tier === "one-way-irreversible";
 	return {
 		decision: "refuse",
+		approvalRequired: ["one-way-outward", "one-way-irreversible"].includes(tier),
 		reason: `not user-visible, but a${needsHuman ? "n irreversible" : ""} one-way door: ${triggers.join("; ")}${staleNote}`,
 		doorTier: tier,
 		how: (needsHuman
@@ -824,7 +825,7 @@ export function decideWithoutFlags({ triggers, approved = false, hosted = false,
 		.map((x) => x.replace(/ — (?:flag-contained, not irreversible|irreversible whatever the flag says|irreversible with no declared flag)/, ""));
 	const tier = hardTier((triggers?.tiers ?? []).filter((t) => t !== "two-way"));
 	if (oneWay.length && !approved) {
-		return { decision: "refuse", reason: `${NO_FLAGS_APPROVAL}: ${oneWay.join("; ")}`, doorTier: tier,
+		return { decision: "refuse", approvalRequired: true, reason: `${NO_FLAGS_APPROVAL}: ${oneWay.join("; ")}`, doorTier: tier,
 			how: "A repository collaborator tests this revision and submits an approving GitHub review with atelier:verified-and-approved on its own line; then run /atelier <pr> again." };
 	}
 	const passed = oneWay.length ? { decision: "pass", reason: `a person approved this one-way change: ${oneWay.join("; ")}`, doorTier: tier } : { decision: "pass", reason: "a plain revert undoes this change", doorTier: "two-way" };
@@ -872,6 +873,7 @@ export function decide({ isUI, contract, hosted = false, optOut: opt = null, noF
 	const flagRefusal = contract.has
 		? { decision: "refuse", reason: `user-visible diff, behind flag ${contract.flag}, but an irreversible one-way door needs a human's recorded approval whatever flag it carries${staleNote}`, how: 'A flag only hides the code path; it does not undo a destructive migration, a deletion, or a breaking API/auth/billing change. Once a person has tested it directly, record it: node state.mjs --human-verified --by "<name>" --head <sha> (rules/flag-policy.md § Human-verified).' }
 		: { decision: "refuse", reason: `user-visible diff, ${what}${staleNote}`, how: flagHow.join("\n") };
+	flagRefusal.approvalRequired = ["one-way-outward", "one-way-irreversible"].includes(fallbackTier);
 	if (policy.requireFlag && !contract.has) return { ...flagRefusal, doorTier: fallbackTier };
 	if (noFlag && !contract.has) return decideNoFlag({ marker: noFlag, triggers, contract, hosted, policy, flagRefusal });
 	if (contract.has) return { ...flagRefusal, doorTier: fallbackTier };
@@ -943,11 +945,22 @@ export function findHumanVerified(comments) {
 	return hv?.by && hv?.sha ? hv : null;
 }
 
+function riskApproval(comments, pr, head) {
+	const m = comments?.map((b) => (b.startsWith("<!-- atelier:v1 -->") ? b.match(STATE_RE) : null)).find(Boolean);
+	if (!m || !pr || !head) return null;
+	try {
+		const state = JSON.parse(m[1]);
+		const approval = state.risk_approval;
+		return state.pr === pr && approval?.pr === pr && approval.sha === head
+			&& [approval.by, approval.note, approval.source, approval.at].every((v) => typeof v === "string" && v.trim()) ? approval : null;
+	} catch { return null; }
+}
+
 // `ci` is ci-ran.mjs's result for the head and `comments` the PR's comment bodies (newest first) the proof
 // half reads with the body; both `null` only for the contract-only early gate. `threads` is threads.mjs's result for the head,
 // `null` when not read. Halves decide in order: contract, CI, threads, proof, state.
 // `early`: the contract and the report's shape after Build; no CI, no --proven.
-export async function gate({ files, body, surfaceJson, surfaceFile, repoDir = process.cwd(), ci = null, threads = null, comments = null, approval = null, head = ci?.head, early = false, noCiRepoKnown = true, requireState = false, stats = null }) {
+export async function gate({ files, body, surfaceJson, surfaceFile, repoDir = process.cwd(), ci = null, threads = null, comments = null, approval = null, pr = null, head = ci?.head, early = false, noCiRepoKnown = true, requireState = false, stats = null }) {
 	if (!surfaceJson && !surfaceFile) surfaceJson = await repoSurface(repoDir);
 	const ui = userVisible(files, { surfaceJson, surfaceFile });
 	const contract = await flagContract(body, repoDir);
@@ -966,6 +979,7 @@ export async function gate({ files, body, surfaceJson, surfaceFile, repoDir = pr
 	const humanVerifiedRaw = (ui.isUI || triggers?.length) && !early ? findHumanVerified(comments) : null;
 	const riskTier = hardTier(triggers?.tiers);
 	const approvalRequired = flags ? ["one-way-outward", "one-way-irreversible"].includes(riskTier) : riskTier.startsWith("one-way");
+	approval = riskApproval(comments, pr, head) ?? approval;
 	const approved = approvalRequired && !!head && approval?.sha === head;
 	const humanVerified = approvalRequired ? (approved ? { ...approval, valid: true } : null)
 		: riskTier === "one-way-flag-contained" ? null : humanVerifiedStatus(humanVerifiedRaw, { head, repoDir, surfaceJson, surfaceFile });
@@ -991,7 +1005,16 @@ export async function gate({ files, body, surfaceJson, surfaceFile, repoDir = pr
 	const canStep = flags && deploymentVerification && tier === "one-way-flag-contained" && hosted && !contract.warning && (contract.reversibility ?? "flag") === "flag";
 	const activation = canStep ? "automatic" : flags && (tier === "one-way-outward" || contract.has) ? "human" : "on-deploy";
 	const door = { tier, merge, activation, why: d.reason };
-	if (merge === "human-required") d.how = "A repository collaborator must verify this revision and submit an approving GitHub review with atelier:verified-and-approved on its own line." + (flags && tier === "one-way-outward" ? " Alternatively, supply a flag contract and prove the external effect is disabled at merge." : "");
+	if (merge === "human-required" && d.approvalRequired) d.how = "After preparation, ask the user to accept the named risk for this PR and head, then record their explicit reply with state --approve-risk --pr <url> --head <sha> --by <person> --source <message-reference> --note <acceptance>. A collaborator's atelier:verified-and-approved review remains supported." + (flags && tier === "one-way-outward" ? " Alternatively, supply a flag contract and prove the external effect is disabled at merge." : "");
+	// Approval belongs after preparation. Defer only the human requirement, never a
+	// malformed contract or an opted-in deployment contract that approval cannot waive.
+	const pendingApproval = merge === "human-required" && d.decision === "refuse" && d.approvalRequired
+		&& (contract.has || contract.missing === "contract" || contract.noFlag)
+		&& (!(hosted && deploymentVerification) || contract.has || contract.noFlag) ? d : null;
+	if (pendingApproval) {
+		d = { decision: "pass", reason: `preparation allowed; risk approval pending for ${tier}`, doorTier: tier };
+		refusedBy = null;
+	}
 
 	// noCiRepoKnown: repoDir is the PR's repo (the CLI checks origin under --pr). Unknown → no-CI never passes.
 	const noCi = !!ci && noCiRepoKnown && isNoCiEvidence(ci) && !repoHasCi(repoDir);
@@ -1023,6 +1046,7 @@ export async function gate({ files, body, surfaceJson, surfaceFile, repoDir = pr
 	// The run's record: Ready `proceed` on this head, written live. A run that merges without one leaves the PR no history.
 	const stateProblem = requireState && !early && comments && ci && d.decision === "pass" ? readyRecordProblem(comments, ci.head) : null;
 	if (stateProblem) [d, refusedBy] = [{ decision: "refuse", reason: stateProblem, how: STATE_HOW }, "state"];
+	if (pendingApproval && !early && d.decision === "pass") [d, refusedBy] = [pendingApproval, "contract"];
 	const skipped = early ? "not checked (--early)" : "not checked (--contract-only)";
 	const ciOut = ci ? { state: ci.state, head: ci.head, reason: noCi ? `${ci.reason}; ${NO_CI_NOTE}` : ci.reason, ...(noCi ? { no_ci: true } : {}) } : skipped;
 	const threadsOut = threads && !early ? { state: threads.state, head: threads.head, count: threads.count, reason: threads.reason } : ci && !early ? "not checked (no thread read)" : skipped;
@@ -1850,7 +1874,7 @@ async function main() {
 		const repoDir = a["repo-dir"] || process.cwd();
 		// No CI is read from the repo, so the repo must be the PR's: under --pr its origin must match; offline, only a named --repo-dir counts.
 		const noCiRepoKnown = a.pr ? repoMatchesPr(repoDir, String(a.pr)) : typeof a["repo-dir"] === "string";
-		const r = await gate({ files, body, approval, head, surfaceJson: a["surface-json"], surfaceFile: a["surface-file"], repoDir, ci: early ? null : ci, threads: early ? null : threads, comments: contractOnly ? null : comments, early, noCiRepoKnown, requireState: !!a.pr, stats });
+		const r = await gate({ files, body, approval, head, pr: a.pr ? String(a.pr) : null, surfaceJson: a["surface-json"], surfaceFile: a["surface-file"], repoDir, ci: early ? null : ci, threads: early ? null : threads, comments: contractOnly ? null : comments, early, noCiRepoKnown, requireState: !!a.pr, stats });
 		console.log(JSON.stringify({ ...r, ...(early && a.pr ? { early_gate: { pr: String(a.pr), head } } : {}) }, null, 2));
 		if (r.how) console.log(r.how);
 		if (r.warning) console.log(`warning: ${r.warning}`);
