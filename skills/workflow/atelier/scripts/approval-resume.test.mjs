@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { gate } from "./merge-gate.mjs";
-import { parse, recordRiskApproval, next } from "./state.mjs";
+import { parse, recordRiskApproval, next, holdKindFromReason } from "./state.mjs";
 
 if (process.argv.includes("--self-test")) {
 	process.exit(spawnSync(process.execPath, ["--test", new URL(import.meta.url).pathname], { stdio: "inherit" }).status ?? 1);
@@ -57,6 +57,38 @@ test("approval resume preserves preparation and final merge safeguards", async (
 		assert.equal((await gate({ ...input, early: true })).decision, "pass", "no-flags repositories can prepare too");
 		assert.equal((await gate(input)).decision, "refuse");
 		assert.equal((await gate(accepted)).decision, "pass");
+	} finally { rmSync(repoDir, { recursive: true, force: true }); }
+});
+
+test("gate risk refusals record policy holds and resume after scoped approval", async () => {
+	mkdirSync(new URL("../../../../.amp/in/orb-backup/", import.meta.url), { recursive: true });
+	const repoDir = mkdtempSync(new URL("../../../../.amp/in/orb-backup/approval-hold-", import.meta.url).pathname);
+	const bodyFile = join(repoDir, "state.md");
+	const run = (...args) => execFileSync(process.execPath, [new URL("./state.mjs", import.meta.url).pathname, "--body-file", bodyFile, "--head", head, "--pr", pr, ...args], { encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] });
+	try {
+		const ready = { ...state, stages: { build: { decision: "skipped" }, ready: { decision: "proceed", sha: head, ci: { state: "green", ran: true, head }, threads: { state: "clear", head }, proof: { state: "not_required" } } } };
+		for (const flags of [true, false]) {
+			mkdirSync(join(repoDir, ".agents/aw"), { recursive: true });
+			writeFileSync(join(repoDir, ".agents/aw/atelier.yml"), `version: 1\nstages:\n  merge:\n    flags: ${flags}\n`);
+			for (const [files, tier] of [[["src/emails/send.ts"], "outward"], [["api/schema.proto"], "irreversible"], [["Header.tsx", "api/schema.proto"], "irreversible"]]) {
+				const input = { repoDir, pr, head, files, body: `<!-- atelier:one-way:${tier} — changes an external contract -->`, comments: [comment(ready)] };
+				const refusal = await gate(input);
+				assert.equal(refusal.decision, "refuse");
+				const reason = `MERGE_GATE: ${refusal.decision} — ${refusal.reason}`;
+				for (const kind of [[], ["--kind", "policy"]]) {
+					writeFileSync(bodyFile, comment(ready));
+					for (let i = 0; i < 2; i++) writeFileSync(bodyFile, run("--record", "--stage", "merge", "--decision", "hold", "--reason", reason, ...kind));
+					assert.equal(parse(readFileSync(bodyFile, "utf8")).stages.merge.kind, "policy");
+					assert.equal(run("--next").trim(), "escalated");
+					writeFileSync(bodyFile, run("--approve-risk", "--by", risk.by, "--source", risk.source, "--note", risk.note));
+					assert.equal(run("--next").trim(), "merge");
+					assert.equal((await gate({ ...input, comments: [readFileSync(bodyFile, "utf8")] })).decision, "pass");
+				}
+				const blocked = await gate({ ...input, ci: { state: "red", head, reason: "tests failed" } });
+				assert.equal(blocked.refused_by, "ci");
+				assert.notEqual(holdKindFromReason(`MERGE_GATE: refuse — ${blocked.reason}`), "policy");
+			}
+		}
 	} finally { rmSync(repoDir, { recursive: true, force: true }); }
 });
 

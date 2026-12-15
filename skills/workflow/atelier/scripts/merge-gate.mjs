@@ -1046,7 +1046,7 @@ export async function gate({ files, body, surfaceJson, surfaceFile, repoDir = pr
 	// The run's record: Ready `proceed` on this head, written live. A run that merges without one leaves the PR no history.
 	const stateProblem = requireState && !early && comments && ci && d.decision === "pass" ? readyRecordProblem(comments, ci.head) : null;
 	if (stateProblem) [d, refusedBy] = [{ decision: "refuse", reason: stateProblem, how: STATE_HOW }, "state"];
-	if (pendingApproval && !early && d.decision === "pass") [d, refusedBy] = [pendingApproval, "contract"];
+	if (pendingApproval && !early && d.decision === "pass") [d, refusedBy] = [{ ...pendingApproval, reason: flags ? `${NO_FLAGS_APPROVAL}: ${pendingApproval.reason}` : pendingApproval.reason }, "contract"];
 	const skipped = early ? "not checked (--early)" : "not checked (--contract-only)";
 	const ciOut = ci ? { state: ci.state, head: ci.head, reason: noCi ? `${ci.reason}; ${NO_CI_NOTE}` : ci.reason, ...(noCi ? { no_ci: true } : {}) } : skipped;
 	const threadsOut = threads && !early ? { state: threads.state, head: threads.head, count: threads.count, reason: threads.reason } : ci && !early ? "not checked (no thread read)" : skipped;
