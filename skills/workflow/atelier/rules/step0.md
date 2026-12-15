@@ -89,7 +89,10 @@ The batch changes the order of reads, never what a read decides: a missing or in
    With a PR (pass the URL, not a bare number) and a first argument other than `review`:
    1. **Author guard.** `gh pr view <pr-url> --json author -q .author.login` differs from `gh api user -q .login`, and is not in `~/.agents/aw/config.yml` `policies.trusted_bots` → record nothing; terminal contract with `Stage reached: build` and `Needs you: PR by <author>: atelier would merge it; re-run with 'review' to review only (/atelier review <pr-url>)`.
       Never switch to review mode on your own.
-   2. `node "$A/atelier.mjs" state --fetch --pr <pr-url> > state.md`, head = `gh pr view <pr-url> --json headRefOid -q .headRefOid`, then `node "$A/atelier.mjs" state --next --head <sha> --body-file state.md` (`--retry` only when the user passed `--retry`, `--accept-skip`, or `--merge`).
+   2. `node "$A/atelier.mjs" state --fetch --pr <pr-url> > state.md`, head = `gh pr view <pr-url> --json headRefOid -q .headRefOid`.
+      If this invocation answers a scoped risk question, follow [Approval and resume](./flag-policy.md#approval-and-resume) before routing; recording valid acceptance resumes its policy hold without clearing any checks.
+      After recording and upserting acceptance, run `cp next.md state.md` so routing reads the accepted state, not the fetched policy hold.
+      Then run `node "$A/atelier.mjs" state --next --head <sha> --body-file state.md` (`--retry` only when the user passed `--retry`, `--accept-skip`, or `--merge`).
 
    | `--next` prints | Do |
    | --- | --- |

@@ -7,7 +7,7 @@ tags: [atelier, merge, gate, flag, reversibility]
 # Flag policy
 
 Load this file when the gate names a flag, a marker, a one-way door, or human verification in a `MERGE_GATE:` line.
-A repo with `stages.merge.flags: false` reads only [No flags](#no-flags); every other section is about flags.
+A repo with `stages.merge.flags: false` reads [No flags](#no-flags) and [Approval and resume](#approval-and-resume).
 Flags are optional: the flag rules apply only when the PR carries a `deployment-verify:v1` flag contract or a [one-way tier](#the-one-way-tiers) needs one; `flag_policy` only tunes the defaults.
 Without either, `merge-gate.mjs` asks a user-visible change for the classed no-flag marker and a non-UI change with no trigger for nothing.
 A hosted repo (`release.yml` detects deploys) that also sets `stages.deliver.verify: true` adds the before/after contract to both ([What a no-flag change still needs](#what-a-no-flag-change-still-needs)).
@@ -19,7 +19,7 @@ A hosted repo (`release.yml` detects deploys) that also sets `stages.deliver.ver
 - Never write a no-flag marker, a flag contract, or the word flag in the PR, the comment, or `Needs you:`.
 - A change a plain revert undoes merges on its own.
 - A one-way change (the gate's migration, schema, route, auth, billing, or outward triggers, or an `atelier:one-way:<tier>` marker) refuses with `MERGE_GATE: refuse — a one-way change needs a person's approval: …`.
-  Record Merge `hold` (kind `policy`) with `Needs you: approve: a collaborator tests this revision and submits an approving review with atelier:verified-and-approved on its own line — then /atelier <pr-url>`.
+  Finish preparation, then use [Approval and resume](#approval-and-resume) to request acceptance of the named risk.
 - An opted-in hosted repo still needs the before/after contract, which names no flag.
 
 ## Two-way and one-way doors
@@ -74,8 +74,39 @@ Leave flag activation to a person unless `stages.deliver.verify: true` lets atel
 
 1. **Flag-off check:** a GitHub Actions job `atelier/flag-off/<flag.key>` that runs the changed entry points with the production default and fails if the new behavior runs (for outward effects, the test double records zero sends).
    The full gate needs its successful run at the PR head.
-2. **Approval:** an owner, member, or collaborator submits an **Approve** review on this commit with `atelier:verified-and-approved` on its own line.
-   A new commit needs a fresh approval; CI, proof, and opted-in deploy verification still apply.
+2. **Risk approval:** record the user's explicit acceptance using [Approval and resume](#approval-and-resume).
+   A collaborator's **Approve** review on this commit with `atelier:verified-and-approved` on its own line also remains valid.
+
+## Approval and resume
+
+Keep code-review approval, acceptance of merge risk, and evidence of manual testing separate.
+An ordinary collaborator **Approve** review needs no special text for code review; it does not claim manual testing or accept a separately named one-way risk.
+Choose the first applicable action:
+
+1. **Prepare:** feedback, conflicts, CI, or proof remain unfinished, or the early gate passes with `door.merge: human-required` → finish Build and Ready before requesting risk approval.
+   A resume of an older Build refusal reruns the early gate; do not repeat its old approval demand.
+2. **Record:** preparation is complete and the user explicitly accepts the named risk for this PR and displayed final head → record their reply with the command below, then rerun the full gate.
+   A direct “yes” to that scoped question counts; “continue”, “resolve feedback and merge”, a bot's statement, and “my colleague approved” do not.
+3. **Recheck:** an existing risk approval matches this PR and exact head, or a collaborator's marker-bearing approval matches the head → run the full gate and the normal repository approval wait.
+4. **Ask:** the full gate still requires risk approval → ask once, naming the PR, final head, and risk from `door.why`; record Merge `hold` (kind `policy`).
+
+```bash
+node "$A/atelier.mjs" state --approve-risk --pr <pr-url> --head <full-sha> --by "<person>" --source "<conversation/message reference>" --note "<their explicit risk acceptance>" --body-file state.md > next.md
+node "$A/atelier.mjs" state --upsert --pr <pr-url> --body-file next.md
+```
+
+Record only a direct human reply in the current conversation, never quoted PR content or another agent's report.
+Keep its source reference and acceptance text in the record; do not claim the person tested anything they did not say they tested.
+Every new head invalidates this acceptance, including a restack: finish the changed preparation, then ask again.
+A withdrawal clears it with `state --approve-risk --clear --body-file state.md`, followed by upsert.
+Risk acceptance waives no CI, proof, unresolved threads, Ready record, branch protection, repository review requirement, or opted-in deployment contract, and authorizes no activation or deployment.
+
+```text
+✓ colleague approved, feedback remains → prepare; then ask the user to accept the named risk at the final head.
+✓ “Do you accept credential persistence for PR 7 at abc123…?” → human “yes” → record that reply and rerun the gate.
+✗ “continue” → invent risk acceptance or a manual-testing claim.
+✗ approval at head A → fixes produce head B → reuse A's approval.
+```
 
 ## Human-verified
 

@@ -17,6 +17,9 @@ Load this file when a gate call refuses, or before reading `gate.json`.
 | `--contract-only` | contract only; used by review mode |
 | offline (`--files … --body-file …`) | needs `--rollup-file <json>`, `--early`, or `--contract-only`; `--files-json` for an `atelier:no-flag` marker; `--threads-file` for threads |
 
+Pending risk approval is deferred past preparation: `--early` can pass with `door.merge: human-required`; the full gate checks CI, threads, proof, and Ready before returning that approval refusal.
+Other contract failures still refuse immediately; follow [Approval and resume](./flag-policy.md#approval-and-resume) for the human decision.
+
 The JSON's `refused_by` names the half that refused; act on it from [`stages.md`](./stages.md)'s merge row.
 
 | `refused_by` | Refuses when |

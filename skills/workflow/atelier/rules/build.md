@@ -87,6 +87,7 @@ node "$A/atelier.mjs" state --checkpoint --pr <pr-url> --step <companions|sentin
 
 4. **Early gate.** Judge step 2's `gate.json` (contract and proof shape; not CI, not `--proven`); on a resume or a moved head, run the gate again first.
    Exit 0 → checkpoint `early-gate`. Exit 2 → Build `failed`, reason = its stderr.
+   Exit 0 with `door.merge: human-required` → continue Ready; request [risk acceptance](./flag-policy.md#approval-and-resume) only after preparation fixes stop moving the head.
    Exit 1 → route by `refused_by`:
    - `contract`: hand the builder the `MERGE_GATE:` and how-to lines; it drafts the contract or marker from measured facts.
    - `proof`: hand the builder the first problem in `proof`; it fixes the build until `intent.mjs --run` passes, and runs aw-verify with `--no-fix` only for a criterion that needs a running app.
