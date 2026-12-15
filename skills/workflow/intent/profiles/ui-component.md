@@ -13,9 +13,9 @@ Prove an item with a component test when one can render it (Storybook interactio
 ## Items
 
 - `primary-task` — a user completes the component's main task with a pointer and with the keyboard alone, and the result is visible — proof: test|ui
-- `disclosure` — the first view shows only what the primary task needs, with one primary action; secondary and advanced options sit behind a disclosure (a menu, an Advanced section, a second step) — proof: test|ui
+- `disclosure` — the first view shows only what the primary task needs, with one emphasized action; choose each button's variant and color by its semantics, following the design system and the nearest existing equivalent: Save and Update use the primary variant, Cancel and Back use secondary or neutral styling, and Delete and Archive use the established destructive variant (for example, red), even when they are the main action; verify the rendered colors against those roles, because using tokens alone does not prove the right action is emphasized; secondary tasks and advanced options sit behind a disclosure (a menu, an Advanced section, a second step) — proof: test|ui
 - `states` — the loading, empty, error, disabled, and overlong-content states each render, and none shifts the layout around it when it appears — proof: test|ui
-- `layout` — in the page it ships on, at 320, 768, and 1280 px wide and in every state above, no element of the change overlaps, covers, or is covered by other content, no label is clipped without a tooltip or wrap, and the page gains no horizontal scroll; measured from element boxes (ui-verify's `layout-check-probe.js`), never judged from a screenshot, and never in an isolated story, which has no neighbours to overlap — proof: ui|test
+- `layout` — in the page it ships on, at 375, 768, and 1280 px wide and in every state above, no element of the change overlaps, covers, or is covered by other content, no label is clipped without a tooltip or wrap, and the page gains no horizontal scroll; measured from element boxes (ui-verify's `layout-check-probe.js`), never judged from a screenshot, and never in an isolated story, which has no neighbours to overlap — proof: ui|test
 - `keyboard` — every control is reached by Tab in visual order, operates with the keys its role expects (Enter, Space, Escape, arrows), and shows a visible focus ring — proof: test|ui
 - `a11y` — an axe scan of the page with the component rendered reports no serious or critical violations, and every control has an accessible name — proof: test|ui
 - `tokens` — the change adds no raw color, spacing, radius, shadow, or font-size value; every one comes from the repo's existing tokens. Prove it with the repo's own lint rule or token check when it has one; a grep over the diff's added lines is the fallback — proof: test
@@ -33,9 +33,13 @@ Prove an item with a component test when one can render it (Storybook interactio
 ✓ - AC-4 [ui:/settings/team]{apps/web/team/InviteDialog.tsx} Tab moves Email → Role → Send → Cancel, Escape closes the dialog and returns focus to "Invite", and each control shows the focus ring (base: focus escapes behind the dialog) — proof: ui
 ✗ - AC-5 [lib:InviteDialog] Uses design tokens — proof: test `true`
 ✓ - AC-5 [lib:InviteDialog]{apps/web/team/**} Adds no raw hex, px, or rem value — proof: test `! git diff origin/main -- apps/web/team | grep -E '^\+.*(#[0-9a-fA-F]{3,8}\b|[0-9]+px|[0-9.]+rem)'`
+✗ - AC-7 [ui:/settings/team] Send and Cancel use design-system tokens — proof: ui
+✓ - AC-7 [ui:/settings/team]{apps/web/team/InviteDialog.tsx} Send renders with the design system's primary color and Cancel with its secondary color (base: Cancel is primary and Send is secondary) — proof: ui
+✗ - AC-7 [ui:/settings/team] Delete is the main action, so it uses the primary brand color — proof: ui
+✓ - AC-7 [ui:/settings/team]{apps/web/team/DeleteMemberDialog.tsx} Delete renders red with the same destructive variant as the existing DeleteTeamDialog, and Cancel stays neutral (base: Delete uses the primary brand color) — proof: ui
 ```
 
-Mark an item `n/a` only when the component cannot have it, with the reason: `motion=n/a — no animation`, `states=n/a — static copy, no data`, `disclosure=n/a — a single button`, `retry=n/a — no request`, `invalid-input=n/a — no input`, `interrupt=n/a — completes in one action`.
+Mark an item `n/a` only when the component cannot have it, with the reason: `motion=n/a — no animation`, `states=n/a — static copy, no data`, `disclosure=n/a — no actions or options`, `retry=n/a — no request`, `invalid-input=n/a — no input`, `interrupt=n/a — completes in one action`.
 A change that adds no markup, style, or control (a logic or layout-rule fix in a `.tsx` file) cannot have most items: mark them `n/a` with that reason (`tokens=n/a — adds no style`, `keyboard=n/a — adds no control`) instead of writing a criterion that only restates a passing build.
 A reason like "out of scope" or "later" is not one: write the criterion.
 
