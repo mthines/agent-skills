@@ -539,12 +539,12 @@ export function splice(existing, section, content, { replaceAll = false, now = n
 // which criteria the diff since then touched, or that none did and the verdict still holds.
 function staleBanner(sha, head7, affectedSince) {
   const lead = `Tested on \`${sha}\`; the PR head is now \`${head7}\`.`;
-  let a = null;
-  try { a = affectedSince ? affectedSince(sha) : null; } catch { a = null; }
-  if (!a) return `> ⚠️ ${lead} Check the open findings against the newer commits.`;
-  if (!a.ids.length) return `> ℹ️ ${lead} No criterion's files changed since, so this verdict still holds.`;
-  if (a.all) return `> ⚠️ ${lead} Every criterion needs re-verifying because ${a.reason}.`;
-  return `> ⚠️ ${lead} Since then ${a.reason}: re-verify ${a.ids.join(", ")}.`;
+  let touched = null;
+  try { touched = affectedSince ? affectedSince(sha) : null; } catch { touched = null; }
+  if (!touched) return `> ⚠️ ${lead} Check the open findings against the newer commits.`;
+  if (!touched.ids.length) return `> ℹ️ ${lead} No criterion's files changed since, so this verdict still holds.`;
+  if (touched.all) return `> ⚠️ ${lead} Every criterion needs re-verifying because ${touched.reason}.`;
+  return `> ⚠️ ${lead} Since then ${touched.reason}: re-verify ${touched.ids.join(", ")}.`;
 }
 
 // Where the report sits in a PR body: both markers on lines of their own and outside a ``` or ~~~
@@ -1016,11 +1016,11 @@ export function provenProblems(prBody, comments = [], { head = null, affectedSin
 function staleReportProblem(ran, sha, head, affectedSince, rerun) {
   const head7 = head.slice(0, 7);
   if (!affectedSince) return `${ran} ${sha}; the PR head is ${head7}: ${rerun}`;
-  let a;
-  try { a = affectedSince(sha); } catch (e) { return `${ran} ${sha}; the PR head is ${head7}, and the diff since cannot be read (${String(e.message).split("\n")[0]}): ${rerun}`; }
-  if (!a.ids.length) return null;
-  if (a.all) return `${ran} ${sha}; the PR head is ${head7}, and every criterion needs re-verifying because ${a.reason}: ${rerun}`;
-  return `${ran} ${sha}; since then ${a.reason}: re-verify ${a.ids.join(", ")} on the head ${head7}`;
+  let touched;
+  try { touched = affectedSince(sha); } catch (e) { return `${ran} ${sha}; the PR head is ${head7}, and the diff since cannot be read (${String(e.message).split("\n")[0]}): ${rerun}`; }
+  if (!touched.ids.length) return null;
+  if (touched.all) return `${ran} ${sha}; the PR head is ${head7}, and every criterion needs re-verifying because ${touched.reason}: ${rerun}`;
+  return `${ran} ${sha}; since then ${touched.reason}: re-verify ${touched.ids.join(", ")} on the head ${head7}`;
 }
 
 // `--browser`: the PR holds a browser run on the preview for its head, not only recorded test runs. A path
