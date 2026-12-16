@@ -30,6 +30,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { globToRegExp, isMain, makeTester, parseArgs, skillDir } from "./lib.mjs";
+import { markProofReadiness } from "./telemetry.mjs";
 
 const SKILL_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const CONFIG_FILE = join(".agents", "aw", "atelier.yml");
@@ -910,12 +911,24 @@ async function main() {
 			const vars = hook === PRE_BUILD ? {} : { pr: a.pr ?? facts.pr, head: facts.head, merge_sha: typeof a["merge-sha"] === "string" ? a["merge-sha"] : facts.merge_sha, repo: repoOfPr(a.pr ?? facts.pr ?? "") ?? facts.repo };
 			const accept = typeof a["accept-skip"] === "string" ? a["accept-skip"].split(",").map((s) => s.trim()) : [];
 			const results = runChecks(checks, { facts, vars, repoDir, accept });
+			const required = new Set();
+			if (a.require !== undefined) {
+				if (hook !== PRE_BUILD || typeof a.require !== "string") throw new Error("--require needs check names at build.before");
+				for (const name of a.require.split(",").map((s) => s.trim())) {
+					if (!/^[a-z][a-z0-9-]*$/.test(name)) throw new Error("--require needs comma-separated check names");
+					required.add(name);
+					const probe = results.find((r) => r.check.name === name);
+					if (!probe) results.push({ check: { name, on_fail: "block" }, result: { status: "error", reason: "missing build.before probe" }, outcome: "fail" });
+					else if (probe.result.status !== "pass" && probe.result.status !== "hold") probe.outcome = "fail";
+				}
+			}
 			for (const r of results) {
 				if (r.result.report) console.log(`CHECK_REPORT: ${r.check.name} ${r.result.report}`);
 				console.log(`CHECK_RESULT: ${r.check.name} ${r.result.status} (on_fail ${r.check.on_fail ?? "report"}, ${r.outcome}) — ${r.result.reason}`);
 			}
 			const o = overall(results);
-			console.log(`CHECKS: ${o.state} — ${checks.length ? o.reason : `no checks at ${hook}`}`);
+			if (hook === PRE_BUILD) await markProofReadiness({ state: o.state, required: required.size, missing: results.filter((r) => required.has(r.check.name) && r.result.status !== "pass").length });
+			console.log(`CHECKS: ${o.state} — ${results.length ? o.reason : `no checks at ${hook}`}`);
 			process.exit(RUN_EXIT[o.state]);
 		}
 		throw new Error("pass one of --explain, --validate, --setup, --eval, --run, --rollback, --amend, --adapters, --self-test");

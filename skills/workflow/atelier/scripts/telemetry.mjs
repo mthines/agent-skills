@@ -431,6 +431,7 @@ export function buildRun(records, now = nowNs()) {
 			"proof.criteria": all.length,
 			"proof.passed": count((c) => c.status === "pass"),
 			"proof.failed": count((c) => c.status === "fail") || null,
+			"proof.missing": count((c) => c.status === "missing"),
 			"proof.human": count((c) => c.status === "human") || null,
 			"proof.recovered": count((c) => c.failed && c.status === "pass") || null,
 		});
@@ -950,6 +951,11 @@ export const markCheckpoint = guarded(async ({ step, pr = null, runDir } = {}) =
 	appendRecord(dir, { t: "attr", target: "stage", attrs: { "checklist.step": step } });
 	appendRecord(dir, { t: "attr", target: "run", attrs: { "checklist.step": step } });
 	return dir;
+});
+
+export const markProofReadiness = guarded(async ({ state, required, missing, runDir }) => {
+	const dir = activeRunDir({ runDir });
+	if (dir) appendRecord(dir, { t: "attr", target: "run", attrs: { "proof.readiness": state, "proof.required_probes": required, "proof.unmet_probes": missing } });
 });
 
 /** prove.mjs --check: each criterion's method and status (pass, fail, human, missing) on this check. */
@@ -1499,6 +1505,7 @@ async function selfTest() {
 		for (const k of ["ATELIER_OTLP_ENDPOINT", "PR_REVIEWER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_ENDPOINT"]) delete process.env[k]; // a test never reaches the host's backend
 		const first = await markPreflight({ startNs: nowNs(), status: "ok", gaps: [], model: "claude-opus-5-5", ticket: "AI-3112", task: "Fix the PR column" });
 		t("preflight begins a run in ATELIER_RUN_DIR and opens build", first === dir && readLedger(dir).at(-1).name === "build");
+		await markProofReadiness({ state: "pass", required: 2, missing: 0 });
 		await markCompanions({ decision: "proceed", tier: "Lite", skipped: [], pr, author: "octocat" });
 		t("the PR is on the run as soon as --companions names it", buildRun(readLedger(dir)).facts.pr_url === pr);
 		t("markCompanions records the PR author too", buildRun(readLedger(dir)).facts.author === "octocat");
@@ -1549,6 +1556,7 @@ async function selfTest() {
 		const root = received[base]?.body?.resourceSpans?.[0]?.scopeSpans?.[0];
 		t("the received scope is agent-skills/atelier and the root says merged", root?.scope?.name === SCOPE_NAME && root?.spans?.[0]?.attributes?.some((x) => x.key === "atelier.run.outcome" && x.value.stringValue === "merged"));
 		const ra = (k) => root?.spans?.[0]?.attributes?.find((x) => x.key === k)?.value;
+		t("readiness counts survive through export without probe output", ra("atelier.proof.readiness")?.stringValue === "pass" && Number(ra("atelier.proof.required_probes")?.intValue) === 2 && Number(ra("atelier.proof.unmet_probes")?.intValue) === 0);
 		t("the root names the work: ticket, task, work.ref = the PR", ra("atelier.ticket.id")?.stringValue === "AI-3112" && ra("atelier.task.title")?.stringValue === "Fix the PR column"
 			&& ra("atelier.work.ref")?.stringValue === pr);
 		t("the author recorded at --companions rides to the merged run's own span", ra("atelier.pr.author")?.stringValue === "octocat");

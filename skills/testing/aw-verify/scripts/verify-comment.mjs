@@ -292,13 +292,15 @@ export function parseIntent(region, { local = false } = {}) {
   return (region || "").split("\n").map((l) => criterionOf(l, { local })).filter(Boolean);
 }
 
+// The table and the capture fingerprint both omit the sealed baseline clause.
+const criterionText = (c) => c.statement.replace(/\s*\(base:.*\)\s*$/, "");
+
 // The `intent` region rendered from sealed intent:v1 rows ({ id, kind, target, statement, proof }), every criterion ⬜.
 // With `results` ({ "AC-1": { status: "✅", how: "seen in the browser at 320 px" } }) each row carries its result.
 export function intentTable(criteria, results = {}) {
   const cell = (s) => s.replace(/\|/g, "\\|");
   const st = (c) => results[c.id]?.status ?? "⬜";
-  // The "(base: …)" clause stays in the sealed region; a reviewer reads what now holds.
-  const rows = criteria.map((c) => `| ${st(c)}&nbsp;${c.id.replace("-", "\u2011")} | ${cell(c.statement.replace(/\s*\(base:.*\)\s*$/, ""))} | ${cell(["api", "worker", "telemetry"].includes(c.kind) && c.target ? `${c.kind}:${c.target}` : c.kind)} · ${cell(results[c.id]?.how ?? c.proof)} |`);
+  const rows = criteria.map((c) => `| ${st(c)}&nbsp;${c.id.replace("-", "\u2011")} | ${cell(criterionText(c))} | ${cell(["api", "worker", "telemetry"].includes(c.kind) && c.target ? `${c.kind}:${c.target}` : c.kind)} · ${cell(results[c.id]?.how ?? c.proof)} |`);
   return [`<details open><summary>${summaryLine(criteria.map((c) => ({ id: c.id, kind: c.kind, status: st(c) })))}</summary>`, "",
     "| | Criterion | Checked |", "| :-- | :-- | :-- |", ...rows, "", "</details>"].join("\n");
 }
@@ -324,7 +326,7 @@ export function renderResults(r, criteria) {
   const alert = r.blocked || open.length
     ? ["> [!NOTE]", ...(r.blocked ? [`> **Blocked:** ${r.blocked}`] : []), ...open.map((o) => `> - ${o}`), ""]
     : [];
-  return [`## ${emoji ? `${emoji} ` : ""}${words} — ${r.headline}`, "", r.summary, "", ...alert, ...mediaGrid(r, ids),
+  return [`## ${emoji ? `${emoji} ` : ""}${words} — ${r.headline}`, "", r.summary, "", ...alert, ...mediaGrid(r, ids, criteria),
     "<details><summary>Details</summary>", "", `**How I tested it.** ${r.approach}${r.url ? ` (${r.env}: ${r.url})` : ""}`, "",
     ...(r.telemetry ? [`**Telemetry** · ${r.telemetry}`, ""] : []),
     ...(r.notes?.length ? r.notes.map((n) => `- ${n}`).concat("") : []),
@@ -352,15 +354,19 @@ const short = (c) => { const t = c.split(/ → |, | — /)[0]; return t.length <
 // The media of a results file as Markdown: each recording as a caption line and its bare URL, then the screenshots
 // in two-column tables, headed by the criterion's status and caption, past six under a closed "+n more" fold.
 // Every caption and alt carries its provenance, ` · AC-n · <sha7>` (pr-comment.md § Media provenance).
-export function mediaGrid(r, ids = []) {
-  const sha = r.head.slice(0, 7);
+export function mediaGrid(r, ids = [], criteria = []) {
+  const head = r.head.slice(0, 7);
   const items = (r.media || []).map((m) => (typeof m === "string" ? { file: m } : m)).map((m) => {
     const acs = m.ac ? String(m.ac).split(",") : [];
     const missing = acs.find((a) => !ids.includes(a));
     if (missing) throw new Error(`--results: media ${m.file} names ${missing}, which the sealed region lacks`);
     const marks = acs.map((a) => r.criteria?.[a]?.status ?? "⬜");
     const caption = (m.caption || m.file.split("/").pop().replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ")).replace(/[|<>"]/g, "");
-    return { ...m, caption, mark: ["❌", "⬜", "⏭️", "✅"].find((x) => marks.includes(x)) ?? "", prov: acs.length ? ` · ${acs.join(",")} · ${sha}` : "" };
+    const sha = m.sha ?? head;
+    const fresh = sha.slice(0, 7) === head && acs.length === 1 && criteria.find((c) => c.id === acs[0]);
+    const crit = m.crit ?? (fresh ? critHash(criterionText(fresh)) : null);
+    const prov = acs.length ? ` · ${acs.join(",")} · ${sha}${crit ? ` · crit:${crit}` : ""}` : "";
+    return { ...m, caption, mark: ["❌", "⬜", "⏭️", "✅"].find((x) => marks.includes(x)) ?? "", prov };
   });
   const out = [];
   const isVideo = (m) => m.video === true || RECORDING.test(m.file);
@@ -833,6 +839,7 @@ function intentModule() {
     }
   })());
 }
+const sealedIntent = await intentModule();
 async function affectedSinceFor(prBody, repoDir, head) {
   return sinceWith(await intentModule(), repoDir)?.(prBody, head) ?? null;
 }
@@ -844,7 +851,8 @@ function sinceWith(mod, repoDir) {
   if (!head || !repoDir || !existsSync(join(repoDir, ".git"))) return null;
   const intent = parseSealed(prBody || "");
   if (intent.problems.length || !intent.criteria.length) return null;
-  return (sha) => {
+  return (sha, captureId) => {
+    if (captureId && (!intent.sealed || !intent.criteria.some((c) => c.id === captureId))) throw new Error("capture has no sealed criterion");
     const r = spawnSync("git", ["diff", "--name-only", "--no-renames", `${sha}..${head}`], { cwd: repoDir, encoding: "utf8" });
     if (r.status !== 0) throw new Error((r.stderr || r.stdout || "git diff failed").trim().split("\n")[0]);
     return affected({ criteria: intent.criteria, changed: r.stdout.split("\n").map((f) => f.trim()).filter(Boolean) });
@@ -1047,10 +1055,10 @@ export function browserProblems(prBody, comments = [], { head = null, affectedSi
 // live head, not just re-stamped onto it (the gap this closes: `provenProblems`/`browserProblems`
 // above only check the region's own single sha, which `upsert` always advances to the live head on
 // every write, whether or not anything was recaptured — see references/design.md § Media provenance).
-// An item whose own sha already equals the head is fresh by definition and never checked further.
-// For an older item: a changed criterion's text (`crit` mismatch) always fails, with no override —
+// A changed criterion's text (`crit` mismatch) always fails, with no override —
 // rewording what a screenshot must show is a decision about the spec, not about the diff, so only a
-// fresh capture answers it. Otherwise, `diffFiles(itemSha, head)` plus `classify(files)` (real git
+// fresh capture answers it. For older items check every linked criterion before the UI fallback.
+// Without a single matching fingerprint, `diffFiles(itemSha, head)` plus `classify(files)` (real git
 // and `is-ui-diff.mjs` in the CLI, both injectable in tests) decide: no UI file touched → the old
 // media still proves it; a UI file touched → fails unless a
 // `<!-- media:unchanged-since=<itemSha> — <reason> -->` justification names that exact sha (never a
@@ -1058,10 +1066,11 @@ export function browserProblems(prBody, comments = [], { head = null, affectedSi
 // `diffFiles`/`classify` at all (no checkout to diff against, or the classifier failed to load) a
 // stale item fails too: "cannot tell" is not proof, and `--repo-dir` or a justification are both one
 // flag away.
-export function mediaFreshnessProblems(prBody, comments = [], { head = null, diffFiles = null, classify = null } = {}) {
+export function mediaFreshnessProblems(prBody, comments = [], { head = null, diffFiles = null, classify = null, affectedSince = null } = {}) {
   if (!head) return [];
   const regions = parseRegions(bodyBlock(prBody) || comments.find((c) => c.startsWith(MARKER)) || "");
   const intentRows = parseIntent(regions.get("intent") || "");
+  const current = prBody?.includes("<!-- intent:v1 -->") ? sealedIntent?.parseIntent(prBody).criteria ?? [] : null;
   const justifications = mediaJustifications(prBody);
   const head7 = head.slice(0, 7);
   const problems = [];
@@ -1069,12 +1078,31 @@ export function mediaFreshnessProblems(prBody, comments = [], { head = null, dif
     const region = regions.get(section);
     if (!region) continue;
     for (const item of mediaItems(region)) {
-      if (!item.sha || item.sha.slice(0, 7) === head7) continue;
+      if (!item.sha) { problems.push(`${section}: ${item.path} has no capture commit — recapture it`); continue; }
       const changedCrit = item.crit && item.ac?.find((id) => {
+        if (current) {
+          const criterion = current.find((c) => c.id === id);
+          if (!criterion || critHash(criterionText(criterion)) !== item.crit) return true;
+        }
         const row = intentRows.find((c) => c.id === id);
         return row && critHash(row.text) !== item.crit;
       });
-      if (changedCrit) { problems.push(`${section}: ${item.path} was captured at \`${item.sha}\` but ${changedCrit}'s criterion text has changed since — recapture it`); continue; }
+      if (changedCrit) { problems.push(`${changedCrit}: ${item.path} was captured at \`${item.sha}\` but ${changedCrit}'s criterion text has changed since — recapture it`); continue; }
+      if (item.sha.slice(0, 7) === head7) continue;
+      const before = problems.length;
+      for (const id of item.ac) {
+        const source = `${id}: ${item.path} was captured at \`${item.sha}\``;
+        if (!intentRows.some((r) => r.id === id)) { problems.push(`${source} — unknown criterion; recapture it on ${head7}`); continue; }
+        if (!affectedSince) {
+          if (prBody?.includes("<!-- intent:v1 -->")) problems.push(`${source} — unknown impact; recapture it on ${head7}`);
+          continue;
+        }
+        try {
+          const impact = affectedSince(item.sha, id);
+          if (impact.all !== false || !Array.isArray(impact.ids) || impact.ids.includes(id)) problems.push(`${source} — recapture it on ${head7}`);
+        } catch { problems.push(`${source} — unknown impact; recapture it on ${head7}`); }
+      }
+      if (problems.length > before || (affectedSince && item.crit && item.ac.length === 1)) continue;
       // diffFiles and classify travel together: an unclassified diff is no safer to trust than
       // none at all (a naive "any file changed" guess would pass a non-UI refactor and fail a
       // one-line comment edit alike), so either missing fails the same way.
@@ -1629,6 +1657,13 @@ function selfTest() {
     const aggWithCrit = (sha, critHashValue) => withBlock("t", splice(splice("", "intent", intentRegion), "aggregate",
       `## ✅ Verified — x\n\n${img(`The chart renders inline · AC-1 · ${sha} · crit:${critHashValue}`)}\n\n<sub>\`${sha}\` · preview · 0 findings · updated now</sub>\n\n<details><summary>Details</summary>\n\nmore\n\n</details>`));
     assert(mediaFreshnessProblems(aggWithCrit("abc1234", critHash("Saving shows a toast")), [], { head: "def5678aaa", diffFiles: nonUiFiles, classify: classifyUi }).length === 0, "mediaFreshnessProblems: the crit hash matches the current criterion text, so an unchanged-UI diff still passes");
+    const saved = aggWithCrit("abc1234", critHash("Saving shows a toast"));
+    const sealed = "<!-- intent:v1 -->\nDone when: saved.\n- AC-1 [ui:/x]{x/**} Saving shows a toast (base: silent) — proof: ui\n<!-- /intent -->\n";
+    assert(!mediaFreshnessProblems(sealed + saved, [], { head: "abc1234" }).length, "a capture fingerprint omits the sealed baseline clause");
+    for (const head of ["abc1234", "def5678"]) {
+      const problems = mediaFreshnessProblems(sealed.replace("a toast", "two toasts") + saved, [], { head, affectedSince: () => ({ all: false, ids: [] }) });
+      assert(problems.some((p) => p.includes("criterion text has changed")), `a stale checklist cannot validate a capture against changed intent at ${head}`);
+    }
     const rewordedIntent = "<details><summary>📋 Acceptance criteria — 1 criterion</summary>\n\n- AC-1 [ui:/x] Saving shows a confirmation toast\n\n</details>";
     const rewordedBody = withBlock("t", splice(splice("", "intent", rewordedIntent), "aggregate",
       `## ✅ Verified — x\n\n${img(`The chart renders inline · AC-1 · abc1234 · crit:${critHash("Saving shows a toast")}`)}\n\n<sub>\`abc1234\` · preview · 0 findings · updated now</sub>\n\n<details><summary>Details</summary>\n\nmore\n\n</details>`));
@@ -1773,6 +1808,7 @@ else if (isMain) {
       const body = Buffer.from(gh(["api", `repos/${slug}/pulls/${num}`, "--jq", ".body // \"\" | @base64"]).trim(), "base64").toString("utf8");
       const comments = gh(["api", `repos/${slug}/issues/${num}/comments`, "--paginate", "--jq", ".[] | (.body | @base64)"]).split("\n").filter(Boolean).map((b) => Buffer.from(b, "base64").toString("utf8")).reverse();
       const liveHead = has("--proven") || has("--browser") || has("--media-fresh") ? gh(["api", `repos/${slug}/pulls/${num}`, "--jq", ".head.sha"]).trim() : null;
+      const affectedSince = await affectedSinceFor(body, opt("--repo-dir") || process.cwd(), liveHead);
       let mediaProblems = [];
       if (has("--media-fresh")) {
         const repoDir = opt("--repo-dir") || process.cwd();
@@ -1786,9 +1822,8 @@ else if (isMain) {
             classifyFn = (files) => classify(files, surface);
           } catch (e) { console.error(`verify-comment: --media-fresh could not load the ui-verify UI-file classifier (${e.message}); a stale item cannot be confirmed fresh and will be refused`); }
         }
-        mediaProblems = mediaFreshnessProblems(body, comments, { head: liveHead, diffFiles, classify: classifyFn });
+        mediaProblems = mediaFreshnessProblems(body, comments, { head: liveHead, diffFiles, classify: classifyFn, affectedSince });
       }
-      const affectedSince = await affectedSinceFor(body, opt("--repo-dir") || process.cwd(), liveHead);
       const problems = [...checkReport(body, comments, { ui: has("--ui") }), ...(has("--proven") ? provenProblems(body, comments, { head: liveHead, affectedSince }) : []), ...(has("--browser") ? browserProblems(body, comments, { head: liveHead, affectedSince }) : []), ...mediaProblems];
       if (problems.length) { console.error(`verify-comment: the PR's report is incomplete:\n${problems.map((p) => `  - ${p}`).join("\n")}`); process.exit(1); }
       console.log("report complete: intent region ticked, aggregate in the template shape" + (has("--ui") ? ", browser checks published" : "") + (has("--proven") ? ", every criterion proven" : "") + (has("--browser") ? ", browser run on the preview at the head" : "") + (has("--media-fresh") ? ", media fresh at the head" : ""));

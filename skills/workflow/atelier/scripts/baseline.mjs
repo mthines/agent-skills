@@ -23,6 +23,7 @@
 // common dir (`<common>/atelier-baseline/<sha>.json`): every worktree of the repo shares it, and git never commits it.
 
 import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
@@ -47,8 +48,8 @@ export function compareFailures(baseline, headFailures) {
 	return { preExisting: headFailures.filter((f) => base.has(f)), introduced: headFailures.filter((f) => !base.has(f)) };
 }
 
-// A record for this exact SHA is the answer: the base never changes under a SHA.
-export const cacheDecision = (existing, sha) => (existing?.sha === sha ? "cached" : "record");
+const suiteKey = ({ setup, run, failure_pattern }) => createHash("sha256").update(JSON.stringify([setup, run, failure_pattern])).digest("hex");
+const matches = (existing, sha, cfg) => existing?.sha === sha && existing.suite === suiteKey(cfg);
 
 export function compareLine(baseline, headFailures) {
 	const { preExisting, introduced } = compareFailures(baseline, headFailures);
@@ -74,7 +75,7 @@ export function record({ repoDir, base, cfg }) {
 	const sha = git(["rev-parse", "--verify", `${base}^{commit}`], repoDir);
 	const path = storePath(repoDir, sha);
 	const existing = readRecord(path);
-	if (cacheDecision(existing, sha) === "cached") return { exit: 0, line: `BASELINE: cached ${short(sha)} — ${existing.failures.length} failing on the base (recorded ${existing.recordedAt})` };
+	if (matches(existing, sha, cfg)) return { exit: 0, line: `BASELINE: cached ${short(sha)} — ${existing.failures.length} failing on the base (recorded ${existing.recordedAt})` };
 	const timeoutMs = (cfg.timeout_minutes ?? 30) * 60_000;
 	const deadline = Date.now() + timeoutMs; // setup and run share one budget
 	const dir = mkdtempSync(join(tmpdir(), "atelier-baseline-"));
@@ -91,7 +92,7 @@ export function record({ repoDir, base, cfg }) {
 		// Cached per SHA, so a record that missed every failure would call each head failure introduced until the base moves.
 		if (r.status !== 0 && !failures.length) throw new Error(`\`${cfg.run}\` exited ${r.status} on ${short(sha)} but failure_pattern matched no failing test; nothing recorded — check the pattern or the run`);
 		mkdirSync(join(path, ".."), { recursive: true });
-		writeFileSync(path, `${JSON.stringify({ sha, base, failures, exit: r.status, command: cfg.run, recordedAt: new Date().toISOString() }, null, 2)}\n`);
+		writeFileSync(path, `${JSON.stringify({ sha, base, failures, exit: r.status, suite: suiteKey(cfg), recordedAt: new Date().toISOString() }, null, 2)}\n`);
 		return { exit: 0, line: `BASELINE: recorded ${short(sha)} — ${failures.length} failing on the base${failures.length ? `: ${list(failures)}` : ""}` };
 	} finally {
 		spawnSync("git", ["worktree", "remove", "--force", dir], { cwd: repoDir });
@@ -102,10 +103,10 @@ export function record({ repoDir, base, cfg }) {
 export function compare({ repoDir, base, cfg, output = null }) {
 	const sha = git(["rev-parse", "--verify", `${base}^{commit}`], repoDir);
 	const baseline = readRecord(storePath(repoDir, sha));
-	if (!baseline) return { exit: 3, line: `BASELINE: missing — no baseline for ${short(sha)}; run atelier.mjs baseline --record --base ${base} first` };
+	if (!matches(baseline, sha, cfg)) return { exit: 3, line: `BASELINE: missing — no matching suite for ${short(sha)}; run atelier.mjs baseline --record --base ${base} first` };
 	const r = output === null ? sh(cfg.run, repoDir, (cfg.timeout_minutes ?? 30) * 60_000) : { status: null, output };
 	const failures = failuresFrom(r.output, cfg.failure_pattern);
-	if (r.status !== null && r.status !== 0 && !failures.length) return { exit: 1, line: `BASELINE: unknown — the suite exited ${r.status} but failure_pattern matched no failing test; check the pattern or the run` };
+	if (r.status !== 0 && !failures.length) return { exit: 1, line: `BASELINE: unknown — ${output === null ? `the suite exited ${r.status}` : "saved output has no exit status"} but failure_pattern matched no failing test; check the pattern or the run` };
 	return compareLine(baseline, failures);
 }
 
@@ -115,7 +116,7 @@ async function selfTest() {
 	t("✗ failuresFrom: a match without group 1 is no failure", failuresFrom("FAIL", "^FAIL( \\S+)?").length === 0);
 	const c = compareFailures({ failures: ["A", "B"] }, ["B", "C"]);
 	t("compare: B on the base is pre-existing, C is introduced", c.preExisting.join() === "B" && c.introduced.join() === "C");
-	t("cacheDecision: the same SHA is cached, another records", cacheDecision({ sha: "abc" }, "abc") === "cached" && cacheDecision({ sha: "abc" }, "def") === "record" && cacheDecision(null, "abc") === "record");
+	t("a legacy record lacks suite identity", !matches({ sha: "abc" }, "abc", {}));
 	const b = { sha: "a".repeat(40), failures: ["x", "y"] };
 	t("line: no head failures is clean", compareLine(b, []).line === "BASELINE: clean — no failing tests on the head");
 	t("line: only base failures is pre-existing, exit 0", compareLine(b, ["y"]).exit === 0 && /^BASELINE: pre-existing — 1 failing, all also failing on aaaaaaa: y$/.test(compareLine(b, ["y"]).line));
@@ -137,11 +138,13 @@ async function selfTest() {
 		const oneMin = record({ repoDir: short1, base: "HEAD", cfg: { run: cfg.run, failure_pattern: cfg.failure_pattern, timeout_minutes: 1 } });
 		t("record: timeout_minutes 1 with no setup records normally", /^BASELINE: recorded [0-9a-f]{7} — 2 failing on the base/.test(oneMin.line), oneMin.line);
 		rmSync(short1, { recursive: true, force: true });
-		const again = record({ repoDir: repo, base: "HEAD", cfg: { ...cfg, run: "echo should-not-run; exit 9" } });
+		const again = record({ repoDir: repo, base: "HEAD", cfg });
 		t("record: the same base SHA again is cached and runs nothing", /^BASELINE: cached [0-9a-f]{7} — 2 failing on the base/.test(again.line), again.line);
 		const cmp = compare({ repoDir: repo, base: "HEAD", cfg, output: "FAIL b\nFAIL c\n" });
 		t("compare: a saved head output is classified against the record", cmp.exit === 1 && cmp.line === "BASELINE: introduced — 1 new: c; 1 pre-existing: b", cmp.line);
-		const crashed = compare({ repoDir: repo, base: "HEAD", cfg: { ...cfg, run: "echo boom; exit 7" } });
+		const crashCfg = { ...cfg, run: "if test -f marker; then echo boom; exit 7; fi" };
+		t("changed suite records again", record({ repoDir: repo, base: "HEAD", cfg: crashCfg }).line.startsWith("BASELINE: recorded"));
+		const crashed = compare({ repoDir: repo, base: "HEAD", cfg: crashCfg });
 		t("✗ compare --run: a suite that exits non-zero with no matched failure is unknown, not clean", crashed.exit === 1 && crashed.line === "BASELINE: unknown — the suite exited 7 but failure_pattern matched no failing test; check the pattern or the run", crashed.line);
 		const other = mkdtempSync(join(tmpdir(), "atelier-baseline-other-"));
 		git(["init", "-q"], other);

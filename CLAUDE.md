@@ -40,7 +40,7 @@ All three stay model-invocable via `Skill()` when `disable-model-invocation: fal
 ### `workflow/` — end-to-end orchestrators
 
 - `aw` (`auto`) — builds one change to a draft PR: worktree, sealed intent criteria, work until every sealed test command passes, one fresh-eyes local review, then aw-verify for runtime criteria; one path for every size
-- `atelier` (`/`) — configured builder → review and proof → gated merge → main CI; adopts completed session work (`--from-session` override); reconciles GitHub wakes and counts repeated blockers; `init`, `setup`, `flow`, `review <pr>`
+- `atelier` (`/`) — proof preflight → configured builder → targeted verification → gated merge → main CI; adopts completed session work (`--from-session` override); reconciles GitHub wakes and counts repeated blockers; `init`, `setup`, `flow`, `review <pr>`
 - `intent` (`Skill()`) — the core contract: `intent:v1` PR-body region, sealed; `intent.mjs` checks, seals, publishes, runs sealed test commands into `intent-report:v1` rows, and lists what a loop re-proves; reads fast-lane `aw-verify` lessons before `--check`
 - `improve` (`/`) — telemetry-driven improvement loop: `discover` writes hypotheses with a baseline to a LoreKit bus, a human approves, `atelier` ships, `verify` judges the deployed result. Five scores rank; a separate rule gates AUTO. Opt-in via `improve.yml`
 - `implement-suggestion` (`/`) — apply review comments, one commit each; a pr-reviewer finding is re-read and applied or declined, other comments pass `/critical` + `/confidence`; never contradicts a sealed AC, re-proves affected ACs before push; `--watch`, `--resolve-all`. Never fixes CI
@@ -70,7 +70,7 @@ All three stay model-invocable via `Skill()` when `disable-model-invocation: fal
 
 ### `testing/` — E2E and fixture tooling
 
-- `aw-verify` (`/`) — proves a feature on `local` or `preview`: probes, guardrail faults, telemetry once via `telemetry-verify`, local fixes, proof and media in the PR's verify report; a repo adds its own witness (`proof: custom <name>`, `.agents/aw/verify/`). `setup` writes `.agents/aw/`
+- `aw-verify` (`/`) — proves a feature on `local` or `preview`: probes, guardrail faults, telemetry once via `telemetry-verify`, local fixes, proof and per-criterion media freshness; a repo adds its own witness (`proof: custom <name>`, `.agents/aw/verify/`). `setup` writes `.agents/aw/`
 - `ui-verify` (`Skill()` + `/`) — `aw-tester` grades sealed `ui` criteria on Playwright MCP, a probe script, or Chrome, with screenshots and layout samples per criterion and one isolated Playwright feature walkthrough per run; `/ui-verify <pr>` runs `aw-verify --only ui`
 - `telemetry-verify` (`Skill()`) — telemetry witness: reads one traffic window's web events, traces, and logs; follows each criterion from web event to API to database; grades the brief's `telemetry:` criteria; run alone, posts its `telemetry` region
 - `deployment-verify` (`/`) — after the merge: steps the flag 1 → 100 % (no flag: before/after probes, or a recorded smoke replay when traffic is thin), `decide.mjs` returns PASS / HOLD / ROLLBACK, rolls back, notifies; resumable ticks; `hold_after` waits for a human. `setup` writes `release.yml`

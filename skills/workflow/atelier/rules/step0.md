@@ -138,7 +138,11 @@ These rows decide nothing: a value `unknown (could not parse …)`; `ci-on-draft
 Run once, after preflight and before the builder starts, only on a new request (never on a resume that already has a PR).
 **Why:** a missing credential or a base-branch failure found in the first minutes costs one stop; found during verification it costs days.
 
-1. **Environment checks.** `node "$A/atelier.mjs" config --run --at build.before` (no `--pr`: no PR exists yet). Act on its `CHECKS:` line:
+1. **Environment checks.** Map each requested proof to the repo's named `build.before` checks and run `node "$A/atelier.mjs" config --run --at build.before` with `--require <comma-separated names>` for its dependencies only.
+   For example, editing through a signed-in preview needs `--require editor-role,provider,browser` when those checks read the effective role, resolve the configured provider, and open the protected page in the verifier's session.
+   A token's presence or a login page cannot prove those capabilities.
+   If a dependency lacks a check, use the verifier's read-only preflight directly or stop for setup; omit `--require` for work with no such dependencies.
+   Keep credentials and probe output private. Act on the `CHECKS:` line:
 
    | `CHECKS:` | Do |
    | --- | --- |
@@ -148,7 +152,7 @@ Run once, after preflight and before the builder starts, only on a new request (
    | `hold` | record no stage; `Needs you: nothing — waiting on <the line>`, then re-run |
    | exit 2 | record no stage; `Needs you: fix-env: fix .agents/aw/atelier.yml (<the line>)` |
 
-   `--accept-gaps` never clears a `build.before` check; only `on_fail` decides, and `--accept-skip` clears a `human` one.
+   Required probes must pass, even if advisory by default; `--accept-skip` clears only unrelated `human` checks, and `--accept-gaps` never clears a `build.before` check.
 2. **Baseline.** `node "$A/atelier.mjs" baseline --record --base origin/<default-branch>`; keep its `BASELINE:` line for the Build reason.
    `none` → no baseline configured; `recorded` or `cached` → continue; exit 2 → one `Degraded: baseline — <stderr>` line, and Build still runs.
 
