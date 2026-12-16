@@ -70,7 +70,12 @@ try {
 	assert.equal(last.parentSpanId, third.spanId);
 	assert.equal(last.traceId, third.traceId);
 	assert.equal(last.workflow, first.workflow);
-	assert.notEqual((await attempt(0n, "held")).workflow, first.workflow);
+	const next = await attempt(0n, "held");
+	assert.notEqual(next.workflow, first.workflow);
+	const overlap = await attempt(-1n, "held");
+	assert.notEqual(overlap.workflow, next.workflow);
+	assert.notEqual(overlap.traceId, next.traceId);
+	assert.ok(!overlap.parentSpanId && !overlap.links?.length);
 	assert.notEqual((await attempt(0n, "held", "")).workflow, (await attempt(0n, "held", "")).workflow);
 } finally {
 	server.close();
