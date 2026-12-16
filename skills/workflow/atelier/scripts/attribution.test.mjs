@@ -34,8 +34,10 @@ esac\n`, { mode: 0o755 });
 		for (const sha of [head, "b".repeat(40)]) {
 			if (sha !== head) {
 				// The first hold ended its run. Resume an open run that still knows the old head.
-				const active = { t: "run", run_id: "changed-head", facts: { head_sha: head, contributor: "contributor" }, ns: "1000000" };
-				writeFileSync(join(dir, "telemetry.jsonl"), `${JSON.stringify(active)}\n`);
+				const ns = String(BigInt(Date.now()) * 1000000n - 1000000000n);
+				const active = { t: "run", run_id: "changed-head", facts: { head_sha: head, contributor: "contributor" }, ns };
+				const built = { t: "decision", stage: "build", decision: "proceed", sha: head, ns };
+				writeFileSync(join(dir, "telemetry.jsonl"), `${JSON.stringify(active)}\n${JSON.stringify(built)}\n`);
 			}
 			await run("state.mjs", "--record", "--stage", "build", "--decision", "hold", "--kind", "policy", "--reason", "policy", "--pr", "https://github.com/acme/app/pull/7", "--body-file", body, "--head", sha);
 			const spans = received.flatMap((p) => p.resourceSpans?.[0].scopeSpans[0].spans ?? []);
@@ -44,6 +46,8 @@ esac\n`, { mode: 0o755 });
 			assert.equal(attrs["atelier.run.operator"], "operator");
 			assert.equal(attrs["atelier.pr.author"], "opener");
 			assert.equal(attrs["atelier.commit.author"], sha === head ? "contributor" : undefined);
+			const build = spans.find((s) => s.name === "atelier.stage build");
+			assert.equal(build.attributes.find((a) => a.key === "atelier.commit.author")?.value.stringValue, "contributor");
 			received.length = 0;
 		}
 	}

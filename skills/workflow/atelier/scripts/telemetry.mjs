@@ -397,6 +397,7 @@ export function buildRun(records, now = nowNs()) {
 			// A decision closes the open span; with none open (a resume with no --next) it spans from the last boundary.
 			if (!open) open = { name: r.stage, startNs: boundary, endNs: null, attrs: {}, decision: null, reason: "" };
 			const extra = { decision: r.decision, reason: r.reason || "", recordedAs: r.stage, sha: r.sha || null, holdKind: r.kind || null, holdRepeat: r.repeat || null };
+			if (r.sha && r.sha === run.facts.head_sha) extra.contributor = run.facts.contributor;
 			if (open.name === "companions" && r.stage === "build") {
 				const build = [...run.stages].reverse().find((s) => s.name === "build");
 				if (build && !build.decision) Object.assign(build, extra); // r.stage is "build" here, so the hold kind and its repeat ride along too
@@ -628,6 +629,9 @@ export function toExporter(run, env, otlp) {
 	const { endpoint, headers } = exportTarget(env);
 	const traceId = traceIdFor(run.runId);
 	const id = identity(run);
+	const stageIdentity = (stage) => stage?.sha ? {
+		...id, "vcs.ref.head.revision": stage.sha, "atelier.commit.author": stage.contributor || null,
+	} : id;
 	const ex = new otlp.OtlpExporter({
 		endpoint, headers, scopeName: SCOPE_NAME, scopeVersion: run.facts.version || "1",
 		histBounds: { "atelier.stage.duration": SECONDS_BOUNDS, "atelier.wait.duration": SECONDS_BOUNDS },
@@ -675,7 +679,7 @@ export function toExporter(run, env, otlp) {
 			traceId, spanId: sid, parentSpanId: rootId, name: `atelier.stage ${s.name}`, kind: 1,
 			startTimeUnixNano: String(s.startNs), endTimeUnixNano: String(s.endNs),
 			attributes: otlp.attrs({
-				...id,
+				...stageIdentity(s),
 				"atelier.stage.name": s.name,
 				"atelier.stage.decision": s.decision,
 				"atelier.stage.reason": s.reason ? String(s.reason).slice(0, 300) : null,
@@ -683,7 +687,6 @@ export function toExporter(run, env, otlp) {
 				"atelier.stage.hold_kind": s.holdKind || null,
 				"atelier.stage.hold_repeat": s.holdRepeat || null,
 				"atelier.stage.recorded_as": s.recordedAs && s.recordedAs !== s.name ? s.recordedAs : null,
-				"vcs.ref.head.revision": s.sha || id["vcs.ref.head.revision"],
 				...prefixed(s.attrs),
 				...(err ? { "error.type": "stage_failed" } : {}),
 			}),
@@ -695,7 +698,7 @@ export function toExporter(run, env, otlp) {
 			ex.spans.push({
 				traceId, spanId: spanId(run.runId, `wait:${j}:${w.kind}`), parentSpanId: sid, name: `atelier.wait ${w.kind}`, kind: 1,
 				startTimeUnixNano: String(w.startNs), endTimeUnixNano: String(w.endNs),
-				attributes: otlp.attrs({ ...id, "atelier.wait.kind": w.kind, "atelier.stage.name": s.name, ...prefixed(w.attrs) }),
+				attributes: otlp.attrs({ ...stageIdentity(s), "atelier.wait.kind": w.kind, "atelier.stage.name": s.name, ...prefixed(w.attrs) }),
 				status: { code: 0 },
 			});
 		});
@@ -707,7 +710,7 @@ export function toExporter(run, env, otlp) {
 		ex.spans.push({
 			traceId, spanId: spanId(run.runId, `loop:${k}:${l.edge}`), parentSpanId: parent, name: `atelier.loop ${l.edge}`, kind: 1,
 			startTimeUnixNano: String(l.ns), endTimeUnixNano: String(l.ns + 1_000_000n),
-			attributes: otlp.attrs({ ...id, "atelier.loop.edge": l.edge, "atelier.loop.to": l.to, "atelier.loop.iteration": l.iteration, "atelier.loop.max": l.max, "atelier.loop.result": l.result, "atelier.loop.stop": l.stop, "atelier.loop.fingerprint": l.fingerprint }),
+			attributes: otlp.attrs({ ...stageIdentity(run.stages[i]), "atelier.loop.edge": l.edge, "atelier.loop.to": l.to, "atelier.loop.iteration": l.iteration, "atelier.loop.max": l.max, "atelier.loop.result": l.result, "atelier.loop.stop": l.stop, "atelier.loop.fingerprint": l.fingerprint }),
 			status: { code: 0 },
 		});
 	});
@@ -719,7 +722,7 @@ export function toExporter(run, env, otlp) {
 		ex.spans.push({
 			traceId, spanId: spanId(run.runId, `proof:${ac}`), parentSpanId: parent, name: `atelier.proof ${ac}`, kind: 1,
 			startTimeUnixNano: String(c.ns), endTimeUnixNano: String(c.ns + 1_000_000n),
-			attributes: otlp.attrs({ ...id, "atelier.proof.ac": ac, "atelier.proof.method": c.method, "atelier.proof.status": c.status, "atelier.proof.checks": c.checks, "atelier.proof.recovered": c.failed && c.status === "pass" ? true : null, ...(failed ? { "error.type": "criterion_failed" } : {}) }),
+			attributes: otlp.attrs({ ...stageIdentity(run.stages[i]), "atelier.proof.ac": ac, "atelier.proof.method": c.method, "atelier.proof.status": c.status, "atelier.proof.checks": c.checks, "atelier.proof.recovered": c.failed && c.status === "pass" ? true : null, ...(failed ? { "error.type": "criterion_failed" } : {}) }),
 			status: failed ? { code: 2, message: `${ac} failed` } : { code: 0 },
 		});
 	});
