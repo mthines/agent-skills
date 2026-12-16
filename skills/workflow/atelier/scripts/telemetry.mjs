@@ -35,7 +35,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { observe } from "./friction.mjs";
-import { agentScript, isMain, makeTester, needsYou as needsYouOf, parseArgs } from "./lib.mjs";
+import { agentScript, fingerprint, isMain, makeTester, needsYou as needsYouOf, parseArgs } from "./lib.mjs";
 
 // The repo-local `.agents/aw/.env` layer is pr-reviewer's `export-env.mjs`, loaded once by path (never copied). An
 // ATELIER_EXPORT_ENV_MJS naming a missing file, or a checkout without the module, leaves the settings to process env alone.
@@ -638,6 +638,7 @@ export function toExporter(run, env, otlp) {
 			"atelier.run.duplicate": run.duplicate ? true : null,
 			"atelier.run.hold_kind": run.holdKind,
 			"atelier.run.hold_repeat": run.holdRepeat,
+			"atelier.run.blocker": run.lastDecision?.decision === "hold" && run.holdKind ? fingerprint(run.holdKind, run.lastDecision.reason) : null,
 			"atelier.run.duration_s": Math.round(run.totalS),
 			"atelier.run.wait_s": Math.round(run.waitS),
 			"atelier.run.active_s": Math.round(run.totalS - run.waitS),
@@ -959,6 +960,25 @@ export const markProof = guarded(async ({ criteria = [], profiles = null, pr = n
 	if (pr) appendRecord(dir, { t: "facts", pr });
 	appendRecord(dir, { t: "proof", criteria: criteria.map(({ id, method, status }) => ({ id, method, status })), ...(profiles ? { profiles } : {}) });
 	return dir;
+});
+
+// Wakes arrive after the held run was exported. Don't reopen it or count a new run.
+export const markWake = guarded(async ({ pr, head, action, event, entry }, env = process.env) => {
+	const { endpoint, headers } = exportTarget(env);
+	if (!endpoint) return;
+	const otlp = await loadOtlp(env);
+	const traceId = randomBytes(16).toString("hex");
+	const facts = prFacts(pr);
+	const ex = new otlp.OtlpExporter({ endpoint, headers, scopeName: SCOPE_NAME, resource: resource({}, traceId) });
+	const ns = nowNs();
+	ex.spans.push({ traceId, spanId: randomBytes(8).toString("hex"), name: "atelier.wake", kind: 1,
+		startTimeUnixNano: String(ns), endTimeUnixNano: String(ns + 1n), attributes: otlp.attrs({
+			"atelier.pr.url": facts.pr_url, "vcs.ref.head.revision": head,
+			"atelier.wake.action": action, "atelier.wake.event": ["ci", "review", "queue", "proof"].includes(event) ? event : null,
+			"atelier.wake.blocker": entry?.kind && entry.decision === "hold" ? fingerprint(entry.kind, entry.reason) : null,
+			"atelier.smoke": smokeFacts(env, facts.repo).smoke || null,
+		}) });
+	await ex.flush();
 });
 
 // Friction evidence is diagnostic only. Failure here cannot change a gate or stop.
@@ -1540,6 +1560,13 @@ async function selfTest() {
 		t("the summary file is written", JSON.parse(readFileSync(join(dir, SUMMARY_FILE), "utf8")).outcome === "merged");
 		const again = await finishRun(dir, {}, env);
 		t("a second finish sends nothing", again.skipped === "already exported" && received.length === base + 2);
+		await markWake({ pr, head: "abc1234", action: "merged", event: "ci", entry: { kind: "ci", decision: "hold", reason: "private job" } }, { ...env, ATELIER_SMOKE: "1" });
+		const wakes = received.at(-1)?.body?.resourceSpans?.[0]?.scopeSpans?.[0]?.spans;
+		const wakeAttr = (key) => wakes?.[0]?.attributes.find((a) => a.key === key)?.value;
+		t("a wake after finish exports only a diagnostic span without the raw blocker", received.length === base + 3 && wakes?.length === 1
+			&& wakes[0].name === "atelier.wake" && wakeAttr("atelier.wake.action")?.stringValue === "merged"
+			&& wakeAttr("atelier.wake.blocker")?.stringValue === fingerprint("ci", "private job") && wakeAttr("atelier.smoke")?.boolValue
+			&& !JSON.stringify(wakes).includes("private job") && !wakeAttr("atelier.run.outcome"));
 		// A real PR recorded from a cwd with no `origin` is not a scratch run: its URL names the repo.
 		const noOrigin = join(dir, "no-origin");
 		await markDecision({ stage: "build", decision: "proceed", pr: "https://github.com/acme/web/pull/9", cwd: dir, runDir: noOrigin }, {});
@@ -1558,6 +1585,7 @@ async function selfTest() {
 		const sAttr = (span, k) => span?.attributes?.find((x) => x.key === k)?.value;
 		const heldRoot = heldSpans.find((x) => x.name === "atelier.run");
 		const heldStage = heldSpans.find((x) => x.name === "atelier.stage merge");
+		t("a hold and its wake can join on the normalized blocker", sAttr(heldRoot, "atelier.run.blocker")?.stringValue === fingerprint("policy", heldRun.lastDecision.reason));
 		t("the exported run and stage spans carry the hold kind, beside the unchanged reason bucket", sAttr(heldRoot, "atelier.run.hold_kind")?.stringValue === "policy" && Number(sAttr(heldRoot, "atelier.run.hold_repeat")?.intValue) === 2
 			&& sAttr(heldStage, "atelier.stage.hold_kind")?.stringValue === "policy" && sAttr(heldRoot, "atelier.run.outcome")?.stringValue === "held" && typeof sAttr(heldRoot, "atelier.run.reason_bucket")?.stringValue === "string", JSON.stringify(heldRoot?.attributes));
 		const heldGauge = received.slice(nh).filter((r) => r.path === "/v1/metrics").flatMap((r) => r.body?.resourceMetrics?.[0]?.scopeMetrics?.[0]?.metrics ?? []).filter((m) => m.name === STATE_GAUGE).flatMap((m) => m.gauge.dataPoints).at(-1);
