@@ -50,6 +50,7 @@ A reason that starts with a script's line or a prefix below decides the kind: pa
 | Kind | The run waits on | A reason starting with this decides it | Escalates |
 | --- | --- | --- | --- |
 | `waiting-ci` | CI that is still running | `CI_WAIT: pending`, `CI: pending`, `MERGE_GATE: refuse — CI pending` | no |
+| `ci-red` | CI that was red when last read, a snapshot of one commit that a re-run or a fix changes ([`ready.md`](./ready.md#red-ci-is-a-snapshot)) | `CI: red`, `CI_WAIT: red`, `MERGE_GATE: refuse — CI red`, `NEEDS_YOU: decide — loop ready.ci-red stopped` | no |
 | `waiting-approval` | an approval check that is still running | `APPROVAL_WAIT: pending` | no |
 | `waiting-pipeline` | a pipeline, a fix or revert PR, or a rollout that is still running | `PIPELINE: pending`, `PIPELINE: cancelled`, `DEPLOY_STATUS: waiting`, `verifying`, `VERIFY: hold — verifying`, `fix PR <url>`, `revert PR <url>` | no |
 | `waiting-check` | a repo check that printed `CHECK: hold` ([`repo-checks.md`](./repo-checks.md)) | `CHECKS: hold` | no |

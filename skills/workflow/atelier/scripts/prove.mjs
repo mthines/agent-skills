@@ -176,6 +176,18 @@ const gitChangedSince = (repoDir, head) => (sha) => {
 	return execFileSync("git", ["diff", "--name-only", "--no-renames", `${sha}..${head}`], { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).split("\n").filter(Boolean);
 };
 
+// intent.mjs's affected() over the sealed criteria and the files changed between a report's commit and `head`.
+// It throws when the checkout or the region cannot be read, which the proof check reports as unproven.
+export async function carriedSince(body, repoDir, head) {
+	const { parseIntent, affected } = await intentLib();
+	const changedSince = gitChangedSince(repoDir, head);
+	return (sha) => {
+		const intent = parseIntent(body);
+		if (intent.problems.length || !intent.criteria.length) throw new Error(`the intent region cannot be read: ${intent.problems[0] ?? "no criteria"}`);
+		return affected({ criteria: intent.criteria, changed: changedSince(sha) });
+	};
+}
+
 export async function verifierFor(repoDir) {
 	return resolveAdapters(repoDir ? (await loadConfig(repoDir)).config : {}).verify.value;
 }
@@ -196,7 +208,9 @@ export async function proofCheck({ body, comments = [], ui = false, browser = fa
 		const { checkReport, provenProblems, browserProblems, mediaFreshnessProblems } = await import(pathToFileURL(join(skillDir("aw-verify", "testing", "AW_VERIFY_DIR"), "scripts", "verify-comment.mjs")).href);
 		const { gitDiffFiles, userVisible } = await import("./merge-gate.mjs");
 		const media = proven && repoDir ? mediaFreshnessProblems(body, comments, { head, diffFiles: gitDiffFiles(repoDir), classify: (files) => userVisible(files, { surfaceJson, surfaceFile }) }) : [];
-		return [...checkReport(body, comments, { ui }), ...(proven ? provenProblems(body, comments, { head }) : []), ...(browser ? browserProblems(body, comments, { head }) : []), ...media];
+		// A report on an older commit carries to the head for every criterion the diff since then left alone.
+		const affectedSince = proven && head ? await carriedSince(body, repoDir, head) : null;
+		return [...checkReport(body, comments, { ui }), ...(proven ? provenProblems(body, comments, { head, affectedSince }) : []), ...(browser ? browserProblems(body, comments, { head, affectedSince }) : []), ...media];
 	}
 	if (!proven) {
 		const { parseIntent } = await intentLib();

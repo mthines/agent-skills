@@ -21,8 +21,9 @@ Pass every failing line to [`atelier.mjs next --failure-line`](./loops.md#ask-th
 | `--keep-draft`, and `ready-reviews.mjs` exits 1 with `external review waits for a ready-for-review PR` | `hold` | `CI not run: draft — external review waits for a ready-for-review PR` |
 | any other `CI: not-run` | `hold` | its `CI not run …` text; under `--keep-draft` prefixed `CI not run: draft — ` |
 | `CI: pending` | [wait](#waiting-for-ci); `hold` only if still pending | the `CI_WAIT:` line |
-| `CI: red`, or `prepare` blocked | `failed` | that line |
-| review `Stop reason: ci-red` | `failed` | `review: <the line>` |
+| `CI: red` | [`ci-red` hold](#red-ci-is-a-snapshot) | that line |
+| `prepare` blocked | `failed` | that line |
+| review `Stop reason: ci-red` | [`ci-red` hold](#red-ci-is-a-snapshot) | the `CI: red — …` line from `ci-ran.mjs` |
 | review stopped any other way | `hold` | `review: <the line>` |
 | `EXTERNAL_REVIEW: pending` | `hold` | that line; resume when the reviewer posts |
 | `THREADS: open` | `hold` | that line, `Needs you: <thread links>` |
@@ -54,7 +55,7 @@ The review runs after `prepare` and before the proof, so every commit Ready push
 | Line | Do |
 | --- | --- |
 | `all-threads-resolved`, `already-reviewed` | continue |
-| `ci-red` | `failed`, reason `review: <the line>` |
+| `ci-red` | read CI again with `ci-ran.mjs`, then a [`ci-red` hold](#red-ci-is-a-snapshot) with its `CI: red — …` line |
 | `cap-reached`, `no-progress` | `next --failure-line "review: <the line>"`; a stop → `hold`, `Needs you: resolve the open threads on <pr-url>, then /atelier <pr-url> --retry` |
 | `skipped (nested dispatch …)` | `hold`, `Needs you: run /atelier <pr-url> at the top level of a session` |
 | anything else | `hold`, reason `review: <the line>`, `Needs you: <the line>` |
@@ -99,15 +100,28 @@ node "$A/telemetry.mjs" wait ci -- node "$A/ci-wait.mjs" --pr <pr-url> --head "$
 | Exit | Last line | Do |
 | --- | --- | --- |
 | 0 | `CI_WAIT: green` | carry on with `--ci-file ci.json`, or run the gate again before a merge |
-| 1 | `CI_WAIT: red` | `failed`, reason = the `CI: red — …` line, through `next --failure-line` |
+| 1 | `CI_WAIT: red` | the `CI: red — …` line through `next --failure-line`; a stop → [`ci-red` hold](#red-ci-is-a-snapshot) |
 | 1 | `CI_WAIT: not-run` | `hold`, reason = its `CI not run …` text |
 | 3 | `CI_WAIT: pending` | [subscribe](#wake-on-ci-instead-of-polling), then `hold`, reason = that line |
 | 4 | `CI_WAIT: moved` | read the head again and re-run the stage on it |
 | 2 | stderr | `failed`, reason = stderr |
 
+### Red CI is a snapshot
+
+CI changes without atelier (a re-run, a flaky job, a fix someone else pushes), so red CI is never Ready's own `failed`.
+Pass the `CI: red — …` line to `next --failure-line`: `NEXT: loop ready.ci-red` runs Ready again (prepare fixes CI); `NEEDS_YOU: decide — loop ready.ci-red stopped …` or a red CI the run cannot fix records `hold` with that line as the reason.
+`state.mjs` gives it kind `ci-red`, which never escalates, refuses `failed` or `refuse` with a red-CI reason, and stamps the comment with the commit CI was read at and a link to the PR's live checks.
+Then [subscribe to CI](#wake-on-ci-instead-of-polling) on that head, so the thread resumes and rewrites the comment once CI finishes.
+The merge gate still reads CI live and refuses on red.
+
+```text
+✗ CI: red — 1 failing: l1 → --record --stage ready --decision failed   # the comment stays red after CI goes green
+✓ CI: red — 1 failing: l1 → next → NEEDS_YOU … ready.ci-red stopped → --decision hold --reason "<that line>" → subscribe to CI at <sha>
+```
+
 ### Wake on CI instead of polling
 
-On `CI_WAIT: pending`, when a `create_github_subscription` tool exists, subscribe this thread to the head, then record the hold and end the turn:
+On `CI_WAIT: pending`, or after a `ci-red` hold, when a `create_github_subscription` tool exists, subscribe this thread to the head, then record the hold and end the turn:
 
 ```text
 BRANCH=$(gh pr view <pr-url> --json headRefName -q .headRefName)

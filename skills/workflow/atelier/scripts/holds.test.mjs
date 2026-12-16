@@ -41,10 +41,10 @@ const QUIET = ["ATELIER_OTLP_ENDPOINT", "PR_REVIEWER_OTLP_ENDPOINT", "OTEL_EXPOR
 
 // Each case returns [what it expects, what it got]; both are space-joined words so a failure reads at a glance.
 const CASES = {
-	// A hold names one of the nine kinds, or is refused.
+	// A hold names one of the ten kinds, or is refused.
 	"hold-needs-kind": async () => {
 		const { record, HOLD_KINDS } = await load("state.mjs");
-		const namesAll = (m) => HOLD_KINDS.length === 9 && HOLD_KINDS.every((k) => m.includes(k));
+		const namesAll = (m) => HOLD_KINDS.length === 10 && HOLD_KINDS.every((k) => m.includes(k));
 		const refused = (extra) => {
 			const r = tryIt(() => record(built(), { stage: "ready", decision: "hold", head: H, reason: "something looked odd", ...extra }));
 			return !r.ok && namesAll(r.message) ? "refused-naming-kinds" : `unexpected:${short(r)}`;
@@ -71,7 +71,7 @@ const CASES = {
 		const line = (body) => body.split("\n").find((l) => /Passed at/.test(l)) ?? "";
 		const stop = (state, decision, reason, kind) => render(record(state, { stage: "merge", decision, head: H, reason, ...(kind ? { kind } : {}) }));
 		const policy = line(stop(verified(), "hold", "merge freeze until Monday", "policy"));
-		const otherHead = line(stop(verified({ ciHead: H2 }), "refuse", "MERGE_GATE: refuse — CI: red at the head"));
+		const otherHead = line(stop(verified({ ciHead: H2 }), "refuse", "MERGE_GATE: refuse — a one-way change needs a person's approval"));
 		return ["named policy-only ci-omitted", [
 			policy.includes(H.slice(0, 7)) && /CI/.test(policy) && /review threads/.test(policy) && /proof/.test(policy) ? "named" : `missing:${policy}`,
 			/Only a policy threshold is open/.test(policy) ? "policy-only" : "no-policy-line",

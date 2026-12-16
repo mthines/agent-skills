@@ -308,7 +308,7 @@ const CASES = {
 			"review: Stop reason: cap-reached — 2 fixable threads open": "ready.review",
 			"review: Stop reason: no-progress": "ready.review",
 			"MERGE_GATE: refuse — review threads open: 1 unresolved": "merge.gate",
-			"MERGE_GATE: refuse — CI red at abc1234: 1 failing: e2e": "merge.gate",
+			"MERGE_GATE: refuse — CI red at abc1234: 1 failing: e2e": "ready.ci-red",
 			"MERGE_GATE: refuse — no proof the criteria hold: AC-1 carried from abc1234 but src/x.ts changed": "merge.gate",
 			"MERGE_GATE: refuse — no proof the criteria hold: AC-3 needs a person's word (proof: human)": null,
 			"MERGE_GATE: refuse — user-visible diff, a flag is required: src/app/page.tsx": null,

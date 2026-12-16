@@ -74,6 +74,17 @@ Never write a report, a row, or a tick by hand: the gate refuses a row whose evi
 ✓ verify: command:pnpm ac → prove --run → prove --check → PROOF: ok
 ```
 
+## A report on an older commit
+
+A proof report names the commit it ran on and carries to a newer head for every criterion whose files the diff since then left alone.
+`prove --check` passes an `affectedSince` callback (intent's `affected()` over the sealed criteria and `git diff <report sha>..<head>`) to aw-verify's proof checks, as the `command:` verifier already does per row.
+A problem that names criteria (`… since then AC-2 b/y.ts changed: re-verify AC-2 on the head <sha>`) → re-run the verifier for those only; `every criterion needs re-verifying` → re-run all; no checkout to diff → the report is refused, so run from the PR's checkout.
+
+```text
+✗ report at abc1234, head def5678 touched only docs/ owned by AC-3 → re-verify every criterion
+✓ the same → PROOF: incomplete — … re-verify AC-3 on the head def5678 → aw-verify for AC-3 → PROOF: ok
+```
+
 ## Re-prove after a loop
 
 After a loop pushes commits, run `node "${INTENT_DIR:-$HOME/.claude/skills/intent}/scripts/intent.mjs" --affected --since <head the proof ran on> --failed <failed ids> --pr <pr-url>`.

@@ -59,8 +59,9 @@ export const EDGE_OF = [
 	[/^PROOF: fail\b/, "verify.fail"],
 	[/^CI: red\b/, "ready.ci-red"],
 	[/^review: Stop reason: (?:cap-reached|no-progress)\b/, "ready.review"],
+	[/^MERGE_GATE: refuse — CI:? red\b/, "ready.ci-red"],
 	[/^MERGE_GATE: refuse — no proof the criteria hold: AC-\d+ needs a person's word\b/, null],
-	[/^MERGE_GATE: refuse — (?:CI red at|review threads |no proof the criteria hold: |default-off containment for )/, "merge.gate"],
+	[/^MERGE_GATE: refuse — (?:review threads |no proof the criteria hold: |default-off containment for )/, "merge.gate"],
 ];
 export const edgeOf = (line) => EDGE_OF.find(([re]) => re.test(String(line ?? "").trim()))?.[1] ?? null;
 
@@ -147,6 +148,7 @@ function selfTest() {
 	const capped = decideLoop(r.state, { line: "CI: red — e2e failed", head: "4567def", table });
 	t("✗ max reached stops for a person, naming max and how to raise it", !capped.go && /stopped: max 3\/3/.test(capped.line) && /loops\.ready\.ci-red\.max/.test(capped.line), capped.line);
 	t("a stop carries done, do, and then lines", capped.line.split("\n").length === 4 && /done: build proceed · ready failed/.test(capped.line) && /then: \/atelier https:\/\/github\.com\/o\/r\/pull\/7 --retry/.test(capped.line), capped.line);
+	t("the merge gate's red CI is the ready.ci-red edge, never merge.gate", decideLoop(base, { line: "MERGE_GATE: refuse — CI red at abc1234: l1 failed", head: "abc1234", table }).edge === "ready.ci-red");
 	t("✗ max 0 never loops", !decideLoop(base, { line: "MERGE_GATE: refuse — review threads open: 1", table: loopTable({ loops: { "merge.gate": { max: 0 } } }) }).go);
 	const back = decideLoop(base, { line: "PROOF: fail — AC-2 failed", head: "abc1234", table });
 	t("a loop back to build names the re-proof step", back.stage === "build" && /intent\.mjs --affected --since abc1234/.test(back.line), back.line);

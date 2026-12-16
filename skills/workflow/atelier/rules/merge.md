@@ -22,7 +22,7 @@ Send a remaining `MERGE_GATE: refuse …` line to `atelier.mjs next --failure-li
 | gate exit 0 | — | [wait for approval](#waiting-for-approval) on `GATED` |
 | `refused_by: ci`, CI `pending` | — | [wait for CI](./ready.md#waiting-for-ci), then the gate once more |
 | `refused_by: ci`, flag-off containment unproven | Merge `hold`, reason = the line | `Needs you:` the `atelier/flag-off/<flag>` check, or (outward) an approval of this revision |
-| other `refused_by: ci`, or a CI wait still `pending` | **Ready** `hold` (`not-run`, `pending`) or `failed` (`red`), reason = the line | `--next` runs Ready |
+| other `refused_by: ci`, or a CI wait still `pending` | **Ready** `hold` (`not-run`, `pending`, or `red` as a [`ci-red` hold](./ready.md#red-ci-is-a-snapshot)), reason = the line | `--next` runs Ready |
 | `refused_by: threads` or `proof` | **Ready** `failed`, reason = the line | Ready's `prepare` or [proof](./ready.md#proof) step |
 | `refused_by: state` | Ready `proceed` on the live head (`--ci-file ci.json --threads-file threads.json`) | the gate once more |
 | `refused_by: contract`, `door.merge: human-required` | Merge `hold` (kind `policy`), reason = the line | ask for scoped [risk acceptance](./flag-policy.md#approval-and-resume) in this conversation |

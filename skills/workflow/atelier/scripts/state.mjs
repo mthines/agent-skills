@@ -102,9 +102,10 @@ const DONE = new Set(["proceed", "skipped"]);
 
 // Every hold says what it waits on (rules/state.md § Hold kinds): one closed list for the record, the comment,
 // and telemetry, so "CI is still running" never reads like "a person has to decide".
-export const HOLD_KINDS = ["waiting-ci", "waiting-approval", "waiting-pipeline", "waiting-check", "policy", "needs-review", "needs-decision", "blocked-env", "user-requested"];
+export const HOLD_KINDS = ["waiting-ci", "ci-red", "waiting-approval", "waiting-pipeline", "waiting-check", "policy", "needs-review", "needs-decision", "blocked-env", "user-requested"];
 const KIND_INFO = {
 	"waiting-ci": { what: "CI is still running", then: "Nothing to fix. Re-run once CI has finished:" },
+	"ci-red": { what: "CI was red when atelier last read it, a snapshot of one commit and not a verdict on the change", then: "Fix CI or re-run its failed jobs; this thread resumes itself once CI finishes. Or re-run:" },
 	"waiting-approval": { what: "an approval check is still running", then: "Nothing to fix. Re-run once the approval check has finished:" },
 	"waiting-pipeline": { what: "a pipeline, a fix, or a rollout is still running", then: "Nothing to fix. Re-run once it has finished:" },
 	"waiting-check": { what: "a repo check (atelier.yml checks:) is waiting", then: "Nothing to fix. Re-run once the check can decide:" },
@@ -115,14 +116,18 @@ const KIND_INFO = {
 	"user-requested": { what: "you asked for it", then: "When you are ready, re-run:" },
 };
 export { NEEDS_YOU_TYPES, needsYou };
+// A red CI line from ci-ran.mjs, ci-wait.mjs, the merge gate, or a stopped `ready.ci-red` loop (atelier.mjs next).
+const CI_RED = /^(?:(?:CI_WAIT|CI): red|MERGE_GATE: refuse — CI:? red|NEEDS_YOU: decide — loop ready\.ci-red stopped)\b/;
 // A hold that waits on a machine, or on the user's own word, is expected to repeat; every other kind escalates.
-const NEVER_ESCALATES = new Set(["waiting-ci", "waiting-approval", "waiting-pipeline", "waiting-check", "user-requested"]);
+const NEVER_ESCALATES = new Set(["waiting-ci", "ci-red", "waiting-approval", "waiting-pipeline", "waiting-check", "user-requested"]);
 /** How many times the same hold is recorded on one head before `--next` stops returning its stage. */
 export const ESCALATE_AT = 2;
 // A reason that is a script's own line, or one of the fixed prefixes the stage rules name, already says what the
 // run waits on, so the caller never has to pick the kind for it (and cannot pick a different one).
 const KIND_BY_REASON = [
 	[/^(?:CI_WAIT|CI): pending\b/, "waiting-ci"],
+	// CI changes on its own (a re-run, a fix pushed by someone else), so red CI is a snapshot the run waits on.
+	[CI_RED, "ci-red"],
 	[/^CI not run: draft\b/, "user-requested"],
 	[/^(?:CI_WAIT: not-run|CI: not-run|CI not run)\b/, "blocked-env"],
 	[/^APPROVAL_WAIT: pending\b/, "waiting-approval"],
@@ -384,6 +389,10 @@ export function record(state, { stage, decision, head, reason = "", pr = null, c
 		holdKind = kind || inferred;
 		if (!holdKind) throw new Error(`a hold needs a kind (--kind <kind>): the reason is not a script's own line, so say what the run waits on, one of ${list}. Nothing fits? Then the stage did not hold: record failed (it needs a fix) or refuse (the gate said no).`);
 	} else if (kind) throw new Error(`--kind is for a hold; ${decision} takes none`);
+	// Red CI is a snapshot of one commit that changes without atelier, never the stage's own failure or refusal.
+	if ((decision === "failed" || decision === "refuse") && CI_RED.test(String(reason).trim())) {
+		throw new Error(`red CI is not a ${decision} ${stage}: CI changes on its own, so record --decision hold with the same reason (kind ci-red) and subscribe this thread to CI on the head (rules/ready.md § Wake on CI instead of polling)`);
+	}
 	// The same hold again on the same head: counted, so `--next` can stop a third run (escalated()).
 	const prior = state?.stages?.[stage];
 	const repeat = holdKind && prior?.decision === "hold" && prior.kind === holdKind && sameSha(prior.sha, head) ? (prior.repeat ?? 1) + 1 : 1;
@@ -530,8 +539,12 @@ function actionBlock(state) {
 	const info = e.decision === "hold" ? KIND_INFO[e.kind] : null;
 	// `--next` walks Build, Ready, and Merge only, so a Deliver hold never escalates and never says it did.
 	const esc = STAGES.includes(state.stage) && escalated(state, state.stage, e.sha);
+	// Red CI is read once at one commit: say which and when, and point at the checks that are live now.
+	const checks = /^https:\/\//.test(String(state.pr ?? "")) ? `[the live checks](${String(state.pr).replace(/\/+$/, "")}/checks)` : "the PR's live checks";
+	const ciSnapshot = e.decision === "hold" && e.kind === "ci-red" && e.sha && `CI was red at \`${e.sha.slice(0, 7)}\` when atelier read it (${when(e.at)}); ${checks} show what it is now.`;
 	const context = [
 		info && `\`${e.kind}\` hold: ${info.what}.`,
+		ciSnapshot,
 		passed,
 		esc && `Held ${e.repeat} times on \`${e.sha.slice(0, 7)}\`, so atelier will not run this stage again by itself.`,
 	].filter(Boolean).join(" ");
@@ -770,7 +783,7 @@ function selfTest() {
 	const { t, done } = makeTester("state");
 	const AW_OK = "AW RUN COMPLETE\n- Tier: Full\n- Delivered: https://x/pull/7\n- Degraded: none\n- Needs you: nothing";
 	t("no state starts at build", next(null, "a1") === "build");
-	t("every hold kind maps to one NEEDS_YOU type, or none for a wait", HOLD_KINDS.every((k) => (k.startsWith("waiting-") ? needsYou(k) === null : NEEDS_YOU_TYPES.includes(needsYou(k)))));
+	t("every hold kind maps to one NEEDS_YOU type, or none for a wait", HOLD_KINDS.every((k) => (k.startsWith("waiting-") || k === "ci-red" ? needsYou(k) === null : NEEDS_YOU_TYPES.includes(needsYou(k)))));
 	t("blocked-env always asks to fix the environment, whatever the reason says", needsYou("blocked-env", "missing secret DASH0_TOKEN") === "fix-env" && needsYou("blocked-env", "GITHUB_TOKEN not set") === "fix-env");
 	t("a policy hold asks for approval, a review hold for a review", needsYou("policy") === "approve" && needsYou("needs-review") === "review" && needsYou("needs-decision") === "decide");
 	t("a body without the marker has no state", parse("hello") === null);
@@ -1046,7 +1059,7 @@ function selfTest() {
 	t("a third record after --retry stays escalated", next(holdAt(twice, { reason: "review: Stop reason: cap-reached" }), "a1b2c3d") === "escalated");
 	t("a hold of another kind, or on another head, starts the count again", holdAt(once, { reason: "the size limit", kind: "policy" }).stages.ready.repeat === undefined && record(once, { stage: "ready", decision: "hold", head: "ffff000", reason: "review: Stop reason: cap-reached" }).stages.ready.repeat === undefined);
 	t("the count compares the kind and the head, never the reason's wording", holdAt(holdAt(built1, { reason: "intake: door unclear" }), { reason: "intake: no ticket named" }).stages.ready.repeat === 2);
-	t("a failed in between starts the count again", holdAt(record(once, { stage: "ready", decision: "failed", head: "a1b2c3d", reason: "CI: red" }), { reason: "review: Stop reason: cap-reached" }).stages.ready.repeat === undefined);
+	t("a failed in between starts the count again", holdAt(record(once, { stage: "ready", decision: "failed", head: "a1b2c3d", reason: "PROOF: fail — AC-1 failed" }), { reason: "review: Stop reason: cap-reached" }).stages.ready.repeat === undefined);
 	const waits = (extra) => [1, 2, 3].reduce((st) => holdAt(st, extra), built1);
 	t("a hold that waits on a machine, or on the user's own word, never escalates", next(waits({ reason: "CI_WAIT: pending — l1 still running" }), "a1b2c3d") === "ready" && next(waits({ reason: "wait until Monday", kind: "user-requested" }), "a1b2c3d") === "ready" && waits({ reason: "wait until Monday", kind: "user-requested" }).stages.ready.repeat === 3);
 	const escBody = render(twice);
@@ -1059,7 +1072,7 @@ function selfTest() {
 	const full7 = "a1b2c3d";
 	const verifiedState = { v: 1, pr: "https://github.com/acme/web/pull/41", stage: "ready", refusal: null, stages: { build: { decision: "proceed", at: "2026-01-01T00:00:00Z", sha: full7, reason: "" }, ready: { decision: "proceed", at: "2026-01-01T00:10:00Z", sha: full7, reason: "", ci: green(full7), threads: clear(full7), proof: { state: "complete", head: full7, problems: [] } } } };
 	const mergeTwice = [1, 2].reduce((st) => record(st, { stage: "merge", decision: "hold", head: full7, reason: "APPROVAL_WAIT: manual — changes were requested: a person has to review" }), verifiedState);
-	const readyAgain = record(mergeTwice, { stage: "ready", decision: "failed", head: full7, reason: "CI: red" });
+	const readyAgain = record(mergeTwice, { stage: "ready", decision: "failed", head: full7, reason: "PROOF: fail — AC-1 failed" });
 	t("✗ a Merge hold recorded twice escalates; Ready recorded again on that head starts its count over", next(mergeTwice, full7) === "escalated" && readyAgain.stages.merge.repeat === 0 && readyAgain.stages.merge.kind === "needs-review" && next(readyAgain, full7) === "ready" && !escalated(readyAgain, "merge", full7));
 	const mergeOnceMore = record(record(readyAgain, { stage: "ready", decision: "proceed", head: full7, reason: "", ci: green(full7), threads: clear(full7), proof: { required: true, head: full7, problems: [] } }), { stage: "merge", decision: "hold", head: full7, reason: "APPROVAL_WAIT: manual — changes were requested: a person has to review" });
 	t("the first Merge hold after that reset counts as one, so Merge runs again before it escalates", mergeOnceMore.stages.merge.repeat === undefined && next(mergeOnceMore, full7) === "merge" && !/×|Held \d+ times/.test(render(mergeOnceMore)), JSON.stringify(mergeOnceMore.stages.merge));
