@@ -839,6 +839,7 @@ function intentModule() {
     }
   })());
 }
+const sealedIntent = await intentModule();
 async function affectedSinceFor(prBody, repoDir, head) {
   return sinceWith(await intentModule(), repoDir)?.(prBody, head) ?? null;
 }
@@ -1069,6 +1070,7 @@ export function mediaFreshnessProblems(prBody, comments = [], { head = null, dif
   if (!head) return [];
   const regions = parseRegions(bodyBlock(prBody) || comments.find((c) => c.startsWith(MARKER)) || "");
   const intentRows = parseIntent(regions.get("intent") || "");
+  const current = prBody?.includes("<!-- intent:v1 -->") ? sealedIntent?.parseIntent(prBody).criteria ?? [] : null;
   const justifications = mediaJustifications(prBody);
   const head7 = head.slice(0, 7);
   const problems = [];
@@ -1078,6 +1080,10 @@ export function mediaFreshnessProblems(prBody, comments = [], { head = null, dif
     for (const item of mediaItems(region)) {
       if (!item.sha) { problems.push(`${section}: ${item.path} has no capture commit — recapture it`); continue; }
       const changedCrit = item.crit && item.ac?.find((id) => {
+        if (current) {
+          const criterion = current.find((c) => c.id === id);
+          if (!criterion || critHash(criterionText(criterion)) !== item.crit) return true;
+        }
         const row = intentRows.find((c) => c.id === id);
         return row && critHash(row.text) !== item.crit;
       });
@@ -1651,6 +1657,13 @@ function selfTest() {
     const aggWithCrit = (sha, critHashValue) => withBlock("t", splice(splice("", "intent", intentRegion), "aggregate",
       `## ✅ Verified — x\n\n${img(`The chart renders inline · AC-1 · ${sha} · crit:${critHashValue}`)}\n\n<sub>\`${sha}\` · preview · 0 findings · updated now</sub>\n\n<details><summary>Details</summary>\n\nmore\n\n</details>`));
     assert(mediaFreshnessProblems(aggWithCrit("abc1234", critHash("Saving shows a toast")), [], { head: "def5678aaa", diffFiles: nonUiFiles, classify: classifyUi }).length === 0, "mediaFreshnessProblems: the crit hash matches the current criterion text, so an unchanged-UI diff still passes");
+    const saved = aggWithCrit("abc1234", critHash("Saving shows a toast"));
+    const sealed = "<!-- intent:v1 -->\nDone when: saved.\n- AC-1 [ui:/x]{x/**} Saving shows a toast (base: silent) — proof: ui\n<!-- /intent -->\n";
+    assert(!mediaFreshnessProblems(sealed + saved, [], { head: "abc1234" }).length, "a capture fingerprint omits the sealed baseline clause");
+    for (const head of ["abc1234", "def5678"]) {
+      const problems = mediaFreshnessProblems(sealed.replace("a toast", "two toasts") + saved, [], { head, affectedSince: () => ({ all: false, ids: [] }) });
+      assert(problems.some((p) => p.includes("criterion text has changed")), `a stale checklist cannot validate a capture against changed intent at ${head}`);
+    }
     const rewordedIntent = "<details><summary>📋 Acceptance criteria — 1 criterion</summary>\n\n- AC-1 [ui:/x] Saving shows a confirmation toast\n\n</details>";
     const rewordedBody = withBlock("t", splice(splice("", "intent", rewordedIntent), "aggregate",
       `## ✅ Verified — x\n\n${img(`The chart renders inline · AC-1 · abc1234 · crit:${critHash("Saving shows a toast")}`)}\n\n<sub>\`abc1234\` · preview · 0 findings · updated now</sub>\n\n<details><summary>Details</summary>\n\nmore\n\n</details>`));
