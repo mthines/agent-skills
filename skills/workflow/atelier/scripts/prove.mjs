@@ -210,7 +210,9 @@ export async function proofCheck({ body, comments = [], ui = false, browser = fa
 		const { gitDiffFiles, userVisible } = await import("./merge-gate.mjs");
 		// A report on an older commit carries to the head for every criterion the diff since then left alone.
 		const affectedSince = proven && head ? await carriedSince(body, repoDir, head) : null;
-		const media = proven ? mediaFreshnessProblems(body, comments, { head, affectedSince, diffFiles: repoDir && gitDiffFiles(repoDir), classify: (files) => userVisible(files, { surfaceJson, surfaceFile }) }) : [];
+		// Legacy browser specs have no sealed ownership map. Keep their UI diff and justification gate.
+		const legacySpec = !body.includes("<!-- intent:v1 -->") && /<!-- (?:ui-verify:v[12]|preview-spec:v1) -->/.test(body);
+		const media = proven ? mediaFreshnessProblems(body, comments, { head, affectedSince: legacySpec ? null : affectedSince, diffFiles: repoDir && gitDiffFiles(repoDir), classify: (files) => userVisible(files, { surfaceJson, surfaceFile }) }) : [];
 		return [...checkReport(body, comments, { ui }), ...(proven ? provenProblems(body, comments, { head, affectedSince }) : []), ...(browser ? browserProblems(body, comments, { head, affectedSince }) : []), ...media];
 	}
 	if (!proven) {

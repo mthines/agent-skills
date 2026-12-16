@@ -1054,10 +1054,10 @@ export function browserProblems(prBody, comments = [], { head = null, affectedSi
 // live head, not just re-stamped onto it (the gap this closes: `provenProblems`/`browserProblems`
 // above only check the region's own single sha, which `upsert` always advances to the live head on
 // every write, whether or not anything was recaptured — see references/design.md § Media provenance).
-// An item whose own sha already equals the head is fresh by definition and never checked further.
-// For an older item: a changed criterion's text (`crit` mismatch) always fails, with no override —
+// A changed criterion's text (`crit` mismatch) always fails, with no override —
 // rewording what a screenshot must show is a decision about the spec, not about the diff, so only a
-// fresh capture answers it. Otherwise, `diffFiles(itemSha, head)` plus `classify(files)` (real git
+// fresh capture answers it. For older items check every linked criterion before the UI fallback.
+// Without a single matching fingerprint, `diffFiles(itemSha, head)` plus `classify(files)` (real git
 // and `is-ui-diff.mjs` in the CLI, both injectable in tests) decide: no UI file touched → the old
 // media still proves it; a UI file touched → fails unless a
 // `<!-- media:unchanged-since=<itemSha> — <reason> -->` justification names that exact sha (never a
@@ -1083,16 +1083,20 @@ export function mediaFreshnessProblems(prBody, comments = [], { head = null, dif
       });
       if (changedCrit) { problems.push(`${changedCrit}: ${item.path} was captured at \`${item.sha}\` but ${changedCrit}'s criterion text has changed since — recapture it`); continue; }
       if (item.sha.slice(0, 7) === head7) continue;
-      // Only a capture tied to a known, unchanged criterion can survive another criterion's UI edit.
-      if (affectedSince && item.crit && item.ac.length === 1) {
-        const id = item.ac[0];
+      const before = problems.length;
+      for (const id of item.ac) {
         const source = `${id}: ${item.path} was captured at \`${item.sha}\``;
+        if (!intentRows.some((r) => r.id === id)) { problems.push(`${source} — unknown criterion; recapture it on ${head7}`); continue; }
+        if (!affectedSince) {
+          if (prBody?.includes("<!-- intent:v1 -->")) problems.push(`${source} — unknown impact; recapture it on ${head7}`);
+          continue;
+        }
         try {
           const impact = affectedSince(item.sha, id);
-          if (!intentRows.some((r) => r.id === id) || impact.all !== false || !Array.isArray(impact.ids) || impact.ids.includes(id)) problems.push(`${source} — recapture it on ${head7}`);
+          if (impact.all !== false || !Array.isArray(impact.ids) || impact.ids.includes(id)) problems.push(`${source} — recapture it on ${head7}`);
         } catch { problems.push(`${source} — unknown impact; recapture it on ${head7}`); }
-        continue;
       }
+      if (problems.length > before || (affectedSince && item.crit && item.ac.length === 1)) continue;
       // diffFiles and classify travel together: an unclassified diff is no safer to trust than
       // none at all (a naive "any file changed" guess would pass a non-UI refactor and fail a
       // one-line comment edit alike), so either missing fails the same way.

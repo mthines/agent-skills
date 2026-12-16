@@ -44,6 +44,15 @@ checks:
 		assert.deepEqual(mediaItems(merged).map(({ sha, crit }) => [sha, crit]), [["abc1234", critHash("Saved")], ["def5678", critHash("Loaded")]]);
 		assert.match(mediaFreshnessProblems(merged, [], { head: results.head, affectedSince: () => ({ all: false, ids: ["AC-1"] }) })[0], /AC-1.*abc1234/);
 		assert.match(mediaFreshnessProblems(merged.replace("| Saved |", "| Changed |"), [], { head: results.head })[0], /criterion text has changed/);
+		const legacy = (ac) => report({ ...results, media: [{ ...results.media[0], ac, crit: null }] });
+		const nonUI = (body, affectedSince) => mediaFreshnessProblems(body, [], { head: results.head, diffFiles: () => ["api/a.ts"], classify: () => ({ isUI: false }), affectedSince });
+		const untouched = () => ({ all: false, ids: [] });
+		assert.equal(mediaItems(legacy("AC-1"))[0].crit, null);
+		assert.match(nonUI(legacy("AC-1"), () => ({ all: false, ids: ["AC-1"] }))[0], /^AC-1:/);
+		assert.match(nonUI(legacy("AC-1,AC-2"), () => ({ all: false, ids: ["AC-2"] }))[0], /^AC-2:/);
+		assert.ok(nonUI(legacy("AC-1"), () => { throw new Error("no diff"); }).length);
+		assert.ok(nonUI(legacy("AC-1").replace(" · AC-1 ·", " · AC-9 ·"), untouched).length);
+		assert.deepEqual(nonUI(legacy("AC-1,AC-2"), untouched), []);
 		const row = "<details><summary>📋 Acceptance criteria — 2 criteria</summary>\n\n- AC-1 [ui:/a] Saved\n- AC-2 [ui:/b] Loaded\n\n</details>";
 		const capture = `![Saved · AC-1 · abc1234 · crit:${critHash("Saved")}](https://example.org/a.png)`;
 		const body = withBlock("t", splice(splice("", "intent", row), "aggregate", `## ✅ Verified — saved\n\n${capture}\n\n<sub>\`abc1234\` · preview · updated now</sub>\n\n<details><summary>Details</summary>\n\nmore\n\n</details>`));
