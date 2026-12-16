@@ -292,13 +292,15 @@ export function parseIntent(region, { local = false } = {}) {
   return (region || "").split("\n").map((l) => criterionOf(l, { local })).filter(Boolean);
 }
 
+// The table and the capture fingerprint both omit the sealed baseline clause.
+const criterionText = (c) => c.statement.replace(/\s*\(base:.*\)\s*$/, "");
+
 // The `intent` region rendered from sealed intent:v1 rows ({ id, kind, target, statement, proof }), every criterion ⬜.
 // With `results` ({ "AC-1": { status: "✅", how: "seen in the browser at 320 px" } }) each row carries its result.
 export function intentTable(criteria, results = {}) {
   const cell = (s) => s.replace(/\|/g, "\\|");
   const st = (c) => results[c.id]?.status ?? "⬜";
-  // The "(base: …)" clause stays in the sealed region; a reviewer reads what now holds.
-  const rows = criteria.map((c) => `| ${st(c)}&nbsp;${c.id.replace("-", "\u2011")} | ${cell(c.statement.replace(/\s*\(base:.*\)\s*$/, ""))} | ${cell(["api", "worker", "telemetry"].includes(c.kind) && c.target ? `${c.kind}:${c.target}` : c.kind)} · ${cell(results[c.id]?.how ?? c.proof)} |`);
+  const rows = criteria.map((c) => `| ${st(c)}&nbsp;${c.id.replace("-", "\u2011")} | ${cell(criterionText(c))} | ${cell(["api", "worker", "telemetry"].includes(c.kind) && c.target ? `${c.kind}:${c.target}` : c.kind)} · ${cell(results[c.id]?.how ?? c.proof)} |`);
   return [`<details open><summary>${summaryLine(criteria.map((c) => ({ id: c.id, kind: c.kind, status: st(c) })))}</summary>`, "",
     "| | Criterion | Checked |", "| :-- | :-- | :-- |", ...rows, "", "</details>"].join("\n");
 }
@@ -324,7 +326,7 @@ export function renderResults(r, criteria) {
   const alert = r.blocked || open.length
     ? ["> [!NOTE]", ...(r.blocked ? [`> **Blocked:** ${r.blocked}`] : []), ...open.map((o) => `> - ${o}`), ""]
     : [];
-  return [`## ${emoji ? `${emoji} ` : ""}${words} — ${r.headline}`, "", r.summary, "", ...alert, ...mediaGrid(r, ids),
+  return [`## ${emoji ? `${emoji} ` : ""}${words} — ${r.headline}`, "", r.summary, "", ...alert, ...mediaGrid(r, ids, criteria),
     "<details><summary>Details</summary>", "", `**How I tested it.** ${r.approach}${r.url ? ` (${r.env}: ${r.url})` : ""}`, "",
     ...(r.telemetry ? [`**Telemetry** · ${r.telemetry}`, ""] : []),
     ...(r.notes?.length ? r.notes.map((n) => `- ${n}`).concat("") : []),
@@ -352,15 +354,19 @@ const short = (c) => { const t = c.split(/ → |, | — /)[0]; return t.length <
 // The media of a results file as Markdown: each recording as a caption line and its bare URL, then the screenshots
 // in two-column tables, headed by the criterion's status and caption, past six under a closed "+n more" fold.
 // Every caption and alt carries its provenance, ` · AC-n · <sha7>` (pr-comment.md § Media provenance).
-export function mediaGrid(r, ids = []) {
-  const sha = r.head.slice(0, 7);
+export function mediaGrid(r, ids = [], criteria = []) {
+  const head = r.head.slice(0, 7);
   const items = (r.media || []).map((m) => (typeof m === "string" ? { file: m } : m)).map((m) => {
     const acs = m.ac ? String(m.ac).split(",") : [];
     const missing = acs.find((a) => !ids.includes(a));
     if (missing) throw new Error(`--results: media ${m.file} names ${missing}, which the sealed region lacks`);
     const marks = acs.map((a) => r.criteria?.[a]?.status ?? "⬜");
     const caption = (m.caption || m.file.split("/").pop().replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ")).replace(/[|<>"]/g, "");
-    return { ...m, caption, mark: ["❌", "⬜", "⏭️", "✅"].find((x) => marks.includes(x)) ?? "", prov: acs.length ? ` · ${acs.join(",")} · ${sha}` : "" };
+    const sha = m.sha ?? head;
+    const fresh = sha.slice(0, 7) === head && acs.length === 1 && criteria.find((c) => c.id === acs[0]);
+    const crit = m.crit ?? (fresh ? critHash(criterionText(fresh)) : null);
+    const prov = acs.length ? ` · ${acs.join(",")} · ${sha}${crit ? ` · crit:${crit}` : ""}` : "";
+    return { ...m, caption, mark: ["❌", "⬜", "⏭️", "✅"].find((x) => marks.includes(x)) ?? "", prov };
   });
   const out = [];
   const isVideo = (m) => m.video === true || RECORDING.test(m.file);

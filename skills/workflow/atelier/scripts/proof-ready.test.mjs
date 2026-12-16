@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import { compare, record } from "./baseline.mjs";
 import { criterionStatuses } from "./prove.mjs";
-import { critHash, mediaFreshnessProblems, splice, withBlock } from "../../../testing/aw-verify/scripts/verify-comment.mjs";
+import { critHash, intentTable, mediaFreshnessProblems, mediaItems, renderResults, splice, withBlock } from "../../../testing/aw-verify/scripts/verify-comment.mjs";
 
 const cases = {
 	prerequisites(dir) {
@@ -34,6 +34,16 @@ checks:
 		}
 	},
 	evidence() {
+		const sealed = ["Saved", "Loaded (base: blank)"].map((statement, i) => ({ id: `AC-${i + 1}`, statement, kind: "ui", proof: "ui" }));
+		const results = { head: "def5678", headline: "Flow", summary: "Saved and loaded", approach: "Browser", env: "preview", media: [
+			{ file: "https://example.org/a.mp4", ac: "AC-1", sha: "abc1234", crit: critHash("Saved") },
+			{ file: "https://example.org/b.png", ac: "AC-2" },
+		] };
+		const report = (r) => withBlock("t", splice(splice("", "intent", intentTable(sealed, r.criteria)), "aggregate", renderResults(r, sealed)));
+		const merged = report(results);
+		assert.deepEqual(mediaItems(merged).map(({ sha, crit }) => [sha, crit]), [["abc1234", critHash("Saved")], ["def5678", critHash("Loaded")]]);
+		assert.match(mediaFreshnessProblems(merged, [], { head: results.head, affectedSince: () => ({ all: false, ids: ["AC-1"] }) })[0], /AC-1.*abc1234/);
+		assert.match(mediaFreshnessProblems(merged.replace("| Saved |", "| Changed |"), [], { head: results.head })[0], /criterion text has changed/);
 		const row = "<details><summary>📋 Acceptance criteria — 2 criteria</summary>\n\n- AC-1 [ui:/a] Saved\n- AC-2 [ui:/b] Loaded\n\n</details>";
 		const capture = `![Saved · AC-1 · abc1234 · crit:${critHash("Saved")}](https://example.org/a.png)`;
 		const body = withBlock("t", splice(splice("", "intent", row), "aggregate", `## ✅ Verified — saved\n\n${capture}\n\n<sub>\`abc1234\` · preview · updated now</sub>\n\n<details><summary>Details</summary>\n\nmore\n\n</details>`));
