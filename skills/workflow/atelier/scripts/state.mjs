@@ -830,10 +830,13 @@ export function reconcileWake(state, live, { owner, watch, now = Date.now(), evi
 	const event = wait?.event ?? watch;
 	if (!event) return unchanged("ignore");
 	if (!["ci", "review", "queue", "proof"].includes(event)) throw new Error("watch ci, review, queue or proof");
+	const manualReview = state.stage === "merge" && entry.kind === "needs-review";
+	const personApproved = !!live.latestReviews?.nodes.some((r) => r.state === "APPROVED" && r.author?.__typename === "User" && r.commit?.oid === live.headRefOid);
+	const approvalReady = live.reviewDecision == null ? personApproved : live.reviewDecision === "APPROVED" && (!manualReview || personApproved);
 	const facts = {
 		ci: live.statusCheckRollup,
-		review: entry.kind === "waiting-approval" || (state.stage === "merge" && entry.kind === "needs-review")
-			? live.reviewDecision === "APPROVED" || (live.reviewDecision == null && !!live.latestReviews?.nodes.some((r) => r.state === "APPROVED" && r.author?.__typename === "User" && r.commit?.oid === live.headRefOid))
+		review: entry.kind === "waiting-approval" || manualReview
+			? approvalReady
 			: [live.reviewDecision, live.latestReviews, live.reviewThreads],
 		queue: live.mergeQueueEntry,
 		proof: evidence,
@@ -868,6 +871,14 @@ export function wakeSnapshot(pr, run = ghRun) {
 
 function selfTest() {
 	const { t, done } = makeTester("state");
+	t("a human approval wakes a manual Merge hold even when a bot already satisfied GitHub", (() => {
+		const pr = "https://github.com/acme/ui/pull/42", oid = "a".repeat(40);
+		const held = { pr, stage: "merge", stages: { merge: { decision: "hold", kind: "needs-review", sha: oid } } };
+		const live = { url: pr, state: "OPEN", headRefOid: oid, reviewDecision: "APPROVED" };
+		const approval = (__typename) => ({ state: "APPROVED", author: { __typename }, commit: { oid } });
+		const waiting = reconcileWake(held, { ...live, latestReviews: { nodes: [approval("Bot")] } }, { owner: "thread", watch: "review" });
+		return reconcileWake(waiting.state, { ...live, latestReviews: { nodes: [approval("Bot"), approval("User")] } }, { owner: "thread" }).action === "recheck";
+	})());
 	const AW_OK = "AW RUN COMPLETE\n- Tier: Full\n- Delivered: https://x/pull/7\n- Degraded: none\n- Needs you: nothing";
 	t("no state starts at build", next(null, "a1") === "build");
 	t("every hold kind maps to one NEEDS_YOU type, or none for a wait", HOLD_KINDS.every((k) => (k.startsWith("waiting-") || k === "ci-red" ? needsYou(k) === null : NEEDS_YOU_TYPES.includes(needsYou(k)))));
