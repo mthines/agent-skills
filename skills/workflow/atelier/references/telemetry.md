@@ -11,7 +11,7 @@ The rule is [`../rules/telemetry.md`](../rules/telemetry.md); the schema and que
 
 - [Why a ledger written by the scripts](#why-a-ledger-written-by-the-scripts)
 - [Why the ledger lives in the git common dir](#why-the-ledger-lives-in-the-git-common-dir)
-- [Why a new trace per invocation, and `abandoned`](#why-a-new-trace-per-invocation-and-abandoned)
+- [Resumes and abandoned attempts](#resumes-and-abandoned-attempts)
 - [Why abandoned runs carry a last event, and why duplicates leave the merge rate](#why-abandoned-runs-carry-a-last-event-and-why-duplicates-leave-the-merge-rate)
 - [Why not `invoke_agent`, and why its own scope](#why-not-invokeagent-and-why-its-own-scope)
 - [Why GitHub roles stay separate](#why-github-roles-stay-separate)
@@ -40,10 +40,12 @@ Waits are the one exception: only the agent knows a command waits, so `wait` wra
 Build runs in a worktree and the other stages in the main checkout, and each Bash call starts a fresh shell, so an environment variable set in one call is gone in the next.
 The git common dir is the one path every worktree of a clone shares and every command can derive on its own.
 
-## Why a new trace per invocation, and `abandoned`
+## Resumes and abandoned attempts
 
-A resume can come days after a hold, from another machine; one trace spanning both would be mostly idle time and could not be exported until the last resume.
-Each invocation is its own run joined by `atelier.pr.url`, and the idle time before a resume is recorded as `atelier.resume.idle_s` and a `human` wait, which is the bottleneck a held run hides.
+An exported `held` or `awaiting_go` attempt leaves its span context in the run directory for the same conversation and GitHub PR.
+Within 30 minutes of that attempt ending, the next `atelier.run` is its child. After a longer gap it starts a new trace with an OpenTelemetry link to that span.
+Both keep `atelier.workflow.id` without extending the previous attempt's duration or reusing its counter series.
+Smoke runs, missing context, and other machines without the ledger start independent workflows.
 A session that ends without a run-ending record leaves its run open; the next `preflight.mjs` exports it as `abandoned` with the stage it reached, so a stalled run is counted rather than lost.
 
 ## Why abandoned runs carry a last event, and why duplicates leave the merge rate
@@ -84,7 +86,7 @@ A repo with a remote is never guessed to be a test: a run that looks like a test
 
 ## Why a state gauge, with the transition time as its value
 
-A trace exports once, when the run ends, and a span cannot be revised after export, so a PR sitting in `build` or `ready` is invisible to a trace-only dashboard.
+An attempt exports once, when the run ends, and a span cannot be revised after export, so a PR sitting in `build` or `ready` is invisible to a trace-only dashboard.
 `atelier.run.state` is a gauge exported at every boundary the hooks already record: its value is the transition's epoch seconds, so `topk by (atelier_run_id) (1, …)` keeps each run's newest state and a run's earlier states fall away.
 A run that has ended counts as ended on the board, `held` included: a resume is a new run, and treating a hold as live would list the PR twice once it resumed.
 Arithmetic on the value (`time() - …`) collapses every series to one number in Dash0, so the board shows state and stage per run and leaves ages to the metric explorer.

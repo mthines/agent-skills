@@ -38,7 +38,7 @@ Every attribute and metric name below is a dashboard contract: renaming one empt
 
 | Metric | Type | Attributes |
 | --- | --- | --- |
-| `atelier.runs` | CUMULATIVE sum, one series per run (`service.instance.id` = trace id), 0 baseline every 30 s | `atelier.run.outcome`, `atelier.smoke`, `atelier.run.duplicate`, `atelier.run.operator`, `atelier.pr.author`, `atelier.commit.author` (once known) |
+| `atelier.runs` | CUMULATIVE sum, one series per attempt (`service.instance.id` stays distinct even on a shared trace), 0 baseline every 30 s | `atelier.run.outcome`, `atelier.smoke`, `atelier.run.duplicate`, `atelier.run.operator`, `atelier.pr.author`, `atelier.commit.author` (once known) |
 | `atelier.prs.merged` | same shape, final value 1 when merged | `atelier.smoke`, `atelier.run.duplicate`, `atelier.run.operator`, `atelier.pr.author`, `atelier.commit.author` (once known) |
 | `atelier.loops` | same shape, one series per edge and result, final value the count; only on a run that looped | `atelier.loop.edge`, `atelier.loop.result`, `atelier.loop.stop` (a stop), `atelier.smoke` |
 | `atelier.run.state` | GAUGE, seconds: epoch time of the transition; one series per run and state | `atelier.run.id`, `atelier.work.ref`, `vcs.repository.name`, `atelier.stage.name`, `atelier.run.state` (`active` · `waiting_ci` · `waiting_review` · `waiting_human` · `waiting_other` · then the seven outcomes), `atelier.reason_bucket` (ended runs), `atelier.hold_kind` (held runs), `atelier.run.operator`, `atelier.pr.author`, `atelier.commit.author` (once known), `atelier.smoke` |

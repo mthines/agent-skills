@@ -1,5 +1,5 @@
 ---
-title: Telemetry — one trace per atelier run, recorded by the scripts the run already calls
+title: Telemetry — one atelier.run span per attempt
 impact: MEDIUM
 tags: [atelier, telemetry, otlp, dash0]
 ---
@@ -7,7 +7,8 @@ tags: [atelier, telemetry, otlp, dash0]
 # Telemetry
 
 Load this file to wrap a wait, to end a run that recorded no stage, or to set up or debug the export.
-Every run is one OTLP trace, `atelier.run`, with a span per stage; [`scripts/telemetry.mjs`](../scripts/telemetry.mjs) is the executable form.
+Count attempts by `atelier.run.id` and group related attempts by `atelier.workflow.id` on `atelier.run` spans, including children ([`scripts/telemetry.mjs`](../scripts/telemetry.mjs)).
+Example: a hold followed by a merge five minutes later in the same conversation and run directory on the same PR counts as two attempts, not one attempt per trace.
 **Why:** [`../references/telemetry.md`](../references/telemetry.md).
 
 ## What records it
