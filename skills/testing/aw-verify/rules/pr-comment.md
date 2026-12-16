@@ -303,8 +303,9 @@ A message typed while Agent0 works is read inside the same turn. **Nothing needs
 
 A screenshot proves a criterion only when the reader can tell which promise it belongs to, so each promise heads its own media.
 
-1. **The whole-flow recording leads.** Only the worker's `walkthrough` goes directly under the summary, alert, and worth-a-look list, as one caption line `▶️ <emoji> <b><what I did></b> → <what happened> <sup> · <provenance></sup>` and, on the next line, its bare `.mp4` URL.
-   Preserve `Partial` and the blocker when the task stopped early; without a walkthrough, lead with screenshots.
+1. **The whole-flow recording leads.** Put the worker's `walkthrough` first when available, as one caption line `▶️ <emoji> <b><what I did></b> → <what happened> <sup> · <provenance></sup>` and, on the next line, its bare `.mp4` URL.
+   Preserve `Partial` and the blocker when the task stopped early.
+   Custom witness videos always precede screenshots, even without a walkthrough; label each by its own criterion.
 2. **One heading per promise,** in the order of the criteria table, a promise with a failed criterion first: `#### <status> <promise> · <k> of <n> criteria`. `<status>` is the worst status of its criteria, and `<promise>` is the group row's text, verbatim. Criteria with no promise (no brief, or no `covers`) share one heading named after the headline's change.
 3. **Its screenshots sit directly under the heading,** in tables of at most two columns. Never more than two columns: a narrower thumbnail is too small to read without opening it. Header cell: `<emoji> <short action → outcome>`, words only, under 40 characters, never an `AC-n`. Body cell: `<img src="<url>" width="420" alt="<what the reader should notice> · <provenance>">`. Align columns `:---:`.
 4. Keep diagnostic recordings in finding threads, outside the aggregate media strip.
