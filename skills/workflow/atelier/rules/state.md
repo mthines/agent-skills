@@ -93,6 +93,10 @@ Reuse the thread's matching subscription or create one: [CI](./ready.md#wake-on-
 Use one host-provided timeout wake at the saved deadline (30 minutes) where available; otherwise report that fallback requires a later invocation.
 Immediately after subscribing, check the original wait condition once even if it settled before arming.
 `--wake` updates the comment itself; fetch again before recording a stage.
+Run `--wake` and `--upsert` for one PR in worktrees of the same clone: they share a per-PR lock under Git's common directory.
+Independent clones and external edits can race after the comment reread; GitHub does not atomically check the expected body on write.
+On `publisher busy`, fetch fresh state after the writer finishes instead of replaying a stale `--body-file`.
+After a crash, remove the reported lock directory with `rmdir` only after confirming no publisher is active in any linked worktree.
 
 1. `merged`: GitHub confirmed a merge without a recorded Atelier pass. Read `pipeline.mjs --pr <pr-url>` and follow pending main CI by merge SHA unless `--no-deliver`. Report the outcome without recording a gate pass, retrying merge, or starting a deploy or revert.
 2. `ignore`, `wait`, `stop`, `superseded`, or read error: do no recovery work. A new head needs normal intake and fresh proof, never the old event. On error fetch again before resuming.

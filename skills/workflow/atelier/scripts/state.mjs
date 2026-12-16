@@ -78,7 +78,7 @@
 import { requireReviewedSnapshot } from "./ready-reviews.mjs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { gateJsonFrom, loadLayered, readRepoConfig, resolveAdapters } from "./config.mjs";
@@ -778,6 +778,23 @@ export function refreshComment(existing, incoming, options = {}) {
 	return reconcileManualChecks(existing, incoming, { head: state?.stages?.[state.stage]?.sha ?? null, ...options });
 }
 
+function withPublisherLock(pr, publish) {
+	const common = execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8" }).trim();
+	const key = createHash("sha256").update(`${repoSlug(pr).toLowerCase()}#${Number(prNumber(pr))}`).digest("hex");
+	const lock = join(common, `atelier-${key}.lock`);
+	try {
+		mkdirSync(lock);
+	} catch (error) {
+		if (error.code === "EEXIST") throw new Error(`publisher busy (${lock}); fetch again before retrying`);
+		throw error;
+	}
+	try {
+		return publish();
+	} finally {
+		rmdirSync(lock);
+	}
+}
+
 function upsert(pr, bodyFile, expected = null) {
 	const c = findComment(pr);
 	if (expected && c?.body !== expected) throw new Error("state moved during wake; fetch again");
@@ -1226,7 +1243,7 @@ async function main() {
 			// The placeholder card (adherence fix plan § 4): posted the instant a PR exists, before Build's
 			// after-Build checklist even starts, so the comment is never created 900 messages into a run.
 			process.stdout.write(`${render({ v: 1, pr: typeof a.pr === "string" ? a.pr : null, stages: {} })}\n`);
-		} else if (a.wake) {
+		} else if (a.wake) return withPublisherLock(a.pr, () => {
 			const live = wakeSnapshot(a.pr);
 			const c = findComment(a.pr);
 			const prior = parse(c?.body);
@@ -1237,10 +1254,11 @@ async function main() {
 				upsert(a.pr, a.out, c.body);
 			}
 			console.log(`WAKE: ${action} ${state.observedMerge ?? state.wait?.event ?? ""}`.trim());
-		} else if (a.fetch) {
+		});
+		else if (a.fetch) {
 			const c = findComment(a.pr);
 			process.stdout.write(c ? c.body : "");
-		} else if (a.upsert) upsert(a.pr, a["body-file"]);
+		} else if (a.upsert) withPublisherLock(a.pr, () => upsert(a.pr, a["body-file"]));
 		else if (a.parse) console.log(JSON.stringify(parse(readBody(a)), null, 2));
 		else if (a["needs-you"]) {
 			if (!HOLD_KINDS.includes(a.kind)) throw new Error(`--needs-you needs --kind <${HOLD_KINDS.join("|")}>`);

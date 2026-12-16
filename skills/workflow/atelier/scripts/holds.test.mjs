@@ -9,8 +9,9 @@
 //
 // Exit 0 when every case run printed what it expects, 1 otherwise.
 
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -39,6 +40,51 @@ const short = (v) => JSON.stringify(v).slice(0, 120);
 // A case never reaches a telemetry backend: no endpoint, telemetry's smoke mark, and its own run directory.
 const QUIET = ["ATELIER_OTLP_ENDPOINT", "PR_REVIEWER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_ENDPOINT"];
 
+function wakeCli(body, live) {
+	const dir = mkdtempSync(join(tmpdir(), "atelier-wake-"));
+	const cli = fileURLToPath(script("state.mjs"));
+	const env = { ...process.env, PATH: `${dir}:${process.env.PATH}`, ATELIER_TELEMETRY: "off", AMP_CURRENT_THREAD_ID: "thread-one", ROOT: dir, CLI: cli, PR: U };
+	const run = (...args) => spawnSync(process.execPath, [cli, "--wake", "--pr", U, "--out", "wake.md", ...args], { cwd: dir, env, encoding: "utf8" });
+	try {
+		const git = (...args) => execFileSync("git", args, { cwd: dir });
+		git("init", "-q");
+		git("-c", "user.name=test", "-c", "user.email=test@example.org", "commit", "--no-gpg-sign", "-qm", "init", "--allow-empty");
+		git("worktree", "add", "-q", "--detach", "other");
+		writeFileSync(join(dir, "comment"), JSON.stringify({ id: 1, body }));
+		writeFileSync(join(dir, "snapshot"), JSON.stringify({ data: { repository: { pullRequest: {
+			...live, commits: { nodes: [{ commit: { oid: H, statusCheckRollup: live.statusCheckRollup } }] },
+		} } } }));
+		// Run both competing publishers while the first PATCH is in flight, before the comment changes.
+		writeFileSync(join(dir, "gh"), `#!/bin/sh
+set -eu
+case "$*" in
+  *viewer*) echo me ;;
+  *graphql*) cat "$ROOT/snapshot" ;;
+  *-X*)
+    echo write >> "$ROOT/writes"
+    if [ -z "\${NESTED:-}" ]; then
+      export NESTED=1
+      cd "$ROOT/other"
+      node "$CLI" --wake --pr "$PR" --out other.md 2> wake.err || :
+      node "$CLI" --upsert --pr "$PR" --body-file "$ROOT/wake.md" 2> upsert.err || :
+    fi
+    node -e 'console.log(JSON.stringify({id:1,...JSON.parse(require("fs").readFileSync(0))}))' > "$ROOT/comment" ;;
+  */comments*) cat "$ROOT/comment" ;;
+  */pulls/*) echo ${H} ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 });
+		const result = run();
+		assert.equal(result.status, 0, result.stderr);
+		assert.match(result.stdout, /WAKE: recheck/);
+		assert.equal(readFileSync(join(dir, "writes"), "utf8"), "write\n");
+		for (const op of ["wake", "upsert"]) assert.match(readFileSync(join(dir, "other", `${op}.err`), "utf8"), /publisher busy/);
+		assert.match(run().stdout, /WAKE: wait/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+}
+
 // Each case returns [what it expects, what it got]; both are space-joined words so a failure reads at a glance.
 const CASES = {
 	blockers: async () => {
@@ -62,6 +108,7 @@ const CASES = {
 		const wake = (s, patch = {}, options = {}) => reconcileWake(parse(render(s)), { ...live, ...patch }, { owner, now: Date.parse(at), ...options });
 		const wait = wake(hold, {}, { watch: "ci" }).state;
 		const done = { statusCheckRollup: { state: "SUCCESS" } };
+		wakeCli(render(wait), { ...live, ...done });
 		const changed = wake(wait, done);
 		const late = { now: Date.parse(at) + 3600000 };
 		const fallback = wake(wait, {}, late);
