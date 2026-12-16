@@ -812,12 +812,30 @@ function gitDiffFiles(repoDir) {
 // The CLI's `affectedSince` (see staleReportProblem): intent.mjs's affected() over the sealed criteria in
 // `prBody` and the real diff between a report's commit and `head`, in the checkout at `repoDir`. Null when
 // there is no checkout or no sealed region, so the caller keeps refusing an older report.
-const intentModule = () => import(new URL("../../../workflow/intent/scripts/intent.mjs", import.meta.url));
-async function affectedSinceFor(prBody, repoDir, head) {
-  return sinceWith(await intentModule(), repoDir)(prBody, head);
+// intent.mjs is found like isUiDiffScript(): INTENT_DIR, the sibling `workflow/intent` skill, or an
+// installed `~/.claude/skills/intent`. Null (one stderr line) when none loads, so an older report is refused.
+let intentLoad;
+function intentModule() {
+  return (intentLoad ??= (async () => {
+    const here = dirname(fileURLToPath(import.meta.url)); // .../skills/testing/aw-verify/scripts
+    const candidates = [process.env.INTENT_DIR, join(here, "..", "..", "..", "workflow", "intent"), join(homedir(), ".claude", "skills", "intent")].filter(Boolean);
+    const hit = candidates.find((d) => existsSync(join(d, "SKILL.md")));
+    try {
+      if (!hit) throw new Error(`set INTENT_DIR, tried ${candidates.join(", ")}`);
+      return await import(pathToFileURL(join(hit, "scripts", "intent.mjs")).href);
+    } catch (e) {
+      console.error(`verify-comment: could not load the intent skill (${e.message}); a report from an older commit will be refused`);
+      return null;
+    }
+  })());
 }
-// The synchronous half, for upsert: `mod` is intent.mjs, already loaded.
-function sinceWith({ parseIntent: parseSealed, affected }, repoDir) {
+async function affectedSinceFor(prBody, repoDir, head) {
+  return sinceWith(await intentModule(), repoDir)?.(prBody, head) ?? null;
+}
+// The synchronous half, for upsert: `mod` is intent.mjs, already loaded; null when it could not load.
+function sinceWith(mod, repoDir) {
+  if (!mod) return null;
+  const { parseIntent: parseSealed, affected } = mod;
   return (prBody, head) => {
   if (!head || !repoDir || !existsSync(join(repoDir, ".git"))) return null;
   const intent = parseSealed(prBody || "");
