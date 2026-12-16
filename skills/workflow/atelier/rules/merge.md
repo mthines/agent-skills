@@ -69,8 +69,8 @@ node "$A/telemetry.mjs" wait review -- node "$A/approval-wait.mjs" --pr <pr-url>
 | 0 | `APPROVAL_WAIT: approved` | run the `merge.before` [repo checks](#repo-checks-before-the-merge), then `prepare --merge --single` |
 | 5 | `APPROVAL_WAIT: ask` | Merge `ask`; never merge ([The go before a merge](#the-go-before-a-merge)) |
 | 0 | `APPROVAL_WAIT: merged` | [After the merge](./deliver.md#after-the-merge) |
-| 1 | `APPROVAL_WAIT: manual` | Merge `hold`, `Needs you: review and approve <pr-url>` (`need: verify`: `test it and record state.mjs --human-verified --by "<name>" --head <sha>`) |
-| 3 | `APPROVAL_WAIT: pending` | Merge `hold`; [watch](./state.md#reconcile-a-wake) `ci` for a check or `review` for a person. Without a subscription, `Needs you: re-run /atelier <pr-url> once the approval check has finished, or review and approve it`. |
+| 1 | `APPROVAL_WAIT: manual` | Merge `hold`, [watch](./state.md#reconcile-a-wake) `review` for a person, `Needs you: review and approve <pr-url>` (`need: verify`: `test it and record state.mjs --human-verified --by "<name>" --head <sha>` instead of watching reviews) |
+| 3 | `APPROVAL_WAIT: pending` | Merge `hold`; [watch](./state.md#reconcile-a-wake) `ci` for the approval check. Without a subscription, `Needs you: re-run /atelier <pr-url> once the approval check has finished, or review and approve it`. |
 | 4 | `APPROVAL_WAIT: moved` | the gate again on the new head |
 | 2 | stderr | `failed`, reason = stderr |
 

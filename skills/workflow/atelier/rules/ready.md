@@ -102,7 +102,7 @@ node "$A/telemetry.mjs" wait ci -- node "$A/ci-wait.mjs" --pr <pr-url> --head "$
 | 0 | `CI_WAIT: green` | carry on with `--ci-file ci.json`, or run the gate again before a merge |
 | 1 | `CI_WAIT: red` | the `CI: red — …` line through `next --failure-line`; a stop → [`ci-red` hold](#red-ci-is-a-snapshot) |
 | 1 | `CI_WAIT: not-run` | `hold`, reason = its `CI not run …` text |
-| 3 | `CI_WAIT: pending` | [subscribe](#wake-on-ci-instead-of-polling), then `hold`, reason = that line |
+| 3 | `CI_WAIT: pending` | `hold`, reason = that line, then [subscribe](#wake-on-ci-instead-of-polling) |
 | 4 | `CI_WAIT: moved` | read the head again and re-run the stage on it |
 | 2 | stderr | `failed`, reason = stderr |
 
