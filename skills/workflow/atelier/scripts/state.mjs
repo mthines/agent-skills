@@ -832,7 +832,8 @@ export function reconcileWake(state, live, { owner, watch, now = Date.now(), evi
 	if (!["ci", "review", "queue", "proof"].includes(event)) throw new Error("watch ci, review, queue or proof");
 	const facts = {
 		ci: live.statusCheckRollup,
-		review: [live.reviewDecision, live.latestReviews, live.reviewThreads],
+		review: entry.kind === "waiting-approval" || (state.stage === "merge" && entry.kind === "needs-review")
+			? live.reviewDecision : [live.reviewDecision, live.latestReviews, live.reviewThreads],
 		queue: live.mergeQueueEntry,
 		proof: evidence,
 	}[event];

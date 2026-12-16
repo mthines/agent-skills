@@ -114,6 +114,12 @@ const CASES = {
 		const fallback = wake(wait, {}, late);
 		const merged = wake(wait, { state: "MERGED", mergeCommit: { oid: H2 } }).state;
 		const review = wake(hold, {}, { watch: "review" }).state;
+		const pending = record(verified(), { stage: "merge", decision: "hold", head: H, reason: "APPROVAL_WAIT: pending — waiting for approval", at });
+		const approval = wake(pending, { reviewDecision: "REVIEW_REQUIRED" }, { watch: "review" }).state;
+		const commented = wake(approval, { reviewDecision: "REVIEW_REQUIRED", latestReviews: { nodes: [{ state: "COMMENTED" }] } });
+		assert.equal(commented.action, "wait");
+		assert.equal(wake(commented.state, { reviewDecision: "APPROVED" }).action, "recheck");
+		assert.equal(wake(commented.state, { reviewDecision: "REVIEW_REQUIRED" }, late).action, "fallback");
 		const queue = wake(hold, { mergeQueueEntry: { id: "queue" } }, { watch: "queue" }).state;
 		const proof = wake(hold, {}, { watch: "proof", evidence: "a".repeat(64) }).state;
 		assert.throws(() => wake(proof), /proof needs --evidence/);
