@@ -70,10 +70,38 @@ A stop the user asked for before the merge is Merge `ask`, never a hold.
 ✓ --decision hold --kind blocked-env --reason "the deploy secret expired: rotate DEPLOY_TOKEN"
 ```
 
-The same hold of an escalating kind recorded again on the same head counts up `repeat`, whatever the reason's wording.
+Repeat the original script line for the same blocker: `repeat` compares stage, head, kind, and reason ignoring timestamps, durations, URLs, and commit hashes.
+Keep the failing criterion or job in the reason, including the first line of a stopped loop.
 At `repeat: 2`, `--next` prints `escalated`: run no stage, and end with the hold's reason and `/atelier <pr-url> --retry` under `Needs you:`.
 A new head returns the stage; `--next --retry` returns it on the same head, and only the user passes `--retry`.
 The user's `--accept-skip` or `--merge` on an escalated run counts as that word: pass `--retry` to `--next` with it.
+
+## Reconcile a wake
+
+After upserting a pre-merge hold, arm its wait with the command below, subscribe, then run the command again without `--watch` immediately and on every notification.
+Use `ci` for pending or red checks, `review` for review or thread changes, `queue` for an enqueued PR, and `proof` only with `--evidence` set to the SHA-256 of the normalized failing probe result on each invocation (exclude secrets and timestamps).
+Use the current thread ID as `--owner` outside Amp; without a stable owner or GitHub access, report the manual resume command.
+
+```bash
+node "$A/atelier.mjs" state --wake --pr <pr-url> --watch ci --out wake.md
+# Reuse or create the exact-head CI subscription, then reread GitHub.
+node "$A/atelier.mjs" state --wake --pr <pr-url> --out wake.md
+node "$A/atelier.mjs" state --fetch --pr <pr-url> > state.md
+```
+
+Reuse the thread's matching subscription or create one: [CI](./ready.md#wake-on-ci-instead-of-polling), `pr-comments` for reviews, and PR merge or queue events where supported.
+Use one host-provided timeout wake at the saved deadline (30 minutes) where available; otherwise report that fallback requires a later invocation.
+Immediately after subscribing, check the original wait condition once even if it settled before arming.
+`--wake` updates the comment itself; fetch again before recording a stage.
+
+1. `merged`: GitHub confirmed a merge without a recorded Atelier pass. Read `pipeline.mjs --pr <pr-url>` and follow pending main CI by merge SHA unless `--no-deliver`. Report the outcome without recording a gate pass, retrying merge, or starting a deploy or revert.
+2. `ignore`, `wait`, `stop`, `superseded`, or read error: do no recovery work. A new head needs normal intake and fresh proof, never the old event. On error fetch again before resuming.
+3. `recheck` or `fallback`: run only the named read-only check once, never enqueue or merge on that result. Keep normal CI and review resumes through `next` and all gates. For an escalated hold or stopped loop, report the changed evidence in observation mode and retain the user's `--retry` requirement. A wake never grants approval or overrides a user stop.
+
+```text
+✓ CI rerun completed → read ci-ran on the current head; stopped loop → report the result and preserve its cap.
+✗ Late green event → reset stopped loops or resubmit a queued PR.
+```
 
 ## Comment
 

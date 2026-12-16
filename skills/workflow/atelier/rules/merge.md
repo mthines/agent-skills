@@ -32,6 +32,7 @@ Send a remaining `MERGE_GATE: refuse …` line to `atelier.mjs next --failure-li
 | `APPROVAL_WAIT: manual` or `pending` | Merge `hold`, reason = the line | `Needs you:` from the [exit table](#waiting-for-approval) |
 | `APPROVAL_WAIT: moved` | — | the gate once more on the new head, then wait again; a second `moved` → Merge `hold` |
 | `prepare` blocked | Merge `hold --kind needs-decision`, reason = its line | stop |
+| GitHub queued the PR | Merge `hold --kind waiting-pipeline` | [Watch the queue](./state.md#reconcile-a-wake); never submit the merge again on a wake. |
 | PR state `MERGED` | Merge `proceed`, reason `merged <squash sha>` plus the gate's `warning:` line | [After the merge](./deliver.md#after-the-merge), then Deliver |
 
 After the merge, when `gh pr view <pr-url> --json headRefOid -q .headRefOid` differs from `GATED`, gate the merged PR; a refusal goes into the reason and under `Needs you:` as `merged unchecked head <sha>: <MERGE_GATE line> — add the contract or revert`.
@@ -69,7 +70,7 @@ node "$A/telemetry.mjs" wait review -- node "$A/approval-wait.mjs" --pr <pr-url>
 | 5 | `APPROVAL_WAIT: ask` | Merge `ask`; never merge ([The go before a merge](#the-go-before-a-merge)) |
 | 0 | `APPROVAL_WAIT: merged` | [After the merge](./deliver.md#after-the-merge) |
 | 1 | `APPROVAL_WAIT: manual` | Merge `hold`, `Needs you: review and approve <pr-url>` (`need: verify`: `test it and record state.mjs --human-verified --by "<name>" --head <sha>`) |
-| 3 | `APPROVAL_WAIT: pending` | a pending check: subscribe as for CI ([Wake on CI](./ready.md#wake-on-ci-instead-of-polling)); a pending person's review: no subscription. Merge `hold`, `Needs you:` the subscription's text or `re-run /atelier <pr-url> once the approval check has finished, or review and approve it` |
+| 3 | `APPROVAL_WAIT: pending` | Merge `hold`; [watch](./state.md#reconcile-a-wake) `ci` for a check or `review` for a person. Without a subscription, `Needs you: re-run /atelier <pr-url> once the approval check has finished, or review and approve it`. |
 | 4 | `APPROVAL_WAIT: moved` | the gate again on the new head |
 | 2 | stderr | `failed`, reason = stderr |
 

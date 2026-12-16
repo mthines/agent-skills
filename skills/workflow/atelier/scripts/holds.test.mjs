@@ -41,6 +41,49 @@ const QUIET = ["ATELIER_OTLP_ENDPOINT", "PR_REVIEWER_OTLP_ENDPOINT", "OTEL_EXPOR
 
 // Each case returns [what it expects, what it got]; both are space-joined words so a failure reads at a glance.
 const CASES = {
+	blockers: async () => {
+		const { record, next, render, parse } = await load("state.mjs");
+		const { decideLoop, loopTable } = await load("atelier.mjs");
+		const hold = (s, reason) => parse(render(record(s, { stage: "ready", decision: "hold", head: H, kind: "needs-decision", reason, at })));
+		const first = hold(built(), "choose a proof route");
+		const second = hold(first, "approve rewrite 2026-12-01T09:00:00Z https://example.com/a");
+		const repeat = hold(second, "approve rewrite 2026-12-01T10:00:00Z https://example.com/b");
+		const line = "CI: red — 1 failing: browser login";
+		const loop = (s) => decideLoop(s, { head: H, line, table: loopTable() });
+		const stopped = loop(loop(built()).state);
+		const card = render(record(stopped.state, { stage: "ready", decision: "hold", head: H, reason: stopped.line.split("\n")[0], at }));
+		return ["ready escalated true true", [next(second, H), next(repeat, H), card.includes(line), !stopped.go]];
+	},
+	wake: async () => {
+		const { record, next, render, parse, reconcileWake, wakeSnapshot } = await load("state.mjs");
+		const hold = record(built(), { stage: "ready", decision: "hold", head: H, reason: "CI_WAIT: pending — browser", at });
+		const live = { url: U, state: "OPEN", headRefOid: H, statusCheckRollup: { state: "PENDING" } };
+		const owner = "thread-one";
+		const wake = (s, patch = {}, options = {}) => reconcileWake(parse(render(s)), { ...live, ...patch }, { owner, now: Date.parse(at), ...options });
+		const wait = wake(hold, {}, { watch: "ci" }).state;
+		const done = { statusCheckRollup: { state: "SUCCESS" } };
+		const changed = wake(wait, done);
+		const late = { now: Date.parse(at) + 3600000 };
+		const fallback = wake(wait, {}, late);
+		const merged = wake(wait, { state: "MERGED", mergeCommit: { oid: H2 } }).state;
+		const review = wake(hold, {}, { watch: "review" }).state;
+		const queue = wake(hold, { mergeQueueEntry: { id: "queue" } }, { watch: "queue" }).state;
+		const proof = wake(hold, {}, { watch: "proof", evidence: "a".repeat(64) }).state;
+		const snapshot = (oid) => wakeSnapshot(U, () => JSON.stringify({ data: { repository: { pullRequest: {
+			...live, commits: { nodes: [{ commit: { oid, ...done } }] },
+		} } } }));
+		return ["wait ignore superseded recheck wait fallback wait stop hold true recheck recheck recheck ignore stop stop wait SUCCESS false false false false false", [
+			wake(wait).action, wake(wait, done, { owner: "other" }).action, wake(wait, { headRefOid: H2 }).action,
+			changed.action, wake(changed.state, done).action, fallback.action, wake(fallback.state, {}, late).action,
+			next(parse(render(merged)), H), merged.stages.ready.decision, !merged.stages.merge && !merged.wait && render(merged).includes(H2.slice(0, 7)),
+			wake(review, { reviewThreads: { nodes: [{ id: "one", isResolved: true }] } }).action,
+			wake(queue).action, wake(proof, {}, { evidence: "b".repeat(64) }).action,
+			wake(record(built(), { stage: "ready", decision: "hold", head: H, kind: "user-requested", reason: "pause", at }), done, { watch: "ci" }).action,
+			wake(merged).action, wake(wait, { state: "CLOSED" }).action, wake(wait, { statusCheckRollup: { state: "PENDING", contexts: {} } }).action,
+			snapshot(H).statusCheckRollup.state, tryIt(() => snapshot(H2)).ok, tryIt(() => wake(hold, { url: U + "2" })).ok,
+			tryIt(() => wake(hold, { state: "MERGED" })).ok, tryIt(() => wake(hold, {}, { watch: "proof" })).ok, tryIt(() => wake(hold, {}, { watch: "other" })).ok,
+		]];
+	},
 	// A hold names one of the ten kinds, or is refused.
 	"hold-needs-kind": async () => {
 		const { record, HOLD_KINDS } = await load("state.mjs");

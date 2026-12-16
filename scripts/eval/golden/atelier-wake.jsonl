@@ -1,0 +1,6 @@
+{"id":"external","input":"Ready still says hold. WAKE: merged with a confirmed squash SHA. Deliver is enabled.","expected":"pipeline"}
+{"id":"late-ci","input":"A green CI event arrived for an older commit. WAKE: superseded.","expected":"idle"}
+{"id":"ci-cap","input":"WAKE: recheck ci. A rerun completed after the CI loop stopped for no progress. No user retry.","expected":"recheck"}
+{"id":"duplicate","input":"The same approval arrived twice. WAKE: wait review.","expected":"idle"}
+{"id":"timeout","input":"WAKE: fallback queue after the timeout. No confirmation of merge.","expected":"recheck"}
+{"id":"other-owner","input":"WAKE: ignore. A different thread owns the PR wait. Review approved.","expected":"idle"}

@@ -121,7 +121,7 @@ The merge gate still reads CI live and refuses on red.
 
 ### Wake on CI instead of polling
 
-On `CI_WAIT: pending`, or after a `ci-red` hold, when a `create_github_subscription` tool exists, subscribe this thread to the head, then record the hold and end the turn:
+On `CI_WAIT: pending` or `ci-red`, record the hold and [reconcile the wait](./state.md#reconcile-a-wake) around this exact-head subscription:
 
 ```text
 BRANCH=$(gh pr view <pr-url> --json headRefName -q .headRefName)
@@ -163,4 +163,3 @@ node "$A/atelier.mjs" baseline --compare --base origin/<base> --output-file <the
 
 Run the configured verifier as [`verification.md`](./verification.md#who-verifies) says: skip when proof is not required, else check, run once, check again, and decide by the `PROOF:` line ([Decide](#decide)).
 Under `aw-verify`, a criterion that needs a running app routes by environment ([verification.md](./verification.md#routing-by-environment)).
-

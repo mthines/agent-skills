@@ -27,6 +27,14 @@
 // a filter the labels never accounted for.
 export const SUITES = [
   {
+    name: "atelier-wake",
+    golden: "golden/atelier-wake.jsonl",
+    rubric: { file: "skills/workflow/atelier/rules/state.md", section: "## Reconcile a wake" },
+    instruction: "Choose the recovery action: pipeline = follow main CI only; recheck = inspect only the awaited evidence without resetting a stop; idle = no recovery work.",
+    inputKey: "input", inputLabel: "Wake result and PR context",
+    choices: ["pipeline", "recheck", "idle"],
+  },
+  {
     name: "atelier-approval-resume",
     golden: "golden/atelier-approval-resume.jsonl",
     rubric: { file: "skills/workflow/atelier/rules/flag-policy.md", section: "## Approval and resume" },

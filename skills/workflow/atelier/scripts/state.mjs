@@ -77,13 +77,14 @@
 
 import { requireReviewedSnapshot } from "./ready-reviews.mjs";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { gateJsonFrom, loadLayered, readRepoConfig, resolveAdapters } from "./config.mjs";
 import { ENDINGS, STAGE_TITLE, altText, cardKey, isHandoff, outcomeOf, outcomes, verdict } from "./card.mjs";
 import { decide as handbackDecision, shapeProblems } from "./handback.mjs";
-import { companionDecision, isMain, makeTester, NEEDS_YOU_TYPES, needsYou, parseArgs, parseDegraded, requiredCompanions } from "./lib.mjs";
+import { companionDecision, fingerprint, isMain, makeTester, NEEDS_YOU_TYPES, needsYou, parseArgs, parseDegraded, requiredCompanions } from "./lib.mjs";
 import { diffStats, gate, isNoCiEvidence, proofCheck, proofRequired, repoSurface, userVisible } from "./merge-gate.mjs";
 import { repoHasCi, repoMatchesPr } from "./preflight.mjs";
 import { journalPath, markBuilt, markHandedIn, provenance as journalProvenance, readJournal } from "./journal.mjs";
@@ -218,6 +219,7 @@ export function proofEvidenceOk(entry, head) {
 // complete (or not-required) verify report on the current head.
 function firstOpen(state, head) {
 	const st = state.stages;
+	if (state.observedMerge) return "stop";
 	if (st.merge && DONE.has(st.merge.decision)) return "stop";
 	for (const stage of STAGES) {
 		const e = st[stage];
@@ -229,7 +231,7 @@ function firstOpen(state, head) {
 	return "stop";
 }
 
-// Has `stage`'s hold run out of tries on `head`? The same kind recorded ESCALATE_AT times on the same head, with
+// Has `stage`'s hold run out of tries on `head`? The same blocker recorded ESCALATE_AT times on the same head, with
 // nothing in between that moved: running it again cannot end differently, so a person is the next step. A hold
 // written before kinds existed carries none and never escalates.
 export function escalated(state, stage, head) {
@@ -395,8 +397,11 @@ export function record(state, { stage, decision, head, reason = "", pr = null, c
 	}
 	// The same hold again on the same head: counted, so `--next` can stop a third run (escalated()).
 	const prior = state?.stages?.[stage];
-	const repeat = holdKind && prior?.decision === "hold" && prior.kind === holdKind && sameSha(prior.sha, head) ? (prior.repeat ?? 1) + 1 : 1;
+	const repeated = holdKind && prior?.decision === "hold" && prior.kind === holdKind && sameSha(prior.sha, head)
+		&& fingerprint(holdKind, prior.reason) === fingerprint(holdKind, reason);
+	const repeat = repeated ? (prior.repeat ?? 1) + 1 : 1;
 	const s = state ? structuredClone(state) : { v: 1, pr: null, stages: {} };
+	if (!repeated || state.stage !== stage) delete s.wait;
 	if (pr) s.pr = pr;
 	if (preflight) s.preflight = preflight;
 	const entry = { decision, at, sha: head || null, reason, ...(holdKind ? { kind: holdKind } : {}), ...(repeat > 1 ? { repeat } : {}), ...(backfill ? { backfilled: true } : {}), ...(userSupplied ? { flag: "user-supplied" } : {}) };
@@ -613,13 +618,16 @@ export function render(state, { assetBase = ASSET_BASE } = {}) {
 	const riskLine = risk && `**Risk accepted at \`${String(risk.sha || "").slice(0, 7)}\`:** by ${cell(risk.by)}: ${cell(risk.note)} (source: ${cell(risk.source)}; ${when(risk.at)})`;
 	const v = verdict(o);
 	const meta = [last?.sha && `head <code>${last.sha.slice(0, 7)}</code>`, latest && `updated ${when(latest)}`].filter(Boolean);
-	const action = actionBlock(state);
-	const status = statusLine(state);
+	const observed = state.observedMerge;
+	const action = observed ? null : actionBlock(state);
+	const status = observed ? null : statusLine(state);
 	const lines = [
 		MARKER,
+		...(observed ? [`**Atelier · GitHub merged \`${observed.slice(0, 7)}\`.** No Atelier merge pass recorded. Earlier decisions are historical.`] : [
 		`<img src="${assetBase}/mascot/${v.mood}.png" width="20" height="20" alt=""> **<a href="${README_URL}">Atelier</a>** · ${v.title}`,
 		"",
 		`<picture><source media="(prefers-color-scheme: dark)" srcset="${assetBase}/cards/${key}-dark.png"><img src="${assetBase}/cards/${key}-light.png" width="700" alt="${altText(o)}"></picture>`,
+		]),
 		"",
 		...(action ? [action, ""] : []),
 		...(meta.length ? [`<sub>${meta.join(" · ")}</sub>`, ""] : []),
@@ -639,7 +647,7 @@ export function render(state, { assetBase = ASSET_BASE } = {}) {
 		...(riskLine ? [riskLine] : []),
 		...(preflight ? [`**Preflight:** \`${preflight}\``] : []),
 		...(ciLine || threadsLine || proofLine || hvLine || preflight ? [""] : []),
-		`Re-run \`${rerun(state)}\` to resume at the first incomplete stage.`,
+		...(observed ? [] : [`Re-run \`${rerun(state)}\` to resume at the first incomplete stage.`]),
 		"",
 		"</details>",
 		"",
@@ -770,13 +778,73 @@ export function refreshComment(existing, incoming, options = {}) {
 	return reconcileManualChecks(existing, incoming, { head: state?.stages?.[state.stage]?.sha ?? null, ...options });
 }
 
-function upsert(pr, bodyFile) {
+function upsert(pr, bodyFile, expected = null) {
 	const c = findComment(pr);
+	if (expected && c?.body !== expected) throw new Error("state moved during wake; fetch again");
 	const path = c ? `repos/${repoSlug(pr)}/issues/comments/${c.id}` : `repos/${repoSlug(pr)}/issues/${prNumber(pr)}/comments`;
 	const head = execFileSync("gh", ["api", `repos/${repoSlug(pr)}/pulls/${prNumber(pr)}`, "--jq", ".head.sha"], { encoding: "utf8" }).trim();
-	const body = refreshComment(c?.body || "", readFileSync(bodyFile, "utf8"), { head });
+	const incoming = readFileSync(bodyFile, "utf8");
+	const wait = parse(incoming)?.wait;
+	if (wait && wait.head !== head) throw new Error("wait head moved; fetch again");
+	const body = refreshComment(c?.body || "", incoming, { head });
 	execFileSync("gh", ["api", "-X", c ? "PATCH" : "POST", path, "--input", "-"], { input: JSON.stringify({ body }), stdio: ["pipe", "ignore", "inherit"] });
 	console.log(c ? `updated comment ${c.id}` : "created comment");
+}
+
+// Use live facts, not the event payload: subscriptions may deliver duplicates or old events.
+export function reconcileWake(state, live, { owner, watch, now = Date.now(), evidence } = {}) {
+	if (!state?.pr || !samePr(state.pr, live.url) || !owner || typeof owner !== "string") throw new Error("wake needs the matching PR and owner thread");
+	const unchanged = (action) => ({ action, state });
+	if (state.observedMerge || state.stages.merge?.decision === "proceed") return unchanged("stop");
+	const { wait } = state;
+	// The sticky comment can be public. Never publish a private thread identifier.
+	const ownerKey = createHash("sha256").update(owner).digest("hex");
+	if (wait && wait.owner !== ownerKey) return unchanged("ignore");
+	if (live.state === "MERGED") {
+		if (!/^[a-f0-9]{40}$/.test(live.mergeCommit?.oid)) throw new Error("missing GitHub merge commit");
+		const updated = { ...state, observedMerge: live.mergeCommit.oid };
+		delete updated.wait;
+		return { action: "merged", state: updated };
+	}
+	if (live.state !== "OPEN") return unchanged("stop");
+	const entry = state.stages[state.stage];
+	if (entry?.decision !== "hold" || entry.kind === "user-requested" || state.stage === "deliver") return unchanged("ignore");
+	if (!sameSha(entry.sha, live.headRefOid) || (wait && wait.head !== live.headRefOid)) return unchanged("superseded");
+	const event = wait?.event ?? watch;
+	if (!event) return unchanged("ignore");
+	if (!["ci", "review", "queue", "proof"].includes(event)) throw new Error("watch ci, review, queue or proof");
+	const facts = {
+		ci: live.statusCheckRollup,
+		review: [live.reviewDecision, live.latestReviews, live.reviewThreads],
+		queue: live.mergeQueueEntry,
+		proof: evidence ?? wait?.evidence,
+	}[event];
+	if (event === "proof" && !/^[a-f0-9]{64}$/.test(facts)) throw new Error("proof needs --evidence <sha256 of probe result>");
+	const digest = createHash("sha256").update(JSON.stringify(facts ?? null)).digest("hex");
+	const save = (action, fields) => ({ action, state: { ...state, wait: { ...wait, ...fields } } });
+	if (!wait) return save("watch", { owner: ownerKey, event, head: live.headRefOid, deadline: now + 30 * 60_000, digest, ...(event === "proof" ? { evidence } : {}) });
+	if (wait.rechecked) return unchanged("wait");
+	if (digest !== wait.digest && !(event === "ci" && facts?.state === "PENDING")) return save("recheck", { rechecked: true, digest });
+	if (now >= wait.deadline && !wait.fallback) return save("fallback", { fallback: true });
+	return unchanged("wait");
+}
+
+export function wakeSnapshot(pr, run = ghRun) {
+	const [owner, repo] = repoSlug(pr).split("/");
+	const query = `query($owner:String!, $repo:String!, $number:Int!) {
+		repository(owner:$owner,name:$repo) { pullRequest(number:$number) {
+			url state headRefOid mergeCommit { oid } mergeQueueEntry { id } reviewDecision
+			latestReviews(last:100) { nodes { id state } }
+			reviewThreads(last:100) { nodes { id isResolved } }
+			commits(last:1) { nodes { commit { oid statusCheckRollup { state contexts(first:100) { nodes {
+				...on CheckRun { id name status conclusion } ...on StatusContext { id context state }
+			} } } } } }
+		} }
+	}`;
+	const live = JSON.parse(run(["api", "graphql", "-f", `query=${query}`, "-f", `owner=${owner}`, "-f", `repo=${repo}`, "-F", `number=${prNumber(pr)}`])).data.repository.pullRequest;
+	const commit = live.commits.nodes[0].commit;
+	if (commit.oid !== live.headRefOid) throw new Error("inconsistent head; fetch again");
+	return { ...live, statusCheckRollup: commit.statusCheckRollup };
 }
 
 function selfTest() {
@@ -1058,7 +1126,7 @@ function selfTest() {
 	t("a new head, or the user's --retry, returns the stage again", next(twice, "ffff000") === "ready" && next(twice, "a1b2c3d", { retry: true }) === "ready");
 	t("a third record after --retry stays escalated", next(holdAt(twice, { reason: "review: Stop reason: cap-reached" }), "a1b2c3d") === "escalated");
 	t("a hold of another kind, or on another head, starts the count again", holdAt(once, { reason: "the size limit", kind: "policy" }).stages.ready.repeat === undefined && record(once, { stage: "ready", decision: "hold", head: "ffff000", reason: "review: Stop reason: cap-reached" }).stages.ready.repeat === undefined);
-	t("the count compares the kind and the head, never the reason's wording", holdAt(holdAt(built1, { reason: "intake: door unclear" }), { reason: "intake: no ticket named" }).stages.ready.repeat === 2);
+	t("two different intake decisions do not escalate", next(holdAt(holdAt(built1, { reason: "intake: door unclear" }), { reason: "intake: no ticket named" }), "a1b2c3d") === "ready");
 	t("a failed in between starts the count again", holdAt(record(once, { stage: "ready", decision: "failed", head: "a1b2c3d", reason: "PROOF: fail — AC-1 failed" }), { reason: "review: Stop reason: cap-reached" }).stages.ready.repeat === undefined);
 	const waits = (extra) => [1, 2, 3].reduce((st) => holdAt(st, extra), built1);
 	t("a hold that waits on a machine, or on the user's own word, never escalates", next(waits({ reason: "CI_WAIT: pending — l1 still running" }), "a1b2c3d") === "ready" && next(waits({ reason: "wait until Monday", kind: "user-requested" }), "a1b2c3d") === "ready" && waits({ reason: "wait until Monday", kind: "user-requested" }).stages.ready.repeat === 3);
@@ -1158,6 +1226,17 @@ async function main() {
 			// The placeholder card (adherence fix plan § 4): posted the instant a PR exists, before Build's
 			// after-Build checklist even starts, so the comment is never created 900 messages into a run.
 			process.stdout.write(`${render({ v: 1, pr: typeof a.pr === "string" ? a.pr : null, stages: {} })}\n`);
+		} else if (a.wake) {
+			const live = wakeSnapshot(a.pr);
+			const c = findComment(a.pr);
+			const prior = parse(c?.body);
+			const owner = process.env.AMP_CURRENT_THREAD_ID || process.env.AMP_THREAD_ID || a.owner;
+			const { action, state } = reconcileWake(prior, live, { owner, watch: a.watch, evidence: a.evidence });
+			if (state !== prior) {
+				writeFileSync(a.out, `${render(state)}\n`);
+				upsert(a.pr, a.out, c.body);
+			}
+			console.log(`WAKE: ${action} ${state.observedMerge ?? state.wait?.event ?? ""}`.trim());
 		} else if (a.fetch) {
 			const c = findComment(a.pr);
 			process.stdout.write(c ? c.body : "");
