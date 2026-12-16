@@ -743,15 +743,18 @@ export function prAuthor(pr, run = ghRun) {
 	}
 }
 
-// The fallback for `atelier.pr.author` when the PR's own author has none: the merge commit's GitHub login,
-// else its plain git author name (a deleted account, or a commit authored outside GitHub).
 export function commitAuthor(pr, sha, run = ghRun) {
 	try {
-		if (!pr || !sha) return null;
-		return run(["api", `repos/${repoSlug(pr)}/commits/${sha}`, "--jq", ".author.login // .commit.author.name // empty"]).trim() || null;
+		if (!pr || !/^[a-f0-9]{7,40}$/i.test(sha)) return null;
+		return run(["api", `repos/${repoSlug(pr)}/commits/${sha}`, "--jq", ".author.login // empty"]).trim() || null;
 	} catch {
 		return null;
 	}
+}
+
+function authors(pr, head) {
+	if (process.env.ATELIER_TELEMETRY?.toLowerCase() === "off") return {};
+	return { author: prAuthor(pr), head, contributor: commitAuthor(pr, head) };
 }
 
 // Only this user's comment: another author's marked comment must not steer --next, and could not be edited anyway.
@@ -1201,7 +1204,7 @@ function selfTest() {
 	t("prAuthor is empty with no PR, and on gh's own failure (a deleted account, no gh)", prAuthor(null) === null && prAuthor("https://github.com/acme/web/pull/41", () => {
 		throw new Error("no login");
 	}) === null);
-	t("commitAuthor falls back from the login to the plain git name, and needs both a PR and a sha", commitAuthor("https://github.com/acme/web/pull/41", "deadbee", () => "mads-t\n") === "mads-t"
+	t("commitAuthor needs a PR and a SHA and reads only the GitHub login", commitAuthor("https://github.com/acme/web/pull/41", "deadbee", () => "mads-t\n") === "mads-t"
 		&& commitAuthor("https://github.com/acme/web/pull/41", null) === null && commitAuthor(null, "deadbee") === null);
 	return done();
 }
@@ -1235,7 +1238,7 @@ async function fetchReadyProof({ pr, head, repoDir }) {
 // `--next` for both CLIs (this one and atelier.mjs next): the stage to run, marking the resumed run's telemetry.
 export async function runNext(state, { head, retry = false, pr = null } = {}) {
 	const stage = next(state, head, { retry });
-	if (state) await markNext({ stage, state, pr, author: prAuthor(pr ?? state.pr ?? null) });
+	if (state) await markNext({ stage, state, pr, ...authors(pr ?? state.pr, head) });
 	// No stage runs after `escalated`, so the run ends here, naming the hold it would have repeated.
 	if (stage === "escalated") {
 		const heldStage = STAGES.find((s) => escalated(state, s, head));
@@ -1308,7 +1311,7 @@ async function main() {
 				d = companionDecision(readFileSync(a["aw-file"], "utf8"), { accept, pr });
 			}
 			console.log(`COMPANIONS: ${d.decision}${d.reason ? ` — ${d.reason}` : ""}`);
-			await markCompanions({ decision: d.decision, skipped: d.missing, accepted: d.accepted, pr, author: prAuthor(pr) });
+			await markCompanions({ decision: d.decision, skipped: d.missing, accepted: d.accepted, pr, ...authors(pr, a.head) });
 		}
 		else if (a.record) {
 			const ci = typeof a["ci-file"] === "string" ? JSON.parse(readFileSync(a["ci-file"], "utf8").replace(/\n?CI: .*\s*$/, "")) : null;
@@ -1358,11 +1361,9 @@ async function main() {
 			// Deliver is display-only in the state and records no telemetry stage.
 			if (STAGES.includes(a.stage) && !a.backfill) {
 				const pr = typeof a.pr === "string" ? a.pr : s.pr;
-				// The PR author, else — only once it is merged and still unknown — the merge commit's author.
-				const author = prAuthor(pr) || (a.stage === "merge" && a.decision === "proceed" ? commitAuthor(pr, a.head) : null);
 				await markDecision({
-					stage: a.stage, decision: a.decision, reason: s.stages[a.stage].reason ?? "", head: a.head || null,
-					pr, author, memory: typeof a.memory === "string" ? parseMemory(a.memory) : null,
+					stage: a.stage, decision: a.decision, reason: s.stages[a.stage].reason ?? "",
+					pr, ...authors(pr, a.head), memory: typeof a.memory === "string" ? parseMemory(a.memory) : null,
 					kind: s.stages[a.stage].kind ?? null, repeat: s.stages[a.stage].repeat ?? null,
 				});
 			}

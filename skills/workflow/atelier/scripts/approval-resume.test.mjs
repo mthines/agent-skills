@@ -7,6 +7,8 @@ import { test } from "node:test";
 import { gate } from "./merge-gate.mjs";
 import { parse, recordRiskApproval, next, holdKindFromReason } from "./state.mjs";
 
+process.env.ATELIER_TELEMETRY = "off";
+
 if (process.argv.includes("--self-test")) {
 	process.exit(spawnSync(process.execPath, ["--test", new URL(import.meta.url).pathname], { stdio: "inherit" }).status ?? 1);
 }

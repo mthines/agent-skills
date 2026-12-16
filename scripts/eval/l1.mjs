@@ -591,7 +591,9 @@ const renderReport = (payload) => {
     s.check(`G114 self-test discovery finds ${must}`, withSelfTest.includes(must));
   }
   const runOne = (f) => new Promise((resolve) => {
-    const child = spawn(process.execPath, [join(REPO_ROOT, f), "--self-test"], { cwd: REPO_ROOT, stdio: ["ignore", "pipe", "pipe"] });
+    // Fixture decisions must not finish the caller's Atelier run.
+    const env = { ...process.env, ATELIER_TELEMETRY: "off" };
+    const child = spawn(process.execPath, [join(REPO_ROOT, f), "--self-test"], { cwd: REPO_ROOT, env, stdio: ["ignore", "pipe", "pipe"] });
     let out = "";
     child.stdout.on("data", (d) => { out += d; });
     child.stderr.on("data", (d) => { out += d; });

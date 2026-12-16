@@ -232,8 +232,15 @@ export function openPrUrl(cwd = process.cwd()) {
 	}
 }
 
+function operatorLogin(env, cwd) {
+	if (env.ATELIER_SMOKE === "1") return null;
+	try {
+		return execFileSync("gh", ["api", "graphql", "-f", "query={viewer{login}}", "--jq", ".data.viewer.login // empty"], { cwd, encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] }).trim() || null;
+	} catch { return null; }
+}
+
 export function hostFacts(env = process.env, cwd = process.cwd()) {
-	const out = {};
+	const out = { operator: operatorLogin(env, cwd) };
 	const harness = detectHarness(env);
 	if (harness) out.harness = harness;
 	if (env.ATELIER_MODEL) out.model = env.ATELIER_MODEL;
@@ -459,7 +466,7 @@ export function addStateGauge(ex, run, atNs) {
 		"atelier.run.state": stateOf(run),
 		"atelier.reason_bucket": bucket,
 		"atelier.hold_kind": terminal ? run.holdKind : null,
-		"atelier.pr.author": run.facts.author || null,
+		...people(run.facts),
 		...(run.facts.smoke === true ? { "atelier.smoke": true } : {}),
 	}, "s");
 }
@@ -476,6 +483,14 @@ function prefixed(bag) {
 	return out;
 }
 
+function people(f) {
+	return {
+		...(f.operator ? { "atelier.run.operator": f.operator } : {}),
+		...(f.author ? { "atelier.pr.author": f.author } : {}),
+		...(f.contributor ? { "atelier.commit.author": f.contributor } : {}),
+	};
+}
+
 export function identity(run) {
 	const f = run.facts;
 	const [owner, name] = String(f.repo || "").split("/");
@@ -487,7 +502,7 @@ export function identity(run) {
 		"vcs.ref.head.revision": f.head_sha || null,
 		"vcs.ref.head.name": f.branch || null,
 		"atelier.pr.url": f.pr_url || null,
-		"atelier.pr.author": f.author || null,
+		...people(f),
 		"atelier.ticket.id": f.ticket_id || null,
 		"atelier.ticket.url": f.ticket_url || null,
 		"atelier.task.title": f.task_title || null,
@@ -624,9 +639,7 @@ export function toExporter(run, env, otlp) {
 	const smoke = run.facts.smoke === true ? { "atelier.smoke": true } : {};
 	const failed = run.outcome === "failed";
 	const lastReason = run.finish?.reason ?? run.lastDecision?.reason ?? "";
-	// The run counters also carry the duplicate mark, so a merge rate can leave duplicates out of its denominator,
-	// and the author, bounded by the repo's contributors (never a free-text reason, a PR URL, or a run id).
-	const runLabels = { ...smoke, ...(run.duplicate ? { "atelier.run.duplicate": true } : {}), ...(run.facts.author ? { "atelier.pr.author": run.facts.author } : {}) };
+	const runLabels = { ...smoke, ...(run.duplicate ? { "atelier.run.duplicate": true } : {}), ...people(run.facts) };
 	ex.spans.push({
 		traceId, spanId: rootId, name: "atelier.run", kind: 1,
 		startTimeUnixNano: String(run.startNs), endTimeUnixNano: String(run.endNs),
@@ -900,8 +913,20 @@ export const markPreflight = guarded(async ({ startNs, status, gaps = [], accept
 	return dir;
 });
 
+function recordAuthors(dir, author, head, contributor) {
+	if (!author && !head) return;
+	const facts = buildRun(readLedger(dir)).facts;
+	const operator = facts.operator || operatorLogin(process.env, process.cwd());
+	// Clear the previous contributor even when lookup of the new head failed.
+	appendRecord(dir, { t: "facts", facts: {
+		...(operator ? { operator } : {}),
+		...(author ? { author } : {}),
+		...(head ? { head_sha: head, contributor: contributor || (head === facts.head_sha ? facts.contributor : null) } : {}),
+	} });
+}
+
 /** state.mjs --next: the resumed run opens the stage it will run; the time since the last recorded decision was a human's. */
-export const markNext = guarded(async ({ stage, state, pr = null, author = null, runDir } = {}) => {
+export const markNext = guarded(async ({ stage, state, pr = null, author, head, contributor, runDir } = {}) => {
 	const dir = activeRunDir({ runDir });
 	if (!dir) return null;
 	const last = state?.stages?.[state.stage];
@@ -911,7 +936,7 @@ export const markNext = guarded(async ({ stage, state, pr = null, author = null,
 		if (Number.isFinite(idle)) Object.assign(attrs, { "resume.idle_s": idle, "resume.after": last.decision, "resume.after_bucket": reasonBucket(last.reason) });
 	}
 	if (pr || state?.pr) appendRecord(dir, { t: "facts", pr: pr || state.pr });
-	if (author) appendRecord(dir, { t: "facts", facts: { author } });
+	recordAuthors(dir, author, head, contributor);
 	appendRecord(dir, { t: "attr", target: "run", attrs });
 	if (stage && stage !== "stop" && STAGES.includes(stage)) appendRecord(dir, { t: "stage", name: stage });
 	await emitState(dir);
@@ -930,11 +955,11 @@ export const markLoop = guarded(async ({ adapters = {}, loop = null, runDir } = 
 });
 
 /** state.mjs --companions: Build's aw time ends; the after-Build checklist begins. */
-export const markCompanions = guarded(async ({ decision, tier, skipped = [], accepted = [], pr = null, author = null, runDir } = {}) => {
+export const markCompanions = guarded(async ({ decision, tier, skipped = [], accepted = [], pr = null, author, head, contributor, runDir } = {}) => {
 	const dir = activeRunDir({ runDir });
 	if (!dir) return null;
 	if (pr) appendRecord(dir, { t: "facts", pr });
-	if (author) appendRecord(dir, { t: "facts", facts: { author } });
+	recordAuthors(dir, author, head, contributor);
 	appendRecord(dir, { t: "stage", name: "companions" });
 	const bag = { "companions.decision": decision, "companions.skipped": [...skipped].sort().join(",") || null, "companions.accepted": [...accepted].sort().join(",") || null, tier: tier || null };
 	appendRecord(dir, { t: "attr", target: "stage", attrs: bag });
@@ -1057,7 +1082,7 @@ export const markGate = guarded(async ({ result, contractOnly, early = false, pr
 });
 
 /** state.mjs --record: close the open stage with the decision; a decision that ends the run finishes and exports it. */
-export const markDecision = guarded(async ({ stage, decision, reason = "", head = null, pr = null, author = null, memory = null, kind = null, repeat = null, cwd = process.cwd(), runDir } = {}, env = process.env) => {
+export const markDecision = guarded(async ({ stage, decision, reason = "", head = null, pr = null, author, contributor, memory = null, kind = null, repeat = null, cwd = process.cwd(), runDir } = {}, env = process.env) => {
 	let dir = activeRunDir({ runDir });
 	if (!dir) {
 		// A record with no run (preflight skipped, or ATELIER_RUN_DIR unset in this shell) starts one here.
@@ -1068,11 +1093,11 @@ export const markDecision = guarded(async ({ stage, decision, reason = "", head 
 		const repo = host.repo ?? prf.repo ?? null;
 		await beginRun(dir, { ...host, ...(repo ? { repo } : {}), ...smokeFacts(env, repo), ...prf }, {}, env);
 	}
+	recordAuthors(dir, author, head, contributor);
 	if (stage === "build" && decision === "hold") {
 		await markFriction({ pr, runDir: dir, kind: "handoff", cause: kind || "build_hold", impediment: kind || "build_hold" }, env);
 	} else if (stage === "build" && decision === "proceed") await markFriction({ pr, runDir: dir, kind: "passed" }, env);
 	if (memory && Object.keys(memory).length) appendRecord(dir, { t: "memory", memory });
-	if (author) appendRecord(dir, { t: "facts", facts: { author } });
 	appendRecord(dir, { t: "decision", stage, decision, reason, sha: head, pr, ...(kind ? { kind } : {}), ...(repeat > 1 ? { repeat } : {}) });
 	if (RUN_ENDING.has(decision) || (stage === "merge" && decision === "proceed")) return finishRun(dir, {}, env);
 	await emitState(dir, env);
@@ -1373,12 +1398,12 @@ async function selfTest() {
 		t("root splits active and waiting time", get(root, "atelier.run.wait_s") === 300 && get(root, "atelier.run.active_s") === 1300);
 		t("root carries VCS semconv and the PR", get(root, "vcs.repository.name") === "web" && get(root, "vcs.owner.name") === "acme" && get(root, "vcs.change.id") === "41" && get(root, "atelier.pr.url") === pr);
 		t("no author leaves the attribute off entirely, never a placeholder", get(root, "atelier.pr.author") === undefined);
-		const authored = toExporter({ ...run, facts: { ...run.facts, author: "octocat" } }, env, otlp);
+		const authored = toExporter({ ...run, facts: { ...run.facts, author: "octocat", operator: "operator", contributor: "writer" } }, env, otlp);
 		const authoredRoot = authored.tracePayload().resourceSpans[0].scopeSpans[0].spans[0];
 		t("an author on run.facts rides on the root span", get(authoredRoot, "atelier.pr.author") === "octocat");
 		const authoredMetrics = authored.metricPayload().resourceMetrics[0].scopeMetrics[0].metrics;
 		const authoredAttrs = (n) => authoredMetrics.find((m) => m.name === n).sum.dataPoints.flatMap((p) => p.attributes);
-		const hasAuthor = (list) => list.some((x) => x.key === "atelier.pr.author" && x.value.stringValue === "octocat");
+		const hasAuthor = (list) => Object.entries({ "atelier.pr.author": "octocat", "atelier.run.operator": "operator", "atelier.commit.author": "writer" }).every(([key, login]) => list.some((x) => x.key === key && x.value.stringValue === login));
 		t("the author rides on both run counters and the state gauge", hasAuthor(authoredAttrs(RUN_COUNTER)) && hasAuthor(authoredAttrs(MERGED_COUNTER))
 			&& hasAuthor(authoredMetrics.find((m) => m.name === STATE_GAUGE).gauge.dataPoints[0].attributes));
 		t("root carries memory: lessons used, and no LoreKit or decision-event keys", get(root, "atelier.memory.lessons_used") === 2 && get(root, "memory.arm") === "file" && get(root, "memory.applied") === "ci::docs-lint:MD040" && get(root, "memory.applied_count") === 1 && get(root, "atelier.memory.arm") === undefined && get(root, "atelier.memory.lorekit") === undefined && get(root, "atelier.memory.decision_events") === undefined);
@@ -1501,6 +1526,7 @@ async function selfTest() {
 	try {
 		process.env.ATELIER_RUN_DIR = dir;
 		process.env.ATELIER_SMOKE = "1"; // every run this test exports is a test run
+		process.env.ATELIER_HARNESS = "local-smoke"; // disable the Amp plugin fallback when explicit endpoints are absent
 		delete process.env.ATELIER_TELEMETRY;
 		for (const k of ["ATELIER_OTLP_ENDPOINT", "PR_REVIEWER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_ENDPOINT"]) delete process.env[k]; // a test never reaches the host's backend
 		const first = await markPreflight({ startNs: nowNs(), status: "ok", gaps: [], model: "claude-opus-5-5", ticket: "AI-3112", task: "Fix the PR column" });
