@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import { compare, record } from "./baseline.mjs";
 import { criterionStatuses } from "./prove.mjs";
-import { critHash, intentTable, mediaFreshnessProblems, mediaItems, renderResults, splice, withBlock } from "../../../testing/aw-verify/scripts/verify-comment.mjs";
+import { critHash, intentTable, mediaFreshnessProblems, mediaItems, provenProblems, renderResults, splice, withBlock } from "../../../testing/aw-verify/scripts/verify-comment.mjs";
 
 const cases = {
 	prerequisites(dir) {
@@ -68,6 +68,12 @@ checks:
 		assert.deepEqual(statuses("the report was run on abc1234; since then AC-10 ui/b.ts changed: re-verify AC-10 on the head def5678"), ["pass", "missing"]);
 		assert.deepEqual(statuses("the report names no commit"), ["missing", "missing"]);
 		assert.deepEqual(statuses("criteria failed their proof: AC-10"), ["pass", "fail"]);
+		const failed = provenProblems(report({ ...results, criteria: { "AC-1": { status: "❌" }, "AC-2": { status: "✅" } } }));
+		assert.match(failed[1], /Not verified/);
+		assert.deepEqual(criterionStatuses(sealed, failed).map((c) => c.status), ["fail", "pass"]);
+		assert.deepEqual(statuses(failed[1]), ["missing", "missing"]);
+		assert.deepEqual(statuses(...failed, "the report names no commit"), ["fail", "missing"]);
+		assert.deepEqual(statuses(failed[0], 'the verdict is "⛔ Blocked — offline"'), ["fail", "missing"]);
 	},
 	baseline(dir) {
 		const git = (...args) => execFileSync("git", args, { cwd: dir });

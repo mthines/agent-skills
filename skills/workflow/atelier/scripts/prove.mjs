@@ -231,9 +231,12 @@ export function criterionStatuses(criteria, problems) {
 		const ids = list?.split(", ");
 		return { problem, ids: ids?.every((id) => criteria.some((c) => c.id === id)) ? ids : null };
 	});
+	// Not verified repeats the failed rows; a blocked verdict or an independent gap still applies to all.
+	const failedRows = scoped.some(({ ids, problem }) => ids && problem.startsWith("criteria failed their proof: "));
+	const globalGap = scoped.some(({ ids, problem }) => !ids && !(failedRows && /^the verdict is "(?:❌ )?Not verified\b/.test(problem)));
 	return criteria.map((c) => {
 		const mine = scoped.filter(({ ids }) => ids?.includes(c.id)).map(({ problem }) => problem);
-		const status = mine.some((p) => /\bfailed\b|❌/.test(p)) ? "fail" : mine.some((p) => /person's word/.test(p)) ? "human" : mine.length || scoped.some(({ ids }) => !ids) ? "missing" : "pass";
+		const status = mine.some((p) => /\bfailed\b|❌/.test(p)) ? "fail" : mine.some((p) => /person's word/.test(p)) ? "human" : mine.length || globalGap ? "missing" : "pass";
 		return { id: c.id, method: c.proof, status };
 	});
 }
