@@ -116,6 +116,8 @@ const CASES = {
 		const review = wake(hold, {}, { watch: "review" }).state;
 		const queue = wake(hold, { mergeQueueEntry: { id: "queue" } }, { watch: "queue" }).state;
 		const proof = wake(hold, {}, { watch: "proof", evidence: "a".repeat(64) }).state;
+		assert.throws(() => wake(proof), /proof needs --evidence/);
+		assert.equal(wake(proof, {}, { evidence: "a".repeat(64) }).action, "wait");
 		const snapshot = (oid) => wakeSnapshot(U, () => JSON.stringify({ data: { repository: { pullRequest: {
 			...live, commits: { nodes: [{ commit: { oid, ...done } }] },
 		} } } }));

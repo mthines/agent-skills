@@ -88,7 +88,7 @@ import { companionDecision, fingerprint, isMain, makeTester, NEEDS_YOU_TYPES, ne
 import { diffStats, gate, isNoCiEvidence, proofCheck, proofRequired, repoSurface, userVisible } from "./merge-gate.mjs";
 import { repoHasCi, repoMatchesPr } from "./preflight.mjs";
 import { journalPath, markBuilt, markHandedIn, provenance as journalProvenance, readJournal } from "./journal.mjs";
-import { markCheckpoint, markCompanions, markDecision, markEscalated, markFriction, markNext, parseMemory, resolveRunDir } from "./telemetry.mjs";
+import { markCheckpoint, markCompanions, markDecision, markEscalated, markFriction, markNext, markWake, parseMemory, resolveRunDir } from "./telemetry.mjs";
 import { reconcileManualChecks } from "../../../testing/aw-verify/scripts/manual-checks.mjs";
 
 export const MARKER = "<!-- atelier:v1 -->";
@@ -834,12 +834,12 @@ export function reconcileWake(state, live, { owner, watch, now = Date.now(), evi
 		ci: live.statusCheckRollup,
 		review: [live.reviewDecision, live.latestReviews, live.reviewThreads],
 		queue: live.mergeQueueEntry,
-		proof: evidence ?? wait?.evidence,
+		proof: evidence,
 	}[event];
 	if (event === "proof" && !/^[a-f0-9]{64}$/.test(facts)) throw new Error("proof needs --evidence <sha256 of probe result>");
 	const digest = createHash("sha256").update(JSON.stringify(facts ?? null)).digest("hex");
 	const save = (action, fields) => ({ action, state: { ...state, wait: { ...wait, ...fields } } });
-	if (!wait) return save("watch", { owner: ownerKey, event, head: live.headRefOid, deadline: now + 30 * 60_000, digest, ...(event === "proof" ? { evidence } : {}) });
+	if (!wait) return save("watch", { owner: ownerKey, event, head: live.headRefOid, deadline: now + 30 * 60_000, digest });
 	if (wait.rechecked) return unchanged("wait");
 	if (digest !== wait.digest && !(event === "ci" && facts?.state === "PENDING")) return save("recheck", { rechecked: true, digest });
 	if (now >= wait.deadline && !wait.fallback) return save("fallback", { fallback: true });
@@ -1254,6 +1254,7 @@ async function main() {
 				upsert(a.pr, a.out, c.body);
 			}
 			console.log(`WAKE: ${action} ${state.observedMerge ?? state.wait?.event ?? ""}`.trim());
+			return markWake({ pr: live.url, head: live.headRefOid, action, event: prior.wait?.event ?? state.wait?.event, entry: prior.stages[prior.stage] });
 		});
 		else if (a.fetch) {
 			const c = findComment(a.pr);
