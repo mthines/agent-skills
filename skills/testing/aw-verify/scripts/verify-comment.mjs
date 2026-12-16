@@ -469,7 +469,7 @@ export function historyEntry(section, region, date) {
   return [sha ? `\`${sha}\`` : null, section, headline, `replaced ${date}`].filter(Boolean).join(" · ");
 }
 
-export function splice(existing, section, content, { replaceAll = false, now = new Date(), head = null, where = "comment", merged = false, marks = null, cwd = process.cwd() } = {}) {
+export function splice(existing, section, content, { replaceAll = false, now = new Date(), head = null, where = "comment", merged = false, marks = null, cwd = process.cwd(), affectedSince = null } = {}) {
   if (!SECTIONS.includes(section)) throw new Error(`unknown section "${section}" (expected ${SECTIONS.join(", ")})`);
   if (marks) {
     const current = section === "intent" ? parseRegions(existing).get("intent") : null;
@@ -524,7 +524,7 @@ export function splice(existing, section, content, { replaceAll = false, now = n
     if (s === "aggregate" && !stale && regions.has("intent")) { const [head, proof] = splitProof(r); if (proof) { r = head; footer = [proof, footer].filter(Boolean).join("\n\n"); } }
     // The aggregate is the report a reviewer reads: it never folds, because a PR holding only closed
     // sections shows no verdict. On an older commit it keeps its text and gains one visible line.
-    if (stale && s === "aggregate") return `${open(s)}\n> ⚠️ Tested on \`${shaOf(full)}\`; the PR head is now \`${newest}\`. Check the open findings against the newer commits. ${STALE}\n\n${r}\n${close(s)}`;
+    if (stale && s === "aggregate") return `${open(s)}\n${staleBanner(shaOf(full), newest, head ? affectedSince : null)} ${STALE}\n\n${r}\n${close(s)}`;
     if (!stale) return `${open(s)}\n${r}\n${close(s)}`;
     // The wrapper lines carry STALE, so parseRegions drops them on the next read.
     const headline = headlineOf(r).replace(/^#+\s*/, "").replace(/<[^>]+>/g, "").replace(/`([^`]*)`/g, "<code>$1</code>");
@@ -533,6 +533,18 @@ export function splice(existing, section, content, { replaceAll = false, now = n
   if (footer) parts.push(`<!-- ${FOOTER} -->\n${footer}\n<!-- /${FOOTER} -->`);
   if (history.length) parts.push(`<!-- ${HISTORY} -->\n<details><summary>Previous runs (${history.length})</summary>\n\nEarlier full reports are in this ${where === "body" ? "description" : "comment"}'s edit history.\n\n${history.map((h) => `- ${h}`).join("\n")}\n\n</details>\n<!-- /${HISTORY} -->`);
   return `${MARKER}\n\n${parts.join("\n\n")}\n`;
+}
+
+// The one line over an aggregate run on an older commit. With `affectedSince` (see staleReportProblem) it says
+// which criteria the diff since then touched, or that none did and the verdict still holds.
+function staleBanner(sha, head7, affectedSince) {
+  const lead = `Tested on \`${sha}\`; the PR head is now \`${head7}\`.`;
+  let a = null;
+  try { a = affectedSince ? affectedSince(sha) : null; } catch { a = null; }
+  if (!a) return `> ⚠️ ${lead} Check the open findings against the newer commits.`;
+  if (!a.ids.length) return `> ℹ️ ${lead} No criterion's files changed since, so this verdict still holds.`;
+  if (a.all) return `> ⚠️ ${lead} Every criterion needs re-verifying because ${a.reason}.`;
+  return `> ⚠️ ${lead} Since then ${a.reason}: re-verify ${a.ids.join(", ")}.`;
 }
 
 // Where the report sits in a PR body: both markers on lines of their own and outside a ``` or ~~~
@@ -797,6 +809,27 @@ function gitDiffFiles(repoDir) {
   };
 }
 
+// The CLI's `affectedSince` (see staleReportProblem): intent.mjs's affected() over the sealed criteria in
+// `prBody` and the real diff between a report's commit and `head`, in the checkout at `repoDir`. Null when
+// there is no checkout or no sealed region, so the caller keeps refusing an older report.
+const intentModule = () => import(new URL("../../../workflow/intent/scripts/intent.mjs", import.meta.url));
+async function affectedSinceFor(prBody, repoDir, head) {
+  return sinceWith(await intentModule(), repoDir)(prBody, head);
+}
+// The synchronous half, for upsert: `mod` is intent.mjs, already loaded.
+function sinceWith({ parseIntent: parseSealed, affected }, repoDir) {
+  return (prBody, head) => {
+  if (!head || !repoDir || !existsSync(join(repoDir, ".git"))) return null;
+  const intent = parseSealed(prBody || "");
+  if (intent.problems.length || !intent.criteria.length) return null;
+  return (sha) => {
+    const r = spawnSync("git", ["diff", "--name-only", "--no-renames", `${sha}..${head}`], { cwd: repoDir, encoding: "utf8" });
+    if (r.status !== 0) throw new Error((r.stderr || r.stdout || "git diff failed").trim().split("\n")[0]);
+    return affected({ criteria: intent.criteria, changed: r.stdout.split("\n").map((f) => f.trim()).filter(Boolean) });
+  };
+  };
+}
+
 // `is-ui-diff.mjs`'s path, the way atelier's merge-gate.mjs finds it: a sibling `testing/ui-verify`
 // skill directory, an env var override, or an installed `~/.claude/skills` copy. aw-verify reuses
 // this one classifier instead of guessing its own list of UI file extensions and directories.
@@ -813,7 +846,7 @@ function isUiDiffScript() {
 // PR, one report, even when the same person runs verify from Agent0 (a bot account) and from a local
 // session (their own). The replaced run stays in the history region. A comment the token may not
 // edit (HTTP 403 / 404) gets a new comment instead. `run` is injectable for --self-test.
-export function upsert({ pr, repo, section, content, replaceAll, to = "auto", marks = null }, run = gh) {
+export function upsert({ pr, repo, section, content, replaceAll, to = "auto", marks = null, affectedSinceFor: since = null }, run = gh) {
   if (!["auto", "body", "comment"].includes(to)) throw new Error(`unknown --to "${to}" (expected auto, body, comment)`);
   const prNumber = String(pr).match(/(\d+)\/?$/)?.[1];
   if (!prNumber) throw new Error(`cannot read a PR number from "${pr}"`);
@@ -835,6 +868,8 @@ export function upsert({ pr, repo, section, content, replaceAll, to = "auto", ma
     prBody = b64 === undefined ? null : Buffer.from(b64, "base64").toString("utf8");
     trustedAuthor = TRUSTED.includes(assoc) || type === "Bot";
   } catch { head = null; }
+  // Names the criteria an older report no longer covers in its banner; `since(body, head)` builds it (the CLI's checkout).
+  const affectedSince = since && head ? since(prBody, head) : null;
   const own = Boolean(me) && normLogin(author) === me;
   // The PR author writes the description, so a report already in it counts only under the same
   // trust rule the comment path applies: a fork author's planted ✅ is never adopted.
@@ -842,7 +877,7 @@ export function upsert({ pr, repo, section, content, replaceAll, to = "auto", ma
   const toBody = to === "body" || (to === "auto" && prBody !== null && (own || bodyReport !== ""));
   let overLimit = false;
   if (toBody) {
-    const url = writeBody({ slug, prNumber, prUrl, prBody, bodyReport, found, section, content, replaceAll, head, merged, marks }, run);
+    const url = writeBody({ slug, prNumber, prUrl, prBody, bodyReport, found, section, content, replaceAll, head, merged, marks, affectedSince }, run);
     if (url && url !== OVER_LIMIT) return url;
     overLimit = url === OVER_LIMIT;
   }
@@ -859,7 +894,7 @@ export function upsert({ pr, repo, section, content, replaceAll, to = "auto", ma
   if (found.length) {
     const [id, , , , , b64] = found[0];
     existing = bodyReport || Buffer.from(b64, "base64").toString("utf8");
-    const body = splice(existing, section, content, { replaceAll, head, merged, marks });
+    const body = splice(existing, section, content, { replaceAll, head, merged, marks, affectedSince });
     try {
       const url = run(["api", "-X", "PATCH", `repos/${slug}/issues/comments/${id}`, "--input", "-", "--jq", ".html_url"], JSON.stringify({ body }));
       unpublishOrphaned(orphanedAssets(existing, body));
@@ -874,7 +909,7 @@ export function upsert({ pr, repo, section, content, replaceAll, to = "auto", ma
     }
   }
   // A comment we may not edit hands its regions and history to the new one.
-  const body = splice(existing, section, content, { replaceAll, head, merged, marks });
+  const body = splice(existing, section, content, { replaceAll, head, merged, marks, affectedSince });
   const posted = dropBodyCopy(run(["api", "-X", "POST", `repos/${slug}/issues/${prNumber}/comments`, "--input", "-", "--jq", ".html_url"], JSON.stringify({ body })));
   unpublishOrphaned(orphanedAssets(existing, body));
   return posted;
@@ -883,11 +918,11 @@ export function upsert({ pr, repo, section, content, replaceAll, to = "auto", ma
 // Write the report into the PR body; OVER_LIMIT or null when the comment must take it instead (the
 // body would pass GitHub's limit, or the token may not edit it). An own PR's verify comment is migrated: its regions
 // seed the body once, and the comment becomes a pointer so the PR shows one report.
-function writeBody({ slug, prNumber, prUrl, prBody, bodyReport, found, section, content, replaceAll, head, merged, marks }, run) {
+function writeBody({ slug, prNumber, prUrl, prBody, bodyReport, found, section, content, replaceAll, head, merged, marks, affectedSince }, run) {
   if (prBody === null) throw Object.assign(new Error("cannot read the PR body for --to body"), { code: 2 });
   const seed = !bodyReport && found.length ? found[0] : null;
   const existing = bodyReport || (seed ? Buffer.from(seed[5], "base64").toString("utf8") : "");
-  const block = splice(existing, section, content, { replaceAll, head, where: "body", merged, marks });
+  const block = splice(existing, section, content, { replaceAll, head, where: "body", merged, marks, affectedSince });
   const next = withBlock(prBody, block);
   if (next.length > BODY_LIMIT) {
     console.error(`verify-comment: the PR body would pass GitHub's ${BODY_LIMIT}-character limit; writing the comment instead`);
@@ -938,7 +973,7 @@ export function checkReport(prBody, comments = [], { ui = false } = {}) {
 // The merge's question, stricter than a complete report: every AC holds. A complete report can still say
 // `❌ Not verified` or `⛔ Blocked`, which `--check` accepts (the run finished) and a merge must not.
 // With `head` (the PR's live head), a report run on another commit is not proof of this one.
-export function provenProblems(prBody, comments = [], { head = null } = {}) {
+export function provenProblems(prBody, comments = [], { head = null, affectedSince = null } = {}) {
   const regions = parseRegions(bodyBlock(prBody) || comments.find((c) => c.startsWith(MARKER)) || "");
   const failed = parseIntent(regions.get("intent") || "").filter((c) => c.id.startsWith("AC-") && c.status === "❌").map((c) => c.id);
   const first = (regions.get("aggregate") || "").split("\n").find((l) => l.trim()) || "";
@@ -948,21 +983,41 @@ export function provenProblems(prBody, comments = [], { head = null } = {}) {
   if (head && head.length >= 7 && regions.get("aggregate")) {
     const sha = shaOf(regions.get("aggregate"));
     if (!sha) problems.push("the report names no commit, so it cannot be tied to the PR head: re-run the proof");
-    else if (sha !== head.slice(0, 7)) problems.push(`the report was run on ${sha}; the PR head is ${head.slice(0, 7)}: re-run the proof on the head`);
+    else if (sha !== head.slice(0, 7)) {
+      const stale = staleReportProblem("the report was run on", sha, head, affectedSince, "re-run the proof on the head");
+      if (stale) problems.push(stale);
+    }
   }
   return problems;
 }
 
+// A report run on an older commit than the head still proves every criterion whose files the diff since then
+// left alone. `affectedSince(sha)` is the caller's intent.mjs `affected()` over the sealed criteria and that diff,
+// returning { ids, all, reason }. Null when the report still stands; otherwise the problem, naming only what moved.
+// No callback, or one that throws, proves nothing: "cannot tell" is not proof.
+function staleReportProblem(ran, sha, head, affectedSince, rerun) {
+  const head7 = head.slice(0, 7);
+  if (!affectedSince) return `${ran} ${sha}; the PR head is ${head7}: ${rerun}`;
+  let a;
+  try { a = affectedSince(sha); } catch (e) { return `${ran} ${sha}; the PR head is ${head7}, and the diff since cannot be read (${String(e.message).split("\n")[0]}): ${rerun}`; }
+  if (!a.ids.length) return null;
+  if (a.all) return `${ran} ${sha}; the PR head is ${head7}, and every criterion needs re-verifying because ${a.reason}: ${rerun}`;
+  return `${ran} ${sha}; since then ${a.reason}: re-verify ${a.ids.join(", ")} on the head ${head7}`;
+}
+
 // `--browser`: the PR holds a browser run on the preview for its head, not only recorded test runs. A path
 // rule (verify-env.mjs) that says `env: preview` needs this; a checks-only or local report does not satisfy it.
-export function browserProblems(prBody, comments = [], { head = null } = {}) {
+export function browserProblems(prBody, comments = [], { head = null, affectedSince = null } = {}) {
   const agg = parseRegions(bodyBlock(prBody) || comments.find((c) => c.startsWith(MARKER)) || "").get("aggregate");
   if (!agg) return ["no browser report: run aw-verify run preview <pr-url>"];
   const sub = (metaLineOf(agg) ?? agg.split("\n").find((l) => l.includes("<sub>")) ?? "").replace(/<\/?sub>/g, "");
   const env = sub.split(" · ").map((f) => f.trim()).find((f) => !HEX.test(f)) || "";
   if (env !== "preview") return [`no browser report on the preview: the report ran ${env || "with no environment named"}; run aw-verify run preview <pr-url>`];
   const sha = shaOf(agg);
-  if (head && head.length >= 7 && sha !== head.slice(0, 7)) return [`the browser report ran on ${sha ?? "no named commit"}; the PR head is ${head.slice(0, 7)}: run aw-verify run preview <pr-url>`];
+  if (head && head.length >= 7 && sha !== head.slice(0, 7)) {
+    const stale = staleReportProblem("the browser report ran on", sha ?? "no named commit", head, sha ? affectedSince : null, "run aw-verify run preview <pr-url>");
+    return stale ? [stale] : [];
+  }
   return [];
 }
 
@@ -1680,7 +1735,8 @@ else if (isMain) {
         }
         mediaProblems = mediaFreshnessProblems(body, comments, { head: liveHead, diffFiles, classify: classifyFn });
       }
-      const problems = [...checkReport(body, comments, { ui: has("--ui") }), ...(has("--proven") ? provenProblems(body, comments, { head: liveHead }) : []), ...(has("--browser") ? browserProblems(body, comments, { head: liveHead }) : []), ...mediaProblems];
+      const affectedSince = await affectedSinceFor(body, opt("--repo-dir") || process.cwd(), liveHead);
+      const problems = [...checkReport(body, comments, { ui: has("--ui") }), ...(has("--proven") ? provenProblems(body, comments, { head: liveHead, affectedSince }) : []), ...(has("--browser") ? browserProblems(body, comments, { head: liveHead, affectedSince }) : []), ...mediaProblems];
       if (problems.length) { console.error(`verify-comment: the PR's report is incomplete:\n${problems.map((p) => `  - ${p}`).join("\n")}`); process.exit(1); }
       console.log("report complete: intent region ticked, aggregate in the template shape" + (has("--ui") ? ", browser checks published" : "") + (has("--proven") ? ", every criterion proven" : "") + (has("--browser") ? ", browser run on the preview at the head" : "") + (has("--media-fresh") ? ", media fresh at the head" : ""));
       process.exit(0);
@@ -1710,8 +1766,8 @@ else if (isMain) {
       if (!has("--no-upload")) regions.aggregate = await uploadMedia(regions.aggregate, { slug, baseDirs: [process.cwd(), dirname(resolve(opt("--results")))] });
       const rel = relativeMediaLine(regions.aggregate);
       if (rel) { console.error(`refused: ${rel} is a local media path that was not uploaded; fix the path or drop it from "media"`); process.exit(1); }
-      upsert({ pr: opt("--pr"), repo: opt("--repo"), section: "intent", content: regions.intent, to: opt("--to") ?? "auto" });
-      console.log(upsert({ pr: opt("--pr"), repo: opt("--repo"), section: "aggregate", content: regions.aggregate, to: opt("--to") ?? "auto" }));
+      upsert({ affectedSinceFor: sinceWith(await intentModule(), opt("--repo-dir") || process.cwd()), pr: opt("--pr"), repo: opt("--repo"), section: "intent", content: regions.intent, to: opt("--to") ?? "auto" });
+      console.log(upsert({ affectedSinceFor: sinceWith(await intentModule(), opt("--repo-dir") || process.cwd()), pr: opt("--pr"), repo: opt("--repo"), section: "aggregate", content: regions.aggregate, to: opt("--to") ?? "auto" }));
       process.exit(0);
     }
     const section = opt("--section");
@@ -1755,7 +1811,7 @@ else if (isMain) {
       }
       const rel = content ? relativeMediaLine(content) : null;
       if (rel) { console.error(`refused: ${rel} is a local media path that was not uploaded (missing file, over 10 MB, no token, or --no-upload). Upload it or say "not attached (<reason>)"`); process.exit(1); }
-      console.log(upsert({ pr: opt("--pr"), repo: opt("--repo"), section, content, replaceAll, to, marks }));
+      console.log(upsert({ affectedSinceFor: sinceWith(await intentModule(), opt("--repo-dir") || process.cwd()), pr: opt("--pr"), repo: opt("--repo"), section, content, replaceAll, to, marks }));
     }
   } catch (e) {
     console.error(`verify-comment: ${e.message}`);

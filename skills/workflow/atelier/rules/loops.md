@@ -20,8 +20,8 @@ node "$A/atelier.mjs" state --upsert --pr <pr-url> --body-file next.md && mv nex
 
 | It prints | Exit | Do |
 | --- | --- | --- |
-| `NEXT: loop <edge> → <stage> (<n>/<max>) — …` | 0 | record the failing stage `failed` with the line as its reason, then run `<stage>` now; after a loop to `build`, prove again only what `intent.mjs --affected --since <proven head>` lists |
-| `NEEDS_YOU: decide — loop <edge> stopped: …` | 3 | record the stage `hold --kind needs-decision` with the first line as the reason, print the four lines under `Needs you:`, and end the run |
+| `NEXT: loop <edge> → <stage> (<n>/<max>) — …` | 0 | record the failing stage `failed` with the line as its reason (`hold` for `ready.ci-red`: red CI is a [snapshot](./ready.md#red-ci-is-a-snapshot)), then run `<stage>` now; after a loop to `build`, prove again only what `intent.mjs --affected --since <proven head>` lists |
+| `NEEDS_YOU: decide — loop <edge> stopped: …` | 3 | record the stage `hold` with the first line as the reason (kind `needs-decision`; `ci-red` for the `ready.ci-red` edge, which [subscribes to CI](./ready.md#red-ci-is-a-snapshot)), print the four lines under `Needs you:`, and end the run |
 | `NEEDS_YOU: <type> — <line>` | 3 | not a loop: record the stage `hold` with the line as its reason (the kind follows from the line), print it under `Needs you:`, and end the run |
 | `HOLD: <kind> — <line>` | 3 | a wait: record the stage `hold` with the line as its reason and wake on its subscription |
 
