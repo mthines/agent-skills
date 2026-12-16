@@ -32,6 +32,11 @@ esac\n`, { mode: 0o755 });
 		const body = join(dir, "empty.md");
 		writeFileSync(body, "");
 		for (const sha of [head, "b".repeat(40)]) {
+			if (sha !== head) {
+				// The first hold ended its run. Resume an open run that still knows the old head.
+				const active = { t: "run", run_id: "changed-head", facts: { head_sha: head, contributor: "contributor" }, ns: "1000000" };
+				writeFileSync(join(dir, "telemetry.jsonl"), `${JSON.stringify(active)}\n`);
+			}
 			await run("state.mjs", "--record", "--stage", "build", "--decision", "hold", "--kind", "policy", "--reason", "policy", "--pr", "https://github.com/acme/app/pull/7", "--body-file", body, "--head", sha);
 			const spans = received.flatMap((p) => p.resourceSpans?.[0].scopeSpans[0].spans ?? []);
 			const root = spans.find((s) => s.name === "atelier.run");
