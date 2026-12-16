@@ -63,7 +63,6 @@ const CASES = {
     t(layout.includes("#### <status> <promise> · <k> of <n> criteria"), "the layout rule gives media one heading per promise");
     t(layout.includes("Show up to six screenshots") && !/up to two (screenshot )?thumbnails/.test(layout), "the layout rule shows up to six screenshots, not two");
     t(layout.includes("<sup> · <provenance></sup>") && /Never `<sub>`/.test(layout), "a recording caption carries its provenance in <sup>, never <sub>");
-    t(layout.includes("> [!CAUTION]") && layout.includes("> [!WARNING]") && layout.includes("| | Promise | Proven |"), "the layout rule describes the alert and the promise table");
     t(tpl.trimEnd().split("\n").at(-3).startsWith("<sub>`{{HEAD_SHA7}}`") && tpl.trimEnd().endsWith("</details>") && count(tpl, "<sub>") === 1 && tpl.indexOf("{{MEDIA_STRIP}}") < tpl.indexOf("<details>"), "the report template ends Details with the metadata line");
     t(block.includes("| | Criterion | Proven by |") && block.includes("| | **Guardrails** | |") && block.includes("**Proven by** reads") && !block.includes("| Proof |"), "the criteria template has the Proven by header, group rows, and the legend");
     t(intent.includes("| | Criterion | Proven by |") && intent.includes("| | **<requirement>** | |"), "the publish step describes the Proven by header and group rows");

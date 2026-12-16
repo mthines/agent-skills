@@ -81,9 +81,15 @@ Each criterion row carries a leading status that says where it stands, so a revi
 | --- | --- | --- |
 | `⬜` | Published, not run yet | `/aw` at PR open, or Step 4 |
 | `✅` | Passed on its own target (`pass`, `after fix`) | `intent.mjs --run --write` for a sealed test row, then `aw-verify`, end of every run |
-| `❌` | Failed, or a finding is still open on it | `aw-verify`, end of every run |
-| `⏭️` | `not verified on target` | `aw-verify`, end of every run |
+| `❌` | An executed check observed that the criterion fails | `aw-verify`, end of every run |
+| `⏭️` | Incomplete or `not verified on target`, including missing authorization, an unavailable environment, or a stand-in check | `aw-verify`, end of every run |
 | `🚀` | Confirmed on production traffic | `deployment-verify` after a `PASS`, only for criteria a contract root span watches |
+
+```text
+✗ AC-2 ❌ — provider authorization was unavailable, so completion was not tested.
+✓ AC-2 ⏭️ — provider authorization was unavailable; completion remains unverified.
+✓ AC-3 ❌ — submitted the form and observed a 500 instead of the required success.
+```
 
 After the report renders (and after each fix-loop re-verify), fill each row's Proven by cell and set the statuses, in two steps.
 

@@ -30,14 +30,14 @@ Trigger: [dash0hq/dash0#30955](https://github.com/dash0hq/dash0/pull/30955) ship
 ## The check caps the verdict
 
 Every other pass in this skill (motion, telemetry) reports in a side block that never changes `verdict`, because those passes probe *beyond* what the criterion promised.
-This check is different: a criterion that passes while its own screen overlaps or overflows did not actually observe what the user sees, so a `layout:` finding is reported **as a `ui-verify` finding for `aw-verify` to fold into `findings.jsonl`**, with `severity: high` always (never `low` — [`findings.md`](../../aw-verify/rules/findings.md) already caps a `report.md` verdict at `❌ not verified` for an open `high` finding, so this check adds no new verdict rule — it only ensures overlap, clipped text, and overflow are graded at the severity that was always meant to block a merge).
+This check is different: a criterion that passes while its own screen overlaps or overflows did not actually observe what the user sees, so a `layout:` finding is reported **as a `ui-verify` finding for `aw-verify` to fold into `findings.jsonl`**, with `severity: high` always (never `low` — [`findings.md`](../../aw-verify/rules/findings.md) already caps a `report.md` verdict at `Not verified` for an open `high` finding, so this check adds no new verdict rule — it only ensures overlap, clipped text, and overflow are graded at the severity that was always meant to block a merge).
 
 ```text
 ✗ layout: findings: [{kind: overlap, severity: low}] → Notes: a minor overlap, fine to merge     # #30955 again
 ✓ layout: findings: [{kind: overlap, severity: high}] → aw-verify fix-loop fixes it, re-verifies, then merges
 ```
 
-`aw-verify`'s existing fix loop ([`fix-loop.md`](../../aw-verify/rules/fix-loop.md)) already fixes any open `high`/`critical` finding before it reports a final verdict, and `atelier`'s Proof step already refuses a `❌ Not verified` report at the merge gate ([`atelier`'s Ready § Proof](../../../workflow/atelier/rules/ready.md#proof)).
+`aw-verify`'s existing fix loop ([`fix-loop.md`](../../aw-verify/rules/fix-loop.md)) already fixes any open `high`/`critical` finding before it reports a final verdict, and `atelier`'s Proof step already refuses a `Not verified` report at the merge gate ([`atelier`'s Ready § Proof](../../../workflow/atelier/rules/ready.md#proof)).
 This check needs no separate loop of its own: it only has to report at the right severity, once, for the two existing gates to do the rest.
 
 ## How it runs

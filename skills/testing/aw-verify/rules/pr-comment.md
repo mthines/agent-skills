@@ -180,9 +180,9 @@ https://github.com/user-attachments/assets/…
 
 | # | Part | Holds | Never |
 | --- | --- | --- | --- |
-| 1 | Headline | `## <emoji> <Verdict> — <what the change does, in the user's words>`, at most 70 characters; verdict words from [`report.md § Verdict`](./report.md#verdict). A standalone `ui` or `telemetry` region uses `###` | An agent name, a SHA, or an environment |
+| 1 | Headline | `## <Verdict> — <what the change does, in the user's words>`, at most 70 characters; verdict text and emoji from [`report.md § Verdict`](./report.md#verdict), with no emoji before `Not verified`. A standalone `ui` or `telemetry` region uses `###` | An agent name, a SHA, or an environment |
 | 2 | Summary | One sentence on what works for the user; under a clean ✅, `**Nothing needs your attention.**` on the same line (§ Attention line) | The run's reasoning about its environment; an open item, a reason, or a next step |
-| 2b | Attention alert | One GitHub alert with the severity and title from § Attention line and one manual checkbox per item; omit under a clean ✅ | A task longer than one sentence, or a second alert |
+| 2b | Attention alert | One GitHub Note with the title from § Attention line and one manual checkbox per item; omit under a clean ✅ | A task longer than one sentence, or a second alert |
 | 3 | Worth a look | `#### Worth a look in the preview` and a `- [ ] **AC-n:** …` checklist for each criterion covered only by tests (`⏭️`); omitted when there is none | A table, or a criterion that already passed in the browser |
 | 4 | Proof by promise | A run with media: the whole-flow recording, then one heading per promise with its screenshots under it (§ Media strip). A run without media: the promise table (§ Promise table) | Both in one report; a screenshot whose promise the reader has to work out |
 | 5 | Skipped line | `⏭️ *Not checked <where>: <what>; <what covers it instead>.*`; omitted when nothing was skipped | A skipped item as its own row |
@@ -217,11 +217,11 @@ It is the report's only coloured block, so a clean ✅ has none.
 | Open item | Renders |
 | --- | --- |
 | ✅, no bullets | `**Nothing needs your attention.**` on the summary's line; no alert |
-| A failed check, an in-scope defect, or a broken environment | `> [!CAUTION]`, then `> **Checks need a fix**` |
-| Missing or inconclusive evidence without a named human-only prerequisite | `> [!WARNING]`, then `> **Verification still needed**` |
+| A failed check, an in-scope defect, or a broken environment | `> [!NOTE]`, then `> **Checks need a fix**` |
+| Missing or inconclusive evidence without a named human-only prerequisite | `> [!NOTE]`, then `> **Verification still needed**` |
 | Only human verification, authorization, review, or a rollout decision remains | `> [!NOTE]`, then `> **Needs your verification**` |
 
-Choose the strongest applicable alert independently of the verdict; keep the verdict's evidence requirements unchanged.
+Use a Note for every follow-up alert; choose the first applicable title above and keep the verdict's evidence requirements unchanged.
 Say `Rollout verification awaits an authorized environment` for that prerequisite, rather than `Rollout blocked` or `Do not merge` unless the merge gate actually refuses.
 
 Every line of the alert starts with `>`, the title line and the first bullet are separated by one `>` line, and the alert is followed by a blank line.
@@ -279,7 +279,7 @@ Generated `[x]` never creates confirmation, and manual checks never change AC pr
 
 Agent0 only gets `testAutomation` when write approval is on, and the card states the 5-runs/30-minutes limit.
 
-> [!CAUTION]
+> [!NOTE]
 > **Checks need a fix**
 >
 > - [ ] **Testing a disabled automation fails with a 500 and "contact Dash0 support"** (medium) → fix: let a manual trigger start it, or drop the "runs whether or not enabled" promise and return a 4xx.

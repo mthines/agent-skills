@@ -122,8 +122,11 @@ function tuckMeta(rest, meta) {
   return end === -1 ? `${rest}\n\n${meta}` : `${rest.slice(0, end).trimEnd()}\n\n${meta}\n\n${rest.slice(end)}`;
 }
 const headlineOf = (region) => (region.split("\n").find((l) => l.trim() && !l.includes(STALE)) || "");
-// The verdict glyph of a region's headline, or null when it carries none.
-export const verdictOf = (region) => VERDICTS.find((v) => headlineOf(region).includes(v)) ?? null;
+// Keep the internal failure status for plain headlines and legacy reports alike.
+export const verdictOf = (region) => {
+  const token = headlineOf(region).match(/^#{2,3}\s+(Not verified\b|\S+)/)?.[1];
+  return token === "Not verified" ? "❌" : VERDICTS.includes(token) ? token : null;
+};
 
 // A short, stable fingerprint of one criterion's text (media provenance's `crit:` field, below).
 // Not a security hash: a human can forge a match, but this only ever flags a run for a fresh
@@ -315,13 +318,13 @@ export function renderResults(r, criteria) {
   for (const [id, v] of Object.entries(r.criteria || {})) if (!STATUSES.includes(v.status)) throw new Error(`--results: ${id} status "${v.status}" is not one of ${STATUSES.join(" ")}`);
   const s = ids.map((id) => r.criteria?.[id]?.status ?? "⬜");
   const open = r.open || [];
-  const [emoji, words] = r.blocked ? ["⛔", "Blocked"] : s.includes("❌") ? ["❌", "Not verified"]
+  const [emoji, words] = r.blocked ? ["⛔", "Blocked"] : s.includes("❌") ? ["", "Not verified"]
     : s.some((x) => x === "⏭️" || x === "⬜") || open.length ? ["⚠️", "Verified with open items"] : ["✅", "Verified"];
   const findings = open.length ? `${open.length} open` : "0 findings";
   const alert = r.blocked || open.length
-    ? [`> [!${r.blocked || s.includes("❌") ? "CAUTION" : "WARNING"}]`, ...(r.blocked ? [`> **Blocked:** ${r.blocked}`] : []), ...open.map((o) => `> - ${o}`), ""]
+    ? ["> [!NOTE]", ...(r.blocked ? [`> **Blocked:** ${r.blocked}`] : []), ...open.map((o) => `> - ${o}`), ""]
     : [];
-  return [`## ${emoji} ${words} — ${r.headline}`, "", r.summary, "", ...alert, ...mediaGrid(r, ids),
+  return [`## ${emoji ? `${emoji} ` : ""}${words} — ${r.headline}`, "", r.summary, "", ...alert, ...mediaGrid(r, ids),
     "<details><summary>Details</summary>", "", `**How I tested it.** ${r.approach}${r.url ? ` (${r.env}: ${r.url})` : ""}`, "",
     ...(r.telemetry ? [`**Telemetry** · ${r.telemetry}`, ""] : []),
     ...(r.notes?.length ? r.notes.map((n) => `- ${n}`).concat("") : []),
@@ -633,7 +636,8 @@ export function flipNotice(existing, section, written, url, head = null) {
   const was = before && verdictOf(before);
   const is = now && verdictOf(now);
   if (!was || !is || was === is) return null;
-  return `${NOTICE}\nVerify re-ran on \`${shaOf(now) ?? "?"}\`: ${was} → ${is}. [See the report](${url})`;
+  const label = (v) => v === "❌" ? "Not verified" : v;
+  return `${NOTICE}\nVerify re-ran on \`${shaOf(now) ?? "?"}\`: ${label(was)} → ${label(is)}. [See the report](${url})`;
 }
 
 // Every local image or recording a region names is uploaded to GitHub and replaced by its
@@ -917,7 +921,7 @@ function writeBody({ slug, prNumber, prUrl, prBody, bodyReport, found, section, 
 
 // The completeness gate a run ends with: what is missing from the PR's report, as one line each (empty = complete).
 // `prBody` is the PR description, `comments` the verify comment bodies (newest first); `ui` is true for a UI diff.
-const VERDICT_HEADLINE = /^##\s+(?:✅ Verified|⚠️ Verified with open items|❌ Not verified|⛔ Blocked) — \S/;
+const VERDICT_HEADLINE = /^##\s+(?:✅ Verified|⚠️ Verified with open items|(?:❌ )?Not verified|⛔ Blocked) — \S/;
 export function checkReport(prBody, comments = [], { ui = false } = {}) {
   const source = bodyBlock(prBody) || comments.find((c) => c.startsWith(MARKER)) || "";
   const regions = parseRegions(source);
@@ -936,7 +940,7 @@ export function checkReport(prBody, comments = [], { ui = false } = {}) {
 }
 
 // The merge's question, stricter than a complete report: every AC holds. A complete report can still say
-// `❌ Not verified` or `⛔ Blocked`, which `--check` accepts (the run finished) and a merge must not.
+// `Not verified` or `⛔ Blocked`, which `--check` accepts (the run finished) and a merge must not.
 // With `head` (the PR's live head), a report run on another commit is not proof of this one.
 export function provenProblems(prBody, comments = [], { head = null } = {}) {
   const regions = parseRegions(bodyBlock(prBody) || comments.find((c) => c.startsWith(MARKER)) || "");
@@ -944,7 +948,7 @@ export function provenProblems(prBody, comments = [], { head = null } = {}) {
   const first = (regions.get("aggregate") || "").split("\n").find((l) => l.trim()) || "";
   const problems = [];
   if (failed.length) problems.push(`criteria failed their proof: ${failed.join(", ")}`);
-  if (/^##\s+(?:❌|⛔)/.test(first)) problems.push(`the verdict is "${first.replace(/^##\s+/, "").slice(0, 60)}"; a merge needs ✅ Verified or ⚠️ Verified with open items`);
+  if (["❌", "⛔"].includes(verdictOf(first))) problems.push(`the verdict is "${first.replace(/^##\s+/, "").slice(0, 60)}"; a merge needs ✅ Verified or ⚠️ Verified with open items`);
   if (head && head.length >= 7 && regions.get("aggregate")) {
     const sha = shaOf(regions.get("aggregate"));
     if (!sha) problems.push("the report names no commit, so it cannot be tied to the PR head: re-run the proof");
@@ -1028,7 +1032,7 @@ function checkCompleteness(rows, report, { noIntent, noReport, setMarks, unmarke
   }
   if (report === null) { problems.push(noReport); return problems; }
   const first = report.split("\n").find((l) => l.trim()) || "";
-  if (!VERDICT_HEADLINE.test(first)) problems.push(`the report must open with "## <✅ Verified | ⚠️ Verified with open items | ❌ Not verified | ⛔ Blocked> — <headline>" (report.md.template), not "${first.slice(0, 60)}"`);
+  if (!VERDICT_HEADLINE.test(first)) problems.push(`the report must open with "## <✅ Verified | ⚠️ Verified with open items | Not verified | ⛔ Blocked> — <headline>" (report.md.template), not "${first.slice(0, 60)}"`);
   if (!visibleBody(report)) problems.push("the report shows only its headline and collapsed blocks; put the summary, what needs a human and the findings in the open above Details");
   if (!/<details>\s*<summary>Details<\/summary>/.test(report)) problems.push('the report has no closed <details><summary>Details</summary> block (report.md.template)');
   const uiSkipped = acs.filter((c) => c.kind === "ui" && c.status === "⏭️").map((c) => c.id);
@@ -1076,10 +1080,30 @@ function selfTest() {
       const crit = [{ id: "AC-1", kind: "ui", target: "/x", statement: "s", proof: "ui" }, { id: "AC-2", kind: "api", target: "GET /y", statement: "t", proof: "api" }];
       const base = { headline: "h", summary: "The flow works on the preview, both criteria checked in the browser.", approach: "a", env: "preview", head: "abcdef1234" };
       const verdict = (criteria, extra = {}) => renderResults({ ...base, criteria, ...extra }, crit).split("\n")[0];
+      {
+        const marks = { "AC-1": { status: "✅" }, "AC-2": { status: "❌" } };
+        const failed = renderResults({ ...base, criteria: marks, open: ["Fix the observed failure"] }, crit);
+        assert(failed.startsWith("## Not verified —") && failed.includes("> [!NOTE]") && !failed.includes("[!CAUTION]"), "a failed report has a plain headline and Note; its criterion retains the failure mark");
+        const page = withBlock("t", splice(splice("", "intent", intentTable(crit, marks)), "aggregate", failed));
+        assert(checkReport(page).length === 0 && provenProblems(page).some((p) => p.includes("Not verified")), "a neutral headline passes completeness but still refuses the merge");
+        assert(provenProblems(page.replaceAll("❌&nbsp;", "✅&nbsp;")).some((p) => p.includes("Not verified")), "the neutral verdict alone refuses the merge, even with passing criterion rows");
+        const legacy = failed.replace("## Not verified", "## ❌ Not verified");
+        assert(verdictOf(failed) === "❌" && verdictOf(legacy) === "❌", "plain and legacy headlines retain the same internal verdict");
+        const old = splice("", "aggregate", legacy);
+        assert(flipNotice(old, "aggregate", splice(old, "aggregate", failed), "u") === null, "removing the headline icon alone posts no verdict-change notice");
+        const passed = splice("", "aggregate", renderResults({ ...base, criteria: { "AC-1": { status: "✅" }, "AC-2": { status: "✅" } } }, crit));
+        assert(flipNotice(passed, "aggregate", splice(passed, "aggregate", failed), "u")?.includes("✅ → Not verified"), "a real verdict change still notifies without a red headline icon");
+        for (const extra of [{ criteria: { "AC-1": { status: "⏭️" } }, open: ["Missing evidence"] }, { blocked: "authorization unavailable" }]) {
+          const incomplete = renderResults({ ...base, ...extra }, crit);
+          assert(incomplete.includes("> [!NOTE]") && !incomplete.split("\n")[0].includes("❌"), "incomplete and blocked checks use a Note, not a failure alert");
+        }
+        const table = intentTable([...crit, { ...crit[0], id: "AC-3" }, { ...crit[0], id: "AC-4" }], { ...marks, "AC-3": { status: "⏭️" } });
+        assert(["✅&nbsp;AC‑1", "❌&nbsp;AC‑2", "⏭️&nbsp;AC‑3", "⬜&nbsp;AC‑4"].every((s) => table.includes(s)), "mixed criteria distinguish a pass, an observed failure, partial verification, and no run");
+      }
       assert(verdict({ "AC-1": { status: "✅" }, "AC-2": { status: "✅" } }).startsWith("## ✅ Verified —"), "results: every criterion ✅ → ✅");
       assert(verdict({ "AC-1": { status: "✅" } }).startsWith("## ⚠️"), "results: a criterion with no result stays ⬜ and caps at ⚠️, never ✅");
       assert(verdict({ "AC-1": { status: "✅" }, "AC-2": { status: "✅" } }, { open: ["look at the hover"] }).startsWith("## ⚠️"), "results: an open item caps at ⚠️");
-      assert(verdict({ "AC-1": { status: "⏭️" }, "AC-2": { status: "❌" } }).startsWith("## ❌"), "results: ❌ outranks ⏭️");
+      assert(verdict({ "AC-1": { status: "⏭️" }, "AC-2": { status: "❌" } }).startsWith("## Not verified —"), "results: ❌ outranks ⏭️");
       assert(verdict({ "AC-1": { status: "❌" } }, { blocked: "auth" }).startsWith("## ⛔"), "results: blocked outranks ❌");
       let threw = false; try { renderResults({ ...base, criteria: { "AC-9": { status: "✅" } } }, crit); } catch { threw = true; }
       assert(threw, "results: an ID the sealed region lacks is refused");
@@ -1114,7 +1138,7 @@ function selfTest() {
         assert(once(written) && written.indexOf("<!-- intent:v1 -->") < written.indexOf("<!-- intent-report:v1 -->"), "criteria and proof rows written before the report stay in one fold, criteria first");
         const split = `## Why\nx\n\n${MARKER}\n\n${SEALED_FOLD}\n\n${rows}\n\n</details>\n\n${SEALED_FOLD}\n\n<!-- intent:v1 -->\nDone when: y\n<!-- /intent -->\n\n</details>\n`;
         assert(once(foldSealed(split)) && !/<summary>Sealed criteria[^]*<summary>Sealed criteria/.test(foldSealed(split)), "a body already split across two folds is repaired to one");
-        const rewritten = withBlock(written, page.replace("## ❌ Not verified", "## ⚠️ Verified with open items"));
+        const rewritten = withBlock(written, page.replace("## Not verified", "## ⚠️ Verified with open items"));
         assert(once(rewritten) && rewritten.includes("Verified with open items") && !rewritten.includes("Not verified"), "rewriting the report keeps the one nested sealed fold");
         assert(withBlock(written, bodyBlock(written)) === written, "normalizing a body in its canonical layout changes nothing");
         const witness = splice(splice("", "intent", intentTable(crit, res)), "ui", "### ✅ ui\n\n<details><summary>Details</summary>\n\nui notes\n\n<sub>`abcdef1` · local · 0 findings · updated 2026-12-14 07:57Z</sub>\n\n</details>", { head: "abcdef1234" });
@@ -1122,7 +1146,7 @@ function selfTest() {
         assert(once(nestedInUi) && nestedInUi.indexOf(SEALED_FOLD) > nestedInUi.indexOf(END), "a witness region's own Details block never holds the sealed fold");
         const noDetails = withBlock(sealedBody, "## ✅ Verified — z\n\nIt works on the preview, checked in the browser here and there.");
         assert(once(noDetails) && noDetails.trimEnd().endsWith("</details>") && noDetails.indexOf(END) < noDetails.indexOf(SEALED_FOLD), "a report with no Details block leaves the sealed fold at the very end");
-        assert(at("## ❌ Not verified") < at("📋 Acceptance criteria") && at("📋 Acceptance criteria") < at("flow.mp4") && at("flow.mp4") < at("<summary>Details"), "the page reads verdict, then criteria, then media, then Details");
+        assert(at("## Not verified") < at("📋 Acceptance criteria") && at("📋 Acceptance criteria") < at("flow.mp4") && at("flow.mp4") < at("<summary>Details"), "the page reads verdict, then criteria, then media, then Details");
         const meta = page.indexOf("<sub>`abcdef1`"), det = page.indexOf("<summary>Details");
         assert(meta > det && meta < page.indexOf("</details>", det) && !page.includes("verify:footer -->\n<sub>"), "the commit line sits inside the closed Details block, not under it");
         const back = parseRegions(page).get("aggregate");
@@ -1247,17 +1271,17 @@ function selfTest() {
   const same = splice(agg1, "ui", "### ✅ y\n\n<sub>`aaaaaaa`</sub>", { now: t });
   assert(!same.includes("Older run"), "regions on the same commit are not marked");
   assert(!splice(withUi, "aggregate", "## ✅ again `bbbbbbb`", { replaceAll: true }).includes("Older run"), "an aggregate rewrite clears the mark");
-  assert(flipNotice(agg1, "aggregate", splice(agg1, "aggregate", "## ❌ Not verified `ccccccc`"), "https://x/9") === `${NOTICE}\nVerify re-ran on \`ccccccc\`: ✅ → ❌. [See the report](https://x/9)`, "a verdict change yields a one-line notice");
+  assert(flipNotice(agg1, "aggregate", splice(agg1, "aggregate", "## ❌ Not verified `ccccccc`"), "https://x/9") === `${NOTICE}\nVerify re-ran on \`ccccccc\`: ✅ → Not verified. [See the report](https://x/9)`, "a verdict change yields a one-line notice");
   assert(flipNotice(agg1, "aggregate", splice(agg1, "aggregate", "## ✅ Verified `ccccccc`"), "u") === null && flipNotice("", "aggregate", agg1, "u") === null, "no notice without a change, or on a first run");
-  assert(flipNotice(agg1, "ui", withUi, "u")?.includes("✅ → ❌"), "a first ui run that turns a ✅ comment red posts a notice");
+  assert(flipNotice(agg1, "ui", withUi, "u")?.includes("✅ → Not verified"), "a first ui run that turns a ✅ comment red posts a notice");
   const late = splice(splice("", "aggregate", "## ✅ new `bbbbbbb`", { now: t }), "ui", "### ❌ old `aaaaaaa`", { now: t, head: "bbbbbbb0000" });
   assert(late.includes("Older run on <code>aaaaaaa</code>") && !late.includes("Older run on <code>bbbbbbb</code>"), "a late run on an older commit is folded itself; the head region stays open");
   assert(flipNotice(splice("", "aggregate", "## ✅ new `bbbbbbb`"), "ui", late, "u", "bbbbbbb0000") === null, "a late run on an older commit posts no notice");
   const numBefore = splice("", "ui", "### ✅ ok\n\n<sub>`bbbbbbb`</sub>", { now: t });
   const numAfter = splice(numBefore, "ui", "### ❌ Not verified\n\nProcessed `1000000` events.\n\n<sub>`bbbbbbb`</sub>", { now: t, head: "bbbbbbb0000" });
-  assert(!numAfter.includes("Older run") && flipNotice(numBefore, "ui", numAfter, "u", "bbbbbbb0000")?.includes("✅ → ❌"), "a backticked number in the summary is not read as the region's commit");
+  assert(!numAfter.includes("Older run") && flipNotice(numBefore, "ui", numAfter, "u", "bbbbbbb0000")?.includes("✅ → Not verified"), "a backticked number in the summary is not read as the region's commit");
   const skipped = splice("", "ui", "### ⏭️ Skipped — no preview\n\n<sub>`bbbbbbb`</sub>", { now: t });
-  assert(flipNotice(skipped, "ui", splice(skipped, "ui", "### ❌ Not verified\n\n<sub>`bbbbbbb`</sub>", { now: t, head: "bbbbbbb" }), "u", "bbbbbbb")?.includes("⏭️ → ❌"), "a skipped run that turns red posts a notice");
+  assert(flipNotice(skipped, "ui", splice(skipped, "ui", "### ❌ Not verified\n\n<sub>`bbbbbbb`</sub>", { now: t, head: "bbbbbbb" }), "u", "bbbbbbb")?.includes("⏭️ → Not verified"), "a skipped run that turns red posts a notice");
   let stale = false; try { splice("", "ui", "<!-- verify:stale -->x"); } catch { stale = true; }
   assert(stale, "a region that carries a stale or notice marker is refused");
   // upsert against a fake gh: comments are [id, created_at, login, body].
@@ -1435,6 +1459,17 @@ function selfTest() {
     const body = (r) => withBlock("t", splice(splice("", "intent", r.intent), "aggregate", r.report));
     assert(checkReport(body(bad)).length === 0 && provenProblems(body(bad)).some((p) => p.includes("AC-2")) && provenProblems(body(bad)).some((p) => p.includes("Not verified")), "proven: a complete ❌ report passes --check but not --proven");
     assert(provenProblems(body(part)).some((p) => p.includes("Blocked")), "proven: a ⛔ verdict is not proven");
+    for (const verdict of ["⛔ Blocked", "❌ Not verified", "Not verified"]) {
+      for (const emoji of ["✅", "⚠️"]) {
+        const report = ok.report.replace(/^## .+/, `## ${verdict} — Add ${emoji} status badges`);
+        const problems = provenProblems(body({ ...ok, report }));
+        assert(problems.some((p) => p.startsWith('the verdict is "')), `proven: ${verdict} refuses proof despite a descriptive ${emoji} and passing criteria`);
+      }
+    }
+    for (const verdict of ["✅ Verified", "⚠️ Verified with open items"]) {
+      const report = ok.report.replace(/^## .+/, `## ${verdict} — Replace ❌ and ⛔ status badges`);
+      assert(provenProblems(body({ ...ok, report })).length === 0, `proven: ${verdict} ignores failure glyphs in the description`);
+    }
     assert(provenProblems(body(ok)).length === 0 && provenProblems(body(skip)).length === 0, "proven: ✅ and ⚠️ are proven");
     assert(provenProblems(body(ok), [], { head: "abcdef1999" }).length === 0, "proven: a report on the live head is proven");
     const browser = (env, sha = "abcdef1") => withBlock("t", splice(splice("", "intent", ok.intent), "aggregate", `## ✅ Verified — x\n\n<sub>\`${sha}\` · ${env} · 0 findings · updated now</sub>\n\n<details><summary>Details</summary>\n\nlong hidden text that goes past forty characters easily\n\n</details>`));

@@ -24,10 +24,11 @@ An open `critical`/`high` one still reaches the attention line ([`pr-comment.md 
 | --- | --- |
 | `✅ verified` | Every AC passes on its own changed target, or is an `api:`, `worker:`, or `check` AC covered only by committed unit or component tests and listed under **Worth a look in the preview** ([§ Substitution](#substitution)); no `ui:` AC is `⏭️`, none is `⏭️` on any other stand-in, no telemetry journey `contradicts`, no `open`/`escalated` finding of severity `medium`, `high`, or `critical`. Open `low` findings, a telemetry witness that could not confirm a path with no `telemetry:` AC, and failures outside the PR do not count ([§ What never caps the verdict](#what-never-caps-the-verdict)) |
 | `⚠️ verified with open items` | Every AC that ran passes; some `medium` findings open (a `criterion-quality` finding is `medium`), any finding escalated, an AC is `⏭️ not verified on target` on a stand-in other than committed tests, a `ui:` AC is `⏭️` on any stand-in, tests included, or a brief `telemetry:` AC has no confirming receipt after `telemetry-verify` tried every backend it could reach (`telemetry-verify` falls back to its `logs` backend for a `telemetry:` criterion instead of skipping) |
-| `❌ not verified` | An AC fails after the fix loop, a brief `telemetry:` AC `contradicts`, or a `critical`/`high` finding is still open |
+| `Not verified` | An AC fails after the fix loop, a brief `telemetry:` AC `contradicts`, or a `critical`/`high` finding is still open |
 | `⛔ blocked` | A phase could not run (stack, auth, checkout), or no AC was verified on its target; name the phase and the fix |
 
 The headline uses exactly one row's words: `Verified`, `Verified with open items`, `Not verified`, or `Blocked`.
+Render `Not verified` without an emoji; keep `❌` on criteria whose checks explicitly failed.
 Free text such as "works" or "verified on the scratch branch" is not a verdict.
 A run on a merged PR starts `{{SUMMARY}}` with `Run after merge —` and lists every open `medium`-or-higher finding as a `Needs you` bullet ending `→ follow-up PR`.
 
@@ -119,11 +120,11 @@ The layout is [`pr-comment.md § Layout`](./pr-comment.md#layout-verdict-criteri
 
 | Placeholder | Content |
 | --- | --- |
-| `{{VERDICT_EMOJI}}` / `{{VERDICT_WORDS}}` | `✅` `Verified`, `⚠️` `Verified with open items`, `❌` `Not verified`, or `⛔` `Blocked` (§ Verdict) |
+| `{{VERDICT}}` | `✅ Verified`, `⚠️ Verified with open items`, `Not verified`, or `⛔ Blocked` (§ Verdict) |
 | `{{HEADLINE}}` | What the change does, in the user's words; the whole `##` line under 70 characters |
 | `{{SUMMARY}}` | One sentence: what works for the user |
 | `{{ATTENTION}}` | `**Nothing needs your attention.**` under a ✅ with no bullets; otherwise nothing |
-| `{{ATTENTION_PART}}` | Per [`pr-comment.md § Attention line`](./pr-comment.md#attention-line): one alert, `> [!WARNING]` under ⚠️ and `> [!CAUTION]` under ❌ and ⛔ with `> **Why not ✅**` (`> [!NOTE]` and `> **Needs you**` under a ✅ with bullets), then one `> - **<what the user would notice>** (<tag>) → <next step>` bullet per item, a flag left set included, at most five; otherwise nothing |
+| `{{ATTENTION_PART}}` | Per [`pr-comment.md § Attention line`](./pr-comment.md#attention-line): one `> [!NOTE]` alert with the title matching the open items, then one `> - [ ] **<what the user would notice>** (<tag>) → <next step>` bullet per item, a flag left set included, at most five; otherwise nothing |
 | `{{HEAD_SHA7}}` / `{{ENV}}` / `{{FINDING_COUNT}}` | The template's last line, which the script moves to the report's footer. Seven-character head SHA; `local` or `preview`; `<n> findings` (`<n> findings (<k> fixed)` after a fix loop). Never a CI state |
 | `{{WORTH_A_LOOK}}` | When a criterion is `⏭️` and covered only by tests: `#### Worth a look in the preview`, then one `- [ ] **AC-n:** <what to look at and where>` line each; otherwise nothing. A plain checklist, never a table |
 | `{{UPDATED}}` | Left as is: `verify-comment.mjs` stamps the write time |
