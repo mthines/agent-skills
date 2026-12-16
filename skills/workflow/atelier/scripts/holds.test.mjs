@@ -44,7 +44,7 @@ function wakeCli(body, live) {
 	const dir = mkdtempSync(join(tmpdir(), "atelier-wake-"));
 	const cli = fileURLToPath(script("state.mjs"));
 	const env = { ...process.env, PATH: `${dir}:${process.env.PATH}`, ATELIER_TELEMETRY: "off", AMP_CURRENT_THREAD_ID: "thread-one", ROOT: dir, CLI: cli, PR: U };
-	const run = (...args) => spawnSync(process.execPath, [cli, "--wake", "--pr", U, "--out", "wake.md", ...args], { cwd: dir, env, encoding: "utf8" });
+	const run = (move = "") => spawnSync(process.execPath, [cli, "--wake", "--pr", U, "--out", "wake.md"], { cwd: dir, env: { ...env, MOVE: move }, encoding: "utf8" });
 	try {
 		const git = (...args) => execFileSync("git", args, { cwd: dir });
 		git("init", "-q");
@@ -69,11 +69,21 @@ case "$*" in
       node "$CLI" --upsert --pr "$PR" --body-file "$ROOT/wake.md" 2> upsert.err || :
     fi
     node -e 'console.log(JSON.stringify({id:1,...JSON.parse(require("fs").readFileSync(0))}))' > "$ROOT/comment" ;;
-  */comments*) cat "$ROOT/comment" ;;
-  */pulls/*) echo ${H} ;;
+  */comments*)
+    cat "$ROOT/comment"
+    if [ "$MOVE" = comment ]; then echo '{"id":1,"body":"changed"}' > "$ROOT/comment"; fi ;;
+  */pulls/*) if [ "$MOVE" = head ]; then echo ${H2}; else echo ${H}; fi ;;
   *) exit 1 ;;
 esac
 `, { mode: 0o755 });
+		for (const [move, message] of [["head", /wait head moved/], ["comment", /state moved during wake/]]) {
+			const refused = run(move);
+			assert.equal(refused.status, 2);
+			assert.match(refused.stderr, message);
+			assert.doesNotMatch(refused.stdout, /WAKE:/);
+			assert.ok(!existsSync(join(dir, "writes")));
+		}
+		writeFileSync(join(dir, "comment"), JSON.stringify({ id: 1, body }));
 		const result = run();
 		assert.equal(result.status, 0, result.stderr);
 		assert.match(result.stdout, /WAKE: recheck/);
