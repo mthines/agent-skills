@@ -833,7 +833,8 @@ export function reconcileWake(state, live, { owner, watch, now = Date.now(), evi
 	const facts = {
 		ci: live.statusCheckRollup,
 		review: entry.kind === "waiting-approval" || (state.stage === "merge" && entry.kind === "needs-review")
-			? live.reviewDecision : [live.reviewDecision, live.latestReviews, live.reviewThreads],
+			? live.reviewDecision === "APPROVED" || !!live.latestReviews?.nodes.some((r) => r.state === "APPROVED" && r.author?.__typename === "User" && r.commit?.oid === live.headRefOid)
+			: [live.reviewDecision, live.latestReviews, live.reviewThreads],
 		queue: live.mergeQueueEntry,
 		proof: evidence,
 	}[event];
@@ -852,7 +853,7 @@ export function wakeSnapshot(pr, run = ghRun) {
 	const query = `query($owner:String!, $repo:String!, $number:Int!) {
 		repository(owner:$owner,name:$repo) { pullRequest(number:$number) {
 			url state headRefOid mergeCommit { oid } mergeQueueEntry { id } reviewDecision
-			latestReviews(last:100) { nodes { id state } }
+			latestReviews(last:100) { nodes { id state author { __typename } commit { oid } } }
 			reviewThreads(last:100) { nodes { id isResolved } }
 			commits(last:1) { nodes { commit { oid statusCheckRollup { state contexts(first:100) { nodes {
 				...on CheckRun { id name status conclusion } ...on StatusContext { id context state }

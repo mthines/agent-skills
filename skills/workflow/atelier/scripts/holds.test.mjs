@@ -130,6 +130,12 @@ const CASES = {
 		assert.equal(commented.action, "wait");
 		assert.equal(wake(commented.state, { reviewDecision: "APPROVED" }).action, "recheck");
 		assert.equal(wake(commented.state, { reviewDecision: "REVIEW_REQUIRED" }, late).action, "fallback");
+		const manual = record(verified(), { stage: "merge", decision: "hold", head: H, reason: "APPROVAL_WAIT: manual — person required", at });
+		const unprotected = wake(manual, { reviewDecision: null }, { watch: "review" }).state;
+		const approved = (type, oid) => wake(unprotected, { reviewDecision: null, latestReviews: { nodes: [{ state: "APPROVED", author: { __typename: type }, commit: { oid } }] } });
+		assert.equal(approved("Bot", H).action, "wait");
+		assert.equal(approved("User", H2).action, "wait");
+		assert.equal(approved("User", H).action, "recheck");
 		const queue = wake(hold, { mergeQueueEntry: { id: "queue" } }, { watch: "queue" }).state;
 		const proof = wake(hold, {}, { watch: "proof", evidence: "a".repeat(64) }).state;
 		assert.throws(() => wake(proof), /proof needs --evidence/);
