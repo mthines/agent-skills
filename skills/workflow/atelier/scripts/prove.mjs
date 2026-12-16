@@ -227,7 +227,7 @@ export async function proofCheck({ body, comments = [], ui = false, browser = fa
 // A report-wide gap invalidates all rows. Only explicit lists or a leading ID scope a problem.
 export function criterionStatuses(criteria, problems) {
 	const scoped = problems.map((problem) => {
-		const list = problem.match(/(?:^criteria failed their proof: |: re-verify )((?:AC-\d+, )*AC-\d+)\b/)?.[1] ?? problem.match(/^AC-\d+\b/)?.[0];
+		const list = problem.match(/(?:^criteria (?:failed their proof|still ⬜ after the run): |: re-verify )((?:AC-\d+, )*AC-\d+)\b/)?.[1] ?? problem.match(/^AC-\d+\b/)?.[0];
 		const ids = list?.split(", ");
 		return { problem, ids: ids?.every((id) => criteria.some((c) => c.id === id)) ? ids : null };
 	});
@@ -280,6 +280,8 @@ function selfTest() {
 			const st = criterionStatuses([{ id: "AC-1", proof: "test" }, { id: "AC-2", proof: "ui" }, { id: "AC-3", proof: "human" }, { id: "AC-10", proof: "api" }],
 				["AC-2: ❌ Not verified", "AC-3 needs a person's word (proof: human)", "AC-10 has no proof row: run prove.mjs --run"]);
 			t("each criterion's telemetry status comes from the problem naming it, and AC-1 never matches AC-10's", st.map((c) => c.status).join() === "pass,fail,human,missing" && st[1].method === "ui", JSON.stringify(st));
+			const partial = criterionStatuses(st.slice(0, 2), ["criteria still ⬜ after the run: AC-2 (set marks)"]);
+			t("only the unchecked criterion needs another run", partial[0].status === "pass" && partial[1].status === "missing", JSON.stringify(partial));
 		}
 		t("an aw-verify ❌ criterion is a fail line", proofLine(["AC-2: ❌ Not verified"]).line === "PROOF: fail — AC-2: ❌ Not verified");
 		t("✗ two rows for one id are a problem", parseReport(`${OPEN}\n- AC-1 pass @abc1234 — run: x exit 0\n- AC-1 fail @abc1234 — run: x exit 1\n${CLOSE}`).problems.length === 1);
