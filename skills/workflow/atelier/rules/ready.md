@@ -140,7 +140,9 @@ Only `CHECKS: pass` lets Ready go on.
 
 ## Suite failures and the baseline
 
-When a test suite fails anywhere in Ready (CI, `prepare`, the verifier) and `preflight.baseline` is configured, classify the failure before fixing or waiving it:
+When a suite fails in Ready and `preflight.baseline` is configured, compare the same setup, command, selection, and failure parser on the current base and head.
+Use saved output only from that exact head run; otherwise prepare the head identically and use `--run`.
+Read individual results even on exit zero. Report advisory base failures separately; a required red check still blocks, even when every failure predates the PR.
 
 ```bash
 node "$A/atelier.mjs" baseline --compare --base origin/<base> --output-file <the suite's saved output>   # or --run in the PR's checkout

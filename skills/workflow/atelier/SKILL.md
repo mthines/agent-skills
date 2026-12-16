@@ -2,7 +2,7 @@
 name: atelier
 description: >
   Takes one change from request or session to merged PR, autonomously by default: a configured
-  builder opens the PR, a configured verifier proves its acceptance criteria, prepare
+  builder opens the PR after proof preflight, a single verifier refreshes affected criteria, prepare
   gets it green, and a deterministic merge gate decides the squash-merge. Four counted
   loops retry a failed gate; repo-configured conditions stop the run with one typed
   request for a person. Then reads the default-branch pipeline and fixes or reverts a

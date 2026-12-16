@@ -844,7 +844,8 @@ function sinceWith(mod, repoDir) {
   if (!head || !repoDir || !existsSync(join(repoDir, ".git"))) return null;
   const intent = parseSealed(prBody || "");
   if (intent.problems.length || !intent.criteria.length) return null;
-  return (sha) => {
+  return (sha, captureId) => {
+    if (captureId && (!intent.sealed || !intent.criteria.some((c) => c.id === captureId))) throw new Error("capture has no sealed criterion");
     const r = spawnSync("git", ["diff", "--name-only", "--no-renames", `${sha}..${head}`], { cwd: repoDir, encoding: "utf8" });
     if (r.status !== 0) throw new Error((r.stderr || r.stdout || "git diff failed").trim().split("\n")[0]);
     return affected({ criteria: intent.criteria, changed: r.stdout.split("\n").map((f) => f.trim()).filter(Boolean) });
@@ -1058,7 +1059,7 @@ export function browserProblems(prBody, comments = [], { head = null, affectedSi
 // `diffFiles`/`classify` at all (no checkout to diff against, or the classifier failed to load) a
 // stale item fails too: "cannot tell" is not proof, and `--repo-dir` or a justification are both one
 // flag away.
-export function mediaFreshnessProblems(prBody, comments = [], { head = null, diffFiles = null, classify = null } = {}) {
+export function mediaFreshnessProblems(prBody, comments = [], { head = null, diffFiles = null, classify = null, affectedSince = null } = {}) {
   if (!head) return [];
   const regions = parseRegions(bodyBlock(prBody) || comments.find((c) => c.startsWith(MARKER)) || "");
   const intentRows = parseIntent(regions.get("intent") || "");
@@ -1069,12 +1070,23 @@ export function mediaFreshnessProblems(prBody, comments = [], { head = null, dif
     const region = regions.get(section);
     if (!region) continue;
     for (const item of mediaItems(region)) {
-      if (!item.sha || item.sha.slice(0, 7) === head7) continue;
+      if (!item.sha) { problems.push(`${section}: ${item.path} has no capture commit — recapture it`); continue; }
       const changedCrit = item.crit && item.ac?.find((id) => {
         const row = intentRows.find((c) => c.id === id);
         return row && critHash(row.text) !== item.crit;
       });
-      if (changedCrit) { problems.push(`${section}: ${item.path} was captured at \`${item.sha}\` but ${changedCrit}'s criterion text has changed since — recapture it`); continue; }
+      if (changedCrit) { problems.push(`${changedCrit}: ${item.path} was captured at \`${item.sha}\` but ${changedCrit}'s criterion text has changed since — recapture it`); continue; }
+      if (item.sha.slice(0, 7) === head7) continue;
+      // Only a capture tied to a known, unchanged criterion can survive another criterion's UI edit.
+      if (affectedSince && item.crit && item.ac.length === 1) {
+        const id = item.ac[0];
+        const source = `${id}: ${item.path} was captured at \`${item.sha}\``;
+        try {
+          const impact = affectedSince(item.sha, id);
+          if (!intentRows.some((r) => r.id === id) || impact.all !== false || !Array.isArray(impact.ids) || impact.ids.includes(id)) problems.push(`${source} — recapture it on ${head7}`);
+        } catch { problems.push(`${source} — unknown impact; recapture it on ${head7}`); }
+        continue;
+      }
       // diffFiles and classify travel together: an unclassified diff is no safer to trust than
       // none at all (a naive "any file changed" guess would pass a non-UI refactor and fail a
       // one-line comment edit alike), so either missing fails the same way.
@@ -1773,6 +1785,7 @@ else if (isMain) {
       const body = Buffer.from(gh(["api", `repos/${slug}/pulls/${num}`, "--jq", ".body // \"\" | @base64"]).trim(), "base64").toString("utf8");
       const comments = gh(["api", `repos/${slug}/issues/${num}/comments`, "--paginate", "--jq", ".[] | (.body | @base64)"]).split("\n").filter(Boolean).map((b) => Buffer.from(b, "base64").toString("utf8")).reverse();
       const liveHead = has("--proven") || has("--browser") || has("--media-fresh") ? gh(["api", `repos/${slug}/pulls/${num}`, "--jq", ".head.sha"]).trim() : null;
+      const affectedSince = await affectedSinceFor(body, opt("--repo-dir") || process.cwd(), liveHead);
       let mediaProblems = [];
       if (has("--media-fresh")) {
         const repoDir = opt("--repo-dir") || process.cwd();
@@ -1786,9 +1799,8 @@ else if (isMain) {
             classifyFn = (files) => classify(files, surface);
           } catch (e) { console.error(`verify-comment: --media-fresh could not load the ui-verify UI-file classifier (${e.message}); a stale item cannot be confirmed fresh and will be refused`); }
         }
-        mediaProblems = mediaFreshnessProblems(body, comments, { head: liveHead, diffFiles, classify: classifyFn });
+        mediaProblems = mediaFreshnessProblems(body, comments, { head: liveHead, diffFiles, classify: classifyFn, affectedSince });
       }
-      const affectedSince = await affectedSinceFor(body, opt("--repo-dir") || process.cwd(), liveHead);
       const problems = [...checkReport(body, comments, { ui: has("--ui") }), ...(has("--proven") ? provenProblems(body, comments, { head: liveHead, affectedSince }) : []), ...(has("--browser") ? browserProblems(body, comments, { head: liveHead, affectedSince }) : []), ...mediaProblems];
       if (problems.length) { console.error(`verify-comment: the PR's report is incomplete:\n${problems.map((p) => `  - ${p}`).join("\n")}`); process.exit(1); }
       console.log("report complete: intent region ticked, aggregate in the template shape" + (has("--ui") ? ", browser checks published" : "") + (has("--proven") ? ", every criterion proven" : "") + (has("--browser") ? ", browser run on the preview at the head" : "") + (has("--media-fresh") ? ", media fresh at the head" : ""));

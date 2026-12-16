@@ -19,6 +19,7 @@ metadata:
 # aw-verify
 
 Prove the sealed runtime criteria on a real environment, read what the services recorded while you did, and report it in one shape.
+Keep each capture's original SHA and criterion hash when carrying evidence forward. Recapture stale evidence instead of stamping old media with the new head.
 Edge cases are proven only as sealed criteria (the profiles' repeat, interrupt, retry, invalid-input, idempotency, and layout items); this skill never invents its own.
 Repo values come from `.agents/aw/` ([`rules/config.md`](./rules/config.md)); repo facts from `.agents/aw/notes.md`.
 Who owns what and the anti-patterns: [`rules/delegation.md`](./rules/delegation.md); why it is shaped this way: [`references/design.md`](./references/design.md).

@@ -87,8 +87,12 @@ A problem that names criteria (`… since then AC-2 b/y.ts changed: re-verify AC
 
 ## Re-prove after a loop
 
+Use one verifier writer per PR across Build and Ready. Join an active run before reading its report; never start competing report updates.
 After a loop pushes commits, run `node "${INTENT_DIR:-$HOME/.claude/skills/intent}/scripts/intent.mjs" --affected --since <head the proof ran on> --failed <failed ids> --pr <pr-url>`.
 `AFFECTED: <ids>` → prove only those (`command:` takes them as `--only <ids>`); `AFFECTED: all` → prove every criterion; `AFFECTED: none` → the existing verdicts stand.
+Include any `REPROVE:` IDs from `prove --check` and recapture their stale media. Preserve original capture SHAs on unaffected items.
+For a subset of sealed commands, use `prove --run --only AC-2` and check the complete report again; never replace the full proof view with a partial `--results-out` file.
+For runtime proof, give the verifier the selected IDs and merge the fresh evidence into the complete report before publishing. If the original evidence or its impact cannot be established, rerun all.
 
 ## Routing by environment
 

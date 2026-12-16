@@ -181,9 +181,10 @@ const gitChangedSince = (repoDir, head) => (sha) => {
 export async function carriedSince(body, repoDir, head) {
 	const { parseIntent, affected } = await intentLib();
 	const changedSince = gitChangedSince(repoDir, head);
-	return (sha) => {
+	return (sha, captureId) => {
 		const intent = parseIntent(body);
 		if (intent.problems.length || !intent.criteria.length) throw new Error(`the intent region cannot be read: ${intent.problems[0] ?? "no criteria"}`);
+		if (captureId && (!intent.sealed || !intent.criteria.some((c) => c.id === captureId))) throw new Error("capture has no sealed criterion");
 		return affected({ criteria: intent.criteria, changed: changedSince(sha) });
 	};
 }
@@ -207,9 +208,9 @@ export async function proofCheck({ body, comments = [], ui = false, browser = fa
 	if (v === "aw-verify" && !(await isRevertProof(body)) && (await needsRuntime(body))) {
 		const { checkReport, provenProblems, browserProblems, mediaFreshnessProblems } = await import(pathToFileURL(join(skillDir("aw-verify", "testing", "AW_VERIFY_DIR"), "scripts", "verify-comment.mjs")).href);
 		const { gitDiffFiles, userVisible } = await import("./merge-gate.mjs");
-		const media = proven && repoDir ? mediaFreshnessProblems(body, comments, { head, diffFiles: gitDiffFiles(repoDir), classify: (files) => userVisible(files, { surfaceJson, surfaceFile }) }) : [];
 		// A report on an older commit carries to the head for every criterion the diff since then left alone.
 		const affectedSince = proven && head ? await carriedSince(body, repoDir, head) : null;
+		const media = proven ? mediaFreshnessProblems(body, comments, { head, affectedSince, diffFiles: repoDir && gitDiffFiles(repoDir), classify: (files) => userVisible(files, { surfaceJson, surfaceFile }) }) : [];
 		return [...checkReport(body, comments, { ui }), ...(proven ? provenProblems(body, comments, { head, affectedSince }) : []), ...(browser ? browserProblems(body, comments, { head, affectedSince }) : []), ...media];
 	}
 	if (!proven) {
@@ -221,11 +222,16 @@ export async function proofCheck({ body, comments = [], ui = false, browser = fa
 	return [...j.fail, ...j.incomplete, ...j.human];
 }
 
-// Each criterion's status for telemetry, read off the same problems the PROOF line prints: a problem names its AC-n first.
+// A report-wide gap invalidates all rows. Only explicit lists or a leading ID scope a problem.
 export function criterionStatuses(criteria, problems) {
+	const scoped = problems.map((problem) => {
+		const list = problem.match(/(?:^criteria failed their proof: |: re-verify )((?:AC-\d+, )*AC-\d+)\b/)?.[1] ?? problem.match(/^AC-\d+\b/)?.[0];
+		const ids = list?.split(", ");
+		return { problem, ids: ids?.every((id) => criteria.some((c) => c.id === id)) ? ids : null };
+	});
 	return criteria.map((c) => {
-		const mine = problems.filter((p) => new RegExp(`^${c.id}\\b`).test(p));
-		const status = mine.some((p) => /\bfailed\b|❌/.test(p)) ? "fail" : mine.some((p) => /person's word/.test(p)) ? "human" : mine.length ? "missing" : "pass";
+		const mine = scoped.filter(({ ids }) => ids?.includes(c.id)).map(({ problem }) => problem);
+		const status = mine.some((p) => /\bfailed\b|❌/.test(p)) ? "fail" : mine.some((p) => /person's word/.test(p)) ? "human" : mine.length || scoped.some(({ ids }) => !ids) ? "missing" : "pass";
 		return { id: c.id, method: c.proof, status };
 	});
 }
@@ -339,12 +345,15 @@ async function main() {
 			for (const p of problems) console.log(`- ${p}`);
 			const proven = report ? 0 : (await judge({ body: full, head: a.head, verifier, changedSince: gitChangedSince(repoDir, a.head), revertExact: gitRevertExact(repoDir) })).proven;
 			const r = proofLine(problems, { proven });
-			console.log(r.line);
 			const { parseIntent } = await intentLib();
 			const intent = parseIntent(full);
+			const criteria = criterionStatuses(intent.criteria, problems);
+			const retry = criteria.filter((c) => c.status !== "pass" && c.status !== "human");
+			if (retry.length) console.log(`REPROVE: ${retry.map((c) => c.id).join(",")}`);
+			console.log(r.line);
 			const all = Object.keys(intent.covers ?? {}).sort();
 			const repo = all.filter((n) => existsSync(join(repoDir, ".agents", "intent", "profiles", `${n}.md`)));
-			await markProof({ criteria: criterionStatuses(intent.criteria, problems), profiles: { all, repo }, pr });
+			await markProof({ criteria, profiles: { all, repo }, pr });
 			process.exit(r.code);
 		}
 		throw new Error("pass --run, --revert <sha>, --human <AC-n>, --check, or --self-test");
