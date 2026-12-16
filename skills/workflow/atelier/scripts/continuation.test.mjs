@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { appendRecord, beginRun, finishRun } from "./telemetry.mjs";
+import { appendRecord, beginRun, finishRun, markFriction } from "./telemetry.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "atelier-resume-"));
 const received = [];
@@ -77,6 +77,17 @@ try {
 	assert.notEqual(overlap.traceId, next.traceId);
 	assert.ok(!overlap.parentSpanId && !overlap.links?.length);
 	assert.notEqual((await attempt(0n, "held", "")).workflow, (await attempt(0n, "held", "")).workflow);
+
+	// A rejected Build can be the only command naming the PR before the next preflight.
+	await beginRun(dir, { conversation: "A", repo: "acme/app" }, { ns: end }, env);
+	await markFriction({ runDir: dir, pr: "7", kind: "mismatch", code: "wrong_category" }, env);
+	await beginRun(dir, {}, {}, env);
+	const spans = received.flatMap((p) => p.resourceSpans?.[0].scopeSpans[0].spans ?? []);
+	const friction = spans.find((s) => s.name === "atelier.build.friction");
+	const abandoned = spans.find((s) => s.name === "atelier.run");
+	assert.equal(friction.parentSpanId, abandoned.spanId);
+	assert.equal(friction.traceId, abandoned.traceId);
+	assert.equal(abandoned.traceId, overlap.traceId);
 } finally {
 	server.close();
 	rmSync(dir, { recursive: true, force: true });

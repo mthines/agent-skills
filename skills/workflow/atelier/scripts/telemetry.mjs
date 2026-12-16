@@ -1052,6 +1052,10 @@ export const markFriction = guarded(async ({ pr, runDir, ...observation }, env =
 	const run = buildRun(readLedger(dir));
 	const url = prFacts(pr, run.facts.repo).pr_url;
 	if (!url) return;
+	if (!run.facts.pr_url) {
+		appendRecord(dir, { t: "facts", pr: url });
+		Object.assign(run.facts, prFacts(url));
+	}
 	const { action, open, closed, event, outcome } = observe(dir, url, { ...observation, run: run.runId });
 	if (!action && !open) return;
 	const episode = open || closed;
@@ -1060,7 +1064,6 @@ export const markFriction = guarded(async ({ pr, runDir, ...observation }, env =
 	const { endpoint, headers } = exportTarget(env);
 	if (!endpoint) return;
 	const otlp = await loadOtlp(env);
-	run.facts.pr_url = url;
 	correlate(dir, run);
 	const traceId = run.traceId ?? traceIdFor(run.runId);
 	const ex = new otlp.OtlpExporter({ endpoint, headers, scopeName: SCOPE_NAME, resource: resource({}, action === "mismatch" ? traceIdFor(run.runId) : episode.id) });
