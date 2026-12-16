@@ -1,5 +1,5 @@
 ---
-title: Captures — one cropped screenshot, the layout sample, and a recording per criterion
+title: Captures — criterion screenshots, layout samples, and one feature walkthrough
 impact: HIGH
 tags:
   - aw-tester
@@ -11,7 +11,8 @@ tags:
 # Captures
 
 Part of [`aw-tester`](../agents/aw-tester.agent.md).
-Every criterion the run reaches leaves three artifacts in `.agent/{branch}/verify/`; a capture is evidence, never an assertion, so a failed write is a `notes` line and never turns a criterion red.
+Keep screenshots and layout samples per criterion in `$V` and record one walkthrough for the run.
+A failed capture goes in `notes` and never changes a verdict.
 
 ## Screenshot, cropped to the target
 
@@ -34,22 +35,45 @@ await page.screenshot({ path: `${V}/shots/AC-4.png`, style: '#__screencast{displ
 On the final page of every criterion that passed, at each width in the target file's `layout.viewports` (default 375, 768, and 1440 px): inject [`scripts/layout-check-probe.js`](../scripts/layout-check-probe.js) (`page.evaluate` its source, then `window.__layoutCheckProbe.collect({})`) and append `{id, viewport, width, ...result}` to `layout.jsonl`.
 The caller grades it with [`scripts/grade-layout.mjs`](../scripts/grade-layout.mjs) ([`layout-check.md`](./layout-check.md)).
 
-## Recording, one `.mp4` per criterion
+## Feature walkthrough
 
-On unless the dispatch says `Recording: off`.
-Record through the `screencast` skill (`SC="${SCREENCAST_DIR:-$HOME/.claude/skills/screencast}"`):
+Skip this section under `Recording: off`.
+After grading, use the feature goal and the controls you found to script one task from its normal entry point to the visible result.
+Keep one page, viewport, and entity throughout, even when the criteria list the actions in another order.
+Show each form, confirmation, and saved result with `waitFor` and a readable hold before moving on.
+Caption what changes in product terms.
+Keep layout sweeps, forced errors, reload checks, and resets off camera; use screenshots for static differences.
 
-- **Playwright:** set `video` (`recordings/.raw/<id>-<seq>.webm`) and `overlay` (`$SC/scripts/overlay.js`) in `probe-in.json` only on the launches that grade the criterion (each commit launch and the final probe), never on an exploratory one ([`probe.md`](./probe.md)).
-- **Chrome:** `node "$SC/scripts/capture.mjs" start --wait 15` before the first action, `stop --out recordings/<id>.mp4` after the last; exit `6` (no remote debugging) → no recording and a `notes` line.
-
-Then join the Playwright segments and cut frozen waits:
-
-```bash
-R="$V/recordings/.raw"
-node "$SC/scripts/finish.mjs" $(find "$R" -maxdepth 1 -name 'AC-4-*.webm' | sort -V) --out "$V/recordings/AC-4.mp4"
-# → AC-4.mp4, AC-4.timings.json, AC-4.sheet.png
+```text
+✓ Open integrations → create a disposable connection → open it → rename → show the saved name → confirm deletion → show the empty list.
+✓ Read-only search: enter a query → filter the results → open a match → inspect its details.
+✗ Reload a seeded URL for each AC, resize a disabled card three times, or stitch probe launches together.
 ```
 
-Open `AC-4.sheet.png` before listing the recording: a video whose frames do not show the criterion is a `notes` line, not evidence.
-`screencast` missing or `finish.mjs` failing → keep the raw `.webm`, list it, and add a `notes` line.
-Delete `recordings/.raw/` after finishing.
+Include every supported lifecycle action the target permits on fresh disposable data.
+Never replay a graded write, change existing user data, or send an external notification for video.
+Scope edits, deletion, and confirmation to the unique name or ID created in this walkthrough; stop before a write if you cannot isolate its target.
+`record.mjs` acts on the first match: use `tr:has(td:text-is("demo-7d31")) >> button:text-is("Delete")`, never a substring match or page-wide `text=Delete`.
+Use only authorized fixtures, roles, and origins; if the task is blocked, name the last reachable step and the blocker in `notes`.
+
+For every driver, use `screencast`'s `record.mjs` in its own Playwright browser, even when Chrome graded the criteria.
+Use the target's configured test `storageState` if needed and verify the file exists first.
+If the recorder cannot use the target's auth (for example, a required bypass header or a Chrome-only login), keep the screenshots and explain the missing recording in `notes`.
+Never request Chrome debugging access, attach to a personal profile, or copy its cookies for a walkthrough.
+
+Write `$V/walkthrough.json` using the schema in `record.mjs`: set `id` to `walkthrough`, `out` to the absolute `$V/recordings` directory, `url` to the entry page, and `scenes` to the ordered actions.
+Run from a directory where `playwright` resolves, using absolute paths:
+
+```bash
+SC="${SCREENCAST_DIR:-$HOME/.claude/skills/screencast}"
+node "$SC/scripts/record.mjs" "$V/walkthrough.json"
+```
+
+Inspect the current run's `walkthrough.timings.json`, contact sheet, and video before returning it.
+Only list the MP4 if the actions and results are visible, in order, with no secrets or personal data.
+For an interrupted journey, label a usable clip `Partial` and name the missing action; omit a loading screen, static state, or failed capture and say why in `notes`.
+
+```text
+✓ Partial: Created and renamed the connection. Delete was unavailable.
+✗ Video: Manage connections (only the disabled form was visible).
+```

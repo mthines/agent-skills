@@ -47,7 +47,8 @@ Standalone runs write to `.agent/{branch}/recordings/`; a caller such as `aw-tes
 3. **Hide the overlay in screenshots:** `page.screenshot({ style: '#__screencast{display:none!important}' })`, so evidence images show only the app.
 4. **A runner writes timings as it goes:** `{ label, start, end, result }` per step, seconds from `newPage()`; several launches → pass every segment to `finish.mjs` in order, and it joins them and offsets their timings.
 5. **A failed recording is a `notes` line, never a failed check.**
-6. **Chrome driver (claude-in-chrome):** no `recordVideo`, so record with `capture.mjs`, never `gif_creator`: a GIF gets one frame per tool call and is ~20× larger than the mp4.
+6. **Existing Chrome tab:** use `capture.mjs` only when the user explicitly requests recording that tab and agrees to remote debugging.
+   For automated walkthroughs use `record.mjs` in isolated Playwright, never `capture.mjs` or `gif_creator`, even if Chrome ran the checks.
    It needs Chrome's remote debugging on once (chrome://inspect/#remote-debugging), and the user clicks **Allow** once per Chrome session: the first `start` prints `connecting to Chrome` and waits, and later ones reuse the relay's connection. `--wait 600` when you start it before asking. Chrome paints only while the page changes and its window is visible, so the video starts at the first frame after `start`, and `stop` exits `6` if none came.
    `start` injects `overlay.js` into the tab and every later navigation, and `capture.mjs step "<label>"` draws that label as the bottom caption: never inject the overlay or call `__rec.step` yourself.
    When `step` prints `caption not drawn`, the page blocked the script (a strict CSP); the video has no caption for that step, so say so in `notes`.

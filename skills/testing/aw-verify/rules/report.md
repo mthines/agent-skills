@@ -141,7 +141,10 @@ The layout is [`pr-comment.md § Layout`](./pr-comment.md#layout-verdict-criteri
 
 ## Media
 
-Collect, upload, and embed every screenshot **and recording** per [`pr-comment.md § Media`](./pr-comment.md#media): image paths from `findings.jsonl` `evidence` and `probes.jsonl` `screenshots`, video paths from `probes.jsonl` `recordings` and the adversarial findings' `evidence`.
+Put the final run's `probes.jsonl` `walkthrough` first in `media` once, preserving its caption and comma-separated `ac` IDs.
+Retain custom witnesses' `probes.jsonl` `recordings` as separate evidence labeled with their own criteria.
+Then collect screenshots from `probes.jsonl` `screenshots` and finding evidence per [`pr-comment.md § Media`](./pr-comment.md#media).
+Keep diagnostic clips with their findings; never substitute one for a missing walkthrough.
 Upload only when the comment will post ([`pr-comment.md § When to post`](./pr-comment.md#when-to-post)); otherwise **Details** says `not attached (<reason>)` and the terminal lists every file's absolute path.
 Caption and alt-text every item with its provenance — the AC it proves and the head sha it was captured on — before it is embedded ([`pr-comment.md § Media provenance`](./pr-comment.md#media-provenance)): `verify-comment.mjs` refuses to write a region holding one that has none, so an item with no caption yet gets one at capture time, never patched on afterward.
 

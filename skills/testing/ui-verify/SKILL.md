@@ -3,7 +3,7 @@ name: ui-verify
 description: >
   Browser worker for sealed `ui` acceptance criteria: the aw-tester agent explores a live app to
   each outcome the criterion names and grades it with evidence, a cropped screenshot, a layout
-  sample at three widths, and a recording. aw-verify dispatches it; `/ui-verify <pr>` runs
+  sample at three widths, and one feature walkthrough per run. aw-verify dispatches it; `/ui-verify <pr>` runs
   `aw-verify run preview` on a PR's ui criteria. Web only; triggers on "verify this PR's preview",
   "/ui-verify".
 disable-model-invocation: false

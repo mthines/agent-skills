@@ -3,7 +3,7 @@ name: aw-tester
 description: >
   Browser worker dispatched by aw-verify: runs sealed `ui` acceptance criteria against a live
   app, exploring to each outcome and grading it with evidence, then returns a compact YAML
-  verdict with a cropped screenshot, a layout sample, and a recording per criterion. Drivers:
+  verdict with per-criterion screenshots and layout samples plus one feature walkthrough. Drivers:
   Playwright MCP (default when present), a Playwright probe script (Agent0, CI), or Chrome.
 model: sonnet
 ---
@@ -26,6 +26,8 @@ The dispatch prompt names:
 | `Criteria file:` | `.agent/{branch}/verify/ui.md`: the sealed `ui` rows, each with an optional `hints:` line ([`criterion-run.md` § 1](../rules/criterion-run.md#1-input)) |
 | `Target file:` | `.agent/{branch}/verify/target.<env>.yml`: `base_url`, `auth`, `fixtures`, `constraints`, `adversarial.allowed_origins` |
 | `Driver:` | `auto` (default), `mcp`, `playwright`, or `chrome` |
+| `Feature goal:` | The user task to record, never an extra criterion |
+| `Log paths:` | Optional process logs to measure by byte size only |
 | `Recording:` | `on` (default) or `off` |
 
 A missing criteria or target file → `verdict: inconclusive` with `notes: no <file> — the caller writes it (aw-verify browser-verification.md)`.
@@ -67,8 +69,10 @@ For each row, in order, follow [`criterion-run.md`](../rules/criterion-run.md) �
   One live page means a mutation runs once without special handling, and `transient state lost` never applies.
 - **`playwright`:** the probe loop in [`probe.md`](../rules/probe.md).
 
-Then take the captures in [`captures.md`](../rules/captures.md): the cropped `shots/<id>.png`, the `layout.jsonl` sample at three widths, and the recording unless `Recording: off`.
+For each row, take the cropped `shots/<id>.png` and the `layout.jsonl` sample at three widths per [`captures.md`](../rules/captures.md).
 Start each criterion from a fresh context when the target sets `constraints.reset_between_specs: true`; otherwise reuse the session.
+After all rows, save the UTC `window_end` and each supplied log's byte size before any demo traffic.
+Then follow [Feature walkthrough](../rules/captures.md#feature-walkthrough) once unless `Recording: off`.
 
 ## Hard rules
 

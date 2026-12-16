@@ -27,12 +27,15 @@ The sealed criteria are the only list of checks: never write a spec file, and ne
 
 ## Step 2 — Run the browser worker
 
-Record `window_start` (UTC ISO-8601) before and `window_end` after the dispatch in `probes.jsonl`; under the `command` stack driver, also each process log's byte size before and after as `log_offsets` ([`stack/command.md § Logs`](./stack/command.md#logs-for-the-logs-telemetry-backend)).
+Record `window_start` (UTC ISO-8601) before dispatch and `window_end` at the end of grading, before any walkthrough traffic, in `probes.jsonl`; under the `command` stack driver, also each process log's byte size at those boundaries as `log_offsets` ([`stack/command.md § Logs`](./stack/command.md#logs-for-the-logs-telemetry-backend)).
+Pass the log paths to the worker when it must return the closing offsets.
 
 ```text
 Agent(subagent_type="aw-tester", prompt="""Criteria file: .agent/<branch>/verify/ui.md
 Target file: .agent/<branch>/verify/target.<env>.yml
 Driver: <--driver, else ui witness driver, else auto>
+Feature goal: <the brief's Done when line, for the walkthrough only>
+Log paths: <command driver process logs, if applicable>
 Recording: <off under --no-recording or ui witness recording: false, else on>""")
 ```
 
@@ -42,7 +45,9 @@ Recording: <off under --no-recording or ui witness recording: false, else on>"""
 
 Then, from its verdict:
 
-1. One `probes.jsonl` line per criterion: `{"id": "AC-4", "result": "pass", "window_start": …, "window_end": …, "screenshots": [".agent/feat-x/verify/shots/AC-4.png"], "recordings": [".agent/feat-x/verify/recordings/AC-4.mp4"]}`; Phase 5 uploads every path listed.
+1. Write one `probes.jsonl` line per criterion: `{"id": "AC-4", "result": "pass", "window_start": …, "window_end": …, "screenshots": [".agent/feat-x/verify/shots/AC-4.png"]}`.
+   Copy the worker's optional `walkthrough` object once onto the first row it names, for example `{"file":".agent/feat-x/verify/recordings/walkthrough.mp4","ac":"AC-4,AC-5","caption":"Create and rename a view"}`.
+   Carry any missing or partial walkthrough reason into the report notes; never use demo actions to grade a row.
 2. Grade the layout sample: `node "$UI_VERIFY_DIR/scripts/grade-layout.mjs" .agent/<branch>/verify/layout.jsonl`; a finding fails its criterion ([`layout-check.md`](../../ui-verify/rules/layout-check.md)).
 3. When `is-motion-diff.mjs` reports motion files, run the motion profile on the passing criteria's routes ([`motion-profile.md`](../../ui-verify/rules/motion-profile.md)); it never changes the verdict.
 
