@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// telemetry.mjs — one OTLP trace per atelier run (rules/telemetry.md).
+// telemetry.mjs — one atelier.run span per attempt (rules/telemetry.md).
 //
 // A run is not one process: preflight.mjs, state.mjs, merge-gate.mjs, and prove.mjs are short commands
 // with hours of `aw`, CI, and human time between them. Each of them appends to one ledger,
-// `<run-dir>/telemetry.jsonl`; the record that ends the run reads it back and exports one trace:
+// `<run-dir>/telemetry.jsonl`; the record that ends the run reads it back and exports its spans:
 //
 //   atelier.run                         root: outcome, stage reached, PR, active vs waiting time, memory
 //   ├─ atelier.stage preflight          preflight.mjs itself; its gaps
@@ -475,6 +475,29 @@ export function addStateGauge(ex, run, atNs) {
 const spanId = (runId, key) => createHash("sha256").update(`atelier:${runId}:${key}`).digest("hex").slice(0, 16);
 export const traceIdFor = (runId) => createHash("sha256").update(`atelier:${runId}`).digest("hex").slice(0, 32);
 
+// The PR may first appear on the final decision. Resolve against the completed facts, not preflight alone.
+function continuationPath(dir, { conversation, pr_url, smoke }) {
+	if (!conversation || !pr_url || smoke) return null;
+	const key = createHash("sha256").update(JSON.stringify([conversation, pr_url.toLowerCase()])).digest("hex");
+	return join(dir, `continuation-${key}.json`);
+}
+
+function correlate(dir, run) {
+	const file = continuationPath(dir, run.facts);
+	if (!file) return;
+	try {
+		const { workflow, traceId, spanId, end } = JSON.parse(readFileSync(file, "utf8"));
+		if (!/^[a-f0-9]{16}$/.test(workflow) || !/^[a-f0-9]{32}$/.test(traceId) || !/^[a-f0-9]{16}$/.test(spanId)) return;
+		const gap = run.startNs - BigInt(end);
+		if (gap < 0n) return;
+		run.workflow = workflow;
+		if (gap <= 1800_000_000_000n) {
+			run.traceId = traceId;
+			run.parent = { parentSpanId: spanId };
+		} else run.parent = { links: [{ traceId, spanId }] };
+	} catch { /* Missing or torn context starts an independent workflow. */ }
+}
+
 function prefixed(bag) {
 	const out = {};
 	for (const [k, v] of Object.entries(bag || {})) {
@@ -509,6 +532,7 @@ export function identity(run) {
 		"atelier.task.title": f.task_title || null,
 		"atelier.work.ref": workRef(f),
 		"atelier.run.id": run.runId,
+		"atelier.workflow.id": run.workflow ?? run.runId,
 		"atelier.harness": f.harness || null,
 		"gen_ai.request.model": f.model || null,
 		"gen_ai.conversation.id": f.conversation || null,
@@ -627,7 +651,7 @@ function resource(f, traceId) {
 // The exporter for a built run: the trace, the stage and wait histograms, and the two counters. Unflushed.
 export function toExporter(run, env, otlp) {
 	const { endpoint, headers } = exportTarget(env);
-	const traceId = traceIdFor(run.runId);
+	const traceId = run.traceId ?? traceIdFor(run.runId);
 	const id = identity(run);
 	const stageIdentity = (stage) => stage?.sha ? {
 		...id, "vcs.ref.head.revision": stage.sha, "atelier.commit.author": stage.contributor || null,
@@ -635,7 +659,7 @@ export function toExporter(run, env, otlp) {
 	const ex = new otlp.OtlpExporter({
 		endpoint, headers, scopeName: SCOPE_NAME, scopeVersion: run.facts.version || "1",
 		histBounds: { "atelier.stage.duration": SECONDS_BOUNDS, "atelier.wait.duration": SECONDS_BOUNDS },
-		resource: resource(run.facts, traceId),
+		resource: resource(run.facts, traceIdFor(run.runId)),
 	});
 	ex.traceId = traceId;
 	const rootId = spanId(run.runId, "root");
@@ -645,7 +669,7 @@ export function toExporter(run, env, otlp) {
 	const lastReason = run.finish?.reason ?? run.lastDecision?.reason ?? "";
 	const runLabels = { ...smoke, ...(run.duplicate ? { "atelier.run.duplicate": true } : {}), ...people(run.facts) };
 	ex.spans.push({
-		traceId, spanId: rootId, name: "atelier.run", kind: 1,
+		traceId, spanId: rootId, ...run.parent, name: "atelier.run", kind: 1,
 		startTimeUnixNano: String(run.startNs), endTimeUnixNano: String(run.endNs),
 		attributes: otlp.attrs({
 			...id,
@@ -749,7 +773,7 @@ export function toExporter(run, env, otlp) {
 export function summarize(run) {
 	const r1 = (n) => Math.round(n * 10) / 10;
 	return {
-		run_id: run.runId, trace_id: traceIdFor(run.runId), outcome: run.outcome, stage_reached: run.stageReached,
+		run_id: run.runId, trace_id: run.traceId ?? traceIdFor(run.runId), workflow_id: run.workflow ?? run.runId, outcome: run.outcome, stage_reached: run.stageReached,
 		...(run.holdKind ? { hold_kind: run.holdKind, ...(run.holdRepeat > 1 ? { hold_repeat: run.holdRepeat } : {}) } : {}),
 		pr: run.facts.pr_url ?? null, work_ref: workRef(run.facts), total_s: r1(run.totalS), wait_s: r1(run.waitS), active_s: r1(run.totalS - run.waitS),
 		stages: run.stages.map((s) => ({
@@ -785,6 +809,7 @@ export async function finishRun(runDir, opts = {}, env = process.env) {
 			appendRecord(runDir, { t: "finish", ...(opts.outcome ? { outcome: opts.outcome } : {}), ...(opts.reason ? { reason: opts.reason } : {}), ...(opts.ns ? { ns: opts.ns } : {}) });
 		}
 		const run = buildRun(readLedger(runDir));
+		correlate(runDir, run);
 		const summary = summarize(run);
 		let result;
 		try {
@@ -795,6 +820,12 @@ export async function finishRun(runDir, opts = {}, env = process.env) {
 		}
 		const out = { ...summary, exported: result.exported, ...(result.responses ? { responses: result.responses } : {}), ...(result.reason && exportTarget(env).endpoint ? { reason: result.reason } : {}) };
 		writeFileSync(summaryPath, `${JSON.stringify(out, null, 2)}\n`, "utf8");
+		const file = continuationPath(runDir, run.facts);
+		if (file) {
+			if (result.exported && ["held", "awaiting_go"].includes(run.outcome)) {
+				writeFileSync(file, JSON.stringify({ workflow: summary.workflow_id, traceId: summary.trace_id, spanId: spanId(run.runId, "root"), end: String(run.endNs) }));
+			} else rmSync(file, { force: true });
+		}
 		return out;
 	} catch (e) {
 		return { exported: false, reason: `telemetry error: ${String(e?.message || e).slice(0, 200)}` };
@@ -1030,8 +1061,10 @@ export const markFriction = guarded(async ({ pr, runDir, ...observation }, env =
 	const { endpoint, headers } = exportTarget(env);
 	if (!endpoint) return;
 	const otlp = await loadOtlp(env);
-	const traceId = traceIdFor(run.runId);
-	const ex = new otlp.OtlpExporter({ endpoint, headers, scopeName: SCOPE_NAME, resource: resource({}, action === "mismatch" ? traceId : episode.id) });
+	run.facts.pr_url = url;
+	correlate(dir, run);
+	const traceId = run.traceId ?? traceIdFor(run.runId);
+	const ex = new otlp.OtlpExporter({ endpoint, headers, scopeName: SCOPE_NAME, resource: resource({}, action === "mismatch" ? traceIdFor(run.runId) : episode.id) });
 	const labels = { "atelier.work.ref": url, "atelier.friction.episode": episode?.id, "atelier.friction.cause": episode?.cause, ...(run.facts.smoke ? { "atelier.smoke": true } : {}) };
 	const ns = BigInt(event.time) * 1000000n;
 	if (action) ex.spans.push({ traceId, spanId: spanId(run.runId, event.id), parentSpanId: spanId(run.runId, "root"), name: "atelier.build.friction", kind: 1,
@@ -1209,8 +1242,13 @@ async function main(argv) {
 			if (out?.stages) process.stderr.write(`${renderSummary(out)}\n`);
 			process.stderr.write(`atelier-telemetry: ${out?.skipped ? "already exported" : out?.exported ? "exported" : `not exported (${out?.reason || "no endpoint"})`}\n`);
 		} else if (verb === "summary") {
-			const run = buildRun(readLedger(resolveRunDir({ dir: runDir })));
-			console.log(run ? renderSummary(summarize(run)) : "no run");
+			const dir = resolveRunDir({ dir: runDir });
+			const run = buildRun(readLedger(dir));
+			if (run?.finish && existsSync(join(dir, SUMMARY_FILE))) console.log(renderSummary(JSON.parse(readFileSync(join(dir, SUMMARY_FILE), "utf8"))));
+			else if (run) {
+				correlate(dir, run);
+				console.log(renderSummary(summarize(run)));
+			} else console.log("no run");
 		} else if (verb === "smoke") {
 			const t = exportTarget();
 			if (!t.endpoint) return warn("smoke: no export endpoint set (ATELIER_OTLP_ENDPOINT or PR_REVIEWER_OTLP_ENDPOINT)");

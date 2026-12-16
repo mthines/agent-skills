@@ -1,0 +1,65 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { appendRecord, beginRun, finishRun } from "./telemetry.mjs";
+
+const dir = mkdtempSync(join(tmpdir(), "atelier-resume-"));
+const received = [];
+const server = createServer(async (req, res) => {
+	let body = "";
+	for await (const chunk of req) body += chunk;
+	received.push(JSON.parse(body));
+	res.end("{}");
+});
+await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+const env = { ATELIER_OTLP_ENDPOINT: `http://127.0.0.1:${server.address().port}` };
+const attr = (s, key) => s.attributes.find((x) => x.key === key)?.value.stringValue;
+const limit = 1800_000_000_000n;
+let end = 1700000000000000000n;
+async function attempt(gap, outcome, conversation = "A", pr = 7, smoke = false) {
+	const ns = end + gap;
+	const id = await beginRun(dir, { conversation, repo: "acme/app", smoke }, { ns }, env);
+	appendRecord(dir, { t: "stage", name: "ready", ns });
+	appendRecord(dir, { t: "facts", pr: String(pr), ns });
+	end = ns + 1000000000n;
+	const summary = await finishRun(dir, { outcome, ns: end }, env);
+	assert.equal(summary.exported, true);
+	const spans = received.find((p) => p.resourceSpans).resourceSpans[0].scopeSpans[0].spans;
+	const metrics = received.find((p) => p.resourceMetrics).resourceMetrics[0];
+	received.length = 0;
+	const root = spans.find((s) => s.name === "atelier.run");
+	assert.equal(summary.trace_id, root.traceId);
+	assert.equal(summary.active_s, 1);
+	assert.equal(attr(root, "atelier.run.id"), id);
+	const workflow = attr(root, "atelier.workflow.id");
+	assert.ok(workflow);
+	assert.ok(spans.every((s) => s.traceId === root.traceId && attr(s, "atelier.workflow.id") === workflow));
+	return { ...root, workflow, instance: attr(metrics.resource, "service.instance.id") };
+}
+
+try {
+	const first = await attempt(0n, "held");
+	for (const other of [await attempt(1n, "held", "B"), await attempt(1n, "held", "A", 8), await attempt(1n, "held", "A", 7, true)]) {
+		assert.notEqual(other.workflow, first.workflow);
+		assert.ok(!other.parentSpanId && !other.links?.length);
+	}
+	const second = await attempt(limit - 3000000003n, "awaiting_go");
+	assert.equal(second.traceId, first.traceId);
+	assert.equal(second.parentSpanId, first.spanId);
+	assert.notEqual(second.instance, first.instance);
+	const third = await attempt(limit + 1n, "held");
+	assert.notEqual(third.traceId, second.traceId);
+	assert.ok(!third.parentSpanId);
+	assert.deepEqual(third.links, [{ traceId: second.traceId, spanId: second.spanId }]);
+	const last = await attempt(0n, "merged");
+	assert.equal(last.parentSpanId, third.spanId);
+	assert.equal(last.traceId, third.traceId);
+	assert.equal(last.workflow, first.workflow);
+	assert.notEqual((await attempt(0n, "held")).workflow, first.workflow);
+	assert.notEqual((await attempt(0n, "held", "")).workflow, (await attempt(0n, "held", "")).workflow);
+} finally {
+	server.close();
+	rmSync(dir, { recursive: true, force: true });
+}
