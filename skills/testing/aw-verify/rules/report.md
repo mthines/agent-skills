@@ -142,6 +142,7 @@ The layout is [`pr-comment.md § Layout`](./pr-comment.md#layout-verdict-criteri
 ## Media
 
 Put the final run's `probes.jsonl` `walkthrough` first in `media` once, preserving its caption and comma-separated `ac` IDs.
+Retain custom witnesses' `probes.jsonl` `recordings` as separate evidence labeled with their own criteria.
 Then collect screenshots from `probes.jsonl` `screenshots` and finding evidence per [`pr-comment.md § Media`](./pr-comment.md#media).
 Keep diagnostic clips with their findings; never substitute one for a missing walkthrough.
 Upload only when the comment will post ([`pr-comment.md § When to post`](./pr-comment.md#when-to-post)); otherwise **Details** says `not attached (<reason>)` and the terminal lists every file's absolute path.

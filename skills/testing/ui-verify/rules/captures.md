@@ -52,6 +52,8 @@ Keep layout sweeps, forced errors, reload checks, and resets off camera; use scr
 
 Include every supported lifecycle action the target permits on fresh disposable data.
 Never replay a graded write, change existing user data, or send an external notification for video.
+Scope edits, deletion, and confirmation to the unique name or ID created in this walkthrough; stop before a write if you cannot isolate its target.
+`record.mjs` acts on the first match: use `tr:has-text("demo-7d31") >> button:text-is("Delete")`, never a page-wide `text=Delete`.
 Use only authorized fixtures, roles, and origins; if the task is blocked, name the last reachable step and the blocker in `notes`.
 
 For every driver, use `screencast`'s `record.mjs` in its own Playwright browser, even when Chrome graded the criteria.

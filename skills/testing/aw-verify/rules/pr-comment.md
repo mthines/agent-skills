@@ -398,7 +398,7 @@ None → the line `No impact map on this PR (/impact-map <pr> --body draws one).
 
 ## Media
 
-1. **Collect** one walkthrough and up to 12 screenshots: findings first by severity, then criteria in row order.
+1. **Collect** up to four recordings (the UI walkthrough first, then custom witness evidence) and 12 screenshots (findings first by severity, then criteria in row order).
    Past the cap, say `+<k> more not attached (cap)`.
 2. **Recordings are `.mp4`.** Use the walkthrough from `screencast`.
    Check the walkthrough against its caption and drop any clip that only shows loading, static states, or viewport changes.
