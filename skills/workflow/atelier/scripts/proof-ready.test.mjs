@@ -39,7 +39,7 @@ checks:
 			{ file: "https://example.org/a.mp4", ac: "AC-1", sha: "abc1234", crit: critHash("Saved") },
 			{ file: "https://example.org/b.png", ac: "AC-2" },
 		] };
-		const report = (r) => withBlock("t", splice(splice("", "intent", intentTable(sealed, r.criteria)), "aggregate", renderResults(r, sealed)));
+		const report = (run) => withBlock("t", splice(splice("", "intent", intentTable(sealed, run.criteria)), "aggregate", renderResults(run, sealed)));
 		const merged = report(results);
 		assert.deepEqual(mediaItems(merged).map(({ sha, crit }) => [sha, crit]), [["abc1234", critHash("Saved")], ["def5678", critHash("Loaded")]]);
 		assert.match(mediaFreshnessProblems(merged, [], { head: results.head, affectedSince: () => ({ all: false, ids: ["AC-1"] }) })[0], /AC-1.*abc1234/);
