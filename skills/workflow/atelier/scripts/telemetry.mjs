@@ -482,11 +482,11 @@ function continuationPath(dir, { conversation, pr_url, smoke }) {
 	return join(dir, `continuation-${key}.json`);
 }
 
-function correlate(dir, run) {
+function correlate(dir, run, saved) {
 	const file = continuationPath(dir, run.facts);
 	if (!file) return;
 	try {
-		const { workflow, traceId, spanId, end } = JSON.parse(readFileSync(file, "utf8"));
+		const { workflow, traceId, spanId, end } = saved ?? JSON.parse(readFileSync(file, "utf8"));
 		if (!/^[a-f0-9]{16}$/.test(workflow) || !/^[a-f0-9]{32}$/.test(traceId) || !/^[a-f0-9]{16}$/.test(spanId)) return;
 		const gap = run.startNs - BigInt(end);
 		if (gap < 0n) return;
@@ -495,6 +495,7 @@ function correlate(dir, run) {
 			run.traceId = traceId;
 			run.parent = { parentSpanId: spanId };
 		} else run.parent = { links: [{ traceId, spanId }] };
+		return { workflow, traceId, spanId, end };
 	} catch { /* Missing or torn context starts an independent workflow. */ }
 }
 
@@ -801,15 +802,13 @@ export async function finishRun(runDir, opts = {}, env = process.env) {
 		const records = readLedger(runDir);
 		if (!hasRun(records)) return { exported: false, reason: `no run in ${runDir}` };
 		const current = String(records.find((r) => r.t === "run").run_id);
-		if (existsSync(summaryPath)) {
-			const prev = JSON.parse(readFileSync(summaryPath, "utf8"));
-			if (prev?.exported === true && prev.run_id === current) return { ...prev, skipped: "already exported" };
-		}
+		const prev = existsSync(summaryPath) ? JSON.parse(readFileSync(summaryPath, "utf8")) : null;
+		if (prev?.exported === true && prev.run_id === current) return { ...prev, skipped: "already exported" };
 		if (!isFinished(records)) {
 			appendRecord(runDir, { t: "finish", ...(opts.outcome ? { outcome: opts.outcome } : {}), ...(opts.reason ? { reason: opts.reason } : {}), ...(opts.ns ? { ns: opts.ns } : {}) });
 		}
 		const run = buildRun(readLedger(runDir));
-		correlate(runDir, run);
+		const continuation = correlate(runDir, run, prev?.run_id === current ? prev.continuation : undefined);
 		const summary = summarize(run);
 		let result;
 		try {
@@ -819,6 +818,7 @@ export async function finishRun(runDir, opts = {}, env = process.env) {
 			result = { exported: false, reason: `otlp.mjs not loaded: ${String(e.message).slice(0, 160)}` };
 		}
 		const out = { ...summary, exported: result.exported, ...(result.responses ? { responses: result.responses } : {}), ...(result.reason && exportTarget(env).endpoint ? { reason: result.reason } : {}) };
+		if (!result.exported && continuation) out.continuation = continuation;
 		writeFileSync(summaryPath, `${JSON.stringify(out, null, 2)}\n`, "utf8");
 		const file = continuationPath(runDir, run.facts);
 		if (file) {

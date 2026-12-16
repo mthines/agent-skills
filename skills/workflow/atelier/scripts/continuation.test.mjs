@@ -7,10 +7,12 @@ import { appendRecord, beginRun, finishRun } from "./telemetry.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "atelier-resume-"));
 const received = [];
+let status = 200;
 const server = createServer(async (req, res) => {
 	let body = "";
 	for await (const chunk of req) body += chunk;
 	received.push(JSON.parse(body));
+	res.statusCode = status;
 	res.end("{}");
 });
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -24,7 +26,16 @@ async function attempt(gap, outcome, conversation = "A", pr = 7, smoke = false) 
 	appendRecord(dir, { t: "stage", name: "ready", ns });
 	appendRecord(dir, { t: "facts", pr: String(pr), ns });
 	end = ns + 1000000000n;
-	const summary = await finishRun(dir, { outcome, ns: end }, env);
+	let summary = await finishRun(dir, { outcome, ns: end }, env);
+	if (status === 503) {
+		assert.equal(summary.exported, false);
+		received.length = 0;
+		status = 200;
+		const retry = await finishRun(dir, {}, env);
+		assert.equal(retry.trace_id, summary.trace_id);
+		assert.equal(retry.workflow_id, summary.workflow_id);
+		summary = retry;
+	}
 	assert.equal(summary.exported, true);
 	const spans = received.find((p) => p.resourceSpans).resourceSpans[0].scopeSpans[0].spans;
 	const metrics = received.find((p) => p.resourceMetrics).resourceMetrics[0];
@@ -49,10 +60,12 @@ try {
 	assert.equal(second.traceId, first.traceId);
 	assert.equal(second.parentSpanId, first.spanId);
 	assert.notEqual(second.instance, first.instance);
+	status = 503;
 	const third = await attempt(limit + 1n, "held");
 	assert.notEqual(third.traceId, second.traceId);
 	assert.ok(!third.parentSpanId);
 	assert.deepEqual(third.links, [{ traceId: second.traceId, spanId: second.spanId }]);
+	status = 503;
 	const last = await attempt(0n, "merged");
 	assert.equal(last.parentSpanId, third.spanId);
 	assert.equal(last.traceId, third.traceId);
