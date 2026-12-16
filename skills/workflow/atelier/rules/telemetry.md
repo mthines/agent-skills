@@ -22,7 +22,11 @@ The scripts record every run boundary; never spend a tool call on telemetry alon
 | Build end, the companions, each after-Build checklist step | `state.mjs --companions`, `--checkpoint` |
 | the gate decision and its facts | `merge-gate.mjs` |
 | a stage decision; a run-ending decision exports the run | `state.mjs --record` |
+| `atelier.wake` after a GitHub read and any required state update, separate from the finished run | `state.mjs --wake` |
 | the `atelier.run.state` gauge at each boundary above and each `wait` | `telemetry.mjs` |
+
+Match `atelier.wake.blocker` to `atelier.run.blocker` on the same PR and head, then group by `atelier.wake.event` and `atelier.wake.action`.
+Count `merged` on a wake as a GitHub observation, never as an Atelier merge or another run.
 
 The ledger is `<git common dir>/atelier-telemetry/telemetry.jsonl`, shared by every worktree of the clone; the run journal and checklist live beside it.
 When that path is not writable (a Codex thread, a permission block), the scripts use a private temporary directory keyed by the clone and keep using it while it exists.

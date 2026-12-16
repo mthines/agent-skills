@@ -1,9 +1,22 @@
 // lib.mjs — shared helpers for the atelier scripts: argv parsing, sibling-skill resolution, CLI guard.
 
+import { createHash } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+
+export function fingerprint(edge, detail) {
+	const norm = String(detail ?? "")
+		.toLowerCase()
+		.replace(/\b\d{4}-\d\d-\d\dt\d\d:\d\d:\d\d(?:\.\d+)?(?:z|[+-]\d\d:\d\d)/g, "<time>")
+		.replace(/\b[0-9a-f]{7,40}\b/g, "<sha>")
+		.replace(/\b\d+(?:\.\d+)?\s*(?:ms|s|m|min|minutes?|seconds?)\b/g, "<t>")
+		.replace(/https?:\/\/\S+/g, "<url>")
+		.replace(/\s+/g, " ")
+		.trim();
+	return `${edge}:${createHash("sha256").update(norm).digest("hex").slice(0, 12)}`;
+}
 
 export function parseArgs(argv) {
 	const out = { _: [] };

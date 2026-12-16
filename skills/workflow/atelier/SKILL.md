@@ -35,7 +35,7 @@ Read a file only when its row applies; never preload them.
 | Deliver | [`rules/deliver.md`](./rules/deliver.md); a red pipeline: [`rules/revert.md`](./rules/revert.md) |
 | After Deliver, or a request for the promotion step alone | [`rules/promote.md`](./rules/promote.md) |
 | A gate failed | [`rules/loops.md`](./rules/loops.md) |
-| Recording a decision or resuming | [`rules/state.md`](./rules/state.md) |
+| Recording a decision or resuming | [`rules/state.md`](./rules/state.md); on GitHub notifications reconcile [wakes](./rules/state.md#reconcile-a-wake) before running a stage |
 | An existing PR | [`rules/intake.md`](./rules/intake.md) |
 | Session adoption, explicit or automatic | [`rules/from-session.md`](./rules/from-session.md) |
 | `.agents/aw/atelier.yml` checks and human rules | [`rules/repo-checks.md`](./rules/repo-checks.md) |

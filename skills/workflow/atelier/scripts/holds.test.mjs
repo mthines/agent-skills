@@ -9,8 +9,9 @@
 //
 // Exit 0 when every case run printed what it expects, 1 otherwise.
 
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -39,8 +40,126 @@ const short = (v) => JSON.stringify(v).slice(0, 120);
 // A case never reaches a telemetry backend: no endpoint, telemetry's smoke mark, and its own run directory.
 const QUIET = ["ATELIER_OTLP_ENDPOINT", "PR_REVIEWER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_ENDPOINT"];
 
+function wakeCli(body, live) {
+	const dir = mkdtempSync(join(tmpdir(), "atelier-wake-"));
+	const cli = fileURLToPath(script("state.mjs"));
+	const env = { ...process.env, PATH: `${dir}:${process.env.PATH}`, ATELIER_TELEMETRY: "off", AMP_CURRENT_THREAD_ID: "thread-one", ROOT: dir, CLI: cli, PR: U };
+	const run = (move = "") => spawnSync(process.execPath, [cli, "--wake", "--pr", U, "--out", "wake.md"], { cwd: dir, env: { ...env, MOVE: move }, encoding: "utf8" });
+	try {
+		const git = (...args) => execFileSync("git", args, { cwd: dir });
+		git("init", "-q");
+		git("-c", "user.name=test", "-c", "user.email=test@example.org", "commit", "--no-gpg-sign", "-qm", "init", "--allow-empty");
+		git("worktree", "add", "-q", "--detach", "other");
+		writeFileSync(join(dir, "comment"), JSON.stringify({ id: 1, body }));
+		writeFileSync(join(dir, "snapshot"), JSON.stringify({ data: { repository: { pullRequest: {
+			...live, commits: { nodes: [{ commit: { oid: H, statusCheckRollup: live.statusCheckRollup } }] },
+		} } } }));
+		// Run both competing publishers while the first PATCH is in flight, before the comment changes.
+		writeFileSync(join(dir, "gh"), `#!/bin/sh
+set -eu
+case "$*" in
+  *viewer*) echo me ;;
+  *graphql*) cat "$ROOT/snapshot" ;;
+  *-X*)
+    echo write >> "$ROOT/writes"
+    if [ -z "\${NESTED:-}" ]; then
+      export NESTED=1
+      cd "$ROOT/other"
+      node "$CLI" --wake --pr "$PR" --out other.md 2> wake.err || :
+      node "$CLI" --upsert --pr "$PR" --body-file "$ROOT/wake.md" 2> upsert.err || :
+    fi
+    node -e 'console.log(JSON.stringify({id:1,...JSON.parse(require("fs").readFileSync(0))}))' > "$ROOT/comment" ;;
+  */comments*)
+    cat "$ROOT/comment"
+    if [ "$MOVE" = comment ]; then echo '{"id":1,"body":"changed"}' > "$ROOT/comment"; fi ;;
+  */pulls/*) if [ "$MOVE" = head ]; then echo ${H2}; else echo ${H}; fi ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 });
+		for (const [move, message] of [["head", /wait head moved/], ["comment", /state moved during wake/]]) {
+			const refused = run(move);
+			assert.equal(refused.status, 2);
+			assert.match(refused.stderr, message);
+			assert.doesNotMatch(refused.stdout, /WAKE:/);
+			assert.ok(!existsSync(join(dir, "writes")));
+		}
+		writeFileSync(join(dir, "comment"), JSON.stringify({ id: 1, body }));
+		const result = run();
+		assert.equal(result.status, 0, result.stderr);
+		assert.match(result.stdout, /WAKE: recheck/);
+		assert.equal(readFileSync(join(dir, "writes"), "utf8"), "write\n");
+		for (const op of ["wake", "upsert"]) assert.match(readFileSync(join(dir, "other", `${op}.err`), "utf8"), /publisher busy/);
+		assert.match(run().stdout, /WAKE: wait/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+}
+
 // Each case returns [what it expects, what it got]; both are space-joined words so a failure reads at a glance.
 const CASES = {
+	blockers: async () => {
+		const { record, next, render, parse } = await load("state.mjs");
+		const { decideLoop, loopTable } = await load("atelier.mjs");
+		const hold = (s, reason) => parse(render(record(s, { stage: "ready", decision: "hold", head: H, kind: "needs-decision", reason, at })));
+		const first = hold(built(), "choose a proof route");
+		const second = hold(first, "approve rewrite 2026-12-01T09:00:00Z https://example.com/a");
+		const repeat = hold(second, "approve rewrite 2026-12-01T10:00:00Z https://example.com/b");
+		const line = "CI: red — 1 failing: browser login";
+		const loop = (s) => decideLoop(s, { head: H, line, table: loopTable() });
+		const stopped = loop(loop(built()).state);
+		const card = render(record(stopped.state, { stage: "ready", decision: "hold", head: H, reason: stopped.line.split("\n")[0], at }));
+		return ["ready escalated true true", [next(second, H), next(repeat, H), card.includes(line), !stopped.go]];
+	},
+	wake: async () => {
+		const { record, next, render, parse, reconcileWake, wakeSnapshot } = await load("state.mjs");
+		const hold = record(built(), { stage: "ready", decision: "hold", head: H, reason: "CI_WAIT: pending — browser", at });
+		const live = { url: U, state: "OPEN", headRefOid: H, statusCheckRollup: { state: "PENDING" } };
+		const owner = "thread-one";
+		const wake = (s, patch = {}, options = {}) => reconcileWake(parse(render(s)), { ...live, ...patch }, { owner, now: Date.parse(at), ...options });
+		const wait = wake(hold, {}, { watch: "ci" }).state;
+		const done = { statusCheckRollup: { state: "SUCCESS" } };
+		wakeCli(render(wait), { ...live, ...done });
+		const changed = wake(wait, done);
+		const late = { now: Date.parse(at) + 3600000 };
+		const fallback = wake(wait, {}, late);
+		const merged = wake(wait, { state: "MERGED", mergeCommit: { oid: H2 } }).state;
+		const review = wake(hold, {}, { watch: "review" }).state;
+		const pending = record(verified(), { stage: "merge", decision: "hold", head: H, reason: "APPROVAL_WAIT: pending — waiting for approval", at });
+		const approval = wake(pending, { reviewDecision: "REVIEW_REQUIRED" }, { watch: "review" }).state;
+		const commented = wake(approval, { reviewDecision: "REVIEW_REQUIRED", latestReviews: { nodes: [{ state: "COMMENTED" }] } });
+		assert.equal(commented.action, "wait");
+		assert.equal(wake(commented.state, { reviewDecision: "APPROVED" }).action, "recheck");
+		assert.equal(wake(commented.state, { reviewDecision: "REVIEW_REQUIRED" }, late).action, "fallback");
+		const humanApproval = (id) => ({ id, state: "APPROVED", author: { __typename: "User" }, commit: { oid: H } });
+		const first = wake(approval, { reviewDecision: "REVIEW_REQUIRED", latestReviews: { nodes: [humanApproval("one")] } });
+		assert.equal(first.action, "wait", "one of two required approvals must not spend the recheck");
+		const second = wake(first.state, { reviewDecision: "APPROVED", latestReviews: { nodes: [humanApproval("one"), humanApproval("two")] } });
+		assert.equal(second.action, "recheck");
+		const manual = record(verified(), { stage: "merge", decision: "hold", head: H, reason: "APPROVAL_WAIT: manual — person required", at });
+		const unprotected = wake(manual, { reviewDecision: null }, { watch: "review" }).state;
+		const approved = (type, oid) => wake(unprotected, { reviewDecision: null, latestReviews: { nodes: [{ state: "APPROVED", author: { __typename: type }, commit: { oid } }] } });
+		assert.equal(approved("Bot", H).action, "wait");
+		assert.equal(approved("User", H2).action, "wait");
+		assert.equal(approved("User", H).action, "recheck");
+		const queue = wake(hold, { mergeQueueEntry: { id: "queue" } }, { watch: "queue" }).state;
+		const proof = wake(hold, {}, { watch: "proof", evidence: "a".repeat(64) }).state;
+		assert.throws(() => wake(proof), /proof needs --evidence/);
+		assert.equal(wake(proof, {}, { evidence: "a".repeat(64) }).action, "wait");
+		const snapshot = (oid) => wakeSnapshot(U, () => JSON.stringify({ data: { repository: { pullRequest: {
+			...live, commits: { nodes: [{ commit: { oid, ...done } }] },
+		} } } }));
+		return ["wait ignore superseded recheck wait fallback wait stop hold true recheck recheck recheck ignore stop stop wait SUCCESS false false false false false", [
+			wake(wait).action, wake(wait, done, { owner: "other" }).action, wake(wait, { headRefOid: H2 }).action,
+			changed.action, wake(changed.state, done).action, fallback.action, wake(fallback.state, {}, late).action,
+			next(parse(render(merged)), H), merged.stages.ready.decision, !merged.stages.merge && !merged.wait && render(merged).includes(H2.slice(0, 7)),
+			wake(review, { reviewThreads: { nodes: [{ id: "one", isResolved: true }] } }).action,
+			wake(queue).action, wake(proof, {}, { evidence: "b".repeat(64) }).action,
+			wake(record(built(), { stage: "ready", decision: "hold", head: H, kind: "user-requested", reason: "pause", at }), done, { watch: "ci" }).action,
+			wake(merged).action, wake(wait, { state: "CLOSED" }).action, wake(wait, { statusCheckRollup: { state: "PENDING", contexts: {} } }).action,
+			snapshot(H).statusCheckRollup.state, tryIt(() => snapshot(H2)).ok, tryIt(() => wake(hold, { url: U + "2" })).ok,
+			tryIt(() => wake(hold, { state: "MERGED" })).ok, tryIt(() => wake(hold, {}, { watch: "proof" })).ok, tryIt(() => wake(hold, {}, { watch: "other" })).ok,
+		]];
+	},
 	// A hold names one of the ten kinds, or is refused.
 	"hold-needs-kind": async () => {
 		const { record, HOLD_KINDS } = await load("state.mjs");

@@ -20,13 +20,12 @@
 // Exit 0 go, 3 stop, 2 usage or IO error. --retry is the user's word: it clears each stopped edge's counter once.
 
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { loadLayered, loadSchema, resolveAdapters } from "./config.mjs";
-import { isMain, makeTester, needsYou, parseArgs } from "./lib.mjs";
+import { fingerprint, isMain, makeTester, needsYou, parseArgs } from "./lib.mjs";
 import { holdKindFromReason, parse, render, runNext, STAGES } from "./state.mjs";
 import { markLoop } from "./telemetry.mjs";
 
@@ -65,17 +64,7 @@ export const EDGE_OF = [
 ];
 export const edgeOf = (line) => EDGE_OF.find(([re]) => re.test(String(line ?? "").trim()))?.[1] ?? null;
 
-// Head-independent: shas, durations, and counts change every round without the failure changing.
-export function fingerprint(edge, detail) {
-	const norm = String(detail ?? "")
-		.toLowerCase()
-		.replace(/\b[0-9a-f]{7,40}\b/g, "<sha>")
-		.replace(/\b\d+(?:\.\d+)?\s*(?:ms|s|m|min|minutes?|seconds?)\b/g, "<t>")
-		.replace(/https?:\/\/\S+/g, "<url>")
-		.replace(/\s+/g, " ")
-		.trim();
-	return `${edge}:${createHash("sha256").update(norm).digest("hex").slice(0, 12)}`;
-}
+export { fingerprint };
 
 export function loopTable(config = {}) {
 	return Object.fromEntries(EDGES.map((e) => [e, { to: DEFAULT_LOOPS[e].to, max: config.loops?.[e]?.max ?? DEFAULT_LOOPS[e].max }]));
@@ -121,7 +110,7 @@ export function decideLoop(state, { line, head, table, pr = null }) {
 		s.loops[edge] = { ...prior, fingerprints: [...prior.fingerprints, fp].slice(-5), stopped: why, head: head ?? null };
 		return {
 			go: false, stage: "stop", state: s, edge, to: rule.to, iteration: prior.n, max: rule.max, fingerprint: fp, stop: kind, needsYou: "decide",
-			line: [`NEEDS_YOU: decide — loop ${edge} stopped: ${why}`, `  done: ${doneLine(s)}`, `  do:   ${act}`, `  then: ${resume}`].join("\n"),
+			line: [`NEEDS_YOU: decide — loop ${edge} stopped: ${why}; ${failing}`, `  done: ${doneLine(s)}`, `  do:   ${act}`, `  then: ${resume}`].join("\n"),
 		};
 	};
 	if (prior.fingerprints.at(-1) === fp) return stop("no progress (the same failure as the last round)", `fix what the last round could not: ${failing}`, "no-progress");
