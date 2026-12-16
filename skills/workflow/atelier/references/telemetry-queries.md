@@ -28,7 +28,7 @@ Every attribute and metric name below is a dashboard contract: renaming one empt
 | `atelier.loop <edge>` | a 1 ms child of the stage that failed; `atelier.loop.edge` · `.to` · `.iteration` · `.max` · `.result` (`loop` · `stop`) · `.stop` · `.fingerprint` |
 | `atelier.proof <AC-n>` | a 1 ms child of the stage whose `prove --check` ran last; `atelier.proof.ac`, `.method` (`test` · `ui` · `api` · `telemetry` · `human` · …), `.status` (`pass` · `fail` · `human` · `missing`), `.checks` (how many checks saw it), `.recovered` (`true` when an earlier check saw it fail); ERROR only on `fail`. The root carries `atelier.proof.criteria` · `.passed` · `.failed` · `.missing` · `.human` · `.recovered` |
 | `atelier.run` after `build.before` | `atelier.proof.readiness` is the hook outcome. Count runs with `.required_probes` above zero separately and use `.unmet_probes` for their gaps. A pass with zero required probes does not attest to any role or browser. |
-| every span | `vcs.repository.name`, `vcs.owner.name`, `vcs.repository.url.full`, `vcs.change.id` (PR number), `vcs.ref.head.revision`, `vcs.ref.head.name` (branch at preflight), `atelier.pr.url`, `atelier.pr.author` (the PR's GitHub login from `gh pr view --json author`, else, once merged, the merge commit's author), `atelier.ticket.id`, `atelier.ticket.url`, `atelier.task.title` (≤ 120 chars), `atelier.work.ref`, `atelier.run.id`, `atelier.harness`, `gen_ai.request.model`, `atelier.smoke`, `atelier.smoke_reason`, `gen_ai.conversation.id` (the harness thread, such as Amp's `AMP_THREAD_ID`, to join its own spans) |
+| run and child spans | `vcs.repository.name`, `vcs.owner.name`, `vcs.repository.url.full`, `vcs.change.id` (PR number), `vcs.ref.head.revision`, `vcs.ref.head.name` (branch at preflight), `atelier.pr.url`, `atelier.run.operator` (GitHub viewer), `atelier.pr.author` (opener), `atelier.commit.author` (head SHA), `atelier.ticket.id`, `atelier.ticket.url`, `atelier.task.title` (≤ 120 chars), `atelier.work.ref`, `atelier.run.id`, `atelier.harness`, `gen_ai.request.model`, `atelier.smoke`, `atelier.smoke_reason`, `gen_ai.conversation.id` (the harness thread, such as Amp's `AMP_THREAD_ID`, to join its own spans) |
 
 `merge-gate.mjs` also records `gate.no_flag_class` (the no-flag class that let a diff through), `gate.flag_triggers` (how many flag triggers hit), `gate.trigger_kinds` (which rules fired, e.g. `"route"`), `gate.ui_lines` / `gate.story_lines` (matched UI lines, production vs. Storybook and tests), `gate.new_ui_files`, `gate.no_provider_warning` or `gate.no_deploy_verify_warning`, and `gate.human_verified` (`"valid"` · `"stale"` · absent).
 
@@ -38,10 +38,10 @@ Every attribute and metric name below is a dashboard contract: renaming one empt
 
 | Metric | Type | Attributes |
 | --- | --- | --- |
-| `atelier.runs` | CUMULATIVE sum, one series per run (`service.instance.id` = trace id), 0 baseline every 30 s | `atelier.run.outcome`, `atelier.smoke`, `atelier.run.duplicate`, `atelier.pr.author` (once known) |
-| `atelier.prs.merged` | same shape, final value 1 when merged | `atelier.smoke`, `atelier.run.duplicate`, `atelier.pr.author` (once known) |
+| `atelier.runs` | CUMULATIVE sum, one series per run (`service.instance.id` = trace id), 0 baseline every 30 s | `atelier.run.outcome`, `atelier.smoke`, `atelier.run.duplicate`, `atelier.run.operator`, `atelier.pr.author`, `atelier.commit.author` (once known) |
+| `atelier.prs.merged` | same shape, final value 1 when merged | `atelier.smoke`, `atelier.run.duplicate`, `atelier.run.operator`, `atelier.pr.author`, `atelier.commit.author` (once known) |
 | `atelier.loops` | same shape, one series per edge and result, final value the count; only on a run that looped | `atelier.loop.edge`, `atelier.loop.result`, `atelier.loop.stop` (a stop), `atelier.smoke` |
-| `atelier.run.state` | GAUGE, seconds: epoch time of the transition; one series per run and state | `atelier.run.id`, `atelier.work.ref`, `vcs.repository.name`, `atelier.stage.name`, `atelier.run.state` (`active` · `waiting_ci` · `waiting_review` · `waiting_human` · `waiting_other` · then the seven outcomes), `atelier.reason_bucket` (ended runs), `atelier.hold_kind` (held runs), `atelier.pr.author` (once known), `atelier.smoke` |
+| `atelier.run.state` | GAUGE, seconds: epoch time of the transition; one series per run and state | `atelier.run.id`, `atelier.work.ref`, `vcs.repository.name`, `atelier.stage.name`, `atelier.run.state` (`active` · `waiting_ci` · `waiting_review` · `waiting_human` · `waiting_other` · then the seven outcomes), `atelier.reason_bucket` (ended runs), `atelier.hold_kind` (held runs), `atelier.run.operator`, `atelier.pr.author`, `atelier.commit.author` (once known), `atelier.smoke` |
 | `deployment.rollout.state` | GAUGE, seconds, from `deployment-verify` (service `deployment-verify`): epoch time of the rollout's last transition; keyed by `atelier.work.ref` (the run's PR URL) | `deployment.phase`, `deployment.step`, `deployment.outcome`, `deployment.env`, `atelier.smoke` |
 | `atelier.stage.duration` | DELTA histogram, seconds | `atelier.stage.name`, `atelier.stage.decision`, `atelier.smoke` |
 | `atelier.wait.duration` | DELTA histogram, seconds | `atelier.wait.kind` (`human` = idle between a hold and the resume), `atelier.smoke` |
@@ -125,10 +125,10 @@ GROUP BY t, outcome ORDER BY t
 SELECT uniqExact(span_attributes['atelier.pr.url']) AS merged FROM spans
 WHERE resource_attributes['service.name'] = 'atelier' AND name = 'atelier.run' AND span_attributes['atelier.run.outcome'] = 'merged' AND span_attributes['atelier.smoke'] != 'true'
 
--- runs and merged PRs by author (a PR whose own author and merge commit both had none groups under '')
-SELECT span_attributes['atelier.pr.author'] AS author, countIf(span_attributes['atelier.run.outcome'] = 'merged') AS merged, count() AS runs
+-- Runs and merges by operator. Leave missing viewers unattributed.
+SELECT span_attributes['atelier.run.operator'] AS operator_login, countIf(span_attributes['atelier.run.outcome'] = 'merged') AS merged, count() AS runs
 FROM spans WHERE resource_attributes['service.name'] = 'atelier' AND name = 'atelier.run' AND span_attributes['atelier.smoke'] != 'true'
-GROUP BY author ORDER BY merged DESC
+GROUP BY operator_login ORDER BY merged DESC
 
 -- time per stage (avg and max; percentiles: the dashboard's atelier.stage.duration panels)
 SELECT span_attributes['atelier.stage.name'] AS stage, count() AS n, avg(duration) / 1e9 AS avg_s, max(duration) / 1e9 AS max_s
