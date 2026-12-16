@@ -833,7 +833,7 @@ export function reconcileWake(state, live, { owner, watch, now = Date.now(), evi
 	const facts = {
 		ci: live.statusCheckRollup,
 		review: entry.kind === "waiting-approval" || (state.stage === "merge" && entry.kind === "needs-review")
-			? live.reviewDecision === "APPROVED" || !!live.latestReviews?.nodes.some((r) => r.state === "APPROVED" && r.author?.__typename === "User" && r.commit?.oid === live.headRefOid)
+			? live.reviewDecision === "APPROVED" || (live.reviewDecision == null && !!live.latestReviews?.nodes.some((r) => r.state === "APPROVED" && r.author?.__typename === "User" && r.commit?.oid === live.headRefOid))
 			: [live.reviewDecision, live.latestReviews, live.reviewThreads],
 		queue: live.mergeQueueEntry,
 		proof: evidence,

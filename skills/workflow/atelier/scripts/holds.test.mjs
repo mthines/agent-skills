@@ -130,6 +130,11 @@ const CASES = {
 		assert.equal(commented.action, "wait");
 		assert.equal(wake(commented.state, { reviewDecision: "APPROVED" }).action, "recheck");
 		assert.equal(wake(commented.state, { reviewDecision: "REVIEW_REQUIRED" }, late).action, "fallback");
+		const humanApproval = (id) => ({ id, state: "APPROVED", author: { __typename: "User" }, commit: { oid: H } });
+		const first = wake(approval, { reviewDecision: "REVIEW_REQUIRED", latestReviews: { nodes: [humanApproval("one")] } });
+		assert.equal(first.action, "wait", "one of two required approvals must not spend the recheck");
+		const second = wake(first.state, { reviewDecision: "APPROVED", latestReviews: { nodes: [humanApproval("one"), humanApproval("two")] } });
+		assert.equal(second.action, "recheck");
 		const manual = record(verified(), { stage: "merge", decision: "hold", head: H, reason: "APPROVAL_WAIT: manual — person required", at });
 		const unprotected = wake(manual, { reviewDecision: null }, { watch: "review" }).state;
 		const approved = (type, oid) => wake(unprotected, { reviewDecision: null, latestReviews: { nodes: [{ state: "APPROVED", author: { __typename: type }, commit: { oid } }] } });
