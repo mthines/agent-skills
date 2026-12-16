@@ -821,11 +821,10 @@ export async function finishRun(runDir, opts = {}, env = process.env) {
 		if (!result.exported && continuation) out.continuation = continuation;
 		writeFileSync(summaryPath, `${JSON.stringify(out, null, 2)}\n`, "utf8");
 		const file = continuationPath(runDir, run.facts);
-		if (file) {
-			if (result.exported && ["held", "awaiting_go"].includes(run.outcome)) {
-				writeFileSync(file, JSON.stringify({ workflow: summary.workflow_id, traceId: summary.trace_id, spanId: spanId(run.runId, "root"), end: String(run.endNs) }));
-			} else rmSync(file, { force: true });
-		}
+		if (!file) return out;
+		if (result.exported && ["held", "awaiting_go"].includes(run.outcome)) {
+			writeFileSync(file, JSON.stringify({ workflow: summary.workflow_id, traceId: summary.trace_id, spanId: spanId(run.runId, "root"), end: String(run.endNs) }));
+		} else rmSync(file, { force: true });
 		return out;
 	} catch (e) {
 		return { exported: false, reason: `telemetry error: ${String(e?.message || e).slice(0, 200)}` };
