@@ -303,10 +303,11 @@ A message typed while Agent0 works is read inside the same turn. **Nothing needs
 
 A screenshot proves a criterion only when the reader can tell which promise it belongs to, so each promise heads its own media.
 
-1. **The whole-flow recording leads.** The first recording (failed checks first, then the brief's criteria in order) goes directly under the summary, alert, and worth-a-look list, as one caption line `▶️ <emoji> <b><what I did></b> → <what happened> <sup> · <provenance></sup>` and, on the next line, its bare `.mp4` URL. GitHub renders a bare URL on its own line as a player and a URL in a table cell as a plain link, so a recording never goes in a table.
+1. **The whole-flow recording leads.** Only the worker's `walkthrough` goes directly under the summary, alert, and worth-a-look list, as one caption line `▶️ <emoji> <b><what I did></b> → <what happened> <sup> · <provenance></sup>` and, on the next line, its bare `.mp4` URL.
+   Preserve `Partial` and the blocker when the task stopped early; without a walkthrough, lead with screenshots.
 2. **One heading per promise,** in the order of the criteria table, a promise with a failed criterion first: `#### <status> <promise> · <k> of <n> criteria`. `<status>` is the worst status of its criteria, and `<promise>` is the group row's text, verbatim. Criteria with no promise (no brief, or no `covers`) share one heading named after the headline's change.
 3. **Its screenshots sit directly under the heading,** in tables of at most two columns. Never more than two columns: a narrower thumbnail is too small to read without opening it. Header cell: `<emoji> <short action → outcome>`, words only, under 40 characters, never an `AC-n`. Body cell: `<img src="<url>" width="420" alt="<what the reader should notice> · <provenance>">`. Align columns `:---:`.
-4. **Any other recording** sits under its promise's heading, above that promise's screenshots, in the caption-then-URL shape of item 1.
+4. Keep diagnostic recordings in finding threads, outside the aggregate media strip.
 5. **A criterion with no picture is named,** under its promise: `*Not pictured: <what>. <What proves it instead>.*`
 6. **Show up to six screenshots.** Past six, the rest go in one closed `<details><summary>+<n> more screenshots</summary>` under the last promise, each table led by a `**<promise>**` line. A `ui-verify` theme pair or a before/after pair (§ Before/after capture) is one row captioned `(light)` / `(dark)` or `Before` / `After`, counts as one screenshot, and is never split across the visible part and the fold.
 7. **Provenance is mandatory and out of the way.** `<provenance>` is `AC-n[,AC-n…] · <sha>` (§ Media provenance): in a screenshot's `alt`, and inside `<sup>` at the end of a recording's caption line. `verify-comment.mjs` refuses to write any `aggregate` or `ui` region holding an image or recording without it. Never `<sub>` (the script reads the first whole-line `<sub>` as the metadata line) and never `<small>` (GitHub strips it).
@@ -397,10 +398,10 @@ None → the line `No impact map on this PR (/impact-map <pr> --body draws one).
 
 ## Media
 
-1. **Collect** every screenshot and recording the run produced: finding evidence first, by severity, then the criteria, in row order.
-   Cap at 12 images and 4 recordings; past the cap, keep the findings' media and say `+<k> more not attached (cap)`.
-2. **Recordings are `.mp4`.** Both runners record through `screencast`; a `.gif` (the Chrome runner's fallback) is converted before upload: `ffmpeg -i x.gif -movflags +faststart -vf "scale=1280:-2,format=yuv420p" -c:v libx264 -crf 28 -an x.mp4`.
-   Open each video's `<id>.sheet.png` first and drop a video whose frames do not show the criterion.
+1. **Collect** one walkthrough and up to 12 screenshots: findings first by severity, then criteria in row order.
+   Past the cap, say `+<k> more not attached (cap)`.
+2. **Recordings are `.mp4`.** Use the walkthrough from `screencast`.
+   Check the walkthrough against its caption and drop any clip that only shows loading, static states, or viewport changes.
 3. **Upload.** `verify-comment.mjs` uploads any local path left in the region when it writes, so a report that embeds `shots/a.png` as a markdown image is never posted with a path. Look at every file first (no secrets). To choose captions and get the cap and re-encode handling, upload in one call before writing:
 
    ```text
@@ -408,7 +409,7 @@ None → the line `No impact map on this PR (/impact-map <pr> --body draws one).
    ```
 
    `attach-media` opens every image before upload and skips one that shows a secret or personal data; it re-encodes a video over 10 MB and skips what still does not fit.
-4. **Embed** each returned URL once, under its promise (§ Media strip); a recording that covers several criteria names them all in its provenance.
+4. **Embed** each returned URL once (§ Media strip); name only the criteria shown in the walkthrough's provenance.
 5. A file `attach-media` skipped or could not upload → **Details** says `<screenshot | recording> not attached (<reason>)`, and the terminal lists the file's absolute path; the comment never does.
 6. **The tested commit is the PR head, or the report says so.** The `<sub>` line carries the commit you tested. When the head moved during the run, say which commit each result was seen on, and re-run what the newer commits touch.
 7. **Recordings are never silently missing.** When the region holds no recording, **Details** says why: `recordings: not attached (<reason>)` — `--no-recording`, `no UI criterion`, `screencast not installed`, the runner's `notes` line, or the upload failure.

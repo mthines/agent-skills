@@ -134,9 +134,14 @@ criteria:
     deviations:                           # omit when none
       - {kind: added, note: dismissed the cookie banner}
     shot: .agent/<branch>/verify/shots/AC-4.png
-    recording: .agent/<branch>/verify/recordings/AC-4.mp4   # omit when not recorded
     diagnostics: |                        # only on fail; at most 30 lines
       last network response: POST /api/invites → 500
+window_end: <UTC ISO-8601 at end of grading>
+log_end: {<log path>: <bytes>}            # omit without log paths
+walkthrough:                              # omit when not recorded
+  file: .agent/<branch>/verify/recordings/walkthrough.mp4
+  ac: AC-4                                # comma-separated IDs visible in the clip
+  caption: Open the invitation form and dismiss it with Escape
 notes: <optional one paragraph>
 ```
 
