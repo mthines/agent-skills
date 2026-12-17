@@ -23,7 +23,7 @@ node "${PREPARE_DIR:-$HOME/.claude/skills/prepare}/scripts/ci-ran.mjs" --pr "htt
 ```
 
 Its last line is `CI: green|pending|red|not-run — <reason>`; exit 2 with a message on stderr is a tooling failure.
-When the script is not installed, fall back to a bare `gh pr checks "$PR_NUMBER" --repo "$RESOLVED_REPO"` and classify its output as the table below says; the fallback ignores scoped checks, so a scoped-out check can read red.
+When the script is not installed, or the table below sends you to it, read a bare `gh pr checks "$PR_NUMBER" --repo "$RESOLVED_REPO"` and classify its output as the table says; the fallback ignores scoped checks, so a scoped-out check can read red.
 A bare `gh pr checks` exits non-zero while merely pending, printing to stdout, so non-zero with empty stderr means "registered and running", not an error.
 
 | Check state | `CI_STATE` | This loop does |
@@ -31,7 +31,8 @@ A bare `gh pr checks` exits non-zero while merely pending, printing to stdout, s
 | `CI: green`, or all terminal and passing | `green` | Nothing. Convergence may proceed |
 | `CI: pending`, or any still pending | `pending` | Nothing this iteration — never wait. A continuing loop re-reads it next iteration; a loop that exits here can converge on `pending` |
 | `CI: red`, or any check failing | `red` | Dispatch `ci-auto-fix` as a subagent (its output is loud and belongs out of this context), unless `CI_HANDOFFS` is already 2 |
-| `CI: not-run` with a reason other than `no checks reported` | `pending` | A required check did not run: nothing to fix here, and never merge on it ([`merge.md`](./merge.md)). Report the reason |
+| `CI: not-run` with `reported; only <names>` in its reason | per the bare `gh pr checks` read | `ci-ran.mjs` has no required check or Actions run to judge, because this repo's CI is an external status. Read it as the table says: classify the bare `gh pr checks` output (`green`, `pending`, `red`), as before |
+| any other `CI: not-run` except `no checks reported` | `pending` | A required or scoped check did not run or was skipped: nothing to fix here, and never merge on it ([`merge.md`](./merge.md)). Report the reason |
 | Query errored (exit 127, ci-ran exit 2, or stderr naming auth / network / rate limit / not-logged-in) | `error` | **Tooling failure, not "no CI".** Report and escalate. Never route to `ci-auto-fix` |
 | Nothing reported (`CI: not-run — … no checks reported`), query succeeded, and this iteration just pushed | — | Not registered yet. Run the shared [registration poll](../../../delivery/create-pr/rules/registration-poll.md#the-poll) and re-classify from its outcome; `no-ci` means this repo genuinely has no CI, and counts as `green` for convergence |
 

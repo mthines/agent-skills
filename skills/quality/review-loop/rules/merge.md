@@ -38,7 +38,7 @@ Merge if and **only if all** hold; any failure means do not merge, record the re
 | **Clean convergence** | `STOP_REASON == "all-threads-resolved"` | the loop's exit; `no-progress`, `cap-reached`, `ci-red`, and `ci-error` never merge |
 | **Zero open threads** | `unresolved_thread_count() == 0` | re-read now: merging is irreversible |
 | **Approval** | `FINAL_VERDICT` is `PASS` or `WARN`, never `FAIL` | the last review pass, the post-refresh re-review when one ran |
-| **CI green** | CI actually **green**, or the repo has no CI; pending is not green | a fresh `ci-ran.mjs` read of the live head, the same read [`ci.md`](./ci.md) describes (`CI: green`; `not-run` is not green), **even under `--no-ci`** |
+| **CI green** | CI actually **green**, or the repo has no CI; pending is not green | a fresh `ci-ran.mjs` read of the live head, the same read [`ci.md`](./ci.md) describes (`CI: green`; `not-run` is not green), **even under `--no-ci`**; a repo whose only CI is an external status (`not-run … reported; only <names>`) reads a bare `gh pr checks`, as [`ci.md`](./ci.md) says |
 | **Merge-gate bot** | `GATE_BOT_STATE` is not `needs-human` or `declined-no-fix` | [`merge-gate-bot.md` § Convergence and `--merge`](./merge-gate-bot.md#convergence-and---merge); always holds when unconfigured |
 
 A `WARN` is an approval only because the first two gates already hold: no blocking finding stands, and the remaining ⚠️ (a `Description vs. code` warning, or a Gate 6 finding deferred to the report body) never becomes a thread.
