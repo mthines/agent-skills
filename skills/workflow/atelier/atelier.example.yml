@@ -48,6 +48,7 @@ stages:
     #     - name: "^Vercel"    # case-insensitive regex on the check or status name; a required check or an Actions run is never scoped out
     #       paths: ["apps/web/**", "package.json", "vercel.json"]   # list every build input; a changed file here, an unreadable file list, or a changed .agents/aw/ makes the check required to have passed
     #       why: "Vercel builds only the web app"
+    #       # type: status       # status (default): a commit status, as Vercel reports. check_run: a non-Actions check run (Netlify, Cloudflare Pages). A context of the other kind never meets the rule, so prefer an exact name such as "^Vercel$"
 
   merge:
     flags: true                # false: no feature flags; any one-way change waits for a person's approving review, and nothing mentions flags

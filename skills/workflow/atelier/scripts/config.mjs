@@ -164,12 +164,12 @@ export async function flagsEnabled(repoDir) {
 }
 
 // The repo's scoped CI checks (stages.ready.ci.scoped_checks) compiled for prepare's ci-ran.mjs: [{ name: RegExp,
-// paths: RegExp[], why }]. [] without an atelier.yml or a rule. Throws on an unreadable file or an invalid regex.
+// paths: RegExp[], why, type: "status" | "check_run" }]. [] without an atelier.yml or a rule. Throws on an unreadable file or an invalid regex.
 export async function scopedCiChecks(repoDir) {
 	const rules = (await readRepoConfig(repoDir))?.stages?.ready?.ci?.scoped_checks ?? [];
 	return rules.map((r) => {
 		try {
-			return { name: new RegExp(r.name, "i"), paths: r.paths.map(globToRegExp), why: r.why };
+			return { name: new RegExp(r.name, "i"), paths: r.paths.map(globToRegExp), why: r.why, type: r.type ?? "status" };
 		} catch (e) {
 			throw new InvalidConfigError(`${CONFIG_FILE} is invalid: stages.ready.ci.scoped_checks name ${JSON.stringify(r.name)}: ${e.message}`);
 		}
@@ -676,6 +676,15 @@ async function selfTest() {
 	bad = "";
 	try { await atelierConfig(repo); } catch (e) { bad = e.message; }
 	t("✗ an unparseable atelier.yml throws", /cannot be parsed/.test(bad), bad);
+	const scoped = (type) => `version: 1\nstages:\n  ready:\n    ci:\n      scoped_checks:\n        - name: "^Netlify$"\n          paths: ["apps/web/**"]\n          why: "builds the UI"\n${type}`;
+	writeFileSync(file, scoped(""));
+	t("scoped_checks: a rule's type defaults to status", (await scopedCiChecks(repo))[0]?.type === "status");
+	writeFileSync(file, scoped("          type: check_run\n"));
+	t("scoped_checks: type check_run is kept", (await scopedCiChecks(repo))[0]?.type === "check_run");
+	writeFileSync(file, scoped("          type: deployment\n"));
+	bad = "";
+	try { await scopedCiChecks(repo); } catch (e) { bad = e.message; }
+	t("✗ scoped_checks: an unknown type throws, naming the path", /scoped_checks\[0\]\.type: must be one of status, check_run/.test(bad), bad);
 	const cli = (args) => spawnSync(process.execPath, [fileURLToPath(import.meta.url), ...args], { encoding: "utf8" });
 	let r = cli(["--validate", "--repo-dir", repo]);
 	t("✗ an unreadable atelier.yml prints CONFIG: invalid, exit 2", r.status === 2 && /^CONFIG: invalid — /m.test(r.stdout), r.stdout);

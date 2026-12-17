@@ -91,10 +91,13 @@ stages:
         - name: "^Vercel"          # case-insensitive regex on the check or status name
           paths: ["apps/web/**", "package.json"]
           why: "Vercel builds only the web app"
+          # type: status         # status (default) | check_run, for an integration that reports a check run (Netlify)
 ```
 
 `ci-ran.mjs`, and so `ci-wait.mjs`, `prepare`, the merge gate, and `review-loop`, set a check aside only when it is not required, is not a GitHub Actions run, and no changed file matches the rule's `paths`.
-When a changed file matches, or the changed files cannot be read at the head, or the PR changes `.agents/aw/`, the check must have passed as a commit status of that name: a missing, skipped, stale, failing, or pending one is not green, and another check run from the same app does not stand in for it.
+When a changed file matches, or the changed files cannot be read at the head, or the PR changes `.agents/aw/`, the check must have passed as the rule's `type`: a commit status of that name (the default), or with `type: check_run` a non-Actions check run of that name.
+A missing, skipped, stale, failing, or pending one is not green, and a context of the other kind, such as a sibling check run from the same app, does not stand in for it, so name it exactly (`^Vercel$`).
+The `not-run` reason says what it needs (`no passing <name> commit status|check run`) and what it found instead.
 The policy belongs to the checkout's own repo (its origin remote); for a PR in another repo every scoped check applies.
 The set-aside checks appear as `scoped_out` in `ci.json` and in the `CI:` reason.
 Never record Ready `proceed` from a CI line you scoped by hand; the evidence is `ci.json` from the script.

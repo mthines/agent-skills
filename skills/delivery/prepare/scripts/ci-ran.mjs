@@ -9,7 +9,8 @@
 // Scoped checks (.agents/aw/atelier.yml `stages.ready.ci.scoped_checks`, read through atelier's config.mjs): a
 // repo names an external check (Vercel) and the paths it builds. A PR whose complete changed-file list, read at the
 // same head, touches none of them is not blocked by that check, so an unrelated authorization failure does not stop
-// a server-only change. A PR that does touch them needs that check to have passed: a missing, skipped, stale,
+// a server-only change. A PR that does touch them needs that check to have passed, as the rule's `type` (a commit
+// status by default, or a non-Actions check run): a missing, skipped, stale,
 // failing, or pending one is not green. Required checks and GitHub Actions runs are never scoped out. An
 // unreadable file list or a changed `.agents/aw/**` treats every rule as applicable: each scoped check then counts and
 // must have passed. An invalid atelier.yml exits 2.
@@ -53,12 +54,16 @@ export function normalize(node) {
 // Two shas name the same commit when one is a prefix of the other (a 7-char short sha against headRefOid).
 export const sameSha = (a, b) => !!a && !!b && (a === b || (Math.min(a.length, b.length) >= 7 && (a.startsWith(b) || b.startsWith(a))));
 
+const KIND_LABEL = { status: "commit status", check: "check run" };
+const ruleKind = (r) => (r.type === "check_run" ? "check" : "status");
+
 // A repo's scoped checks → what the changed files make of each. `scope` is { rules: [{ name: RegExp, paths: RegExp[],
-// why }], files: string[] | null }; `files` is every path the PR touches (a rename lists both names), or null when
-// that list is not known for this head. Only an external context (a status or another app's check run) that is not
-// required can be set aside, and only when every rule naming it is outside the changed files: a context an
-// applicable rule also names stays. Every applicable rule needs a passing commit status of its name: a deployment
-// integration reports its verdict as one, and a sibling check run of the same app (Vercel Preview Comments) never does.
+// why, type?: "status" | "check_run" }], files: string[] | null }; `files` is every path the PR touches (a rename lists
+// both names), or null when that list is not known for this head. Only an external context (a status or another
+// app's check run) that is not required can be set aside, and only when every rule naming it is outside the changed
+// files: a context an applicable rule also names stays. Every applicable rule needs a passing context of its name and of its `type`: a
+// commit status (the default; Vercel reports its verdict as one) or a non-Actions check run (Netlify, Cloudflare Pages).
+// A context of the other kind, such as a sibling check run of the same app (Vercel Preview Comments), never meets it.
 export function applyScope(contexts, scope) {
 	const rules = scope?.rules ?? [];
 	if (!rules.length) return { contexts, scopedOut: [], unmet: [], strict: null };
@@ -73,7 +78,7 @@ export function applyScope(contexts, scope) {
 		if (hit.length && !hit.some(applicable)) scopedOut.push({ name: c.name, why: hit[0].why });
 		else kept.push(c);
 	}
-	const unmet = rules.filter((r) => applicable(r) && !contexts.some((c) => c.kind === "status" && names(r, c) && c.phase === "passed"));
+	const unmet = rules.filter((r) => applicable(r) && !contexts.some((c) => c.kind === ruleKind(r) && names(r, c) && c.phase === "passed"));
 	return { contexts: kept, scopedOut, unmet, strict };
 }
 
@@ -100,7 +105,14 @@ export function classify(all, { head = null, expectedHead = null, scope = null }
 	}
 	if (failed.length) return out("red", `${failed.length} failing: ${names(failed)}`);
 	if (pending.length) return out("pending", `${pending.length} still running: ${names(pending)}`);
-	if (unmet.length) return out("not-run", `CI not run at ${at}: no passing ${unmet.map((r) => r.name.source).join(", ")} commit status, which this PR needs (${strict ?? "it changes paths the check builds"}); missing, skipped, or stale`);
+	if (unmet.length) {
+		const need = unmet.map((r) => {
+			const seen = contexts.filter((c) => !c.actions && r.name.test(c.name));
+			const found = seen.length ? ` (found ${seen.slice(0, 3).map((c) => `${c.name}: a ${c.phase} ${KIND_LABEL[c.kind]}`).join(", ")}${seen.length > 3 ? ` +${seen.length - 3}` : ""})` : "";
+			return `no passing ${r.name.source} ${KIND_LABEL[ruleKind(r)]}${found}`;
+		});
+		return out("not-run", `CI not run at ${at}: ${need.join("; ")}, which this PR needs (${strict ?? "it changes paths the check builds"})`);
+	}
 	return out("green", `${ran.length} ${what}${ran.length === 1 ? "" : "s"} ran and passed at ${at}`);
 }
 
@@ -283,6 +295,27 @@ async function selfTest() {
 		const docs = rule("^Vercel", ["docs/**"], "builds the docs");
 		t("scope: overlapping rules, one applicable, keep the context and require it", sc2([...actionsOk, vercelFail], ["docs/a.md"], [web, docs]).state === "red" && sc2(actionsOk, ["docs/a.md"], [web, docs]).state === "not-run");
 		t("scope: overlapping rules, none applicable, set it aside", sc2([...actionsOk, vercelFail], server, [web, docs]).state === "green");
+		const sibling = cr("Vercel Preview Comments", "SUCCESS", { app: "vercel" });
+		const rs = sc2([...actionsOk, sibling], ["apps/web/x.tsx"]);
+		t("scope: a passing sibling check run does not meet a ^Vercel rule on a web change", rs.state === "not-run" && /no passing \^Vercel commit status \(found Vercel Preview Comments: a passed check run\)/.test(rs.reason), JSON.stringify(rs));
+		t("scope: the sibling is no help beside a missing status when the changed files are unknown", sc2([...actionsOk, sibling], null).state === "not-run");
+		t("scope: the sibling does not stop a status from meeting the rule", sc2([...actionsOk, sibling, vercelOk], ["apps/web/x.tsx"]).state === "green");
+		const exact = rule("^Vercel$", ["apps/web/**"]);
+		t("scope: with an exact ^Vercel$ rule, a failing sibling check run is no part of it and still counts", sc2([...actionsOk, vercelOk, cr("Vercel Preview Comments", "FAILURE", { app: "vercel" })], ["apps/web/x.tsx"], [exact]).state === "red");
+		// type: check_run — a rule naming a check-run-only integration (Netlify, Cloudflare Pages).
+		const net = (paths = ["apps/web/**"]) => ({ ...rule("^Netlify$", paths), type: "check_run" });
+		const netOk = cr("Netlify", "SUCCESS", { app: "netlify" });
+		t("scope type check_run: a passing non-Actions check run meets the rule on a web change", sc2([...actionsOk, netOk], ["apps/web/x.tsx"], [net()]).state === "green");
+		t("scope type check_run: a web change with no such check run is not-run, and the reason names what it needs", /no passing \^Netlify\$ check run/.test(sc2(actionsOk, ["apps/web/x.tsx"], [net()]).reason) && sc2(actionsOk, ["apps/web/x.tsx"], [net()]).state === "not-run");
+		const wrongKind = sc2([...actionsOk, sc("Netlify", "SUCCESS")], ["apps/web/x.tsx"], [net()]);
+		t("scope type check_run: a passing commit status of that name does not meet it, and the reason says it is the wrong kind", wrongKind.state === "not-run" && /no passing \^Netlify\$ check run \(found Netlify: a passed commit status\)/.test(wrongKind.reason), JSON.stringify(wrongKind));
+		t("scope type status (default): a passing status meets it", sc2([...actionsOk, vercelOk], ["apps/web/x.tsx"], [web]).state === "green");
+		t("scope type check_run: a skipped check run is not-run, and the reason says so", /found Netlify: a skipped check run/.test(sc2([...actionsOk, cr("Netlify", "SKIPPED", { app: "netlify" })], ["apps/web/x.tsx"], [net()]).reason));
+		t("scope type check_run: a GitHub Actions run of that name does not meet it", sc2([...actionsOk, cr("Netlify", "SUCCESS")], ["apps/web/x.tsx"], [net()]).state === "not-run");
+		t("scope type check_run: a failing check run blocks a web change and is set aside for a server-only one", sc2([...actionsOk, cr("Netlify", "FAILURE", { app: "netlify" })], ["apps/web/x.tsx"], [net()]).state === "red" && sc2([...actionsOk, cr("Netlify", "FAILURE", { app: "netlify" })], server, [net()]).state === "green");
+		t("scope type check_run: a pending check run blocks a web change", sc2([...actionsOk, cr("Netlify", null, { app: "netlify", status: "IN_PROGRESS" })], ["apps/web/x.tsx"], [net()]).state === "pending");
+		t("scope type check_run: a required check run is never set aside, and unknown files still need it to have passed", sc2([cr("ci", "SUCCESS", { required: true }), cr("Netlify", "FAILURE", { required: true, app: "netlify" })], server, [net()]).state === "red" && sc2([...actionsOk, netOk], null, [net()]).state === "green" && sc2(actionsOk, null, [net()]).state === "not-run");
+		t("scope type: a status rule and a check_run rule for one name both need their own kind", sc2([...actionsOk, vercelOk], ["apps/web/x.tsx"], [web, { ...rule("^Vercel", ["apps/web/**"]), type: "check_run" }]).state === "not-run");
 		t("scope: a head that moved is still pending", sc2([...actionsOk, vercelOk], server, [web], { expectedHead: "fff0000" }).state === "pending");
 		t("scope: failing Actions stays red whatever the paths", sc2([cr("test", "FAILURE"), vercelOk], server).state === "red");
 		const repo = mkdtempSync(join(tmpdir(), "ci-ran-"));
