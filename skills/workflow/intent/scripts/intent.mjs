@@ -842,6 +842,13 @@ function selfTest() {
 				if (!okK) failed++;
 				console.log(`${okK ? "PASS" : "FAIL"}: --publish accepts rows appended to a PR that was amended, with the same Amended: log`);
 				refuse("an appended row when the local body dropped the PR's Amended: line", appendRow(amendedPr.replace(/^(Sealed|Bound|Amended):.*\n/gm, "")), amendedPr);
+				// Same count, different entry: only `kept` tells the PR's own Amended: line from another one.
+				const swapped = appendRow(amendedPr);
+				const sw = parseIntent(swapped);
+				const other = { ...sw.amended[0], from: "cccccccccccc" };
+				refuse("an appended row whose Amended: log has the PR's count but another entry", swapped.replace(/^Amended:\s+(AC-\d+)\s+[0-9a-f]{12}→/m, "Amended: $1 cccccccccccc→").replace(/^Bound:.*$/m, `Bound: ${boundOf({ sealed: sw.sealed, door: sw.door, amended: [other] })}`), amendedPr);
+				// A PR region that fails its own seal (a row reworded, no reseal) is a person's edit: appended rows do not overwrite it.
+				refuse("an appended row over a PR whose region was edited without resealing", two.out, prBody.replace("row 1 holds", "row 1 is reworded"));
 			}
 			{
 				let n = 0;
