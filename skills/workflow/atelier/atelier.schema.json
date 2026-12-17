@@ -367,6 +367,44 @@
         }
       }
     },
+    "telemetry": {
+      "description": "What run telemetry may estimate. Nothing here changes what a run does: telemetry never decides.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pricing": {
+          "description": "Price table for the estimated run cost (atelier.cost.usd), in USD per million tokens, keyed by the model's display name in Amp's usage report (case-insensitive). A repo entry replaces the shipped entry for that model. A window that used a model with no entry exports its tokens and no cost: unknown, never 0. The cost is an estimate from public API prices, not a bill: a subscription or a customer-managed key is not what the estimate prices.",
+          "type": "object",
+          "additionalProperties": {
+            "description": "One model's prices in USD per million tokens.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "input",
+              "output",
+              "cache_read"
+            ],
+            "properties": {
+              "input": {
+                "description": "USD per million input tokens that are not cache reads (cache writes are not told apart in Amp's usage report, so they are priced here too).",
+                "type": "number",
+                "minimum": 0
+              },
+              "output": {
+                "description": "USD per million output tokens.",
+                "type": "number",
+                "minimum": 0
+              },
+              "cache_read": {
+                "description": "USD per million cache-read input tokens.",
+                "type": "number",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      }
+    },
     "checks": {
       "description": "Extra checks this repo runs at fixed points in the run, in addition to the built-in ones. Each check is a shell command run from the repo root. Its last line of output must be `CHECK: pass|fail|hold|skip — <reason>`; an optional earlier line `CHECK_REPORT: <path>` attaches a markdown report to the PR's run details. Exit codes: 0 pass or skip, 1 fail, 3 hold, 2 error. A hold waits and runs the check again on the next run; an error counts as fail.",
       "type": "array",

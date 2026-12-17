@@ -13,6 +13,7 @@ Read this file to query atelier's telemetry, build a panel, or change an attribu
 - [Schema](#schema)
 - [PromQL](#promql)
 - [Abandoned runs](#abandoned-runs)
+- [Cost](#cost)
 - [Reading it back](#reading-it-back)
 - [Dashboard](#dashboard)
 
@@ -27,6 +28,7 @@ Every attribute and metric name below is a dashboard contract: renaming one empt
 | `atelier.wait <kind>` | child of its stage; `atelier.wait.kind`, `atelier.wait.exit_code` |
 | `atelier.loop <edge>` | a 1 ms child of the stage that failed; `atelier.loop.edge` · `.to` · `.iteration` · `.max` · `.result` (`loop` · `stop`) · `.stop` · `.fingerprint` |
 | `atelier.proof <AC-n>` | a 1 ms child of the stage whose `prove --check` ran last; `atelier.proof.ac`, `.method` (`test` · `ui` · `api` · `telemetry` · `human` · …), `.status` (`pass` · `fail` · `human` · `missing`), `.checks` (how many checks saw it), `.recovered` (`true` when an earlier check saw it fail); ERROR only on `fail`. The root carries `atelier.proof.criteria` · `.passed` · `.failed` · `.missing` · `.human` · `.recovered` |
+| `atelier.run` and `atelier.stage <name>` usage | Only when the harness is Amp and its usage read succeeded; absent otherwise, never `0`. `gen_ai.usage.input_tokens` (counts cache reads) · `gen_ai.usage.output_tokens` · `gen_ai.usage.cache_read.input_tokens`, `atelier.usage.requests`, `atelier.usage.models` (the models that served the window, comma-separated, as Amp names them), `atelier.usage.by_model` (JSON: model, requests, input, output, cache_read, usd), `atelier.cost.usd` (an estimate, absent when any model in the window has no price) |
 | `atelier.run` after `build.before` | `atelier.proof.readiness` is the hook outcome. Count runs with `.required_probes` above zero separately and use `.unmet_probes` for their gaps. A pass with zero required probes does not attest to any role or browser. |
 | run and child spans | `vcs.repository.name`, `vcs.owner.name`, `vcs.repository.url.full`, `vcs.change.id` (PR number), `vcs.ref.head.revision`, `vcs.ref.head.name` (branch at preflight), `atelier.pr.url`, `atelier.run.operator` (GitHub viewer), `atelier.pr.author` (opener), `atelier.commit.author` (head SHA), `atelier.ticket.id`, `atelier.ticket.url`, `atelier.task.title` (≤ 120 chars), `atelier.work.ref`, `atelier.run.id`, `atelier.harness`, `gen_ai.request.model`, `atelier.smoke`, `atelier.smoke_reason`, `gen_ai.conversation.id` (the harness thread, such as Amp's `AMP_THREAD_ID`, to join its own spans) |
 
@@ -43,6 +45,8 @@ Every attribute and metric name below is a dashboard contract: renaming one empt
 | `atelier.loops` | same shape, one series per edge and result, final value the count; only on a run that looped | `atelier.loop.edge`, `atelier.loop.result`, `atelier.loop.stop` (a stop), `atelier.smoke` |
 | `atelier.run.state` | GAUGE, seconds: epoch time of the transition; one series per run and state | `atelier.run.id`, `atelier.work.ref`, `vcs.repository.name`, `atelier.stage.name`, `atelier.run.state` (`active` · `waiting_ci` · `waiting_review` · `waiting_human` · `waiting_other` · then the seven outcomes), `atelier.reason_bucket` (ended runs), `atelier.hold_kind` (held runs), `atelier.run.operator`, `atelier.pr.author`, `atelier.commit.author` (once known), `atelier.smoke` |
 | `deployment.rollout.state` | GAUGE, seconds, from `deployment-verify` (service `deployment-verify`): epoch time of the rollout's last transition; keyed by `atelier.work.ref` (the run's PR URL) | `deployment.phase`, `deployment.step`, `deployment.outcome`, `deployment.env`, `atelier.smoke` |
+| `atelier.tokens` | CUMULATIVE sum, one series per run, model, and stage: a 0 at the start and the total at the end. Input excludes cache reads, which are their own type | `atelier.usage.model`, `atelier.stage.name`, `gen_ai.token.type` (`input` · `output` · `cache_read`), `atelier.smoke` |
+| `atelier.cost.micro_usd` | same shape; integer millionths of a dollar, because the counter takes integers. A model with no price adds nothing | `atelier.usage.model`, `atelier.stage.name`, `atelier.run.outcome`, `atelier.run.loop_end` (a run a retry loop stopped), `atelier.smoke` |
 | `atelier.stage.duration` | DELTA histogram, seconds | `atelier.stage.name`, `atelier.stage.decision`, `atelier.smoke` |
 | `atelier.wait.duration` | DELTA histogram, seconds | `atelier.wait.kind` (`human` = idle between a hold and the resume), `atelier.smoke` |
 
@@ -104,6 +108,39 @@ sum(increase({otel_metric_name="atelier.prs.merged", service_name="atelier", ate
 sum(increase({otel_metric_name="atelier.prs.merged", service_name="atelier", atelier_smoke=""}[$__range] anchored)) / sum(increase({otel_metric_name="atelier.runs", service_name="atelier", atelier_smoke=""}[$__range] anchored))
 ```
 
+## Cost
+
+Cost is read from Amp's usage report, one request per stage window and one for the run, when the run ends ([why](./telemetry.md#why-usage-comes-from-amps-usage-report)).
+It covers the run's own window, sub-agent requests included, and nothing a person did in the thread between attempts.
+Cache writes are not separated in that report, so they are priced as ordinary input and the estimate runs low; a subscription-routed request shows `$0.00` in Amp itself, which is why the dollars come from `telemetry.pricing` and never from the report.
+
+```sql
+-- estimated cost per PR: one row per workflow, summing every attempt that shares atelier.workflow.id
+SELECT span_attributes['atelier.workflow.id'] AS workflow, any(span_attributes['atelier.pr.url']) AS pr,
+       sum(toFloat64OrZero(span_attributes['atelier.cost.usd'])) AS usd, count() AS attempts,
+       sum(toFloat64OrZero(span_attributes['gen_ai.usage.output_tokens'])) AS output_tokens
+FROM spans WHERE resource_attributes['service.name'] = 'atelier' AND name = 'atelier.run' AND span_attributes['atelier.smoke'] != 'true'
+  AND span_attributes['atelier.cost.usd'] != ''
+GROUP BY workflow ORDER BY usd DESC
+
+-- tokens and models per stage
+SELECT span_attributes['atelier.stage.name'] AS stage, span_attributes['atelier.usage.models'] AS models,
+       sum(toFloat64OrZero(span_attributes['gen_ai.usage.input_tokens'])) AS input, sum(toFloat64OrZero(span_attributes['gen_ai.usage.output_tokens'])) AS output
+FROM spans WHERE resource_attributes['service.name'] = 'atelier' AND name LIKE 'atelier.stage %' AND span_attributes['gen_ai.usage.input_tokens'] != ''
+GROUP BY stage, models ORDER BY input DESC
+```
+
+An attempt whose cost is unknown (a model with no price) is left out of the first query, so that PR's total reads low; its tokens are still in the second.
+Dollars from the counter come as millionths:
+
+```promql
+# correct: estimated dollars per stage and model
+sum by (atelier_usage_model, atelier_stage_name) (increase({otel_metric_name="atelier.cost.micro_usd", service_name="atelier", atelier_smoke=""}[$__range] anchored)) / 1000000
+
+# incorrect: millionths read as dollars
+sum(increase({otel_metric_name="atelier.cost.micro_usd", service_name="atelier"}[$__range] anchored))
+```
+
 ## Reading it back
 
 Run with the Dash0 `sql` tool on the dataset the export targets; `duration` is nanoseconds, and an absent attribute reads `''`.
@@ -157,7 +194,7 @@ A pr-reviewer or other skill's trace started during a run joins by PR and time: 
 
 ## Dashboard
 
-[`dashboards/atelier.json`](../dashboards/atelier.json) is a Perses dashboard: the pipeline now (in-flight runs by stage and state, recently ended runs with their reason), the rollout after the merge (`deployment.rollout.state`, written by `deployment-verify`), throughput, bottlenecks (stage time, active vs waiting), why runs stop (holds, companions, preflight, outcomes), and memory.
+[`dashboards/atelier.json`](../dashboards/atelier.json) is a Perses dashboard: the pipeline now (in-flight runs by stage and state, recently ended runs with their reason), the rollout after the merge (`deployment.rollout.state`, written by `deployment-verify`), throughput, bottlenecks (stage time, active vs waiting), why runs stop (holds, companions, preflight, outcomes), estimated cost (per merged PR, by stage and model, on runs that held, failed, or stopped in a retry loop, and tokens by model), and memory.
 Import it in Dash0 under Dashboards → Create → Import (paste the JSON), or apply it as a `PersesDashboard` resource through the Dash0 operator; never edit it from a run.
 Import it into the dataset the export targets (`Dash0-Dataset` in `ATELIER_OTLP_HEADERS`, `PR_REVIEWER_OTLP_HEADERS`, or `OTEL_EXPORTER_OTLP_HEADERS` under `ATELIER_TELEMETRY=on`) on the Dash0 instance that endpoint belongs to.
 

@@ -25,6 +25,7 @@ The scripts record every run boundary; never spend a tool call on telemetry alon
 | a stage decision; a run-ending decision exports the run | `state.mjs --record` |
 | `atelier.wake` after a GitHub read and any required state update, separate from the finished run | `state.mjs --wake` |
 | the `atelier.run.state` gauge at each boundary above and each `wait` | `telemetry.mjs` |
+| tokens, models, and an estimated cost per stage and per run, read once when the run is exported | `telemetry.mjs`, through `usage.mjs` |
 
 Match `atelier.wake.blocker` to `atelier.run.blocker` on the same PR and head, then group by `atelier.wake.event` and `atelier.wake.action`.
 Count `merged` on a wake as a GitHub observation, never as an Atelier merge or another run.
@@ -33,6 +34,29 @@ The ledger is `<git common dir>/atelier-telemetry/telemetry.jsonl`, shared by ev
 When that path is not writable (a Codex thread, a permission block), the scripts use a private temporary directory keyed by the clone and keep using it while it exists.
 Set `ATELIER_RUN_DIR` to give a second concurrent run in the same clone its own directory.
 Telemetry writes only to the ledger and stderr, never to stdout, and never changes a script's exit code.
+
+## Usage and cost
+
+Add nothing: the export reads usage itself, from Amp's `amp threads usage <thread> --details` for the run's thread, one call per stage window and one for the run.
+It reads only when an export target is set, the harness is Amp, and the run is not a smoke run.
+Any other harness exports no usage attribute at all; unknown is never `0`.
+A failed, slow, or unreadable read leaves the run, its exit code, and its stdout exactly as they were, and is never a `Degraded:` item.
+
+| Setting | Does |
+| --- | --- |
+| `ATELIER_USAGE=off` | reads no usage |
+| `ATELIER_AMP_BIN` | the `amp` binary to call |
+| `ATELIER_USAGE_TIMEOUT_MS` | the limit of one call, default 20000 |
+| `telemetry.pricing` in `.agents/aw/atelier.yml` | a model's USD per million tokens (`input`, `output`, `cache_read`) by the name Amp reports; replaces the shipped entry for that model |
+
+`atelier.cost.usd` is an estimate from that table, never a bill.
+A model with no entry exports its tokens and no cost.
+Schema and queries: [`telemetry-queries.md`](../references/telemetry-queries.md#cost).
+
+```text
+✗ treat a missing atelier.cost.usd as a free run
+✓ a missing atelier.cost.usd means unknown: no price, or a harness that reports no usage
+```
 
 ## What you add
 

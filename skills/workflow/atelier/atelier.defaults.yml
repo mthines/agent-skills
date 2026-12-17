@@ -47,3 +47,12 @@ stages:
 
 checks: []
 human: []
+
+# Estimated run cost (atelier.cost.usd): USD per million tokens by the model's display name in Amp's usage report.
+# Public API list prices; a repo overrides one model by naming it in .agents/aw/atelier.yml. A model missing here
+# exports tokens and no cost (Haiku 5.5 is priced by prompt size, which the report does not give, so it is absent).
+telemetry:
+  pricing:
+    "Sonnet 5.5": { input: 2, output: 10, cache_read: 0.1 }
+    "Opus 5.5": { input: 4, output: 20, cache_read: 0.2 }
+    "Fable 5.2": { input: 8, output: 40, cache_read: 0.2 }

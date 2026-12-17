@@ -1,0 +1,32 @@
+# Thread Usage
+
+## Example thread
+
+Scope: 2026-12-17T18:00:00.000Z to 2026-12-17T19:00:00.000Z (end exclusive).
+
+Cost: $0.00
+Total tokens: 1,310,000
+Input tokens: 1,300,000 (1,200,000 cache reads)
+Output tokens: 10,000
+Requests: 30
+
+## Credits
+
+| Type | Cost |
+| --- | ---: |
+| Amp paid tier (covered) | $0.00 |
+
+## Models
+
+| Model | Requests | Input | Output | Cost |
+| --- | ---: | ---: | ---: | ---: |
+| Sonnet 5.5 | 20 | 1,000,000 | 8,000 | $0.00 |
+| Haiku 5.5 | 10 | 300,000 | 2,000 | $0.00 |
+
+## Model Routing
+
+| Model ID | Purpose | Routing | Requests | Cost |
+| --- | --- | --- | ---: | ---: |
+| anthropic/claude-sonnet-5-5 | Agent | Claude Subscription | 14 | $0.00 |
+| anthropic/claude-sonnet-5-5 | Task | Claude Subscription | 6 | $0.00 |
+| anthropic/claude-haiku-5-5 | Task | Claude Subscription | 10 | $0.00 |
