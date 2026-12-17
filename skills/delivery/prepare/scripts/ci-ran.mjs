@@ -176,10 +176,26 @@ export async function scopedRules(repoDir = process.cwd()) {
 	return config ? config.scopedCiChecks(repoDir) : [];
 }
 
+// "owner/repo" (lower case) of `repoDir`'s origin remote, or null when it has none.
+function originRepo(repoDir) {
+	try {
+		const url = execFileSync("git", ["-C", repoDir, "remote", "get-url", "origin"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+		const parts = url.trim().replace(/\.git$/, "").split(/[/:]/).slice(-2);
+		return parts.length === 2 && parts[0] && parts[1] ? parts.join("/").toLowerCase() : null;
+	} catch {
+		return null;
+	}
+}
+
 // The scope for a PR at `head`: null without rules (no extra call is made), else the rules and the changed files.
+// The checkout's policy describes the checkout's own repo: for a PR in any other repo (or when the origin cannot be
+// read) the files are not known, so every rule applies and its check must have passed.
 export async function readScope(pr, { head, run = ghRun, repoDir = process.cwd() } = {}) {
 	const rules = await scopedRules(repoDir);
-	return rules.length ? { rules, files: changedPaths(pr, { head, run }) } : null;
+	if (!rules.length) return null;
+	const { owner, repo } = prRef(pr);
+	const own = `${owner}/${repo}`.toLowerCase() === originRepo(repoDir);
+	return { rules, files: own ? changedPaths(pr, { head, run }) : null };
 }
 
 export async function ciStatus(pr, { run = ghRun, expectedHead = null, repoDir = process.cwd() } = {}) {
@@ -276,7 +292,15 @@ async function selfTest() {
 		const loaded = await scopedRules(repo);
 		t("scopedRules: reads the repo policy", loaded.length === 1 && loaded[0].name.test("Vercel – app") && loaded[0].paths[0].test("apps/web/a.ts") && !loaded[0].paths[0].test("apps/server/a.ts"));
 		const viaRun = (args) => (args.includes("graphql") ? page([cr("test", "SUCCESS")], null) : args.includes("--paginate") ? JSON.stringify([[f("apps/server/a.ts")]]) : JSON.stringify({ sha: "h1", n: 1 }));
-		t("ciStatus applies the repo policy end to end", (await ciStatus("https://github.com/a/b/pull/1", { run: viaRun, repoDir: repo })).state === "green");
+		const sh = (...args) => execFileSync("git", ["-C", repo, ...args], { stdio: "ignore" });
+		const ownPr = "https://github.com/a/b/pull/1";
+		const otherPr = "https://github.com/x/y/pull/1";
+		t("ciStatus without a readable origin does not apply the changed-files policy: every rule applies", (await ciStatus(ownPr, { run: viaRun, repoDir: repo })).state === "not-run");
+		sh("init", "-q");
+		sh("remote", "add", "origin", "git@github.com:A/B.git");
+		t("ciStatus applies the repo policy end to end for a PR in the checkout's repo", (await ciStatus(ownPr, { run: viaRun, repoDir: repo })).state === "green");
+		t("ciStatus does not apply the policy's paths to a PR in another repo", (await ciStatus(otherPr, { run: viaRun, repoDir: repo })).state === "not-run");
+		t("a failing Vercel status on a PR in another repo still blocks", (await ciStatus(otherPr, { run: (args) => (args.includes("graphql") ? page([cr("test", "SUCCESS"), sc("Vercel", "FAILURE")], null) : viaRun(args)), repoDir: repo })).state === "red");
 		writeFileSync(join(repo, ".agents", "aw", "atelier.yml"), "version: 1\nstages:\n  ready:\n    ci:\n      scoped_checks:\n        - name: \"(\"\n          paths: [\"a\"]\n          why: \"x\"\n");
 		let bad = "";
 		try { await scopedRules(repo); } catch (e) { bad = e.message; }
