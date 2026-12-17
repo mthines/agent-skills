@@ -88,6 +88,9 @@ Atelier exists to merge, so Ready marks a draft ready for review before `prepare
 "CI ran" is one rule in one script, `prepare`'s `ci-ran.mjs`, so `prepare` and atelier cannot disagree about it: a required check, or with none required a GitHub Actions check run, completed without being skipped.
 An external status counts only when the repo marks it required, because preview deployers such as Vercel report success on drafts whose real CI was skipped, so "any check passed" certifies nothing.
 The helper lives with `prepare` because `prepare` must stand alone; atelier calls it by path.
+A repo may scope an external check to the paths it builds (`stages.ready.ci.scoped_checks`), because a preview deployer that cannot authorize a server-only PR says nothing about that PR.
+The scope lives in `ci-ran.mjs` for the same reason the rule does: Ready, `prepare`, the gate, and `review-loop` read one verdict.
+It fails closed: it never touches a required check or an Actions run, it needs the complete changed-file list read at the head the CI was read at, and when the list is unknown or `.agents/aw/` changes the scoped check must have passed.
 A Ready `proceed` stores the verdict it was based on, and the merge gate reads CI again at the head right before the merge, because a state comment is data anyone can edit and a comment written before the evidence existed must not be trusted on resume.
 
 ## Approval is the repo's choice

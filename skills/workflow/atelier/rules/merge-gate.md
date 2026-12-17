@@ -25,7 +25,7 @@ The JSON's `refused_by` names the half that refused; act on it from [`stages.md`
 | `refused_by` | Refuses when |
 | --- | --- |
 | `contract` | the [contract half](#contract-half) says so |
-| `ci` | `ci-ran.mjs` is not `CI: green`; `no checks reported` passes only in a repo with no workflow on pull_request, push, or merge_group (JSON `ci.no_ci: true`); `pending` → [wait for CI](./ready.md#waiting-for-ci), then gate once more |
+| `ci` | `ci-ran.mjs` is not `CI: green`; `no checks reported` passes only in a repo with no workflow on pull_request, push, or merge_group (JSON `ci.no_ci: true`); `pending` → [wait for CI](./ready.md#waiting-for-ci), then gate once more; the repo's [scoped checks](./ready.md#scoped-checks) apply through the same script |
 | `threads` | any unresolved review thread at the head, outdated or not |
 | `proof` | see [Proof](#proof) |
 | `state` | the PR's atelier comment has no live Ready `proceed` on the judged head, or only a `--backfill` entry |

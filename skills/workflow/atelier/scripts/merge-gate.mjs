@@ -55,20 +55,24 @@ function prepareModule(file) {
 	return import(pathToFileURL(join(skillDir("prepare", "delivery", "PREPARE_DIR"), "scripts", file)).href);
 }
 
-// CI at the PR's current head, through prepare's own definition of "CI ran"; `run` is injectable for tests.
-export async function ciCheck(pr, { run } = {}) {
-	const { fetchRollup } = await prepareModule("ci-ran.mjs");
-	return classifyRollup(fetchRollup(pr, { run }));
+// CI at the PR's current head, through prepare's own definition of "CI ran"; `run` is injectable for tests. The repo's
+// scoped checks (stages.ready.ci.scoped_checks) apply through ci-ran.mjs, so the gate and Ready read CI the same way.
+export async function ciCheck(pr, { run, repoDir = process.cwd() } = {}) {
+	const { fetchRollup, readScope } = await prepareModule("ci-ran.mjs");
+	const rollup = fetchRollup(pr, { run });
+	return classifyRollup(rollup, { scope: await readScope(pr, { head: rollup.head, ...(run ? { run } : {}), repoDir }) });
 }
 
-export async function ciFromRollup(json) {
-	const { fromResponses } = await prepareModule("ci-ran.mjs");
-	return classifyRollup(fromResponses([json]));
+// Offline: a saved rollup, and `files` (the changed paths) for a repo with scoped checks; without them every check counts.
+export async function ciFromRollup(json, { files = null, repoDir = process.cwd() } = {}) {
+	const { fromResponses, scopedRules } = await prepareModule("ci-ran.mjs");
+	const rules = await scopedRules(repoDir);
+	return classifyRollup(fromResponses([json]), { scope: rules.length ? { rules, files } : null });
 }
 
-async function classifyRollup({ head, nodes }) {
+async function classifyRollup({ head, nodes }, { scope = null } = {}) {
 	const { classify, normalize } = await prepareModule("ci-ran.mjs");
-	const result = classify(nodes.map(normalize), { head });
+	const result = classify(nodes.map(normalize), { head, scope });
 	const prefix = "atelier/flag-off/";
 	const checks = nodes.filter((n) => n.__typename === "CheckRun" && n.name?.startsWith(prefix));
 	// Only a unique, successful Actions check can attest containment for this flag.
@@ -1081,7 +1085,7 @@ export function mergeApproval(reviews, head) {
 	return review ? { by: review.author.login, sha: head } : null;
 }
 
-async function fromGh(pr, { contractOnly, early = false }) {
+async function fromGh(pr, { contractOnly, early = false, repoDir = process.cwd() }) {
 	const gh = (args) => execFileSync("gh", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 	const view = JSON.parse(gh(["pr", "view", String(pr), "--json", "body,comments,files,changedFiles,headRefOid"]));
 	const entries = await changedFiles(view, pr, gh);
@@ -1090,7 +1094,7 @@ async function fromGh(pr, { contractOnly, early = false }) {
 	// Newest first, as verify-comment.mjs --check reads them.
 	const comments = (view.comments || []).map((c) => c.body || "").reverse();
 	// Read last, so the CI answer is about the head as it is right before the merge.
-	const ci = contractOnly || early ? null : await ciCheck(pr);
+	const ci = contractOnly || early ? null : await ciCheck(pr, { repoDir });
 	const threads = contractOnly || early ? null : await threadsCheck(pr, { expectedHead: ci?.head ?? null });
 	const { prRef } = await prepareModule("ci-ran.mjs");
 	const { owner, repo, number } = prRef(pr);
@@ -1235,6 +1239,20 @@ async function selfTest() {
 	r = await gate({ files: ["notes/guide.txt"], body: "", repoDir: empty, ci });
 	t("a CI refusal is refused_by ci", r.refused_by === "ci");
 	t("a pass has no refused_by", (await gate({ files: ["notes/guide.txt"], body: "", repoDir: empty, ci: green })).refused_by === null);
+	// A repo's scoped checks (stages.ready.ci.scoped_checks): an unrelated Vercel failure no longer refuses the gate, a web change still does.
+	{
+		const scoped = mkdtempSync(join(tmpdir(), "atelier-gate-"));
+		mkdirSync(join(scoped, ".agents", "aw"), { recursive: true });
+		writeFileSync(join(scoped, ".agents", "aw", "atelier.yml"), 'version: 1\nstages:\n  ready:\n    ci:\n      scoped_checks:\n        - name: "^Vercel"\n          paths: ["apps/web/**"]\n          why: "builds the UI"\n');
+		const roll = (extra) => { const r = JSON.parse(JSON.stringify(GREEN_ROLLUP)); r.data.repository.pullRequest.commits.nodes[0].commit.statusCheckRollup.contexts.nodes.push(...extra); return r; };
+		const vercelFail = [{ __typename: "StatusContext", context: "Vercel", state: "FAILURE", isRequired: false }];
+		const server = await ciFromRollup(roll(vercelFail), { files: ["apps/server/a.ts"], repoDir: scoped });
+		t("scoped checks: an unrelated Vercel failure does not make CI red at the gate", server.state === "green" && server.scoped_out[0]?.name === "Vercel", JSON.stringify(server));
+		t("scoped checks: the same failure still refuses a web change", (await ciFromRollup(roll(vercelFail), { files: ["apps/web/a.tsx"], repoDir: scoped })).state === "red");
+		t("scoped checks: unknown changed files keep the failure", (await ciFromRollup(roll(vercelFail), { files: null, repoDir: scoped })).state === "red");
+		t("scoped checks: no policy, no change: the failure blocks", (await ciFromRollup(roll(vercelFail), { files: ["apps/server/a.ts"], repoDir: empty })).state === "red");
+		rmSync(scoped, { recursive: true, force: true });
+	}
 	// The proof half (aw-verify's --check): a merge needs every criterion proven in the PR's verify report.
 	const greenCi = await ciFromRollup(GREEN_ROLLUP);
 	r = await gate({ files: ["notes/guide.txt"], body: "no report", repoDir: empty, ci: greenCi, comments: [] });
@@ -1861,11 +1879,11 @@ async function main() {
 		let approval = null;
 		const contractOnly = !!a["contract-only"];
 		const early = !!a.early && !contractOnly;
-		if (a.pr) ({ files, body, comments, ci, threads, stats, head, approval } = await fromGh(a.pr, { contractOnly, early }));
+		if (a.pr) ({ files, body, comments, ci, threads, stats, head, approval } = await fromGh(a.pr, { contractOnly, early, repoDir: a["repo-dir"] || process.cwd() }));
 		else if (a.files && a["body-file"]) {
 			files = String(a.files).split(/[,\n]/).map((s) => s.trim()).filter(Boolean);
 			body = readFileSync(a["body-file"], "utf8");
-			if (typeof a["rollup-file"] === "string") ci = await ciFromRollup(JSON.parse(readFileSync(a["rollup-file"], "utf8")));
+			if (typeof a["rollup-file"] === "string") ci = await ciFromRollup(JSON.parse(readFileSync(a["rollup-file"], "utf8")), { files, repoDir: a["repo-dir"] || process.cwd() });
 			else if (!contractOnly && !early) throw new Error("offline mode needs --rollup-file <json> (ci-ran.mjs's query), --early, or --contract-only");
 			if (typeof a["threads-file"] === "string") threads = await threadsFromResponse(JSON.parse(readFileSync(a["threads-file"], "utf8")), { expectedHead: ci?.head ?? null });
 			if (typeof a["comments-file"] === "string") comments = JSON.parse(readFileSync(a["comments-file"], "utf8"));

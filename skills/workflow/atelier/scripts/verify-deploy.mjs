@@ -113,7 +113,7 @@ async function mergedDoorTier(ref, repoDir, gh) {
 	const view = JSON.parse(read(["pr", "view", ref, "--json", "body,files,changedFiles,headRefOid"]));
 	if (!view.headRefOid) return null;
 	const entries = await changedFiles(view, ref, read);
-	const ci = await ciCheck(ref, { run: read });
+	const ci = await ciCheck(ref, { run: read, repoDir });
 	if (ci.head !== view.headRefOid || ci.state !== "green") return null;
 	const { door, decision } = await gate({ files: entries.map((f) => f.path), body: view.body || "", repoDir, stats: diffStats(entries), ci });
 	return decision === "pass" && door.activation === "automatic" ? door.tier : null;

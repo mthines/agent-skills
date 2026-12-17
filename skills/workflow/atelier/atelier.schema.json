@@ -167,6 +167,57 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "ci": {
+              "description": "How CI is read for this repo's PRs.",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "scoped_checks": {
+                  "description": "External checks (a deploy preview such as Vercel) that matter only when the PR changes the paths they build. A check is set aside only when it is not required, is not a GitHub Actions run, its name matches a rule, the PR's complete changed-file list was read at the same head as the CI read, no changed file matches the rule's paths, and the PR does not change .agents/aw/. Otherwise it counts as usual. When a changed file matches, or the changed files or .agents/aw/ cannot be ruled out, the PR also needs a passing context of that name and of the rule's type (a commit status by default, or a non-Actions check run), and a context of the other kind, such as a sibling check run of the same app, does not count: a missing, skipped, stale, failing, or pending one is not green. The rules apply to PRs in the repo the checkout's origin names; for a PR in another repo, every rule applies. Several rules may name one check; it is set aside only when none of them applies. Read by prepare's ci-ran.mjs, so Ready, prepare, the merge gate, review-loop, and implement-suggestion --watch all follow it.",
+                  "type": "array",
+                  "items": {
+                    "description": "One scoped check.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "name",
+                      "paths",
+                      "why"
+                    ],
+                    "properties": {
+                      "name": {
+                        "description": "A case-insensitive regular expression matched against the check or status name, such as ^Vercel.",
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "type": {
+                        "description": "What reports the check's verdict. status (default): a commit status, as Vercel does. check_run: a check run from an app other than GitHub Actions, as Netlify or Cloudflare Pages do. A passing context of the other kind never meets the rule, so use an exact name such as ^Vercel$.",
+                        "enum": [
+                          "status",
+                          "check_run"
+                        ],
+                        "default": "status"
+                      },
+                      "paths": {
+                        "description": "Globs of the files the check builds. A glob with no / matches at any depth; ** crosses folders. List every build input: a file left out lets a PR skip the check.",
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "description": "A path glob."
+                        }
+                      },
+                      "why": {
+                        "description": "Why the check is scoped, shown in the audit trail.",
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  }
+                }
+              }
+            },
             "proof": {
               "description": "Whether the PR must carry a verify report proving each acceptance criterion (written by aw-verify) before it can merge. auto: required once .agents/aw/environments.yml exists, that is once aw-verify is set up. always: required even without it. never: not required, even with it.",
               "enum": [

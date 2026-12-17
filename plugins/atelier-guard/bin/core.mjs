@@ -418,7 +418,7 @@ export async function lookupCi(pr) {
 		const href = scriptHref("prepare", "PREPARE_DIR", "ci-ran.mjs");
 		if (!href) return null;
 		const { ciStatus } = await import(href);
-		return ciStatus(pr);
+		return await ciStatus(pr);
 	} catch {
 		return null;
 	}
