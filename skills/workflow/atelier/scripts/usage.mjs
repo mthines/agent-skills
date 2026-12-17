@@ -17,6 +17,7 @@ import { isMain } from "./lib.mjs";
 export const USAGE_TIMEOUT_MS = 20_000;
 const MICRO = 1_000_000;
 const MAX_OUTPUT = 8 * 1024 * 1024;
+const EXIT_GRACE_MS = 250;
 
 const int = (s) => Number(String(s).replace(/,/g, ""));
 const MS_PER_NS = 1_000_000n;
@@ -93,11 +94,16 @@ export function runCommand(bin, args, { timeout = USAGE_TIMEOUT_MS, env = proces
 		const chunks = [];
 		let size = 0;
 		child.stdout.on("data", (c) => { if ((size += c.length) <= MAX_OUTPUT) chunks.push(c); });
+		const finish = (code) => done({ code: typeof code === "number" ? code : 1, stdout: size > MAX_OUTPUT ? "" : Buffer.concat(chunks).toString("utf8") });
+		const release = () => { try { child.stdout.destroy(); child.unref(); } catch {} };
 		child.on("error", () => done({ code: 1, stdout: "" }));
-		child.on("close", (code) => done({ code: typeof code === "number" ? code : 1, stdout: size > MAX_OUTPUT ? "" : Buffer.concat(chunks).toString("utf8") }));
+		child.on("close", finish);
+		// A descendant that left the group can hold the pipe open after amp exits: take what was written once amp is gone.
+		child.on("exit", (code) => setTimeout(() => { finish(code); release(); }, EXIT_GRACE_MS).unref());
 		timer = setTimeout(() => {
 			try { process.kill(-child.pid, "SIGKILL"); } catch { try { child.kill("SIGKILL"); } catch {} }
 			done({ code: 1, stdout: "" });
+			release();
 		}, timeout);
 	});
 }

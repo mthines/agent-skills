@@ -130,13 +130,15 @@ const CASES = {
 		rmSync(dir, { recursive: true, force: true });
 		const slow = await runCommand(process.execPath, ["-e", "setTimeout(() => {}, 5000)"], { timeout: 200 });
 		const missing = await runCommand(join(dir, "no-such-amp"), []);
+		// A report written by amp survives a descendant that left the group and still holds the pipe.
+		const escaped = await runCommand("sh", ["-c", "echo report; setsid sleep 3 & exit 0"], { timeout: 2000 });
 		return [
-			"amp-test threads usage T-ok --details --start 2023-11-14T22:13:20.123Z --end 2023-11-14T22:13:21.000Z | 18 | null null null | timeout-nonzero | stubborn=nonzero fast=yes grandchild-alive=no | missing=nonzero",
+			"amp-test threads usage T-ok --details --start 2023-11-14T22:13:20.123Z --end 2023-11-14T22:13:21.000Z | 18 | null null null | timeout-nonzero | stubborn=nonzero fast=yes grandchild-alive=no | missing=nonzero | escaped=report",
 			[
 				calls[0].join(" "), "|", ok.get("a")?.requests, "|", ...results, "|",
 				slow.code !== 0 ? "timeout-nonzero" : `code=${slow.code}`, "|",
 				`stubborn=${stubborn.code !== 0 ? "nonzero" : "zero"}`, `fast=${took < 2000 ? "yes" : `no(${took}ms)`}`, `grandchild-alive=${alive ? "yes" : "no"}`, "|",
-				`missing=${missing.code !== 0 ? "nonzero" : "zero"}`,
+				`missing=${missing.code !== 0 ? "nonzero" : "zero"}`, "|", `escaped=${escaped.code === 0 && escaped.stdout.trim() === "report" ? "report" : JSON.stringify(escaped)}`,
 			].map(String),
 		];
 	},
