@@ -23,7 +23,7 @@ node "${PREPARE_DIR:-$HOME/.claude/skills/prepare}/scripts/ci-ran.mjs" --pr "htt
 ```
 
 Its last line is `CI: green|pending|red|not-run — <reason>`; exit 2 with a message on stderr is a tooling failure.
-When the script is not installed, or the table below sends you to it (a repo with no Actions workflow on `pull_request` or `push`), read a bare `gh pr checks "$PR_NUMBER" --repo "$RESOLVED_REPO"` and classify its output as the table says; the fallback ignores scoped checks, so a scoped-out check can read red.
+When the script is not installed, or the table below sends you to it (a repo with no Actions workflow on `pull_request`, `pull_request_target`, `push`, or `merge_group`), read a bare `gh pr checks "$PR_NUMBER" --repo "$RESOLVED_REPO"` and classify its output as the table says; the fallback ignores scoped checks, so a scoped-out check can read red.
 A bare `gh pr checks` exits non-zero while merely pending, printing to stdout, so non-zero with empty stderr means "registered and running", not an error.
 
 | Check state | `CI_STATE` | This loop does |
@@ -31,7 +31,7 @@ A bare `gh pr checks` exits non-zero while merely pending, printing to stdout, s
 | `CI: green`, or all terminal and passing | `green` | Nothing. Convergence may proceed |
 | `CI: pending`, or any still pending | `pending` | Nothing this iteration — never wait. A continuing loop re-reads it next iteration; a loop that exits here can converge on `pending` |
 | `CI: red`, or any check failing | `red` | Dispatch `ci-auto-fix` as a subagent (its output is loud and belongs out of this context), unless `CI_HANDOFFS` is already 2 |
-| `CI: not-run` with `reported; only <names>` in its reason, and the repo has no GitHub Actions workflow on `pull_request` or `push` (`ls .github/workflows` shows none that triggers on either; or the atelier preflight `ci` row says none) | per the bare `gh pr checks` read | `ci-ran.mjs` has no required check or Actions run to judge, because this repo's CI is an external status. Classify the bare `gh pr checks` output (`green`, `pending`, `red`), as before |
+| `CI: not-run` with `reported; only <names>` in its reason, and the repo has no GitHub Actions workflow on `pull_request`, `pull_request_target`, `push`, or `merge_group` (`ls .github/workflows` shows none that triggers on any of them, the events of `CI_EVENTS` in atelier's `preflight.mjs`; or the atelier preflight `ci` row says none) | per the bare `gh pr checks` read | `ci-ran.mjs` has no required check or Actions run to judge, because this repo's CI is an external status. Classify the bare `gh pr checks` output (`green`, `pending`, `red`), as before |
 | `CI: not-run` with `reported; only <names>` in its reason, and the repo has such a workflow | `pending` | Its Actions runs have not registered yet, or were never created: that reason string is also what the script prints before they register, so a lone passing external status is not green. Report the reason, and never merge on it ([`merge.md`](./merge.md)) |
 | any other `CI: not-run` except `no checks reported` | `pending` | A required or scoped check did not run or was skipped: nothing to fix here, and never merge on it ([`merge.md`](./merge.md)). Report the reason. A scoped check names what it needs (`no passing <name> commit status\|check run`) |
 | Query errored (exit 127, ci-ran exit 2, or stderr naming auth / network / rate limit / not-logged-in) | `error` | **Tooling failure, not "no CI".** Report and escalate. Never route to `ci-auto-fix` |
