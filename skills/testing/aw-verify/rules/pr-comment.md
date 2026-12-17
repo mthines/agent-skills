@@ -226,17 +226,26 @@ Say `Rollout verification awaits an authorized environment` for that prerequisit
 
 Every line of the alert starts with `>`, the title line and the first bullet are separated by one `>` line, and the alert is followed by a blank line.
 
-**Bullet shape**, every verdict and region:
+**Bullet shape**, every verdict and region: one line, what is wrong, then what to do. A reader should get it at a glance and open the criteria or the code for more.
 
 ```text
-- [ ] **<what the user would notice>** (<tag>) → <next step>
+- [ ] **<AC id or short label>** <what is wrong, plain words> → <what to do>
 ```
 
 | Field | Holds |
 | --- | --- |
-| `<what the user would notice>` | At most 15 words, in the user's words; one finding, check, or phase per bullet |
-| `<tag>` | `failed check`, `blocked`, `not graded`, `inconclusive`, `ambiguous`, or the finding's severity (`critical`, `high`, `medium`, `low`) |
-| `<next step>` | Exactly one of: `needs you: <the decision>`, `fix: <the change>`, `fine to merge as is`, or `follow-up: <what>` (an `in_scope: false` finding) |
+| `<AC id or short label>` | The criterion ID (`AC-2`), or `Blocked` for a phase that could not run |
+| `<what is wrong>` | At most 70 characters, plain words, no jargon, no trailing full stop: `Replay export not checked`, `Save returns 500`, `Preview login failed` |
+| `<what to do>` | A few words: `fix it`, `check it`, `run it`, `fix and rerun`, `needs you: <the decision>`, or `follow-up: <what>` (an `in_scope: false` finding) |
+
+```text
+✓ - [ ] **AC-3** Replay export not checked → check it
+✓ - [ ] **Blocked** Preview login failed → fix and rerun
+✗ - [ ] **AC-3 was recorded by hand, not run by the script** (not graded) → needs you: re-run it with `--run`, or accept the typed result
+```
+
+The summary above the alert is one short sentence, at most 160 characters.
+The gate refuses a non-passing report whose summary, bullet count, or bullet length is past these limits.
 
 **Bullets, in this order:**
 

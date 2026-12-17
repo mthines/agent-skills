@@ -323,11 +323,30 @@ export function renderResults(r, criteria) {
   const [emoji, words] = r.blocked ? ["⛔", "Blocked"] : s.includes("❌") ? ["", "Not verified"]
     : s.some((x) => x === "⏭️" || x === "⬜") || open.length ? ["⚠️", "Verified with open items"] : ["✅", "Verified"];
   const findings = open.length ? `${open.length} open` : "0 findings";
-  const alert = r.blocked || open.length
-    ? ["> [!NOTE]", ...(r.blocked ? [`> **Blocked:** ${r.blocked}`] : []), ...open.map((o) => `> - ${o}`), ""]
-    : [];
-  return [`## ${emoji ? `${emoji} ` : ""}${words} — ${r.headline}`, "", r.summary, "", ...alert, ...mediaGrid(r, ids, criteria),
+  const clip = (value, limit) => {
+    const line = String(value).replace(/\s+/g, " ").trim();
+    return line.length <= limit ? line : `${line.slice(0, limit).replace(/\s+\S*$/, "")}…`;
+  };
+  const brief = (value, limit) => clip(value, limit).replace(/\.$/, "");
+  const pending = criteria.filter((c) => (r.criteria?.[c.id]?.status ?? "⬜") !== "✅")
+    .sort((a, b) => Number(r.criteria?.[b.id]?.status === "❌") - Number(r.criteria?.[a.id]?.status === "❌"));
+  // One glance line per item: `**AC-2** <what is wrong> → <what to do>`. Long observations stay in Details.
+  const items = pending.map((c) => {
+    const result = r.criteria?.[c.id];
+    const [fallback, next] = result?.status === "❌" ? ["Check failed", "fix it"] : result?.status === "⏭️" ? ["Not verified on target", "check it"] : ["Not run", "run it"];
+    return { task: `**${c.id}** ${brief(result?.reason || fallback, TASK_REASON)} → ${next}`,
+      detail: `**${c.id}: ${criterionText(c)}** ${[result?.reason, result?.how].filter(Boolean).join(" ") || fallback}` };
+  });
+  if (r.blocked) items.unshift({ task: `**Blocked** ${brief(r.blocked, TASK_REASON)} → fix and rerun`, detail: r.blocked });
+  items.push(...open.map((o) => ({ task: brief(o.replace(/^\s*-?\s*\[[ xX]\]\s*/, ""), TASK_OPEN), detail: o })));
+  const title = r.blocked || s.includes("❌") ? "Checks need a fix" : pending.length ? "Verification still needed" : "Needs your verification";
+  const tasks = items.length > 5 ? [...items.slice(0, 4).map((i) => i.task), `+${items.length - 4} more in Details`] : items.map((i) => i.task);
+  const alert = items.length ? ["> [!NOTE]", `> **${title}**`, ">", ...tasks.map((task) => `> - [ ] ${task}`), ""] : [];
+  const summary = clip(r.summary, SUMMARY_MAX);
+  return [`## ${emoji ? `${emoji} ` : ""}${words} — ${r.headline}`, "", summary, "", ...alert, ...mediaGrid(r, ids, criteria),
     "<details><summary>Details</summary>", "", `**How I tested it.** ${r.approach}${r.url ? ` (${r.env}: ${r.url})` : ""}`, "",
+    ...(summary !== r.summary.replace(/\s+/g, " ").trim() ? ["**Run summary**", "", r.summary, ""] : []),
+    ...(items.length ? ["**Checks still open**", "", ...items.map((i) => `- ${i.detail}`), ""] : []),
     ...(r.telemetry ? [`**Telemetry** · ${r.telemetry}`, ""] : []),
     ...(r.notes?.length ? r.notes.map((n) => `- ${n}`).concat("") : []),
     ...(r.pr ? [`Re-run: \`/aw-verify run ${r.env} ${r.pr}\``, ""] : []),
@@ -335,6 +354,8 @@ export function renderResults(r, criteria) {
     `<sub>\`${r.head.slice(0, 7)}\` · ${r.env} · ${findings} · updated ${new Date().toISOString().slice(0, 16).replace("T", " ")}Z</sub>`, "", "</details>"].join("\n");
 }
 
+// Glance limits for the attention checklist (rules/pr-comment.md § Attention line), in characters.
+const SUMMARY_MAX = 160, TASK_REASON = 70, TASK_OPEN = 100, TASK_MAX = 130;
 const RECORDING = /\.(?:mp4|mov|webm)$/i;
 export const WIDE = 800;
 // The pixel width of a local PNG or JPEG, read from its header; null for anything else.
@@ -1117,6 +1138,18 @@ export function mediaFreshnessProblems(prBody, comments = [], { head = null, dif
   return problems;
 }
 
+function attentionProblem(report) {
+  const first = report.split("\n").find((l) => l.trim()) || "";
+  if (!VERDICT_HEADLINE.test(first) || verdictOf(first) === "✅") return null;
+  const top = report.split(/<details\b/i)[0];
+  const alert = top.match(/^> \[!(?:NOTE|WARNING|CAUTION)\]\s*\n> \*\*(?:Checks need a fix|Verification still needed|Needs your verification)\*\*\s*\n>\s*\n((?:>[^\n]*\n?)+)/m);
+  const tasks = alert?.[1].match(/^> - \[[ xX]\] \S.+/gm) || [];
+  const summary = top.slice(top.indexOf(first) + first.length, alert?.index ?? top.length).trim();
+  if (!alert || tasks.length === 0 || tasks.length > 5 || tasks.some((t) => t.replace(/\s*<!--.*?-->/g, "").length > TASK_MAX) || !summary || summary.length > SUMMARY_MAX || /\n\s*\n/.test(summary) || (top.match(/^> \[!/gm) || []).length !== 1)
+    return "a non-passing report needs a visible titled checklist immediately below one short summary (summary under 160 characters, one Note, at most five one-line tasks under 130 characters; put the full evidence in Details)";
+  return null;
+}
+
 // The rules both gates share. `rows` are the parsed criteria (null: none published), `report` the rendered
 // report (null: none). Every AC has a final status and a proof kind; a `ui:` AC is never ⏭️ under a ✅ verdict
 // (a criterion with no UI path is tagged api:, worker:, or check, never ui:); the report opens with a
@@ -1135,6 +1168,8 @@ function checkCompleteness(rows, report, { noIntent, noReport, setMarks, unmarke
   const first = report.split("\n").find((l) => l.trim()) || "";
   if (!VERDICT_HEADLINE.test(first)) problems.push(`the report must open with "## <✅ Verified | ⚠️ Verified with open items | Not verified | ⛔ Blocked> — <headline>" (report.md.template), not "${first.slice(0, 60)}"`);
   if (!visibleBody(report)) problems.push("the report shows only its headline and collapsed blocks; put the summary, what needs a human and the findings in the open above Details");
+  const attention = attentionProblem(report);
+  if (attention) problems.push(attention);
   if (!/<details>\s*<summary>Details<\/summary>/.test(report)) problems.push('the report has no closed <details><summary>Details</summary> block (report.md.template)');
   const uiSkipped = acs.filter((c) => c.kind === "ui" && c.status === "⏭️").map((c) => c.id);
   if (/^##\s+✅/.test(first) && uiSkipped.length) problems.push(`ui: criteria not verified on their target under a ✅ verdict: ${uiSkipped.join(", ")} — a ui: criterion proved only by tests caps the run at ⚠️ (report.md § Tests-only criteria)`);
@@ -1181,6 +1216,39 @@ function selfTest() {
       const crit = [{ id: "AC-1", kind: "ui", target: "/x", statement: "s", proof: "ui" }, { id: "AC-2", kind: "api", target: "GET /y", statement: "t", proof: "api" }];
       const base = { headline: "h", summary: "The flow works on the preview, both criteria checked in the browser.", approach: "a", env: "preview", head: "abcdef1234" };
       const verdict = (criteria, extra = {}) => renderResults({ ...base, criteria, ...extra }, crit).split("\n")[0];
+      {
+        const marks = { "AC-1": { status: "✅" }, "AC-2": { status: "⏭️", reason: "Replay export was not inspected.", how: "The token stayed masked, but the real replay export was not inspected." } };
+        const report = renderResults({ ...base, criteria: marks }, crit);
+        const top = report.split("<details>")[0];
+        assert(top.includes("> **Verification still needed**") && top.includes("> - [ ] **AC-2** Replay export was not inspected → check it") && !top.includes("**AC-1"), "a partial run lists its uncovered criterion and short reason without repeating passes");
+        assert(report.indexOf("The token stayed masked") > report.indexOf("<summary>Details"), "the complete observation stays in Details, not in the attention checklist");
+        const missing = renderResults({ ...base, criteria: { "AC-1": { status: "✅" } } }, crit);
+        assert(missing.includes("> - [ ] **AC-2") && missing.includes("> - [ ] **AC-2** Not run → run it"), "an omitted criterion still explains why the run is incomplete");
+        const failed = renderResults({ ...base, criteria: { "AC-1": { status: "❌", reason: "Save returns 500." }, "AC-2": { status: "⏭️" } } }, crit);
+        assert(failed.includes("> **Checks need a fix**") && failed.includes("**AC-1** Save returns 500 → fix it") && failed.indexOf("**AC-1") < failed.indexOf("**AC-2"), "observed failures lead incomplete checks under the fix title without an explicit open list");
+        const blocked = renderResults({ ...base, blocked: "Preview login failed.", criteria: marks }, crit);
+        assert(blocked.includes("> - [ ] **Blocked** Preview login failed → fix and rerun"), "a blocked phase has an actionable checkbox as well as its verdict");
+        const openOnly = renderResults({ ...base, criteria: { "AC-1": { status: "✅" }, "AC-2": { status: "✅" } }, open: ["Approve the rollout."] }, crit);
+        assert(openOnly.includes("> **Needs your verification**") && openOnly.includes("> - [ ] Approve the rollout"), "human-only follow-ups use the same titled checklist");
+        const passed = renderResults({ ...base, criteria: { "AC-1": { status: "✅" }, "AC-2": { status: "✅" } } }, crit);
+        assert(!passed.includes("[!NOTE]") && !passed.includes("> - [ ]"), "a clean pass gains no attention alert");
+        const many = Array.from({ length: 8 }, (_, i) => `Open item ${i + 1}.`);
+        const overflow = renderResults({ ...base, criteria: { "AC-1": { status: "✅" }, "AC-2": { status: "✅" } }, open: many }, crit);
+        assert((overflow.split("<details>")[0].match(/> - \[ \]/g) || []).length <= 5 && overflow.includes("+4 more in Details") && overflow.indexOf("Open item 8.") > overflow.indexOf("<summary>Details"), "long lists stay scannable without losing overflow items");
+        const page = (aggregate) => withBlock("t", splice(splice("", "intent", intentTable(crit, marks)), "aggregate", aggregate));
+        const noList = aggOk.replace("## ✅ Verified", "## ⚠️ Verified with open items");
+        assert(checkReport(page(noList)).some((p) => p.includes("checklist")), "a prose-only non-passing report fails completeness");
+        assert(checkReport(page(report)).length === 0, "a complete incomplete report passes the layout gate without claiming proof");
+        for (const invalid of [report.replaceAll("> - [ ]", "> -"), noList.replace("more", report.split("<details>")[0]), report.replace("> **Verification still needed**", "> **Other**"), report.replace(base.summary, "Long summary. ".repeat(30)), report.replace("<details>", "> [!NOTE]\n> Another alert\n\n<details>"), report.replace("→ check it", "→ " + "check it carefully, ".repeat(10)), report.replace("> - [ ] **AC-2", "> - [ ] Extra task.\n".repeat(5) + "> - [ ] **AC-2")]) {
+          assert(checkReport(page(invalid)).some((p) => p.includes("checklist")), "ordinary bullets, hidden or untitled alerts, long introductions, duplicate alerts, and oversized lists fail the checklist gate");
+        }
+        const wordy = renderResults({ ...base, criteria: { "AC-1": { status: "❌", reason: "The save request returned a server error after the form was submitted with a long name and every optional field filled in." }, "AC-2": { status: "✅" } } }, crit);
+        const wordyTasks = wordy.split("<details>")[0].match(/^> - \[ \] .+$/gm);
+        assert(wordyTasks.length === 1 && wordyTasks[0].length <= TASK_MAX + 8 && wordyTasks[0].includes("…") && wordy.includes("every optional field filled in"), "a wordy reason is clipped to one short line and kept whole in Details");
+        const long = "Extra observation. ".repeat(40);
+        const shortened = renderResults({ ...base, summary: long, criteria: { "AC-1": { status: "✅" }, "AC-2": { status: "⏭️", how: long } } }, crit);
+        assert(!shortened.split("<details>")[0].includes(long) && shortened.slice(shortened.indexOf("<summary>Details")).includes(long), "long legacy summaries and observations are shortened above the fold and preserved in Details");
+      }
       {
         const marks = { "AC-1": { status: "✅" }, "AC-2": { status: "❌" } };
         const failed = renderResults({ ...base, criteria: marks, open: ["Fix the observed failure"] }, crit);
@@ -1552,7 +1620,8 @@ function selfTest() {
     assert(checkLocal({ intent, report }, { ui: true }).some((p) => p.includes("ui.md")) && checkLocal({ intent, report, uiRows: true }, { ui: true }).length === 0, "local gate: a UI diff needs ui.md");
     const uiSkip = intent.replace("- ✅ AC-1", "- ⏭️ AC-1");
     assert(checkLocal({ intent: uiSkip, report }).some((p) => p.includes("AC-1") && p.includes("caps the run")), "local gate: a ui: AC ⏭️ under ✅ fails");
-    assert(checkLocal({ intent: uiSkip, report: report.replace("## ✅ Verified", "## ⚠️ Verified with open items") }).length === 0, "local gate: a ui: AC ⏭️ under ⚠️ passes");
+    const skippedReport = report.replace("## ✅ Verified", "## ⚠️ Verified with open items").replace("<details>", "> [!NOTE]\n> **Verification still needed**\n>\n> - [ ] Verify AC-1 on its target.\n\n<details>");
+    assert(checkLocal({ intent: uiSkip, report: skippedReport }).length === 0, "local gate: a ui: AC ⏭️ under ⚠️ with its checklist passes");
     {
     // Recorded reports (fixtures/reports/*.json): the same regions and the same gates, with no browser.
     const fxr = (n) => JSON.parse(readFileSync(new URL(`./fixtures/reports/${n}.json`, import.meta.url), "utf8"));
@@ -1872,6 +1941,10 @@ else if (isMain) {
       return intentTable(p.criteria);
     })() : readFileSync(file === "-" ? 0 : file, "utf8");
     if (has("--print")) { process.stdout.write(content + "\n"); process.exit(0); }
+    if (section === "aggregate" && content && !marks) {
+      const problem = attentionProblem(content);
+      if (problem) throw new Error(`refused: ${problem}`);
+    }
     const replaceAll = has("--replace-all");
     const to = opt("--to") ?? "auto";
     if (has("--dry-run")) {

@@ -94,11 +94,12 @@ Such an AC never shows `✅ pass`; its Proof cell in the criteria table names th
 | Key | Required | Value |
 | --- | --- | --- |
 | `headline` | yes | One line: what the change does, as the user sees it |
-| `summary` | yes | One or two sentences in the open: what was checked and what held |
+| `summary` | yes | One short sentence on what works; the renderer shows 160 characters and keeps the full text in Details |
 | `approach` | yes | How it was tested: witness, environment, widths, identity |
 | `env`, `head` | yes | `local` or `preview`, and the commit the run checked |
 | `url`, `pr` | no | The URL probed, and the PR (for the re-run line) |
 | `criteria` | yes | `{"AC-n": {"status": "✅", "how": "<how it was observed>"}}` for every runtime criterion; one left out stays `⬜` and caps the verdict at `⚠️` |
+| `criteria.AC-n.reason` | for a non-passing result | What failed or is unverified, in at most 70 characters of plain words (`Replay export not checked`); keep full observations in `how`. Without it the checklist says `Check failed`, `Not verified on target`, or `Not run` |
 | `open` | no | One line per item that needs a human: an open finding, an unreproduced base claim |
 | `blocked` | no | The reason the run could not check its criteria; the verdict becomes `⛔` |
 | `telemetry` | no | The telemetry verdict line, or step 4's `not read (…)` line |
@@ -109,7 +110,13 @@ Such an AC never shows `✅ pass`; its Proof cell in the criteria table names th
 ```text
 ✗ "criteria": {"AC-2": {"status": "✅", "how": "the unchanged build never wrapped either"}}   # an unreproduced base is open, not ✅
 ✓ "criteria": {"AC-2": {"status": "✅", "how": "one line at 320/768/1280 px"}}, "open": ["AC-2's base (it wraps) did not reproduce in 20 tries"]
+✗ "AC-3": {"status": "⏭️", "reason": "Creation, masking, and reload work, but replay export was not checked."}
+✓ "AC-3": {"status": "⏭️", "reason": "Replay export not checked", "how": "Creation, masking, and reload passed; replay export remains unverified."}
 ```
+
+The renderer derives the attention checklist from every failed, skipped, or missing criterion, then adds `blocked` and `open` items; do not duplicate a criterion in `open`.
+It shows at most five one-line tasks, including an overflow task when needed, each as `**AC-n** <what is wrong> → <what to do>`, and keeps every full reason and observation in Details.
+Publishing a non-passing hand-written aggregate, or checking its completeness, requires the same visible titled checklist; prose-only explanations are refused.
 
 The verdict order, most severe first: `blocked` → `⛔`, any `❌` → `❌`, any `⏭️` or `⬜` or an `open` item → `⚠️`, else `✅`.
 The sections below describe the hand-written template, kept for a report `--results` cannot express.
