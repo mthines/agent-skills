@@ -182,7 +182,7 @@ https://github.com/user-attachments/assets/…
 | --- | --- | --- | --- |
 | 1 | Headline | `## <Verdict> — <what the change does, in the user's words>`, at most 70 characters; verdict text and emoji from [`report.md § Verdict`](./report.md#verdict), with no emoji before `Not verified`. A standalone `ui` or `telemetry` region uses `###` | An agent name, a SHA, or an environment |
 | 2 | Summary | One sentence on what works for the user; under a clean ✅, `**Nothing needs your attention.**` on the same line (§ Attention line) | The run's reasoning about its environment; an open item, a reason, or a next step |
-| 2b | Attention alert | One GitHub Note with the title from § Attention line and one manual checkbox per item; omit under a clean ✅ | A task longer than one sentence, or a second alert |
+| 2b | Attention alert | One GitHub Note with the title from § Attention line and one plain bullet per item (no checkbox); omit under a clean ✅ | A task longer than one sentence, or a second alert |
 | 3 | Worth a look | `#### Worth a look in the preview` and a `- [ ] **AC-n:** …` checklist for each criterion covered only by tests (`⏭️`); omitted when there is none | A table, or a criterion that already passed in the browser |
 | 4 | Proof by promise | A run with media: the whole-flow recording, then one heading per promise with its screenshots under it (§ Media strip). A run without media: the promise table (§ Promise table) | Both in one report; a screenshot whose promise the reader has to work out |
 | 5 | Skipped line | `⏭️ *Not checked <where>: <what>; <what covers it instead>.*`; omitted when nothing was skipped | A skipped item as its own row |
@@ -229,7 +229,7 @@ Every line of the alert starts with `>`, the title line and the first bullet are
 **Bullet shape**, every verdict and region: one line, what is wrong, then what to do. A reader should get it at a glance and open the criteria or the code for more.
 
 ```text
-- [ ] **<AC id or short label>** <what is wrong, plain words> → <what to do>
+- **<AC id or short label>** <what is wrong, plain words> → <what to do>
 ```
 
 | Field | Holds |
@@ -239,9 +239,9 @@ Every line of the alert starts with `>`, the title line and the first bullet are
 | `<what to do>` | A few words: `fix it`, `check it`, `run it`, `fix and rerun`, `needs you: <the decision>`, or `follow-up: <what>` (an `in_scope: false` finding) |
 
 ```text
-✓ - [ ] **AC-3** Replay export not checked → check it
-✓ - [ ] **Blocked** Preview login failed → fix and rerun
-✗ - [ ] **AC-3 was recorded by hand, not run by the script** (not graded) → needs you: re-run it with `--run`, or accept the typed result
+✓ - **AC-3** Replay export not checked → check it
+✓ - **Blocked** Preview login failed → fix and rerun
+✗ - **AC-3 was recorded by hand, not run by the script** (not graded) → needs you: re-run it with `--run`, or accept the typed result
 ```
 
 The summary above the alert is one short sentence, at most 160 characters.
@@ -261,7 +261,8 @@ The gate refuses a non-passing report whose summary, bullet count, or bullet len
 - Every other `in_scope: false` finding is a **Notes** line and never moves the verdict ([`report.md § Verdict`](./report.md#verdict)).
 - Never a separate "Open items" block, and never a reason inline in the summary sentence: this alert is the only place open items appear above **Details**.
 
-Use unchecked tasks for actionable follow-ups, including **Worth a look in the preview**; keep unrelated observations in **Notes** as ordinary bullets.
+Items in the Note are plain bullets, never checkboxes: the Note says what is open, and the verdict and criteria table record when it is done.
+Use unchecked tasks only for **Worth a look in the preview**, where a reviewer ticks what they looked at; keep unrelated observations in **Notes** as ordinary bullets.
 Keep each task's wording and scope stable across refreshes.
 Append `<!-- manual-check:v1 {"paths":["src/feature"]} -->` only when those repository-relative files or directories cover all code relevant to the task; omit it to bind the task to the entire tree.
 Publish through `verify-comment.mjs`, which reads the live report and preserves human checkmarks only when task text, scope, and committed code match.
@@ -277,9 +278,7 @@ Generated `[x]` never creates confirmation, and manual checks never change AC pr
 > [!NOTE]
 > **Needs your verification**
 >
-> - [ ] Verify AC-1 with Sub threads enabled in an authorized test environment.
->
-> Checkboxes record manual follow-up only; the verdict and merge checks still require evidence.
+> - **AC-1** Needs Sub threads enabled in an authorized test environment → needs you: verify it
 ```
 
 ```markdown
@@ -291,7 +290,7 @@ Agent0 only gets `testAutomation` when write approval is on, and the card states
 > [!NOTE]
 > **Checks need a fix**
 >
-> - [ ] **Testing a disabled automation fails with a 500 and "contact Dash0 support"** (medium) → fix: let a manual trigger start it, or drop the "runs whether or not enabled" promise and return a 4xx.
+> - **AC-4** Testing a disabled automation returns a 500 → fix it
 
 <!-- ✗ a heading instead of the alert: nothing sets the reasons apart from the proof below -->
 #### Why not ✅

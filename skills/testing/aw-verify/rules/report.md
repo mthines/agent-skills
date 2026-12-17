@@ -131,7 +131,7 @@ The layout is [`pr-comment.md § Layout`](./pr-comment.md#layout-verdict-criteri
 | `{{HEADLINE}}` | What the change does, in the user's words; the whole `##` line under 70 characters |
 | `{{SUMMARY}}` | One sentence: what works for the user |
 | `{{ATTENTION}}` | `**Nothing needs your attention.**` under a ✅ with no bullets; otherwise nothing |
-| `{{ATTENTION_PART}}` | Per [`pr-comment.md § Attention line`](./pr-comment.md#attention-line): one `> [!NOTE]` alert with the title matching the open items, then one `> - [ ] **<what the user would notice>** (<tag>) → <next step>` bullet per item, a flag left set included, at most five; otherwise nothing |
+| `{{ATTENTION_PART}}` | Per [`pr-comment.md § Attention line`](./pr-comment.md#attention-line): one `> [!NOTE]` alert with the title matching the open items, then one `> - **<AC id or label>** <what is wrong> → <what to do>` bullet per item (plain bullets, no checkbox), a flag left set included, at most five; otherwise nothing |
 | `{{HEAD_SHA7}}` / `{{ENV}}` / `{{FINDING_COUNT}}` | The template's last line, which the script moves to the report's footer. Seven-character head SHA; `local` or `preview`; `<n> findings` (`<n> findings (<k> fixed)` after a fix loop). Never a CI state |
 | `{{WORTH_A_LOOK}}` | When a criterion is `⏭️` and covered only by tests: `#### Worth a look in the preview`, then one `- [ ] **AC-n:** <what to look at and where>` line each; otherwise nothing. A plain checklist, never a table |
 | `{{UPDATED}}` | Left as is: `verify-comment.mjs` stamps the write time |

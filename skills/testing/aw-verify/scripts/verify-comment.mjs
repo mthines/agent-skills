@@ -338,10 +338,10 @@ export function renderResults(r, criteria) {
       detail: `**${c.id}: ${criterionText(c)}** ${[result?.reason, result?.how].filter(Boolean).join(" ") || fallback}` };
   });
   if (r.blocked) items.unshift({ task: `**Blocked** ${brief(r.blocked, TASK_REASON)} → fix and rerun`, detail: r.blocked });
-  items.push(...open.map((o) => ({ task: brief(o.replace(/^\s*-?\s*\[[ xX]\]\s*/, ""), TASK_OPEN), detail: o })));
+  items.push(...open.map((o) => ({ task: brief(o.replace(/^\s*-?\s*(?:\[[ xX]\]\s*)?/, ""), TASK_OPEN), detail: o })));
   const title = r.blocked || s.includes("❌") ? "Checks need a fix" : pending.length ? "Verification still needed" : "Needs your verification";
   const tasks = items.length > 5 ? [...items.slice(0, 4).map((i) => i.task), `+${items.length - 4} more in Details`] : items.map((i) => i.task);
-  const alert = items.length ? ["> [!NOTE]", `> **${title}**`, ">", ...tasks.map((task) => `> - [ ] ${task}`), ""] : [];
+  const alert = items.length ? ["> [!NOTE]", `> **${title}**`, ">", ...tasks.map((task) => `> - ${task}`), ""] : [];
   const summary = clip(r.summary, SUMMARY_MAX);
   return [`## ${emoji ? `${emoji} ` : ""}${words} — ${r.headline}`, "", summary, "", ...alert, ...mediaGrid(r, ids, criteria),
     "<details><summary>Details</summary>", "", `**How I tested it.** ${r.approach}${r.url ? ` (${r.env}: ${r.url})` : ""}`, "",
@@ -1143,7 +1143,7 @@ function attentionProblem(report) {
   if (!VERDICT_HEADLINE.test(first) || verdictOf(first) === "✅") return null;
   const top = report.split(/<details\b/i)[0];
   const alert = top.match(/^> \[!(?:NOTE|WARNING|CAUTION)\]\s*\n> \*\*(?:Checks need a fix|Verification still needed|Needs your verification)\*\*\s*\n>\s*\n((?:>[^\n]*\n?)+)/m);
-  const tasks = alert?.[1].match(/^> - \[[ xX]\] \S.+/gm) || [];
+  const tasks = alert?.[1].match(/^> - (?:\[[ xX]\] )?\S.+/gm) || [];
   const summary = top.slice(top.indexOf(first) + first.length, alert?.index ?? top.length).trim();
   if (!alert || tasks.length === 0 || tasks.length > 5 || tasks.some((t) => t.replace(/\s*<!--.*?-->/g, "").length > TASK_MAX) || !summary || summary.length > SUMMARY_MAX || /\n\s*\n/.test(summary) || (top.match(/^> \[!/gm) || []).length !== 1)
     return "a non-passing report needs a visible titled checklist immediately below one short summary (summary under 160 characters, one Note, at most five one-line tasks under 130 characters; put the full evidence in Details)";
@@ -1220,18 +1220,18 @@ function selfTest() {
         const marks = { "AC-1": { status: "✅" }, "AC-2": { status: "⏭️", reason: "Replay export was not inspected.", how: "The token stayed masked, but the real replay export was not inspected." } };
         const report = renderResults({ ...base, criteria: marks }, crit);
         const top = report.split("<details>")[0];
-        assert(top.includes("> **Verification still needed**") && top.includes("> - [ ] **AC-2** Replay export was not inspected → check it") && !top.includes("**AC-1"), "a partial run lists its uncovered criterion and short reason without repeating passes");
+        assert(top.includes("> **Verification still needed**") && top.includes("> - **AC-2** Replay export was not inspected → check it") && !top.includes("**AC-1"), "a partial run lists its uncovered criterion and short reason without repeating passes");
         assert(report.indexOf("The token stayed masked") > report.indexOf("<summary>Details"), "the complete observation stays in Details, not in the attention checklist");
         const missing = renderResults({ ...base, criteria: { "AC-1": { status: "✅" } } }, crit);
-        assert(missing.includes("> - [ ] **AC-2") && missing.includes("> - [ ] **AC-2** Not run → run it"), "an omitted criterion still explains why the run is incomplete");
+        assert(missing.includes("> - **AC-2** Not run → run it"), "an omitted criterion still explains why the run is incomplete");
         const failed = renderResults({ ...base, criteria: { "AC-1": { status: "❌", reason: "Save returns 500." }, "AC-2": { status: "⏭️" } } }, crit);
         assert(failed.includes("> **Checks need a fix**") && failed.includes("**AC-1** Save returns 500 → fix it") && failed.indexOf("**AC-1") < failed.indexOf("**AC-2"), "observed failures lead incomplete checks under the fix title without an explicit open list");
         const blocked = renderResults({ ...base, blocked: "Preview login failed.", criteria: marks }, crit);
-        assert(blocked.includes("> - [ ] **Blocked** Preview login failed → fix and rerun"), "a blocked phase has an actionable checkbox as well as its verdict");
+        assert(blocked.includes("> - **Blocked** Preview login failed → fix and rerun"), "a blocked phase has an actionable bullet as well as its verdict");
         const openOnly = renderResults({ ...base, criteria: { "AC-1": { status: "✅" }, "AC-2": { status: "✅" } }, open: ["Approve the rollout."] }, crit);
-        assert(openOnly.includes("> **Needs your verification**") && openOnly.includes("> - [ ] Approve the rollout"), "human-only follow-ups use the same titled checklist");
+        assert(openOnly.includes("> **Needs your verification**") && openOnly.includes("> - Approve the rollout"), "human-only follow-ups use the same titled checklist");
         const passed = renderResults({ ...base, criteria: { "AC-1": { status: "✅" }, "AC-2": { status: "✅" } } }, crit);
-        assert(!passed.includes("[!NOTE]") && !passed.includes("> - [ ]"), "a clean pass gains no attention alert");
+        assert(!passed.includes("[!NOTE]") && !passed.includes("> - "), "a clean pass gains no attention alert");
         const many = Array.from({ length: 8 }, (_, i) => `Open item ${i + 1}.`);
         const overflow = renderResults({ ...base, criteria: { "AC-1": { status: "✅" }, "AC-2": { status: "✅" } }, open: many }, crit);
         assert((overflow.split("<details>")[0].match(/> - \[ \]/g) || []).length <= 5 && overflow.includes("+4 more in Details") && overflow.indexOf("Open item 8.") > overflow.indexOf("<summary>Details"), "long lists stay scannable without losing overflow items");
@@ -1239,11 +1239,11 @@ function selfTest() {
         const noList = aggOk.replace("## ✅ Verified", "## ⚠️ Verified with open items");
         assert(checkReport(page(noList)).some((p) => p.includes("checklist")), "a prose-only non-passing report fails completeness");
         assert(checkReport(page(report)).length === 0, "a complete incomplete report passes the layout gate without claiming proof");
-        for (const invalid of [report.replaceAll("> - [ ]", "> -"), noList.replace("more", report.split("<details>")[0]), report.replace("> **Verification still needed**", "> **Other**"), report.replace(base.summary, "Long summary. ".repeat(30)), report.replace("<details>", "> [!NOTE]\n> Another alert\n\n<details>"), report.replace("→ check it", "→ " + "check it carefully, ".repeat(10)), report.replace("> - [ ] **AC-2", "> - [ ] Extra task.\n".repeat(5) + "> - [ ] **AC-2")]) {
+        for (const invalid of [report.replaceAll("> - **", "> **"), noList.replace("more", report.split("<details>")[0]), report.replace("> **Verification still needed**", "> **Other**"), report.replace(base.summary, "Long summary. ".repeat(30)), report.replace("<details>", "> [!NOTE]\n> Another alert\n\n<details>"), report.replace("→ check it", "→ " + "check it carefully, ".repeat(10)), report.replace("> - **AC-2", "> - Extra task\n".repeat(5) + "> - **AC-2")]) {
           assert(checkReport(page(invalid)).some((p) => p.includes("checklist")), "ordinary bullets, hidden or untitled alerts, long introductions, duplicate alerts, and oversized lists fail the checklist gate");
         }
         const wordy = renderResults({ ...base, criteria: { "AC-1": { status: "❌", reason: "The save request returned a server error after the form was submitted with a long name and every optional field filled in." }, "AC-2": { status: "✅" } } }, crit);
-        const wordyTasks = wordy.split("<details>")[0].match(/^> - \[ \] .+$/gm);
+        const wordyTasks = wordy.split("<details>")[0].match(/^> - .+$/gm);
         assert(wordyTasks.length === 1 && wordyTasks[0].length <= TASK_MAX + 8 && wordyTasks[0].includes("…") && wordy.includes("every optional field filled in"), "a wordy reason is clipped to one short line and kept whole in Details");
         const long = "Extra observation. ".repeat(40);
         const shortened = renderResults({ ...base, summary: long, criteria: { "AC-1": { status: "✅" }, "AC-2": { status: "⏭️", how: long } } }, crit);
@@ -1620,7 +1620,7 @@ function selfTest() {
     assert(checkLocal({ intent, report }, { ui: true }).some((p) => p.includes("ui.md")) && checkLocal({ intent, report, uiRows: true }, { ui: true }).length === 0, "local gate: a UI diff needs ui.md");
     const uiSkip = intent.replace("- ✅ AC-1", "- ⏭️ AC-1");
     assert(checkLocal({ intent: uiSkip, report }).some((p) => p.includes("AC-1") && p.includes("caps the run")), "local gate: a ui: AC ⏭️ under ✅ fails");
-    const skippedReport = report.replace("## ✅ Verified", "## ⚠️ Verified with open items").replace("<details>", "> [!NOTE]\n> **Verification still needed**\n>\n> - [ ] Verify AC-1 on its target.\n\n<details>");
+    const skippedReport = report.replace("## ✅ Verified", "## ⚠️ Verified with open items").replace("<details>", "> [!NOTE]\n> **Verification still needed**\n>\n> - **AC-1** Not verified on target → check it\n\n<details>");
     assert(checkLocal({ intent: uiSkip, report: skippedReport }).length === 0, "local gate: a ui: AC ⏭️ under ⚠️ with its checklist passes");
     {
     // Recorded reports (fixtures/reports/*.json): the same regions and the same gates, with no browser.
