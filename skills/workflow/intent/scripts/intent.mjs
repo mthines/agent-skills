@@ -816,10 +816,10 @@ function selfTest() {
 				// Rows appended after the PR's seal publish; any other difference from the PR's seal still refuses.
 				const row = (n) => `- AC-${n} [lib:x]{x/**} row ${n} holds — proof: test \`true\``;
 				const reg = (rows, door = "two-way — a revert undoes it.", done = "x works.") => `<!-- intent:v1 -->\nDone when: ${done}\nDoor: ${door}\n${rows.map(row).join("\n")}\n<!-- /intent -->\n`;
-				const sealBody = (body) => { const f = join(tmpdir(), `intent-append-${process.pid}-${Math.random().toString(36).slice(2)}.md`); writeFileSync(f, body); const r = run(["--seal", "--after-build", "--body-file", f], { exec: () => 0 }); const out = readFileSync(f, "utf8"); rmSync(f); return { out, ok: /^SEALED/.test(r.out) }; };
+				const local = (body) => { const f = join(tmpdir(), `intent-append-${process.pid}-${Math.random().toString(36).slice(2)}.md`); writeFileSync(f, body); return f; };
+				const sealBody = (body) => { const f = local(body); const r = run(["--seal", "--after-build", "--body-file", f], { exec: () => 0 }); const out = readFileSync(f, "utf8"); rmSync(f); return { out, ok: /^SEALED/.test(r.out) }; };
 				const prBody = sealBody(reg([1])).out;
 				const two = sealBody(prBody.replace("<!-- /intent -->", `${row(2)}\n<!-- /intent -->`));
-				const local = (body) => { const f = join(tmpdir(), `intent-append-${process.pid}-${Math.random().toString(36).slice(2)}.md`); writeFileSync(f, body); return f; };
 				const publish = (body, pr) => { let w = null; const f = local(body); const r = run(["--publish", "--pr", pr, "--body-file", f], { readPr: () => pr, writePr: (_, b) => { w = b; } }); rmSync(f); return { r, w }; };
 				const hit = publish(two.out, prBody);
 				const okA = two.ok && /^PUBLISHED: 2 criteria/.test(hit.r.out) && hit.w?.includes("AC-2");
