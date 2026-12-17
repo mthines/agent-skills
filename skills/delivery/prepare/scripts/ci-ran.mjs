@@ -57,7 +57,8 @@ export const sameSha = (a, b) => !!a && !!b && (a === b || (Math.min(a.length, b
 // why }], files: string[] | null }; `files` is every path the PR touches (a rename lists both names), or null when
 // that list is not known for this head. Only an external context (a status or another app's check run) that is not
 // required can be set aside, and only when every rule naming it is outside the changed files: a context an
-// applicable rule also names stays. Every applicable rule needs a passing context of its name.
+// applicable rule also names stays. Every applicable rule needs a passing commit status of its name: a deployment
+// integration reports its verdict as one, and a sibling check run of the same app (Vercel Preview Comments) never does.
 export function applyScope(contexts, scope) {
 	const rules = scope?.rules ?? [];
 	if (!rules.length) return { contexts, scopedOut: [], unmet: [], strict: null };
@@ -72,7 +73,7 @@ export function applyScope(contexts, scope) {
 		if (hit.length && !hit.some(applicable)) scopedOut.push({ name: c.name, why: hit[0].why });
 		else kept.push(c);
 	}
-	const unmet = rules.filter((r) => applicable(r) && !contexts.some((c) => names(r, c) && c.phase === "passed"));
+	const unmet = rules.filter((r) => applicable(r) && !contexts.some((c) => c.kind === "status" && names(r, c) && c.phase === "passed"));
 	return { contexts: kept, scopedOut, unmet, strict };
 }
 
@@ -99,7 +100,7 @@ export function classify(all, { head = null, expectedHead = null, scope = null }
 	}
 	if (failed.length) return out("red", `${failed.length} failing: ${names(failed)}`);
 	if (pending.length) return out("pending", `${pending.length} still running: ${names(pending)}`);
-	if (unmet.length) return out("not-run", `CI not run at ${at}: no passing ${unmet.map((r) => r.name.source).join(", ")} check, which this PR needs (${strict ?? "it changes paths the check builds"}); missing, skipped, or stale`);
+	if (unmet.length) return out("not-run", `CI not run at ${at}: no passing ${unmet.map((r) => r.name.source).join(", ")} commit status, which this PR needs (${strict ?? "it changes paths the check builds"}); missing, skipped, or stale`);
 	return out("green", `${ran.length} ${what}${ran.length === 1 ? "" : "s"} ran and passed at ${at}`);
 }
 
