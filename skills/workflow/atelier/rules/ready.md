@@ -79,6 +79,30 @@ Only `CI: green` and `THREADS: clear` allow `proceed`.
 ✓ CI: not-run — CI not run at b56dfb5: every required check skipped (4) → hold
 ```
 
+## Scoped checks
+
+A repo can scope an external check, such as a Vercel preview, to the paths it builds, in `.agents/aw/atelier.yml`:
+
+```yaml
+stages:
+  ready:
+    ci:
+      scoped_checks:
+        - name: "^Vercel"          # case-insensitive regex on the check or status name
+          paths: ["apps/web/**", "package.json"]
+          why: "Vercel builds only the web app"
+```
+
+`ci-ran.mjs`, and so `ci-wait.mjs`, `prepare`, the merge gate, and `review-loop`, set a check aside only when it is not required, is not a GitHub Actions run, and no changed file matches the rule's `paths`.
+When a changed file matches, or the changed files cannot be read at the head, or the PR changes `.agents/aw/`, the check must have passed: a missing, skipped, stale, failing, or pending one is not green.
+The set-aside checks appear as `scoped_out` in `ci.json` and in the `CI:` reason.
+Never record Ready `proceed` from a CI line you scoped by hand; the evidence is `ci.json` from the script.
+
+```text
+✗ server-only PR, Vercel FAILURE → proceed after reading `gh pr checks` yourself
+✓ ci-ran.mjs prints CI: green — … ignored, outside the paths they are scoped to: Vercel
+```
+
 ## No CI
 
 When preflight's `ci` row is a gap and `ci-ran.mjs` prints `CI: not-run — CI not run at <sha>: no checks reported`, skip the undraft wait and record:

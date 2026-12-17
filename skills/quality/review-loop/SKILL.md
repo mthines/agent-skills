@@ -357,7 +357,7 @@ Under `FORCE == 1`, skip the check and add `--full` to iteration 1's `pr-reviewe
 
 ### Sub-step D — CI
 
-When `NO_CI == 0`, read [`rules/ci.md`](./rules/ci.md) before the first sub-step D: it classifies the stateless `gh pr checks` read, delegates a red check to `ci-auto-fix` (cap 2 handoffs), and defines `ci_is_settled()`.
+When `NO_CI == 0`, read [`rules/ci.md`](./rules/ci.md) before the first sub-step D: it classifies the stateless `ci-ran.mjs` read (the repo's scoped checks apply), delegates a red check to `ci-auto-fix` (cap 2 handoffs), and defines `ci_is_settled()`.
 
 ### Sub-step E — merge-gate bot
 

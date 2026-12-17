@@ -14,21 +14,26 @@ This file owns CI classification for `review-loop` and for `implement-suggestion
 Under `--no-ci` it does not apply and `ci_is_settled()` is always true.
 Why it is shaped this way: [`references/design-rationale.md` § Sub-step D](../references/design-rationale.md#sub-step-d--ci).
 
-After the iteration's push, read the check state **once** — a stateless query at the current remote head, never a watch:
+After the iteration's push, read the check state **once** — a stateless query at the current remote head, never a watch.
+Classify it with `prepare`'s `ci-ran.mjs`, the one definition of "CI ran" that Atelier's Ready stage and merge gate also use, so a check the repo scopes to other paths (`.agents/aw/atelier.yml` `stages.ready.ci.scoped_checks`, for example a Vercel preview on a server-only PR) never turns this loop red:
 
 ```bash
-gh pr checks "$PR_NUMBER" --repo "$RESOLVED_REPO"
+SHA=$(gh pr view "$PR_NUMBER" --repo "$RESOLVED_REPO" --json headRefOid -q .headRefOid)
+node "${PREPARE_DIR:-$HOME/.claude/skills/prepare}/scripts/ci-ran.mjs" --pr "https://github.com/$RESOLVED_REPO/pull/$PR_NUMBER" --head "$SHA"; echo "exit $?"
 ```
 
-A bare `gh pr checks` exits non-zero while merely pending, printing to stdout, so non-zero with empty stderr means "registered and running", not an error:
+Its last line is `CI: green|pending|red|not-run — <reason>`; exit 2 with a message on stderr is a tooling failure.
+When the script is not installed, fall back to a bare `gh pr checks "$PR_NUMBER" --repo "$RESOLVED_REPO"` and classify its output as the table below says; the fallback ignores scoped checks, so a scoped-out check can read red.
+A bare `gh pr checks` exits non-zero while merely pending, printing to stdout, so non-zero with empty stderr means "registered and running", not an error.
 
 | Check state | `CI_STATE` | This loop does |
 | --- | --- | --- |
-| All terminal and passing | `green` | Nothing. Convergence may proceed |
-| Any still pending | `pending` | Nothing this iteration — never wait. A continuing loop re-reads it next iteration; a loop that exits here can converge on `pending` |
-| Any check failing | `red` | Dispatch `ci-auto-fix` as a subagent (its output is loud and belongs out of this context), unless `CI_HANDOFFS` is already 2 |
-| Query errored (exit 127, or stderr naming auth / network / rate limit / not-logged-in) | `error` | **Tooling failure, not "no CI".** Report and escalate. Never route to `ci-auto-fix` |
-| Nothing reported, query succeeded, and this iteration just pushed | — | Not registered yet. Run the shared [registration poll](../../../delivery/create-pr/rules/registration-poll.md#the-poll) and re-classify from its outcome; `no-ci` means this repo genuinely has no CI, and counts as `green` for convergence |
+| `CI: green`, or all terminal and passing | `green` | Nothing. Convergence may proceed |
+| `CI: pending`, or any still pending | `pending` | Nothing this iteration — never wait. A continuing loop re-reads it next iteration; a loop that exits here can converge on `pending` |
+| `CI: red`, or any check failing | `red` | Dispatch `ci-auto-fix` as a subagent (its output is loud and belongs out of this context), unless `CI_HANDOFFS` is already 2 |
+| `CI: not-run` with a reason other than `no checks reported` | `pending` | A required check did not run: nothing to fix here, and never merge on it ([`merge.md`](./merge.md)). Report the reason |
+| Query errored (exit 127, ci-ran exit 2, or stderr naming auth / network / rate limit / not-logged-in) | `error` | **Tooling failure, not "no CI".** Report and escalate. Never route to `ci-auto-fix` |
+| Nothing reported (`CI: not-run — … no checks reported`), query succeeded, and this iteration just pushed | — | Not registered yet. Run the shared [registration poll](../../../delivery/create-pr/rules/registration-poll.md#the-poll) and re-classify from its outcome; `no-ci` means this repo genuinely has no CI, and counts as `green` for convergence |
 
 The convergence predicate over this state:
 
