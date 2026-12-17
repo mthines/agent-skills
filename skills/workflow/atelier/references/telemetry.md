@@ -121,7 +121,7 @@ A `0` would join a sum as a free run and pull every average down, while an absen
 For the same reason a window that used one priced and one unpriced model has no cost: a partial sum reads as the whole.
 
 The cost counter holds integer millionths of a dollar because the cumulative sum takes integers.
-Its series run from a 0 at the start to the total at the end, without the 30-second baselines the run counters carry: a run's usage is read once, at its end, so there is no earlier total to baseline.
+Its series follow the run counters' shape, a 0 every 30 seconds from the start and then the total, backdated although the usage is read once at the end: a dashboard window that opens inside a long run still finds a baseline for `increase()`.
 Spend on runs that held, failed, or stopped in a retry loop comes from labels on that counter (`atelier.run.outcome`, `atelier.run.loop_end`), because a cost per PR across attempts is a sum over runs, and a span or a metric label can group them where a single trace could not.
 
 Usage is read only when an export target is set and a failed read changes nothing, so telemetry still never decides.

@@ -9,13 +9,14 @@
 // price table (atelier.defaults.yml `telemetry.pricing`), never a bill. Every function returns null instead of
 // throwing: usage is telemetry, and telemetry never decides (rules/telemetry.md).
 
-import { execFile, spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { loadConfig } from "./config.mjs";
+import { loadConfig, loadDefaults } from "./config.mjs";
 import { isMain } from "./lib.mjs";
 
 export const USAGE_TIMEOUT_MS = 20_000;
 const MICRO = 1_000_000;
+const MAX_OUTPUT = 8 * 1024 * 1024;
 
 const int = (s) => Number(String(s).replace(/,/g, ""));
 const MS_PER_NS = 1_000_000n;
@@ -71,16 +72,33 @@ export function estimateCost(report, pricing = {}) {
 const isoFloor = (ns) => new Date(Number(ns / MS_PER_NS)).toISOString();
 const isoCeil = (ns) => new Date(Number((ns + MS_PER_NS - 1n) / MS_PER_NS)).toISOString();
 
-// Run `bin args…`; { code, stdout } even for a failure or a timeout, never a throw.
+// Run `bin args…`; { code, stdout } even for a failure or a timeout, never a throw and never a write to this process's stdout.
+// The child leads its own process group so the timeout kills it and anything it started: a hung `amp` must not outlive the limit.
 export function runCommand(bin, args, { timeout = USAGE_TIMEOUT_MS, env = process.env } = {}) {
 	return new Promise((resolve) => {
+		let settled = false;
+		let child = null;
+		let timer = null;
+		const done = (value) => {
+			if (settled) return;
+			settled = true;
+			clearTimeout(timer);
+			resolve(value);
+		};
 		try {
-			execFile(bin, args, { timeout, env, maxBuffer: 8 * 1024 * 1024, windowsHide: true }, (error, stdout) => {
-				resolve({ code: error ? (typeof error.code === "number" ? error.code : 1) : 0, stdout: String(stdout ?? "") });
-			});
+			child = spawn(bin, args, { detached: true, stdio: ["ignore", "pipe", "ignore"], env, windowsHide: true });
 		} catch {
-			resolve({ code: 1, stdout: "" });
+			return done({ code: 1, stdout: "" });
 		}
+		const chunks = [];
+		let size = 0;
+		child.stdout.on("data", (c) => { if ((size += c.length) <= MAX_OUTPUT) chunks.push(c); });
+		child.on("error", () => done({ code: 1, stdout: "" }));
+		child.on("close", (code) => done({ code: typeof code === "number" ? code : 1, stdout: size > MAX_OUTPUT ? "" : Buffer.concat(chunks).toString("utf8") }));
+		timer = setTimeout(() => {
+			try { process.kill(-child.pid, "SIGKILL"); } catch { try { child.kill("SIGKILL"); } catch {} }
+			done({ code: 1, stdout: "" });
+		}, timeout);
 	});
 }
 
@@ -101,7 +119,7 @@ export async function readUsage({ thread, windows, exec = runCommand, bin = "amp
 
 // The run's usage: { root, stages[] } of estimateCost() results (null where a window spent nothing or could not
 // be read), or null when this run's harness cannot report usage. Never throws.
-export async function collectUsage(run, { env = process.env, repoDir = process.cwd(), exec, pricing } = {}) {
+export async function collectUsage(run, { env = process.env, repoDir = repoRoot(), exec, pricing } = {}) {
 	try {
 		const f = run.facts ?? {};
 		if (f.harness !== "amp" || !f.conversation || f.smoke === true || String(env.ATELIER_USAGE).toLowerCase() === "off") return null;
@@ -121,14 +139,29 @@ export async function collectUsage(run, { env = process.env, repoDir = process.c
 	}
 }
 
-// `telemetry.pricing` of the merged atelier config, {} when it cannot be read: tokens still export, the cost is unknown.
+// The checkout's top level, so a run finished from a subdirectory reads the repo's own atelier.yml; the cwd when git cannot say.
+export function repoRoot(cwd = process.cwd()) {
+	try {
+		const r = spawnSync("git", ["-C", cwd, "rev-parse", "--show-toplevel"], { encoding: "utf8", timeout: 5000 });
+		return r.status === 0 && r.stdout.trim() ? r.stdout.trim() : cwd;
+	} catch {
+		return cwd;
+	}
+}
+
+// `telemetry.pricing` of the merged atelier config; the shipped prices when the repo's file is invalid, {} when nothing can be read (tokens still export, the cost is unknown).
 // config.mjs is imported statically: it imports telemetry.mjs, so a dynamic import from inside telemetry.mjs's own
 // top-level await would wait on a module that is waiting on it.
 export async function loadPricing(repoDir) {
 	try {
 		return (await loadConfig(repoDir)).config.telemetry?.pricing ?? {};
 	} catch {
-		return {};
+		// One invalid key in the repo's file must not also drop the shipped prices.
+		try {
+			return (await loadDefaults()).telemetry?.pricing ?? {};
+		} catch {
+			return {};
+		}
 	}
 }
 

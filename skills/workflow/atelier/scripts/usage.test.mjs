@@ -10,7 +10,7 @@
 // Exit 0 when every case run printed what it expects, 1 otherwise.
 
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -117,12 +117,26 @@ const CASES = {
 		const ok = await readUsage({ thread: "T-ok", windows: win, exec, bin: "amp-test" });
 		const results = [];
 		for (const thread of ["T-bad-exit", "T-garbage", "T-throws"]) results.push(String((await readUsage({ thread, windows: win, exec })).get("a")));
+		// A child that ignores SIGTERM and starts a grandchild: the limit still holds and nothing is left running.
+		const dir = mkdtempSync(join(tmpdir(), "atelier-usage-kill-"));
+		const pidFile = join(dir, "pid");
+		const t0 = Date.now();
+		const stubborn = await runCommand("sh", ["-c", `trap '' TERM; sleep 30 & echo $! > ${pidFile}; sleep 30`], { timeout: 200 });
+		const took = Date.now() - t0;
+		await new Promise((r) => setTimeout(r, 100));
+		const grandchild = Number(readFileSync(pidFile, "utf8"));
+		let alive = true;
+		try { process.kill(grandchild, 0); } catch { alive = false; }
+		rmSync(dir, { recursive: true, force: true });
 		const slow = await runCommand(process.execPath, ["-e", "setTimeout(() => {}, 5000)"], { timeout: 200 });
+		const missing = await runCommand(join(dir, "no-such-amp"), []);
 		return [
-			"amp-test threads usage T-ok --details --start 2023-11-14T22:13:20.123Z --end 2023-11-14T22:13:21.000Z | 18 | null null null | timeout-nonzero",
+			"amp-test threads usage T-ok --details --start 2023-11-14T22:13:20.123Z --end 2023-11-14T22:13:21.000Z | 18 | null null null | timeout-nonzero | stubborn=nonzero fast=yes grandchild-alive=no | missing=nonzero",
 			[
 				calls[0].join(" "), "|", ok.get("a")?.requests, "|", ...results, "|",
-				slow.code !== 0 ? "timeout-nonzero" : `code=${slow.code}`,
+				slow.code !== 0 ? "timeout-nonzero" : `code=${slow.code}`, "|",
+				`stubborn=${stubborn.code !== 0 ? "nonzero" : "zero"}`, `fast=${took < 2000 ? "yes" : `no(${took}ms)`}`, `grandchild-alive=${alive ? "yes" : "no"}`, "|",
+				`missing=${missing.code !== 0 ? "nonzero" : "zero"}`,
 			].map(String),
 		];
 	},
@@ -137,8 +151,11 @@ const CASES = {
 		const tok = (model, st, type) => last("atelier.tokens", (l) => l["atelier.usage.model"] === model && l["atelier.stage.name"] === st && l["gen_ai.token.type"] === type);
 		const usd = (model, st) => last("atelier.cost.micro_usd", (l) => l["atelier.usage.model"] === model && l["atelier.stage.name"] === st);
 		const a = (sp, k) => attr(sp, k);
+		// a run longer than a minute gets the 30-second baselines, so a window opening inside it still sees a start
+		const series = metrics.find((m) => m.name === "atelier.cost.micro_usd").sum.dataPoints.filter((p) => labels(p)["atelier.stage.name"] === "build" && labels(p)["atelier.usage.model"] === "Sonnet 5.5");
+		const zeros = series.filter((p) => Number(p.asInt) === 0).length;
 		return [
-			"root 1300000/10000/1200000 Sonnet 5.5,Haiku 5.5 usd=0.332231 | build Sonnet 5.5,Haiku 5.5 | ready Sonnet 5.5 | preflight none | tokens build 76923/8000/923077 ready 80802/7209/3417878 haiku-build 23077 | micro build 326154+6077 ready 575482 | outcome-label held loop-end 575482 | spans=ints",
+			"root 1300000/10000/1200000 Sonnet 5.5,Haiku 5.5 usd=0.332231 | build Sonnet 5.5,Haiku 5.5 | ready Sonnet 5.5 | preflight none | tokens build 76923/8000/923077 ready 80802/7209/3417878 haiku-build 23077 | micro build 326154+6077 ready 575482 | outcome-label held loop-end 575482 | baselines>2 | spans=ints",
 			[
 				"root", `${a(root, "gen_ai.usage.input_tokens")}/${a(root, "gen_ai.usage.output_tokens")}/${a(root, "gen_ai.usage.cache_read.input_tokens")}`, a(root, "atelier.usage.models"), `usd=${a(root, "atelier.cost.usd")}`, "|",
 				"build", a(stage("build"), "atelier.usage.models"), "|", "ready", a(stage("ready"), "atelier.usage.models"), "|", "preflight", a(stage("preflight"), "gen_ai.usage.input_tokens") === undefined ? "none" : "has", "|",
@@ -146,6 +163,7 @@ const CASES = {
 				"micro", "build", `${usd("Sonnet 5.5", "build")}+${usd("Haiku 5.5", "build")}`, "ready", usd("Sonnet 5.5", "ready"), "|",
 				"outcome-label", metrics.find((m) => m.name === "atelier.cost.micro_usd").sum.dataPoints.map(labels).every((l) => l["atelier.run.outcome"] === "held") ? "held" : "mixed",
 				"loop-end", last("atelier.cost.micro_usd", (l) => l["atelier.run.loop_end"] === "no-progress" && l["atelier.stage.name"] === "ready" && l["atelier.usage.model"] === "Sonnet 5.5"), "|",
+				zeros > 2 ? "baselines>2" : `baselines=${zeros}`, "|",
 				`spans=${[...spans.flatMap((sp) => sp.attributes)].filter((x) => /^(gen_ai\.usage\.(input|output|cache_read\.input)_tokens|atelier\.usage\.requests)$/.test(x.key)).every((x) => x.value.intValue !== undefined) ? "ints" : "other"}`,
 			].map(String),
 		];
@@ -183,7 +201,7 @@ const CASES = {
 			const finish = (label, extra) => {
 				const run = join(dir, `run-${label}`);
 				for (const r of ledger().filter((x) => x.t !== "finish")) appendRecord(run, r);
-				const env = { ...process.env, ATELIER_OTLP_ENDPOINT: "http://127.0.0.1:9", ATELIER_SMOKE: "", ATELIER_USAGE_TIMEOUT_MS: "400", ...extra };
+				const env = { ...process.env, ATELIER_OTLP_ENDPOINT: "http://127.0.0.1:9", ATELIER_SMOKE: "", ATELIER_TELEMETRY: "", PR_REVIEWER_TELEMETRY: "", ATELIER_USAGE_TIMEOUT_MS: "400", ...extra };
 				const r = spawnSync(process.execPath, [fileURLToPath(script("telemetry.mjs")), "finish", "--run-dir", run, "--outcome", "stopped", "--reason", "x"], { encoding: "utf8", env });
 				const sum = JSON.parse(readFileSync(join(run, "telemetry-summary.json"), "utf8"));
 				return `exit=${r.status} stdout=${JSON.stringify(r.stdout)} ${sum.outcome} ${sum.stage_reached} ${sum.stages.map((x) => x.name).join(",")} exported=${sum.exported}`;
@@ -197,14 +215,22 @@ const CASES = {
 			const repo = join(dir, "repo");
 			mkdirSync(join(repo, ".agents", "aw"), { recursive: true });
 			writeFileSync(join(repo, ".agents", "aw", "atelier.yml"), 'version: 1\ntelemetry:\n  pricing:\n    "Sonnet 5.5": { input: 3, output: 15, cache_read: 0.3 }\n');
-			const { loadPricing } = await load("usage.mjs");
+			const { loadPricing, repoRoot } = await load("usage.mjs");
 			const p = await loadPricing(repo);
+			// the top level is found from a subdirectory, and an invalid repo file leaves the shipped prices
+			spawnSync("git", ["init", "-q", repo]);
+			mkdirSync(join(repo, "a", "b"), { recursive: true });
+			const top = repoRoot(join(repo, "a", "b")) === realpathSync(repo) ? "top" : `cwd:${repoRoot(join(repo, "a", "b"))}`;
+			const outside = repoRoot(dir) === dir ? "cwd" : `other:${repoRoot(dir)}`;
+			writeFileSync(join(repo, ".agents", "aw", "atelier.yml"), 'version: 1\ntelemetry:\n  pricing:\n    "Sonnet 5.5": { input: -1, output: 15, cache_read: 0.3 }\n');
+			const bad = await loadPricing(repo);
 			return [
-				"same same same | called>=2 | 3/15/0.3 4/20/0.2",
+				"same same same | called>=2 | 3/15/0.3 4/20/0.2 | top cwd | invalid-file=2/10/0.1",
 				[
 					off === failed ? "same" : `DIFF ${off} <> ${failed}`, off === hung ? "same" : `DIFF ${off} <> ${hung}`, off === goodRead ? "same" : `DIFF ${off} <> ${goodRead}`, "|",
 					called >= 2 ? "called>=2" : `called=${called}`, "|",
-					`${p["Sonnet 5.5"].input}/${p["Sonnet 5.5"].output}/${p["Sonnet 5.5"].cache_read}`, `${p["Opus 5.5"].input}/${p["Opus 5.5"].output}/${p["Opus 5.5"].cache_read}`,
+					`${p["Sonnet 5.5"].input}/${p["Sonnet 5.5"].output}/${p["Sonnet 5.5"].cache_read}`, `${p["Opus 5.5"].input}/${p["Opus 5.5"].output}/${p["Opus 5.5"].cache_read}`, "|",
+					top, outside, "|", `invalid-file=${bad["Sonnet 5.5"].input}/${bad["Sonnet 5.5"].output}/${bad["Sonnet 5.5"].cache_read}`,
 				],
 			];
 		} finally {

@@ -667,8 +667,8 @@ export function usageAttrs(u) {
 	};
 }
 
-// The two usage counters, one series per (model, stage, …) of this run. Each series is a 0 at the start and its total at the end:
-// the windows are summed per stage name, and a model without a price adds tokens but no cost.
+// The two usage counters, one series per (model, stage, …) of this run, shaped like the run counters: a 0 every 30 s from
+// the start, then the total (counterPoints). The windows are summed per stage name, and a model without a price adds tokens but no cost.
 function addUsageCounters(ex, run, smoke) {
 	const tokens = new Map();
 	const cost = new Map();
@@ -683,11 +683,10 @@ function addUsageCounters(ex, run, smoke) {
 			if (r.usd !== null) bump(cost, { ...base, "atelier.run.outcome": run.outcome, ...(run.loopEnd ? { "atelier.run.loop_end": run.loopEnd } : {}) }, Math.round(r.usd * 1e6));
 		}
 	});
-	const first = run.startNs + 1_000_000n;
-	const last = run.endNs > first ? run.endNs : first + 1_000_000n;
 	for (const [name, unit, map] of [[TOKENS_COUNTER, "{token}", tokens], [COST_COUNTER, "{micro_usd}", cost]]) {
-		const points = [...map.values()].flatMap((e) => [{ attributes: e.labels, timeNs: first, value: 0 }, { attributes: e.labels, timeNs: last, value: e.value }]);
-		if (points.length) ex.cumulativeSum(name, { unit, startNs: run.startNs, points });
+		if (!map.size) continue;
+		const total = (labels) => map.get(JSON.stringify(labels)).value;
+		ex.cumulativeSum(name, { unit, startNs: run.startNs, points: counterPoints(run.startNs, run.endNs, [...map.values()].map((e) => e.labels), total) });
 	}
 }
 
