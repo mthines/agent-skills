@@ -62,7 +62,8 @@ node "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/prepare}/scripts/ci-ran.mjs" --pr
 CI ran when at least one required check completed without being skipped, or, when the head reports no required check, at least one GitHub Actions check run did.
 External commit statuses and other apps' checks (Vercel, security scanners) never prove CI ran on their own, unless the repo marks one required.
 A repo can scope an external check to the paths it builds (`.agents/aw/atelier.yml`, `stages.ready.ci.scoped_checks`, see atelier's `atelier.example.yml`): a PR that touches none of them is not blocked by that check, and one that does needs it to have passed.
-A required check and a GitHub Actions run are never scoped out, and when the changed files cannot be read at the head, or the PR changes `.agents/aw/`, the scoped check must have passed too.
+A required check and a GitHub Actions run are never scoped out, and when the changed files cannot be read at the head, or the PR changes `.agents/aw/`, the scoped check must have passed too: a passing commit status of its name, since another check run from the same app (Vercel Preview Comments) is not the deployment.
+The repo's policy describes its own repo: for a PR in any other repo, or when the checkout's origin cannot be read, every scoped check applies.
 `ci-ran.mjs` lists what it set aside under `scoped_out` and in the reason.
 `CI: not-run` (a repo that skips CI on drafts) → report `CI not run (<its reason>)`, never green, and do not merge it.
 

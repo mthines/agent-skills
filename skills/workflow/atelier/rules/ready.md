@@ -94,7 +94,8 @@ stages:
 ```
 
 `ci-ran.mjs`, and so `ci-wait.mjs`, `prepare`, the merge gate, and `review-loop`, set a check aside only when it is not required, is not a GitHub Actions run, and no changed file matches the rule's `paths`.
-When a changed file matches, or the changed files cannot be read at the head, or the PR changes `.agents/aw/`, the check must have passed: a missing, skipped, stale, failing, or pending one is not green.
+When a changed file matches, or the changed files cannot be read at the head, or the PR changes `.agents/aw/`, the check must have passed as a commit status of that name: a missing, skipped, stale, failing, or pending one is not green, and another check run from the same app does not stand in for it.
+The policy belongs to the checkout's own repo (its origin remote); for a PR in another repo every scoped check applies.
 The set-aside checks appear as `scoped_out` in `ci.json` and in the `CI:` reason.
 Never record Ready `proceed` from a CI line you scoped by hand; the evidence is `ci.json` from the script.
 
