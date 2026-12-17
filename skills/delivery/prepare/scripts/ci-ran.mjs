@@ -228,35 +228,6 @@ async function selfTest() {
 	t("the runner is paged and both pages are read", calls.length === 2 && calls[1].includes("after=C1") && r1.state === "green" && r1.head === "h1", JSON.stringify(r1));
 	t("owner/repo/number come from the URL", calls[0].includes("o=acme") && calls[0].includes("r=web") && calls[0].includes("n=41"));
 	t("a bare number uses cwd origin", JSON.stringify(prRef("#7", () => "git@github.com:o/r.git\n")) === '{"owner":"o","repo":"r","number":7}');
-	// Scoped checks: Vercel matters only for the paths it builds.
-	const { globToRegExp } = await atelierScript("lib.mjs");
-	const rule = (name, paths, why = "builds the UI") => ({ name: new RegExp(name, "i"), paths: paths.map(globToRegExp), why });
-	const web = rule("^Vercel", ["apps/web/**", "package.json", "vercel.json"]);
-	const sc2 = (nodes, files, rules = [web], opts) => c(nodes, { scope: { rules, files }, ...opts });
-	const actionsOk = [cr("test", "SUCCESS")];
-	const vercelFail = sc("Vercel", "FAILURE");
-	const vercelOk = sc("Vercel", "SUCCESS");
-	const server = ["apps/server/a.ts"];
-	const r2 = sc2([...actionsOk, vercelFail], server);
-	t("scope: a failing Vercel status is set aside for a server-only change, and named", r2.state === "green" && r2.scoped_out[0].name === "Vercel" && /ignored, outside the paths/.test(r2.reason), JSON.stringify(r2));
-	t("scope: the same failure still blocks a PR that changes a web path", sc2([...actionsOk, vercelFail], ["apps/web/x.tsx"]).state === "red");
-	t("scope: a pending Vercel blocks a web change, not a server change", sc2([...actionsOk, sc("Vercel", "PENDING")], ["apps/web/x.tsx"]).state === "pending" && sc2([...actionsOk, sc("Vercel", "PENDING")], server).state === "green");
-	t("scope: a web change with no Vercel context is not green", sc2(actionsOk, ["apps/web/x.tsx"]).state === "not-run");
-	t("scope: a web change with only a skipped or stale Vercel check is not green", sc2([...actionsOk, cr("Vercel", "SKIPPED", { app: "vercel" })], ["package.json"]).state === "not-run" && sc2([...actionsOk, cr("Vercel", "STALE", { app: "vercel" })], ["package.json"]).state === "not-run");
-	t("scope: a web change with a passing Vercel is green", sc2([...actionsOk, vercelOk], ["vercel.json"]).state === "green");
-	t("scope: a server-only change with no Vercel context is green", sc2(actionsOk, server).state === "green");
-	t("scope: a required context is never set aside", sc2([cr("ci", "SUCCESS", { required: true }), sc("Vercel", "FAILURE", true)], server).state === "red");
-	t("scope: a GitHub Actions run of the same name is never set aside", sc2([cr("Vercel build", "FAILURE")], server).state === "red");
-	t("scope: a context no rule names still counts", sc2([...actionsOk, sc("security/scan", "FAILURE")], server).state === "red");
-	t("scope: unknown changed files keep every check counting", sc2([...actionsOk, vercelFail], null).state === "red" && sc2([...actionsOk, vercelFail], []).state === "red");
-	t("scope: unknown changed files also need the scoped check to have passed, so a missing or skipped one is not green", sc2(actionsOk, null).state === "not-run" && sc2([...actionsOk, cr("Vercel", "SKIPPED", { app: "vercel" })], null).state === "not-run" && /not known for this head/.test(sc2(actionsOk, null).reason) && sc2([...actionsOk, vercelOk], null).state === "green");
-	t("scope: a PR that changes .agents/aw needs the scoped check to pass too", sc2(actionsOk, [".agents/aw/atelier.yml"]).state === "not-run" && sc2([...actionsOk, vercelOk], [".agents/aw/atelier.yml"]).state === "green");
-	t("scope: a PR that changes .agents/aw stays strict", sc2([...actionsOk, vercelFail], [".agents/aw/atelier.yml", ...server]).state === "red");
-	const docs = rule("^Vercel", ["docs/**"], "builds the docs");
-	t("scope: overlapping rules, one applicable, keep the context and require it", sc2([...actionsOk, vercelFail], ["docs/a.md"], [web, docs]).state === "red" && sc2(actionsOk, ["docs/a.md"], [web, docs]).state === "not-run");
-	t("scope: overlapping rules, none applicable, set it aside", sc2([...actionsOk, vercelFail], server, [web, docs]).state === "green");
-	t("scope: a head that moved is still pending", sc2([...actionsOk, vercelOk], server, [web], { expectedHead: "fff0000" }).state === "pending");
-	t("scope: failing Actions stays red whatever the paths", sc2([cr("test", "FAILURE"), vercelOk], server).state === "red");
 	// changedPaths: the complete list, bound to the head.
 	const api = (headSha, n, files) => (args) => args.includes("--paginate") ? JSON.stringify([files]) : JSON.stringify({ sha: headSha, n });
 	const f = (filename, previous_filename) => ({ filename, previous_filename });
@@ -264,19 +235,54 @@ async function selfTest() {
 	t("changedPaths: a head that moved reads as unknown", changedPaths("https://github.com/a/b/pull/1", { head: "abc1234def", run: api("fff0000aaa", 1, [f("y.ts")]) }) === null);
 	t("changedPaths: a short list reads as unknown", changedPaths("https://github.com/a/b/pull/1", { head: "abc1234def", run: api("abc1234def", 3, [f("y.ts")]) }) === null);
 	t("changedPaths: a failed call reads as unknown", changedPaths("https://github.com/a/b/pull/1", { head: "abc1234def", run: () => { throw new Error("HTTP 502"); } }) === null);
-	const repo = mkdtempSync(join(tmpdir(), "ci-ran-"));
-	t("scopedRules: no atelier.yml means no rules", (await scopedRules(repo)).length === 0);
-	mkdirSync(join(repo, ".agents", "aw"), { recursive: true });
-	writeFileSync(join(repo, ".agents", "aw", "atelier.yml"), "version: 1\nstages:\n  ready:\n    ci:\n      scoped_checks:\n        - name: \"^Vercel\"\n          paths: [\"apps/web/**\"]\n          why: \"builds the UI\"\n");
-	const loaded = await scopedRules(repo);
-	t("scopedRules: reads the repo policy", loaded.length === 1 && loaded[0].name.test("Vercel – app") && loaded[0].paths[0].test("apps/web/a.ts") && !loaded[0].paths[0].test("apps/server/a.ts"));
-	const viaRun = (args) => (args.includes("graphql") ? page([cr("test", "SUCCESS")], null) : args.includes("--paginate") ? JSON.stringify([[f("apps/server/a.ts")]]) : JSON.stringify({ sha: "h1", n: 1 }));
-	t("ciStatus applies the repo policy end to end", (await ciStatus("https://github.com/a/b/pull/1", { run: viaRun, repoDir: repo })).state === "green");
-	writeFileSync(join(repo, ".agents", "aw", "atelier.yml"), "version: 1\nstages:\n  ready:\n    ci:\n      scoped_checks:\n        - name: \"(\"\n          paths: [\"a\"]\n          why: \"x\"\n");
-	let bad = "";
-	try { await scopedRules(repo); } catch (e) { bad = e.message; }
-	t("scopedRules: an invalid policy throws and is never ignored", /scoped_checks/.test(bad), bad);
-	rmSync(repo, { recursive: true, force: true });
+	// The scoped tests need atelier (config.mjs compiles the rules); without it beside this file, prepare still stands alone.
+	const lib = await atelierScript("lib.mjs");
+	const config = await atelierScript("config.mjs");
+	if (!lib || !config) console.log("ci-ran self-test: atelier not installed, scoped-check tests skipped");
+	else {
+		// Scoped checks: Vercel matters only for the paths it builds.
+		const { globToRegExp } = lib;
+		const rule = (name, paths, why = "builds the UI") => ({ name: new RegExp(name, "i"), paths: paths.map(globToRegExp), why });
+		const web = rule("^Vercel", ["apps/web/**", "package.json", "vercel.json"]);
+		const sc2 = (nodes, files, rules = [web], opts) => c(nodes, { scope: { rules, files }, ...opts });
+		const actionsOk = [cr("test", "SUCCESS")];
+		const vercelFail = sc("Vercel", "FAILURE");
+		const vercelOk = sc("Vercel", "SUCCESS");
+		const server = ["apps/server/a.ts"];
+		const r2 = sc2([...actionsOk, vercelFail], server);
+		t("scope: a failing Vercel status is set aside for a server-only change, and named", r2.state === "green" && r2.scoped_out[0].name === "Vercel" && /ignored, outside the paths/.test(r2.reason), JSON.stringify(r2));
+		t("scope: the same failure still blocks a PR that changes a web path", sc2([...actionsOk, vercelFail], ["apps/web/x.tsx"]).state === "red");
+		t("scope: a pending Vercel blocks a web change, not a server change", sc2([...actionsOk, sc("Vercel", "PENDING")], ["apps/web/x.tsx"]).state === "pending" && sc2([...actionsOk, sc("Vercel", "PENDING")], server).state === "green");
+		t("scope: a web change with no Vercel context is not green", sc2(actionsOk, ["apps/web/x.tsx"]).state === "not-run");
+		t("scope: a web change with only a skipped or stale Vercel check is not green", sc2([...actionsOk, cr("Vercel", "SKIPPED", { app: "vercel" })], ["package.json"]).state === "not-run" && sc2([...actionsOk, cr("Vercel", "STALE", { app: "vercel" })], ["package.json"]).state === "not-run");
+		t("scope: a web change with a passing Vercel is green", sc2([...actionsOk, vercelOk], ["vercel.json"]).state === "green");
+		t("scope: a server-only change with no Vercel context is green", sc2(actionsOk, server).state === "green");
+		t("scope: a required context is never set aside", sc2([cr("ci", "SUCCESS", { required: true }), sc("Vercel", "FAILURE", true)], server).state === "red");
+		t("scope: a GitHub Actions run of the same name is never set aside", sc2([cr("Vercel build", "FAILURE")], server).state === "red");
+		t("scope: a context no rule names still counts", sc2([...actionsOk, sc("security/scan", "FAILURE")], server).state === "red");
+		t("scope: unknown changed files keep every check counting", sc2([...actionsOk, vercelFail], null).state === "red" && sc2([...actionsOk, vercelFail], []).state === "red");
+		t("scope: unknown changed files also need the scoped check to have passed, so a missing or skipped one is not green", sc2(actionsOk, null).state === "not-run" && sc2([...actionsOk, cr("Vercel", "SKIPPED", { app: "vercel" })], null).state === "not-run" && /not known for this head/.test(sc2(actionsOk, null).reason) && sc2([...actionsOk, vercelOk], null).state === "green");
+		t("scope: a PR that changes .agents/aw needs the scoped check to pass too", sc2(actionsOk, [".agents/aw/atelier.yml"]).state === "not-run" && sc2([...actionsOk, vercelOk], [".agents/aw/atelier.yml"]).state === "green");
+		t("scope: a PR that changes .agents/aw stays strict", sc2([...actionsOk, vercelFail], [".agents/aw/atelier.yml", ...server]).state === "red");
+		const docs = rule("^Vercel", ["docs/**"], "builds the docs");
+		t("scope: overlapping rules, one applicable, keep the context and require it", sc2([...actionsOk, vercelFail], ["docs/a.md"], [web, docs]).state === "red" && sc2(actionsOk, ["docs/a.md"], [web, docs]).state === "not-run");
+		t("scope: overlapping rules, none applicable, set it aside", sc2([...actionsOk, vercelFail], server, [web, docs]).state === "green");
+		t("scope: a head that moved is still pending", sc2([...actionsOk, vercelOk], server, [web], { expectedHead: "fff0000" }).state === "pending");
+		t("scope: failing Actions stays red whatever the paths", sc2([cr("test", "FAILURE"), vercelOk], server).state === "red");
+		const repo = mkdtempSync(join(tmpdir(), "ci-ran-"));
+		t("scopedRules: no atelier.yml means no rules", (await scopedRules(repo)).length === 0);
+		mkdirSync(join(repo, ".agents", "aw"), { recursive: true });
+		writeFileSync(join(repo, ".agents", "aw", "atelier.yml"), "version: 1\nstages:\n  ready:\n    ci:\n      scoped_checks:\n        - name: \"^Vercel\"\n          paths: [\"apps/web/**\"]\n          why: \"builds the UI\"\n");
+		const loaded = await scopedRules(repo);
+		t("scopedRules: reads the repo policy", loaded.length === 1 && loaded[0].name.test("Vercel – app") && loaded[0].paths[0].test("apps/web/a.ts") && !loaded[0].paths[0].test("apps/server/a.ts"));
+		const viaRun = (args) => (args.includes("graphql") ? page([cr("test", "SUCCESS")], null) : args.includes("--paginate") ? JSON.stringify([[f("apps/server/a.ts")]]) : JSON.stringify({ sha: "h1", n: 1 }));
+		t("ciStatus applies the repo policy end to end", (await ciStatus("https://github.com/a/b/pull/1", { run: viaRun, repoDir: repo })).state === "green");
+		writeFileSync(join(repo, ".agents", "aw", "atelier.yml"), "version: 1\nstages:\n  ready:\n    ci:\n      scoped_checks:\n        - name: \"(\"\n          paths: [\"a\"]\n          why: \"x\"\n");
+		let bad = "";
+		try { await scopedRules(repo); } catch (e) { bad = e.message; }
+		t("scopedRules: an invalid policy throws and is never ignored", /scoped_checks/.test(bad), bad);
+		rmSync(repo, { recursive: true, force: true });
+	}
 	console.log(`ci-ran self-test: ${pass} passed, ${fail} failed`);
 	return fail === 0 ? 0 : 1;
 }
