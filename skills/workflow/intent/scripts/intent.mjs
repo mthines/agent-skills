@@ -646,6 +646,7 @@ export function run(argv, { cwd = process.cwd(), readPr, writePr, exec, profileD
 		if (theirs.sealed && theirs.sealed !== mine.sealed) {
 			const prior = priorSeals(mine);
 			const kept = theirs.amended.every((m, i) => mine.amended[i] && mine.amended[i].id === m.id && mine.amended[i].from === m.from && mine.amended[i].to === m.to);
+			// Known limit: a person's trailing-row removal on the PR looks like rows appended locally; the hashes carry no provenance.
 			const appended = mine.amended.length === theirs.amended.length && mine.criteria.some((_, i) => i > 0 && sealOf({ done: mine.done, criteria: mine.criteria.slice(0, i) }) === theirs.sealed);
 			if (!(prior?.includes(theirs.sealed) || appended) || mine.door !== theirs.door || !kept || mine.amended.length > MAX_AMENDMENTS) return { code: 1, out: `INTENT: invalid — the PR holds other sealed criteria (${theirs.sealed}); a person decides which stand` };
 		}
