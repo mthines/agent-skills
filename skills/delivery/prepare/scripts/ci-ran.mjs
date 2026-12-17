@@ -296,8 +296,8 @@ async function selfTest() {
 		t("scope: overlapping rules, one applicable, keep the context and require it", sc2([...actionsOk, vercelFail], ["docs/a.md"], [web, docs]).state === "red" && sc2(actionsOk, ["docs/a.md"], [web, docs]).state === "not-run");
 		t("scope: overlapping rules, none applicable, set it aside", sc2([...actionsOk, vercelFail], server, [web, docs]).state === "green");
 		const sibling = cr("Vercel Preview Comments", "SUCCESS", { app: "vercel" });
-		const rs = sc2([...actionsOk, sibling], ["apps/web/x.tsx"]);
-		t("scope: a passing sibling check run does not meet a ^Vercel rule on a web change", rs.state === "not-run" && /no passing \^Vercel commit status \(found Vercel Preview Comments: a passed check run\)/.test(rs.reason), JSON.stringify(rs));
+		const siblingOnly = sc2([...actionsOk, sibling], ["apps/web/x.tsx"]);
+		t("scope: a passing sibling check run does not meet a ^Vercel rule on a web change", siblingOnly.state === "not-run" && /no passing \^Vercel commit status \(found Vercel Preview Comments: a passed check run\)/.test(siblingOnly.reason), JSON.stringify(siblingOnly));
 		t("scope: the sibling is no help beside a missing status when the changed files are unknown", sc2([...actionsOk, sibling], null).state === "not-run");
 		t("scope: the sibling does not stop a status from meeting the rule", sc2([...actionsOk, sibling, vercelOk], ["apps/web/x.tsx"]).state === "green");
 		const exact = rule("^Vercel$", ["apps/web/**"]);
