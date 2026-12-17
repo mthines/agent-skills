@@ -891,6 +891,173 @@
             }
           ]
         }
+      },
+      "cost_per_pr": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Spend per merged PR (USD, estimate)",
+            "description": "All runs' estimated spend in the range divided by the PRs merged in it, so a run that held, failed, or was retried is counted in the PRs it eventually produced. Prices come from telemetry.pricing in atelier.defaults.yml; a run with no usage (a harness other than Amp) adds nothing."
+          },
+          "plugin": {
+            "kind": "StatChart",
+            "spec": {
+              "calculation": "last-number",
+              "format": {
+                "unit": "decimal",
+                "decimalPlaces": 2
+              }
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "query": "sum(increase({otel_metric_name=\"atelier.cost.micro_usd\", service_name=\"atelier\", atelier_smoke=\"\"}[$__range] anchored)) / 1000000 / sum(increase({otel_metric_name=\"atelier.prs.merged\", service_name=\"atelier\", atelier_smoke=\"\"}[$__range] anchored))"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "cost_by_stage_model": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Spend by stage and model (USD, estimate)",
+            "description": "Estimated cost of each stage's requests, per model. Sub-agent requests are included; a model with no price entry is missing here but present under tokens."
+          },
+          "plugin": {
+            "kind": "BarChart",
+            "spec": {
+              "calculation": "last-number",
+              "format": {
+                "unit": "decimal",
+                "decimalPlaces": 2
+              },
+              "sort": "desc"
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "query": "sum by (atelier_usage_model, atelier_stage_name) (increase({otel_metric_name=\"atelier.cost.micro_usd\", service_name=\"atelier\", atelier_smoke=\"\"}[$__range] anchored)) / 1000000",
+                    "seriesNameFormat": "{{atelier_usage_model}} · {{atelier_stage_name}}"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "cost_unproductive": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Spend on runs that held or failed (USD, estimate)",
+            "description": "Estimated cost of runs that ended held or failed: spend that did not yet produce a merge."
+          },
+          "plugin": {
+            "kind": "BarChart",
+            "spec": {
+              "calculation": "last-number",
+              "format": {
+                "unit": "decimal",
+                "decimalPlaces": 2
+              },
+              "sort": "desc"
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "query": "sum by (atelier_run_outcome) (increase({otel_metric_name=\"atelier.cost.micro_usd\", service_name=\"atelier\", atelier_smoke=\"\", atelier_run_outcome=~\"held|failed\"}[$__range] anchored)) / 1000000",
+                    "seriesNameFormat": "{{atelier_run_outcome}}"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "cost_loop_end": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Spend on runs that stopped in a retry loop (USD, estimate)",
+            "description": "Estimated cost of runs a counted retry loop stopped, by the loop's stop reason (atelier.run.loop_end)."
+          },
+          "plugin": {
+            "kind": "BarChart",
+            "spec": {
+              "calculation": "last-number",
+              "format": {
+                "unit": "decimal",
+                "decimalPlaces": 2
+              },
+              "sort": "desc"
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "query": "sum by (atelier_run_loop_end) (increase({otel_metric_name=\"atelier.cost.micro_usd\", service_name=\"atelier\", atelier_smoke=\"\", atelier_run_loop_end!=\"\"}[$__range] anchored)) / 1000000",
+                    "seriesNameFormat": "{{atelier_run_loop_end}}"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "tokens": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Tokens by model and type",
+            "description": "Input excludes cache reads, which are their own type. Tokens export for every model, priced or not."
+          },
+          "plugin": {
+            "kind": "BarChart",
+            "spec": {
+              "calculation": "last-number",
+              "format": {
+                "unit": "decimal"
+              },
+              "sort": "desc"
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "query": "sum by (atelier_usage_model, gen_ai_token_type) (increase({otel_metric_name=\"atelier.tokens\", service_name=\"atelier\", atelier_smoke=\"\"}[$__range] anchored))",
+                    "seriesNameFormat": "{{atelier_usage_model}} · {{gen_ai_token_type}}"
+                  }
+                }
+              }
+            }
+          ]
+        }
       }
     },
     "layouts": [
@@ -1192,6 +1359,64 @@
               "height": 8,
               "content": {
                 "$ref": "#/spec/panels/preflight"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "kind": "Grid",
+        "spec": {
+          "display": {
+            "title": "Cost (estimate)",
+            "collapse": {
+              "open": true
+            }
+          },
+          "items": [
+            {
+              "x": 0,
+              "y": 0,
+              "width": 12,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/cost_per_pr"
+              }
+            },
+            {
+              "x": 12,
+              "y": 0,
+              "width": 12,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/cost_by_stage_model"
+              }
+            },
+            {
+              "x": 0,
+              "y": 8,
+              "width": 12,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/cost_unproductive"
+              }
+            },
+            {
+              "x": 12,
+              "y": 8,
+              "width": 12,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/cost_loop_end"
+              }
+            },
+            {
+              "x": 0,
+              "y": 16,
+              "width": 12,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/tokens"
               }
             }
           ]

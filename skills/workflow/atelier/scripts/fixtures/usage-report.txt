@@ -1,0 +1,33 @@
+# Thread Usage
+
+## Example thread
+
+Scope: 2026-12-17T18:29:00.000Z to 2026-12-17T18:31:00.000Z (end exclusive).
+
+Cost: $0.00
+Total tokens: 3,505,889
+Input tokens: 3,498,680 (3,417,878 cache reads)
+Output tokens: 7,209
+Requests: 18
+Your personal Claude Subscription was used for some inference.
+This cost reflects only Amp credits consumed. It does not include any model provider usage billed directly to customer-managed model provider keys.
+This report cannot estimate API-equivalent costs or subscription savings.
+
+## Credits
+
+| Type | Cost |
+| --- | ---: |
+| Amp paid tier (covered) | $0.00 |
+
+## Models
+
+| Model | Requests | Input | Output | Cost |
+| --- | ---: | ---: | ---: | ---: |
+| Sonnet 5.5 | 18 | 3,498,680 | 7,209 | $0.00 |
+
+## Model Routing
+
+| Model ID | Purpose | Routing | Requests | Cost |
+| --- | --- | --- | ---: | ---: |
+| anthropic/claude-sonnet-5-5 | Agent | Via Claude Subscription | 12 | $0.00 |
+| anthropic/claude-sonnet-5-5 | Task | Via Claude Subscription | 6 | $0.00 |

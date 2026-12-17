@@ -21,6 +21,7 @@ The rule is [`../rules/telemetry.md`](../rules/telemetry.md); the schema and que
 - [Why a state gauge, with the transition time as its value](#why-a-state-gauge-with-the-transition-time-as-its-value)
 - [Why the rollout is its own gauge](#why-the-rollout-is-its-own-gauge)
 - [Why stage percentiles use atelier's histogram](#why-stage-percentiles-use-ateliers-histogram)
+- [Why usage comes from Amp's usage report](#why-usage-comes-from-amps-usage-report)
 - [Why one exporter](#why-one-exporter)
 - [Why a repo-local `.agents/aw/.env`](#why-a-repo-local-agentsawenv)
 - [Why the PR_REVIEWER export settings are reused](#why-the-prreviewer-export-settings-are-reused)
@@ -102,6 +103,29 @@ A hold belongs to the rollout, not the run: the rollout is still live and resume
 ## Why stage percentiles use atelier's histogram
 
 Panels over Dash0's derived `dash0.spans.duration`, grouped by `atelier_stage_name`, return no value for real atelier stage spans; `atelier.stage.duration` is emitted by atelier itself with both `atelier.stage.name` and `atelier.smoke`, so its labels do not depend on how a backend derives span metrics.
+
+## Why usage comes from Amp's usage report
+
+Cost needs tokens per stage, and a stage is a time window the ledger already holds, so the source must answer "what did this thread spend between two instants".
+`amp threads usage <thread> --details --start … --end …` does, in about two seconds, and it counts sub-agent requests: a probe sub-agent that ran five shell commands added six requests (purpose `Task`) to the parent thread's report.
+`amp threads export` returns per-message usage too, but it did not include that sub-agent's requests (the parent's usage entries grew by one, the parent's own reply), so totals from it would miss every sub-agent a builder spawns.
+The Dash0 Amp plugin also exports token counts, but joining them to run spans puts a second system in every cost query, so atelier reads the usage itself.
+
+The report prices nothing for a subscription or a customer-managed key (a subscription-routed request shows `$0.00`), so the dollars come from a price table in `atelier.defaults.yml`.
+That makes `atelier.cost.usd` an estimate: public API list prices, per model, with cache reads at their own rate.
+The report does not separate cache writes, so they are priced as ordinary input and the estimate runs low by the write premium.
+A model the table does not name, such as Haiku 5.5, whose price depends on the prompt size the report does not give, exports tokens and no cost.
+
+Unknown is never `0`.
+A `0` would join a sum as a free run and pull every average down, while an absent attribute is queryable as absent, the rule the exporter follows for every attribute.
+For the same reason a window that used one priced and one unpriced model has no cost: a partial sum reads as the whole.
+
+The cost counter holds integer millionths of a dollar because the cumulative sum takes integers.
+Its series follow the run counters' shape, a 0 every 30 seconds from the start and then the total, backdated although the usage is read once at the end: a dashboard window that opens inside a long run still finds a baseline for `increase()`.
+Spend on runs that held, failed, or stopped in a retry loop comes from labels on that counter (`atelier.run.outcome`, `atelier.run.loop_end`), because a cost per PR across attempts is a sum over runs, and a span or a metric label can group them where a single trace could not.
+
+Usage is read only when an export target is set and a failed read changes nothing, so telemetry still never decides.
+Another harness's usage reader is a separate piece of work, and until it exists those runs carry no usage attribute.
 
 ## Why one exporter
 

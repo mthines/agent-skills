@@ -35,6 +35,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { observe } from "./friction.mjs";
+import { collectUsage } from "./usage.mjs";
 import { agentScript, fingerprint, isMain, makeTester, needsYou as needsYouOf, parseArgs } from "./lib.mjs";
 
 // The repo-local `.agents/aw/.env` layer is pr-reviewer's `export-env.mjs`, loaded once by path (never copied). An
@@ -64,6 +65,8 @@ export const STATE_GAUGE = "atelier.run.state";
 export const RUN_COUNTER = "atelier.runs";
 export const MERGED_COUNTER = "atelier.prs.merged";
 export const LOOP_COUNTER = "atelier.loops";
+export const TOKENS_COUNTER = "atelier.tokens";
+export const COST_COUNTER = "atelier.cost.micro_usd";
 const RUN_ENDING = new Set(["refuse", "hold", "failed", "ask"]);
 const NEXT_STAGE = { build: "ready", ready: "merge" };
 const COUNTER_STEP_NS = 30n * 1_000_000_000n;
@@ -649,6 +652,44 @@ function resource(f, traceId) {
 	};
 }
 
+// What one window spent, as span attributes. Absent when the harness could not report usage: unknown is never 0.
+// `gen_ai.usage.input_tokens` counts cache reads, as Amp's report does; the cost is an estimate from the price table.
+export function usageAttrs(u) {
+	if (!u) return {};
+	return {
+		"gen_ai.usage.input_tokens": u.input,
+		"gen_ai.usage.output_tokens": u.output,
+		"gen_ai.usage.cache_read.input_tokens": u.cache_read,
+		"atelier.usage.requests": u.requests,
+		"atelier.usage.models": u.models.map((m) => m.model).join(","),
+		"atelier.usage.by_model": JSON.stringify(u.models.map((m) => ({ model: m.model, requests: m.requests, input: m.input, output: m.output, cache_read: m.cache_read, ...(m.usd === null ? {} : { usd: Math.round(m.usd * 1e6) / 1e6 }) }))),
+		"atelier.cost.usd": u.usd === null ? null : Math.round(u.usd * 1e6) / 1e6,
+	};
+}
+
+// The two usage counters, one series per (model, stage, …) of this run, shaped like the run counters: a 0 every 30 s from
+// the start, then the total (counterPoints). The windows are summed per stage name, and a model without a price adds tokens but no cost.
+function addUsageCounters(ex, run, smoke) {
+	const tokens = new Map();
+	const cost = new Map();
+	const bump = (map, labels, value) => {
+		const key = JSON.stringify(labels);
+		map.set(key, { labels, value: (map.get(key)?.value ?? 0) + value });
+	};
+	run.stages.forEach((s, i) => {
+		for (const r of run.usage?.stages?.[i]?.models ?? []) {
+			const base = { "atelier.usage.model": r.model, "atelier.stage.name": s.name, ...smoke };
+			for (const [type, value] of [["input", r.input - r.cache_read], ["output", r.output], ["cache_read", r.cache_read]]) bump(tokens, { ...base, "gen_ai.token.type": type }, Math.max(0, value));
+			if (r.usd !== null) bump(cost, { ...base, "atelier.run.outcome": run.outcome, ...(run.loopEnd ? { "atelier.run.loop_end": run.loopEnd } : {}) }, Math.round(r.usd * 1e6));
+		}
+	});
+	for (const [name, unit, map] of [[TOKENS_COUNTER, "{token}", tokens], [COST_COUNTER, "{micro_usd}", cost]]) {
+		if (!map.size) continue;
+		const total = (labels) => map.get(JSON.stringify(labels)).value;
+		ex.cumulativeSum(name, { unit, startNs: run.startNs, points: counterPoints(run.startNs, run.endNs, [...map.values()].map((e) => e.labels), total) });
+	}
+}
+
 // The exporter for a built run: the trace, the stage and wait histograms, and the two counters. Unflushed.
 export function toExporter(run, env, otlp) {
 	const { endpoint, headers } = exportTarget(env);
@@ -689,6 +730,7 @@ export function toExporter(run, env, otlp) {
 			"atelier.run.loops": run.loops.length || null,
 			"atelier.run.loop_end": run.loopEnd,
 			"atelier.run.needs_you": run.needsYou,
+			...usageAttrs(run.usage?.root),
 			...prefixed(run.attrs),
 			...prefixed(run.memory.lessons_used === undefined ? {} : { "memory.lessons_used": run.memory.lessons_used }),
 			...Object.fromEntries(Object.entries(run.memory).filter(([k, v]) => k !== "lessons_used" && v !== "").map(([k, v]) => [`memory.${k}`, v])),
@@ -712,6 +754,7 @@ export function toExporter(run, env, otlp) {
 				"atelier.stage.hold_kind": s.holdKind || null,
 				"atelier.stage.hold_repeat": s.holdRepeat || null,
 				"atelier.stage.recorded_as": s.recordedAs && s.recordedAs !== s.name ? s.recordedAs : null,
+				...usageAttrs(run.usage?.stages?.[i]),
 				...prefixed(s.attrs),
 				...(err ? { "error.type": "stage_failed" } : {}),
 			}),
@@ -768,6 +811,7 @@ export function toExporter(run, env, otlp) {
 		unit: "{pr}", startNs: run.startNs,
 		points: counterPoints(run.startNs, run.endNs, [{ ...runLabels }], () => (run.outcome === "merged" ? 1 : 0)),
 	});
+	addUsageCounters(ex, run, smoke);
 	return ex;
 }
 
@@ -784,6 +828,7 @@ export function summarize(run) {
 		...(run.loops.length ? { loops: run.loops.map((l) => ({ edge: l.edge, iteration: l.iteration, max: l.max, result: l.result, ...(l.stop ? { stop: l.stop } : {}) })) } : {}),
 		...(run.needsYou ? { needs_you: run.needsYou } : {}),
 		memory: run.memory,
+		...(run.usage?.root ? { usage: { input: run.usage.root.input, output: run.usage.root.output, cache_read: run.usage.root.cache_read, models: run.usage.root.models.map((m) => m.model), cost_usd: run.usage.root.usd === null ? null : Math.round(run.usage.root.usd * 1e6) / 1e6 } } : {}),
 	};
 }
 
@@ -808,6 +853,8 @@ export async function finishRun(runDir, opts = {}, env = process.env) {
 			appendRecord(runDir, { t: "finish", ...(opts.outcome ? { outcome: opts.outcome } : {}), ...(opts.reason ? { reason: opts.reason } : {}), ...(opts.ns ? { ns: opts.ns } : {}) });
 		}
 		const run = buildRun(readLedger(runDir));
+		// Usage is read only when there is somewhere to export it; a failed read leaves the run exactly as it was.
+		if (exportTarget(env).endpoint) run.usage = await collectUsage(run, { env });
 		const continuation = correlate(runDir, run, prev?.run_id === current ? prev.continuation : undefined);
 		const summary = summarize(run);
 		let result;
