@@ -249,11 +249,11 @@ The gate refuses a non-passing report whose summary, bullet count, or bullet len
 
 **Bullets, in this order:**
 
-1. Each failed check (❌), or the phase that could not run and its fix (⛔, ⏭️ `not graded`), then each flag left set because `restore` failed: `**<key> is still <value> in <service>** (blocked) → needs you: <the restore command>` ([`flags.md § Report`](./flags.md#report)).
+1. Each failed check (❌), or the phase that could not run and its fix (⛔, ⏭️ `not graded`), then each flag left set because `restore` failed: `**<key>** still <value> in <service> → needs you: <the restore command>` ([`flags.md § Report`](./flags.md#report)).
 2. Each open `in_scope: true` `critical`/`high` finding.
 3. Each escalated finding, `needs you: <the decision>`.
 4. Each open `in_scope: true` `medium` finding. An open `low` finding is a **Notes** line and never a bullet ([`report.md § What never caps the verdict`](./report.md#what-never-caps-the-verdict)).
-5. In a `ui` region at ⚠️ (inconclusive): one bullet, the runner's `notes:` line, `(inconclusive)`, and the next step. In a `telemetry` region at ⚠️: one bullet per ambiguous journey, `(ambiguous)`, and what would settle it.
+5. In a `ui` region at ⚠️ (inconclusive): one bullet, the runner's `notes:` line in plain words, and the next step. In a `telemetry` region at ⚠️: one bullet per ambiguous journey and what would settle it.
 6. Last, every open `critical`/`high` finding that does not move the verdict — `in_scope: false` ([`findings.md` § in_scope](./findings.md)), or any finding in a `ui` or `telemetry` region — the `in_scope: false` ones starting `Outside this PR:`.
 
 - At most five bullets; past five, a last bullet `+<n> more in Details`.

@@ -338,7 +338,7 @@ export function renderResults(r, criteria) {
       detail: `**${c.id}: ${criterionText(c)}** ${[result?.reason, result?.how].filter(Boolean).join(" ") || fallback}` };
   });
   if (r.blocked) items.unshift({ task: `**Blocked** ${brief(r.blocked, TASK_REASON)} → fix and rerun`, detail: r.blocked });
-  items.push(...open.map((o) => ({ task: brief(o.replace(/^\s*-?\s*(?:\[[ xX]\]\s*)?/, ""), TASK_OPEN), detail: o })));
+  items.push(...open.map((o) => ({ task: brief(o.replace(/<!--.*?-->/g, "").replace(/^\s*-?\s*(?:\[[ xX]\]\s*)?/, ""), TASK_OPEN), detail: o })));
   const title = r.blocked || s.includes("❌") ? "Checks need a fix" : pending.length ? "Verification still needed" : "Needs your verification";
   const tasks = items.length > 5 ? [...items.slice(0, 4).map((i) => i.task), `+${items.length - 4} more in Details`] : items.map((i) => i.task);
   const alert = items.length ? ["> [!NOTE]", `> **${title}**`, ">", ...tasks.map((task) => `> - ${task}`), ""] : [];
@@ -1144,8 +1144,9 @@ function attentionProblem(report) {
   const top = report.split(/<details\b/i)[0];
   const alert = top.match(/^> \[!(?:NOTE|WARNING|CAUTION)\]\s*\n> \*\*(?:Checks need a fix|Verification still needed|Needs your verification)\*\*\s*\n>\s*\n((?:>[^\n]*\n?)+)/m);
   const tasks = alert?.[1].match(/^> - (?:\[[ xX]\] )?\S.+/gm) || [];
+  const stray = (alert?.[1].split("\n") || []).some((l) => l.trim() && l.trim() !== ">" && !/^> - \S/.test(l));
   const summary = top.slice(top.indexOf(first) + first.length, alert?.index ?? top.length).trim();
-  if (!alert || tasks.length === 0 || tasks.length > 5 || tasks.some((t) => t.replace(/\s*<!--.*?-->/g, "").length > TASK_MAX) || !summary || summary.length > SUMMARY_MAX || /\n\s*\n/.test(summary) || (top.match(/^> \[!/gm) || []).length !== 1)
+  if (!alert || tasks.length === 0 || tasks.length > 5 || stray || tasks.some((t) => t.replace(/\s*<!--.*?-->/g, "").length > TASK_MAX) || !summary || summary.length > SUMMARY_MAX || /\n\s*\n/.test(summary) || (top.match(/^> \[!/gm) || []).length !== 1)
     return "a non-passing report needs a visible titled checklist immediately below one short summary (summary under 160 characters, one Note, at most five one-line tasks under 130 characters; put the full evidence in Details)";
   return null;
 }
@@ -1234,7 +1235,7 @@ function selfTest() {
         assert(!passed.includes("[!NOTE]") && !passed.includes("> - "), "a clean pass gains no attention alert");
         const many = Array.from({ length: 8 }, (_, i) => `Open item ${i + 1}.`);
         const overflow = renderResults({ ...base, criteria: { "AC-1": { status: "✅" }, "AC-2": { status: "✅" } }, open: many }, crit);
-        assert((overflow.split("<details>")[0].match(/> - \[ \]/g) || []).length <= 5 && overflow.includes("+4 more in Details") && overflow.indexOf("Open item 8.") > overflow.indexOf("<summary>Details"), "long lists stay scannable without losing overflow items");
+        assert((overflow.split("<details>")[0].match(/^> - /gm) || []).length === 5 && overflow.includes("+4 more in Details") && overflow.indexOf("Open item 8.") > overflow.indexOf("<summary>Details"), "long lists stay scannable without losing overflow items");
         const page = (aggregate) => withBlock("t", splice(splice("", "intent", intentTable(crit, marks)), "aggregate", aggregate));
         const noList = aggOk.replace("## ✅ Verified", "## ⚠️ Verified with open items");
         assert(checkReport(page(noList)).some((p) => p.includes("checklist")), "a prose-only non-passing report fails completeness");
@@ -1245,6 +1246,9 @@ function selfTest() {
         const wordy = renderResults({ ...base, criteria: { "AC-1": { status: "❌", reason: "The save request returned a server error after the form was submitted with a long name and every optional field filled in." }, "AC-2": { status: "✅" } } }, crit);
         const wordyTasks = wordy.split("<details>")[0].match(/^> - .+$/gm);
         assert(wordyTasks.length === 1 && wordyTasks[0].length <= TASK_MAX + 8 && wordyTasks[0].includes("…") && wordy.includes("every optional field filled in"), "a wordy reason is clipped to one short line and kept whole in Details");
+        const marked = renderResults({ ...base, criteria: { "AC-1": { status: "✅" }, "AC-2": { status: "✅" } }, open: ["Look at the hover state on the settings page when the panel is narrow and the sidebar is collapsed <!-- manual-check:v1 {\"paths\":[\"src\"]} -->"] }, crit);
+        assert(!marked.split("<details>")[0].includes("<!--") && marked.includes("manual-check:v1"), "a task clipped to one line never leaves half a comment marker in the Note");
+        assert(checkReport(page(report.replace("→ check it", "→ check it\n>   and a second line"))).some((p) => p.includes("checklist")), "a bullet that wraps onto a continuation line fails the checklist gate");
         const long = "Extra observation. ".repeat(40);
         const shortened = renderResults({ ...base, summary: long, criteria: { "AC-1": { status: "✅" }, "AC-2": { status: "⏭️", how: long } } }, crit);
         assert(!shortened.split("<details>")[0].includes(long) && shortened.slice(shortened.indexOf("<summary>Details")).includes(long), "long legacy summaries and observations are shortened above the fold and preserved in Details");
