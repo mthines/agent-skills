@@ -641,11 +641,14 @@ export function run(argv, { cwd = process.cwd(), readPr, writePr, exec, profileD
 		const theirs = parseIntent(prBody);
 		// The PR already holds sealed criteria that differ: a person edited them, or this is another run's intent.
 		// Only a real amendment of the PR's own criteria passes: re-hashing the rows with each `was:` row put back must
-		// reach the PR's seal, the Door must be unchanged, and the PR's own log must still lead this one.
+		// reach the PR's seal, or the PR's rows must be a prefix of these (rows appended after the seal, as --seal
+		// allows). The Door must be unchanged, and the PR's own log must still lead this one.
 		if (theirs.sealed && theirs.sealed !== mine.sealed) {
 			const prior = priorSeals(mine);
 			const kept = theirs.amended.every((m, i) => mine.amended[i] && mine.amended[i].id === m.id && mine.amended[i].from === m.from && mine.amended[i].to === m.to);
-			if (!prior?.includes(theirs.sealed) || mine.door !== theirs.door || !kept || mine.amended.length > MAX_AMENDMENTS) return { code: 1, out: `INTENT: invalid — the PR holds other sealed criteria (${theirs.sealed}); a person decides which stand` };
+			// Known limit: a person's trailing-row removal on the PR looks like rows appended locally; the hashes carry no provenance.
+			const appended = !theirs.problems.length && mine.amended.length === theirs.amended.length && mine.criteria.some((_, i) => i > 0 && sealOf({ done: mine.done, criteria: mine.criteria.slice(0, i) }) === theirs.sealed);
+			if (!(prior?.includes(theirs.sealed) || appended) || mine.door !== theirs.door || !kept || mine.amended.length > MAX_AMENDMENTS) return { code: 1, out: `INTENT: invalid — the PR holds other sealed criteria (${theirs.sealed}); a person decides which stand` };
 		}
 		const next = upsertRegion(prBody, regionText(local));
 		try {
@@ -809,6 +812,44 @@ function selfTest() {
 			const ok3 = written === null;
 			if (!ok3) failed++;
 			console.log(`${ok3 ? "PASS" : "FAIL"}: a refused publish writes nothing`);
+			{
+				// Rows appended after the PR's seal publish; any other difference from the PR's seal still refuses.
+				const row = (n) => `- AC-${n} [lib:x]{x/**} row ${n} holds — proof: test \`true\``;
+				const reg = (rows, door = "two-way — a revert undoes it.", done = "x works.") => `<!-- intent:v1 -->\nDone when: ${done}\nDoor: ${door}\n${rows.map(row).join("\n")}\n<!-- /intent -->\n`;
+				const local = (body) => { const f = join(tmpdir(), `intent-append-${process.pid}-${Math.random().toString(36).slice(2)}.md`); writeFileSync(f, body); return f; };
+				const sealBody = (body) => { const f = local(body); const r = run(["--seal", "--after-build", "--body-file", f], { exec: () => 0 }); const out = readFileSync(f, "utf8"); rmSync(f); return { out, ok: /^SEALED/.test(r.out) }; };
+				const prBody = sealBody(reg([1])).out;
+				const two = sealBody(prBody.replace("<!-- /intent -->", `${row(2)}\n<!-- /intent -->`));
+				const publish = (body, pr) => { let w = null; const f = local(body); const r = run(["--publish", "--pr", pr, "--body-file", f], { readPr: () => pr, writePr: (_, b) => { w = b; } }); rmSync(f); return { r, w }; };
+				const hit = publish(two.out, prBody);
+				const okA = two.ok && /^PUBLISHED: 2 criteria/.test(hit.r.out) && hit.w?.includes("AC-2");
+				if (!okA) failed++;
+				console.log(`${okA ? "PASS" : "FAIL"}: --publish accepts rows appended after the PR's seal`);
+				const refuse = (label, body, pr) => { const x = publish(body, pr); const ok = x.r.code === 1 && /the PR holds other sealed criteria/.test(x.r.out) && x.w === null; if (!ok) failed++; console.log(`${ok ? "PASS" : "FAIL"}: ✗ --publish refuses ${label}`); };
+				refuse("fewer rows than the PR's seal covers", prBody, two.out);
+				refuse("an appended row when the Done line changed", sealBody(reg([1, 2], undefined, "y works.")).out, prBody);
+				refuse("an appended row when the Door changed", sealBody(reg([1, 2], "one-way:irreversible — gone.")).out, prBody);
+				refuse("an appended row when a sealed row was edited", sealBody(reg([1, 2]).replace("row 1 holds", "row 1 is edited")).out, prBody);
+				// The Amended log on the appended path: appended rows never bring an Amended: line the PR does not hold.
+				const why = "a.txt is a consumer-repo path this change did not touch";
+				const amendBody = (body) => { const f = local(body); run(["--amend", "AC-1", "--command", "grep -q x b", "--reason", why, "--body-file", f], { cwd: dir }); const out = readFileSync(f, "utf8"); rmSync(f); return out; };
+				const appendRow = (body) => sealBody(body.replace("<!-- /intent -->", `${row(2)}\n<!-- /intent -->`)).out;
+				const amendedPr = amendBody(prBody);
+				const fake = `Amended: AC-1 aaaaaaaaaaaa→bbbbbbbbbbbb — written by hand | was: [lib:x]{x/**} row 1 holds — proof: test \`grep -q x elsewhere\``;
+				refuse("an appended row that brings an Amended: line the PR does not hold", sealBody(reg([1, 2]).replace("\nDoor:", `\n${fake}\nDoor:`)).out, prBody);
+				const kept = publish(appendRow(amendedPr), amendedPr);
+				const okK = /^PUBLISHED: 2 criteria/.test(kept.r.out) && kept.w?.includes("AC-2") && kept.w.includes("Amended: AC-1");
+				if (!okK) failed++;
+				console.log(`${okK ? "PASS" : "FAIL"}: --publish accepts rows appended to a PR that was amended, with the same Amended: log`);
+				refuse("an appended row when the local body dropped the PR's Amended: line", appendRow(amendedPr.replace(/^(Sealed|Bound|Amended):.*\n/gm, "")), amendedPr);
+				// Same count, different entry: only `kept` tells the PR's own Amended: line from another one.
+				const swapped = appendRow(amendedPr);
+				const sw = parseIntent(swapped);
+				const other = { ...sw.amended[0], from: "cccccccccccc" };
+				refuse("an appended row whose Amended: log has the PR's count but another entry", swapped.replace(/^Amended:\s+(AC-\d+)\s+[0-9a-f]{12}→/m, "Amended: $1 cccccccccccc→").replace(/^Bound:.*$/m, `Bound: ${boundOf({ sealed: sw.sealed, door: sw.door, amended: [other] })}`), amendedPr);
+				// A PR region that fails its own seal (a row reworded, no reseal) is a person's edit: appended rows do not overwrite it.
+				refuse("an appended row over a PR whose region was edited without resealing", two.out, prBody.replace("row 1 holds", "row 1 is reworded"));
+			}
 			{
 				let n = 0;
 				const ex = (code) => ({ exec: () => (n++, code) });
