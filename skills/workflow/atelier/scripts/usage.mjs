@@ -22,7 +22,7 @@ const EXIT_GRACE_MS = 250;
 const int = (s) => Number(String(s).replace(/,/g, ""));
 const MS_PER_NS = 1_000_000n;
 
-// The text of one usage report → { models: [{ model, requests, input, output }], cache_read, requests }, or null
+// The text of one usage report → { models: [{ model, requests, input, output }] one per model, cache_read, requests }, or null
 // when the text is not a usage report. `input` counts cache reads, as the report does; `cache_read` is the
 // window total from its "Input tokens" line, because the Models table does not split it per model.
 export function parseUsageReport(text) {
@@ -37,7 +37,10 @@ export function parseUsageReport(text) {
 		if (!line.startsWith("|")) continue;
 		const cells = line.split("|").slice(1, -1).map((c) => c.trim());
 		if (cells.length < 4 || cells[0] === "Model" || /^-+:?$/.test(cells[0]) || !/^[\d,]+$/.test(cells[1])) continue;
-		models.push({ model: cells[0], requests: int(cells[1]), input: int(cells[2]), output: int(cells[3]) });
+		// Amp lists a model once per routing (Amp credits, a subscription), so one model can have several rows.
+		const same = models.find((m) => m.model === cells[0]);
+		if (same) { same.requests += int(cells[1]); same.input += int(cells[2]); same.output += int(cells[3]); }
+		else models.push({ model: cells[0], requests: int(cells[1]), input: int(cells[2]), output: int(cells[3]) });
 	}
 	const total = models.reduce((n, m) => n + m.requests, 0);
 	if (int(requests[1]) > 0 && (!models.length || total === 0)) return null;

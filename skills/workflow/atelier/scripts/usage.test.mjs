@@ -66,11 +66,13 @@ const exported = async (runPromise) => {
 const CASES = {
 	// The real report of one window, a two-model one, and text that is not a report.
 	parse: async () => {
-		const { parseUsageReport } = await load("usage.mjs");
+		const { parseUsageReport, estimateCost } = await load("usage.mjs");
 		const one = parseUsageReport(fixture("usage-report.txt"));
 		const two = parseUsageReport(fixture("usage-report-two-models.txt"));
+		const routed = parseUsageReport(fixture("usage-report-two-routings.txt"));
+		const routedCost = estimateCost(routed, { "Sonnet 5.5": SONNET });
 		return [
-			"Sonnet 5.5:18:3498680:7209 cache=3417878 requests=18 | Sonnet 5.5:20:1000000:8000,Haiku 5.5:10:300000:2000 cache=1200000 | null null null",
+			"Sonnet 5.5:18:3498680:7209 cache=3417878 requests=18 | Sonnet 5.5:20:1000000:8000,Haiku 5.5:10:300000:2000 cache=1200000 | null null null | one-model:226:48253721:191682 usd=11.024262",
 			[
 				`${one.models.map((m) => [m.model, m.requests, m.input, m.output].join(":")).join(",")} cache=${one.cache_read} requests=${one.requests}`,
 				"|",
@@ -78,7 +80,8 @@ const CASES = {
 				"|",
 				String(parseUsageReport("Usage information is currently unavailable for this thread.")),
 				String(parseUsageReport("")),
-				String(parseUsageReport(undefined)),
+				String(parseUsageReport(undefined)), "|",
+				`one-model:${routed.models.length === 1 ? [routed.models[0].requests, routed.models[0].input, routed.models[0].output].join(":") : `rows=${routed.models.length}`} usd=${Math.round(routedCost.usd * 1e6) / 1e6}`,
 			],
 		];
 	},
