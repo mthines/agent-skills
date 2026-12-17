@@ -182,7 +182,7 @@ https://github.com/user-attachments/assets/…
 | --- | --- | --- | --- |
 | 1 | Headline | `## <Verdict> — <what the change does, in the user's words>`, at most 70 characters; verdict text and emoji from [`report.md § Verdict`](./report.md#verdict), with no emoji before `Not verified`. A standalone `ui` or `telemetry` region uses `###` | An agent name, a SHA, or an environment |
 | 2 | Summary | One sentence on what works for the user; under a clean ✅, `**Nothing needs your attention.**` on the same line (§ Attention line) | The run's reasoning about its environment; an open item, a reason, or a next step |
-| 2b | Attention alert | One GitHub Note with the title from § Attention line and one manual checkbox per item; omit under a clean ✅ | A task longer than one sentence, or a second alert |
+| 2b | Attention alert | One GitHub Note with the title from § Attention line and one plain bullet per item (no checkbox); omit under a clean ✅ | A task longer than one sentence, or a second alert |
 | 3 | Worth a look | `#### Worth a look in the preview` and a `- [ ] **AC-n:** …` checklist for each criterion covered only by tests (`⏭️`); omitted when there is none | A table, or a criterion that already passed in the browser |
 | 4 | Proof by promise | A run with media: the whole-flow recording, then one heading per promise with its screenshots under it (§ Media strip). A run without media: the promise table (§ Promise table) | Both in one report; a screenshot whose promise the reader has to work out |
 | 5 | Skipped line | `⏭️ *Not checked <where>: <what>; <what covers it instead>.*`; omitted when nothing was skipped | A skipped item as its own row |
@@ -226,25 +226,34 @@ Say `Rollout verification awaits an authorized environment` for that prerequisit
 
 Every line of the alert starts with `>`, the title line and the first bullet are separated by one `>` line, and the alert is followed by a blank line.
 
-**Bullet shape**, every verdict and region:
+**Bullet shape**, every verdict and region: one line, what is wrong, then what to do. A reader should get it at a glance and open the criteria or the code for more.
 
 ```text
-- [ ] **<what the user would notice>** (<tag>) → <next step>
+- **<AC id or short label>** <what is wrong, plain words> → <what to do>
 ```
 
 | Field | Holds |
 | --- | --- |
-| `<what the user would notice>` | At most 15 words, in the user's words; one finding, check, or phase per bullet |
-| `<tag>` | `failed check`, `blocked`, `not graded`, `inconclusive`, `ambiguous`, or the finding's severity (`critical`, `high`, `medium`, `low`) |
-| `<next step>` | Exactly one of: `needs you: <the decision>`, `fix: <the change>`, `fine to merge as is`, or `follow-up: <what>` (an `in_scope: false` finding) |
+| `<AC id or short label>` | The criterion ID (`AC-2`), or `Blocked` for a phase that could not run |
+| `<what is wrong>` | At most 70 characters, plain words, no jargon, no trailing full stop: `Replay export not checked`, `Save returns 500`, `Preview login failed` |
+| `<what to do>` | A few words: `fix it`, `check it`, `run it`, `fix and rerun`, `needs you: <the decision>`, or `follow-up: <what>` (an `in_scope: false` finding) |
+
+```text
+✓ - **AC-3** Replay export not checked → check it
+✓ - **Blocked** Preview login failed → fix and rerun
+✗ - **AC-3 was recorded by hand, not run by the script** (not graded) → needs you: re-run it with `--run`, or accept the typed result
+```
+
+The summary above the alert is one short sentence, at most 160 characters.
+The gate refuses a non-passing report whose summary, bullet count, or bullet length is past these limits.
 
 **Bullets, in this order:**
 
-1. Each failed check (❌), or the phase that could not run and its fix (⛔, ⏭️ `not graded`), then each flag left set because `restore` failed: `**<key> is still <value> in <service>** (blocked) → needs you: <the restore command>` ([`flags.md § Report`](./flags.md#report)).
+1. Each failed check (❌), or the phase that could not run and its fix (⛔, ⏭️ `not graded`), then each flag left set because `restore` failed: `**<key>** still <value> in <service> → needs you: <the restore command>` ([`flags.md § Report`](./flags.md#report)).
 2. Each open `in_scope: true` `critical`/`high` finding.
 3. Each escalated finding, `needs you: <the decision>`.
 4. Each open `in_scope: true` `medium` finding. An open `low` finding is a **Notes** line and never a bullet ([`report.md § What never caps the verdict`](./report.md#what-never-caps-the-verdict)).
-5. In a `ui` region at ⚠️ (inconclusive): one bullet, the runner's `notes:` line, `(inconclusive)`, and the next step. In a `telemetry` region at ⚠️: one bullet per ambiguous journey, `(ambiguous)`, and what would settle it.
+5. In a `ui` region at ⚠️ (inconclusive): one bullet, the runner's `notes:` line in plain words, and the next step. In a `telemetry` region at ⚠️: one bullet per ambiguous journey and what would settle it.
 6. Last, every open `critical`/`high` finding that does not move the verdict — `in_scope: false` ([`findings.md` § in_scope](./findings.md)), or any finding in a `ui` or `telemetry` region — the `in_scope: false` ones starting `Outside this PR:`.
 
 - At most five bullets; past five, a last bullet `+<n> more in Details`.
@@ -252,7 +261,8 @@ Every line of the alert starts with `>`, the title line and the first bullet are
 - Every other `in_scope: false` finding is a **Notes** line and never moves the verdict ([`report.md § Verdict`](./report.md#verdict)).
 - Never a separate "Open items" block, and never a reason inline in the summary sentence: this alert is the only place open items appear above **Details**.
 
-Use unchecked tasks for actionable follow-ups, including **Worth a look in the preview**; keep unrelated observations in **Notes** as ordinary bullets.
+Items in the Note are plain bullets, never checkboxes: the Note says what is open, and the verdict and criteria table record when it is done.
+Use unchecked tasks only for **Worth a look in the preview**, where a reviewer ticks what they looked at; keep unrelated observations in **Notes** as ordinary bullets.
 Keep each task's wording and scope stable across refreshes.
 Append `<!-- manual-check:v1 {"paths":["src/feature"]} -->` only when those repository-relative files or directories cover all code relevant to the task; omit it to bind the task to the entire tree.
 Publish through `verify-comment.mjs`, which reads the live report and preserves human checkmarks only when task text, scope, and committed code match.
@@ -268,9 +278,7 @@ Generated `[x]` never creates confirmation, and manual checks never change AC pr
 > [!NOTE]
 > **Needs your verification**
 >
-> - [ ] Verify AC-1 with Sub threads enabled in an authorized test environment.
->
-> Checkboxes record manual follow-up only; the verdict and merge checks still require evidence.
+> - **AC-1** Needs Sub threads enabled in an authorized test environment → needs you: verify it
 ```
 
 ```markdown
@@ -282,7 +290,7 @@ Agent0 only gets `testAutomation` when write approval is on, and the card states
 > [!NOTE]
 > **Checks need a fix**
 >
-> - [ ] **Testing a disabled automation fails with a 500 and "contact Dash0 support"** (medium) → fix: let a manual trigger start it, or drop the "runs whether or not enabled" promise and return a 4xx.
+> - **AC-4** Testing a disabled automation returns a 500 → fix it
 
 <!-- ✗ a heading instead of the alert: nothing sets the reasons apart from the proof below -->
 #### Why not ✅
