@@ -829,6 +829,18 @@ function selfTest() {
 				refuse("an appended row when the Done line changed", sealBody(reg([1, 2], undefined, "y works.")).out, prBody);
 				refuse("an appended row when the Door changed", sealBody(reg([1, 2], "one-way:irreversible — gone.")).out, prBody);
 				refuse("an appended row when a sealed row was edited", sealBody(reg([1, 2]).replace("row 1 holds", "row 1 is edited")).out, prBody);
+				// The Amended log on the appended path: appended rows never bring an Amended: line the PR does not hold.
+				const why = "a.txt is a consumer-repo path this change did not touch";
+				const amendBody = (body) => { const f = local(body); run(["--amend", "AC-1", "--command", "grep -q x b", "--reason", why, "--body-file", f], { cwd: dir }); const out = readFileSync(f, "utf8"); rmSync(f); return out; };
+				const appendRow = (body) => sealBody(body.replace("<!-- /intent -->", `${row(2)}\n<!-- /intent -->`)).out;
+				const amendedPr = amendBody(prBody);
+				const fake = `Amended: AC-1 aaaaaaaaaaaa→bbbbbbbbbbbb — written by hand | was: [lib:x]{x/**} row 1 holds — proof: test \`grep -q x elsewhere\``;
+				refuse("an appended row that brings an Amended: line the PR does not hold", sealBody(reg([1, 2]).replace("\nDoor:", `\n${fake}\nDoor:`)).out, prBody);
+				const kept = publish(appendRow(amendedPr), amendedPr);
+				const okK = /^PUBLISHED: 2 criteria/.test(kept.r.out) && kept.w?.includes("AC-2") && kept.w.includes("Amended: AC-1");
+				if (!okK) failed++;
+				console.log(`${okK ? "PASS" : "FAIL"}: --publish accepts rows appended to a PR that was amended, with the same Amended: log`);
+				refuse("an appended row when the local body dropped the PR's Amended: line", appendRow(amendedPr.replace(/^(Sealed|Bound|Amended):.*\n/gm, "")), amendedPr);
 			}
 			{
 				let n = 0;
