@@ -12,6 +12,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { sealOfRegion } from "./bin/core.mjs";
 
 process.env.ATELIER_GUARD_DIR = mkdtempSync(join(tmpdir(), "atelier-guard-amp-"));
 process.env.ATELIER_GUARD_THREADS_FIXTURE = "open";
@@ -74,9 +75,14 @@ async function run() {
 	// A phone approval is a human-only dialog for one command and one contract, never a session waiver.
 	await start("T-reseal", "/atelier fix the skeleton");
 	const file = join(process.env.ATELIER_GUARD_DIR, "intent with spaces.md");
-	const body = "<!-- intent:v1 -->\nDone when: desktop layout fits\nSealed: 123456abcdef\nDoor: two-way — revert\n- AC-2 [ui:/chat] Fits at 768/1280/1652px — proof: ui\n<!-- /intent -->\n";
+	const region = (seal, row) => `<!-- intent:v1 -->\nDone when: desktop layout fits\nSealed: ${seal}\nDoor: two-way — revert\n${row}\n<!-- /intent -->\n`;
+	const wasRow = "- AC-1 [ui:/chat] Opens at 768px — proof: ui";
+	const oldSeal = sealOfRegion(region("000000000000", wasRow));
+	const body = region(oldSeal, "- AC-2 [ui:/chat] Fits at 768/1280/1652px — proof: ui");
 	writeFileSync(file, body);
-	const command = `node /skills/intent.mjs --seal --reseal --after-build --body-file '${file}'`;
+	const wasFile = join(process.env.ATELIER_GUARD_DIR, "intent.was.md");
+	writeFileSync(wasFile, region(oldSeal, wasRow));
+	const command = `node /skills/intent.mjs --seal --reseal --after-build --body-file '${file}' --was '${wasFile}' --behavior 'The chat page must also fit wide screens' --reason 'It only fit narrow screens, so wide-screen users saw it cut off'`;
 	let dialog;
 	let approve = false;
 	let mutate = false;
@@ -87,13 +93,29 @@ async function run() {
 	} } };
 	const reseal = (cmd = command) => amp._handlers["tool.call"]({ thread: { id: "T-reseal" }, toolUseID: "reseal", tool: "shell_command", input: { command: cmd } }, resealCtx);
 	t("reseal: declining the confirmation rejects execution", (await reseal())?.action === "reject-and-continue");
-	t("reseal: dialog requires a human and shows the exact file, contract, and command", dialog?.requireHuman === true && dialog.message.includes(file) && dialog.message.includes(body.trim().split("\n")[4]) && dialog.message.includes(command));
+	t("reseal: dialog requires a human and shows the exact file, contract, and command", dialog?.requireHuman === true && dialog.message.includes(file) && dialog.message.includes(body.trim().split("\n")[4]));
+	t("reseal: the dialog opens with the behavior change and why, then the exact edits", dialog.message.startsWith("What changes: The chat page must also fit wide screens\n\nWhy it is needed: It only fit narrow screens, so wide-screen users saw it cut off\n\nExact contract edits (1 added, 0 changed, 1 removed; 0 criteria unchanged):") && /- Removed AC-1\n {4}- AC-1 \[ui:\/chat\] Opens at 768px/.test(dialog.message) && /\+ Added AC-2/.test(dialog.message), dialog.message);
+	t("reseal: the title is the behavior change, not criterion ids", dialog.title === "Approve: The chat page must also fit wide screens" && !/AC-/.test(dialog.title), dialog.title);
+	t("reseal: the dialog names the script that will run", dialog.message.includes("Runs: node /skills/intent.mjs"), dialog.message);
+	t("reseal: a reseal with no --behavior, --reason, or --was, or one naming an AC id, is refused without a dialog", await (async () => {
+		dialog = undefined;
+		const variants = [command.replace(" --behavior 'The chat page must also fit wide screens'", ""), command.replace(" --reason 'It only fit narrow screens, so wide-screen users saw it cut off'", ""), command.replace(` --was '${wasFile}'`, ""), command.replace("The chat page must", "AC-2 must")];
+		const results = await Promise.all(variants.map((v) => reseal(v)));
+		return results.every((r) => r.action === "reject-and-continue") && !dialog;
+	})());
+	t("reseal: a --was file that is not the contract being replaced is refused without a dialog", await (async () => {
+		dialog = undefined;
+		const forged = join(process.env.ATELIER_GUARD_DIR, "forged.md");
+		writeFileSync(forged, body);
+		const r = await reseal(command.replace(`'${wasFile}'`, `'${forged}'`));
+		return r.action === "reject-and-continue" && !dialog;
+	})());
 	approve = true;
 	t("reseal: confirming allows that invocation even when review threads are open", (await reseal())?.action === "allow");
 	const intentScript = fileURLToPath(new URL("../../skills/workflow/intent/scripts/intent.mjs", import.meta.url));
 	const sealed = execFileSync(process.execPath, [intentScript, "--seal", "--reseal", "--after-build", "--body-file", file], { encoding: "utf8" });
 	const resealed = readFileSync(file, "utf8");
-	t("reseal: the real script replaces the seal and preserves the approved criterion", /^SEALED: /.test(sealed) && !resealed.includes("Sealed: 123456abcdef") && resealed.includes("- AC-2 [ui:/chat] Fits at 768/1280/1652px — proof: ui"));
+	t("reseal: the real script replaces the seal and preserves the approved criterion", /^SEALED: /.test(sealed) && !resealed.includes(`Sealed: ${oldSeal}`) && resealed.includes("- AC-2 [ui:/chat] Fits at 768/1280/1652px — proof: ui"));
 	approve = false;
 	t("reseal: approving once never authorizes the next invocation", (await reseal())?.action === "reject-and-continue");
 	approve = true;

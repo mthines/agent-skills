@@ -7,6 +7,7 @@
 //      ATELIER_GUARD_CWD_REPO_FIXTURE=<owner/repo>|""   stub resolveCwdRepo (tests, both hosts; "" means unresolved)
 
 import { execFile, execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
@@ -209,34 +210,131 @@ export function classify(command) {
 	return null;
 }
 
+// The sealed contract's lines between the region markers (a whole PR body or just the region), keyed so two
+// versions can be compared: a criterion by its AC id, a labelled line (Done when, Door, Covers …) by its label.
+// The seal and its Bound hash change on every reseal, so they are not content.
+function contractLines(text) {
+	const lines = String(text).split("\n");
+	const open = lines.findIndex((l) => l.trim() === "<!-- intent:v1 -->");
+	const close = lines.findIndex((l, i) => i > open && l.trim() === "<!-- /intent -->");
+	const map = new Map();
+	for (const raw of lines.slice(open + 1, close === -1 ? undefined : close)) {
+		const line = raw.trim();
+		if (!line || /^(?:Sealed|Bound):/i.test(line)) continue;
+		let key = line.match(/^- (?:\[[ xX]\] )?(AC-\d+)\b/)?.[1] ?? line.match(/^([A-Za-z][\w -]*?):/)?.[1] ?? line;
+		for (let n = 2; map.has(key); n++) key = `${key.replace(/#\d+$/, "")}#${n}`;
+		map.set(key, line);
+	}
+	return map;
+}
+
+// The part of two long lines that differs, with a little context, so a reader does not diff 400 characters by eye.
+function changedPart(was, now) {
+	if (was.length + now.length <= 280) return { was, now };
+	let a = 0;
+	while (a < was.length && a < now.length && was[a] === now[a]) a++;
+	let b = 0;
+	while (b < was.length - a && b < now.length - a && was[was.length - 1 - b] === now[now.length - 1 - b]) b++;
+	const from = Math.max(0, was.lastIndexOf(" ", Math.max(0, a - 30)) + 1);
+	const to = (s) => { const e = Math.min(s.length, s.length - b + 30); const sp = s.indexOf(" ", e); return sp === -1 ? s.length : sp; };
+	const cut = (s, end) => `${from > 0 ? "…" : ""}${s.slice(from, end)}${end < s.length ? "…" : ""}`;
+	return { was: cut(was, to(was)), now: cut(now, to(now)) };
+}
+
+// What a reseal changes, in the order a person weighs it: removed, changed, added; unchanged lines are only counted.
+export function contractChanges(wasText, nowText) {
+	const was = contractLines(wasText);
+	const now = contractLines(nowText);
+	const removed = [...was].filter(([k]) => !now.has(k)).map(([key, line]) => ({ key, line }));
+	const added = [...now].filter(([k]) => !was.has(k)).map(([key, line]) => ({ key, line }));
+	const changed = [...now].filter(([k, l]) => was.has(k) && was.get(k) !== l).map(([key, line]) => ({ key, ...changedPart(was.get(key), line) }));
+	const unchanged = [...now].filter(([k, l]) => /^AC-\d+$/.test(k) && was.get(k) === l).length;
+	return { removed, changed, added, unchanged };
+}
+
+// The seal of a region, computed as intent.mjs's sealOf does (the Done line plus each row without its checkbox).
+// The guard uses it to check that the --was file really is the contract the proposal replaces; a test pins parity.
+const SEAL_ROW = /^- (?:\[[ xX]\] )?(AC-\d+)\s+\[([a-z]+):([^\]]*)\](?:\{([^}]*)\})?\s+(.*?)\s+—\s+proof:\s*(\S+)(?:\s+([^`\s]+))?(?:\s+`([^`]+)`)?\s*$/;
+export function sealOfRegion(text) {
+	const lines = String(text).split("\n").map((l) => l.trim());
+	const open = lines.indexOf("<!-- intent:v1 -->");
+	const close = lines.findIndex((l, i) => i > open && l === "<!-- /intent -->");
+	if (open === -1 || close === -1) return null;
+	let done = null;
+	const rows = [];
+	for (const line of lines.slice(open + 1, close)) {
+		if (/^Done when:/i.test(line)) {
+			done = line.replace(/^Done when:/i, "").trim();
+			continue;
+		}
+		const m = line.match(SEAL_ROW);
+		if (!m) continue;
+		const [, id, kind, target, owned, statement, proof, witness, command] = m;
+		const own = (owned ?? "").split(",").map((x) => x.trim()).filter((x) => x && x !== "none");
+		rows.push(`${id} [${kind}:${target.trim()}]{${own.join(",")}} ${statement} — ${proof}${proof === "custom" && witness ? ` ${witness}` : ""}${command ? ` ${command.trim()}` : ""}`);
+	}
+	return done === null ? null : createHash("sha256").update([done, ...rows].join("\n")).digest("hex").slice(0, 12);
+}
+
+// The text a person reads before approving: the behavior they accept and why it is needed, in product terms,
+// then the exact contract edits as supporting detail.
+export function resealSummary({ behavior, reason, wasText, nowText, file, was, script }) {
+	const c = contractChanges(wasText, nowText);
+	const label = (k) => k.replace(/#\d+$/, "");
+	const indent = (s) => `    ${s}`;
+	const parts = [`What changes: ${behavior}`, "", `Why it is needed: ${reason}`, ""];
+	const counts = `${c.added.length} added, ${c.changed.length} changed, ${c.removed.length} removed; ${c.unchanged} criteria unchanged`;
+	parts.push(c.added.length + c.changed.length + c.removed.length ? `Exact contract edits (${counts}):` : "Exact contract edits: none; only the seal is re-stamped.", "");
+	for (const r of c.removed) parts.push(`- Removed ${label(r.key)}`, indent(r.line), "");
+	for (const r of c.changed) parts.push(`~ Changed ${label(r.key)}`, indent(`was: ${r.was}`), indent(`now: ${r.now}`), "");
+	for (const r of c.added) parts.push(`+ Added ${label(r.key)}`, indent(r.line), "");
+	parts.push(`Runs: node ${script}`, `Replaces the sealed contract in ${file}; the previous contract was read from ${was}.`, "This approves this reseal only. Proof, review, CI, and the merge gate still apply.");
+	const head = behavior.length > 70 ? `${behavior.slice(0, 67).trimEnd()}…` : behavior;
+	return { title: `Approve: ${head}`, message: parts.join("\n") };
+}
+
 // Only a standalone invocation with literal paths can be shown for approval: shell expansion or
-// another command could change what gets sealed after the person reads the dialog.
+// another command could change what gets sealed after the person reads the dialog. The command must
+// also say what behavior changes (--behavior), why it is needed (--reason), and name the contract it replaces (--was).
+// --behavior and --reason are product terms (what a user sees, what was wrong), never criterion IDs: a person
+// approves a behavior change, not an edit to a list.
+const RESEAL_FLAGS = ["--seal", "--reseal", "--after-build", "--body-file", "--repo-dir", "--was", "--behavior", "--reason"];
+const RESEAL_VALUE_FLAGS = ["--body-file", "--repo-dir", "--was", "--behavior", "--reason"];
+const RESEAL_PATH_FLAGS = ["--body-file", "--repo-dir", "--was"];
 export function resealRequest(command) {
 	if (/[\r\n]/.test(command)) return null;
 	const literal = /(?:^|\s)('[^']*'|"[^"$`\\]*"|[A-Za-z0-9_./:@+,-]+)(?=\s|$)/g;
 	const words = [...String(command || "").matchAll(literal)].map((m) => m[1]);
 	if (String(command || "").replace(literal, "").trim()) return null;
 	const args = words.map((w) => /^["']/.test(w) ? w.slice(1, -1) : w);
-	if (!/^(?:\/[^\s]+\/)?node$/.test(args.shift() ?? "") || !/(?:^|\/)intent\.mjs$/.test(args.shift() ?? "")) return null;
+	if (!/^(?:\/[^\s]+\/)?node$/.test(args.shift() ?? "")) return null;
+	const script = args.shift() ?? "";
+	if (!/(?:^|\/)intent\.mjs$/.test(script)) return null;
 	const flags = new Map();
 	while (args.length) {
 		const flag = args.shift();
-		if (flags.has(flag) || !["--seal", "--reseal", "--after-build", "--body-file", "--repo-dir"].includes(flag)) return null;
-		const value = ["--body-file", "--repo-dir"].includes(flag) ? args.shift() : true;
-		if (!value || (typeof value === "string" && !isAbsolute(value))) return null;
+		if (flags.has(flag) || !RESEAL_FLAGS.includes(flag)) return null;
+		const value = RESEAL_VALUE_FLAGS.includes(flag) ? args.shift() : true;
+		if (!value || (RESEAL_PATH_FLAGS.includes(flag) && !isAbsolute(value))) return null;
 		flags.set(flag, value);
 	}
-	if (!flags.has("--seal") || !flags.has("--reseal") || !flags.has("--body-file")) return null;
+	if (!["--seal", "--reseal", "--body-file", "--was", "--behavior", "--reason"].every((f) => flags.has(f))) return null;
 	const file = flags.get("--body-file");
+	const was = flags.get("--was");
+	const behavior = flags.get("--behavior").trim();
+	const reason = flags.get("--reason").trim();
+	for (const text of [behavior, reason]) if (!text || text.length > 600 || /\bAC-\d+\b/i.test(text)) return null;
 	try {
 		const body = readFileSync(file, "utf8");
-		if (!/^<!-- intent:v1 -->$/m.test(body) || !/^Sealed: [0-9a-f]{12}$/m.test(body)) return null;
-		const indent = (s) => s.split("\n").map((l) => `    ${l}`).join("\n");
-		return {
-			file,
-			body,
-			message: `Approve replacing the sealed acceptance criteria in ${file}? This authorizes this reseal only; proof, review, CI, and merge gates still apply.\n\nProposed contract:\n\n${indent(body)}\n\nCommand:\n\n${indent(command)}`,
-		};
+		const wasText = readFileSync(was, "utf8");
+		if (!/^<!-- intent:v1 -->$/m.test(body) || !/^<!-- intent:v1 -->$/m.test(wasText)) return null;
+		// The proposal is an edit of the sealed contract, so it still carries the old seal; the --was file must hash to it,
+		// or the edit list would be a diff against whatever file the agent chose.
+		const oldSeal = body.match(/^Sealed: ([0-9a-f]{12})$/m)?.[1];
+		if (!oldSeal || sealOfRegion(wasText) !== oldSeal) return null;
+		const { title, message } = resealSummary({ behavior, reason, wasText, nowText: body, file, was, script });
+		// The file contents are part of what was approved: a change to either file while the dialog is open invalidates it.
+		return { file, body, wasText, title, message };
 	} catch {
 		return null;
 	}
@@ -536,7 +634,7 @@ export function bashDecision({ command, threads, marker = null }) {
 	const kind = classify(command);
 	if (!kind) return null;
 	if (kind === "hook-bypass") return { what: "Bypassing git hooks", reason: "Atelier rule: never bypass git hooks (--no-verify, -c core.hooksPath=…). Fix what the hook reports; when it fails on the base branch too, stop with Needs you: fix-env — <hook> fails on the base too: <line>." };
-	if (kind === "reseal") return { what: "Resealing the criteria", reason: "Atelier rule: a person must approve the proposed criterion change in the reseal confirmation. Show the old and new criteria and why they change, then run one standalone node <literal intent.mjs path> --seal --reseal --after-build --body-file <absolute file path> command to request approval. Questions, chat approval, and ship it never replace the confirmation. If confirmation is unavailable, stop with Needs you: approve; the person can run the command directly instead." };
+	if (kind === "reseal") return { what: "Resealing the criteria", reason: "Atelier rule: a person must approve the proposed criterion change in the reseal confirmation. Copy the contract being replaced to a file, then run one standalone node <literal intent.mjs path> --seal --reseal --after-build --body-file <absolute file path> --was <absolute path of the copied old contract> --behavior '<what the product does differently after this, in plain words>' --reason '<why that is needed>' command; both texts name no AC ids, because the person is approving a behavior change, not an edit to a list. Questions, chat approval, and ship it never replace the confirmation. If confirmation is unavailable, stop with Needs you: approve; the person can run the command directly instead." };
 	if (kind === "merge") {
 		const rawPr = prTarget(command) ?? marker?.pr ?? null;
 		const pr = rawPr ? qualifyBareNumber(rawPr) : null;

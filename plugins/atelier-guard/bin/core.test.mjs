@@ -19,6 +19,7 @@ import {
 	bashDecision,
 	buildContextLines,
 	classify,
+	contractChanges,
 	driftDecision,
 	noteNextResult,
 	extractOutputText,
@@ -40,7 +41,9 @@ import {
 	prFromPrompt,
 	prTarget,
 	readMarker,
+	resealSummary,
 	resolveCwdRepo,
+	sealOfRegion,
 	stageOf,
 	startSession,
 	stopThreadsDecision,
@@ -54,6 +57,7 @@ import {
 	lookupStage,
 	recordAbandoned,
 } from "./core.mjs";
+import { parseIntent, sealOf } from "../../../skills/workflow/intent/scripts/intent.mjs";
 
 let pass = 0;
 let fail = 0;
@@ -83,6 +87,21 @@ t("✗ classify: an agent-run reseal", classify("node intent.mjs --seal --reseal
 t("✓ classify: an appending --seal is allowed", classify("node intent.mjs --seal --body-file i.md") === null);
 t("a hook bypass is denied with the fix-env route", /fix-env/.test(bashDecision({ command: "git commit --no-verify -m x", threads: null })?.reason ?? ""));
 t("a reseal requires human confirmation, never chat approval alone", /person must approve/.test(bashDecision({ command: "node intent.mjs --seal --reseal --body-file i.md", threads: null })?.reason ?? ""));
+t("a reseal's denial tells the agent to pass --was, --behavior and --reason", /--was .*--behavior .*--reason/.test(bashDecision({ command: "node intent.mjs --seal --reseal --body-file i.md", threads: null })?.reason ?? ""));
+// The reseal summary: what a person reads before approving.
+const regionOf = (rows) => `<!-- intent:v1 -->\nDone when: x works\nSealed: 000000000000\nDoor: two-way — revert\n${rows.join("\n")}\n<!-- /intent -->\n`;
+const longRow = (tail) => `- AC-2 [ui:/a]{src/**} ${"The card keeps its layout across every width and state we ship, ".repeat(5)}${tail} — proof: test \`pnpm t\``;
+const wasRegion = regionOf(["- AC-1 [lib:a] One — proof: human", longRow("old ending")]);
+const nowRegion = regionOf(["- AC-1 [lib:a] One — proof: human", longRow("new ending"), "- AC-3 [lib:b] Three — proof: human"]);
+const changes = contractChanges(wasRegion, nowRegion);
+t("contractChanges: a reworded row is changed, a new row added, an untouched row counted", changes.changed.length === 1 && changes.changed[0].key === "AC-2" && changes.added.length === 1 && changes.added[0].key === "AC-3" && changes.removed.length === 0 && changes.unchanged === 1, JSON.stringify(changes));
+t("contractChanges: a long changed row shows only the differing end, with an ellipsis", /^…/.test(changes.changed[0].was) && /old ending/.test(changes.changed[0].was) && /new ending/.test(changes.changed[0].now) && changes.changed[0].was.length < 120);
+t("contractChanges: the Sealed and Bound lines are never content", contractChanges(wasRegion.replace("000000000000", "aaaaaaaaaaaa"), wasRegion).changed.length === 0);
+const summary = resealSummary({ behavior: "Cards open inline", reason: "It was asked for late", wasText: wasRegion, nowText: nowRegion, file: "/n.md", was: "/w.md", script: "/s/intent.mjs" });
+t("resealSummary: behavior, then why, then the edits, then the script that runs", summary.message.indexOf("What changes: Cards open inline") === 0 && summary.message.indexOf("Why it is needed:") < summary.message.indexOf("Exact contract edits (1 added, 1 changed, 0 removed; 1 criteria unchanged):") && /Runs: node \/s\/intent\.mjs/.test(summary.message), summary.message);
+const real = parseIntent(wasRegion);
+t("sealOfRegion matches intent.mjs's sealOf for the same region", sealOfRegion(wasRegion) === sealOf({ done: real.done, criteria: real.criteria }) && sealOfRegion(wasRegion) !== sealOfRegion(nowRegion));
+t("sealOfRegion ignores the seal, the Door and the checkbox, as the seal does", sealOfRegion(wasRegion.replace("Door: two-way — revert", "Door: two-way — other").replace("- AC-1", "- [x] AC-1")) === sealOfRegion(wasRegion));
 t("prFrom: REST path → pull URL", prFrom("gh api -X PUT repos/acme/web/pulls/41/merge") === U);
 t("stageOf: a Build record names build", stageOf(`node state.mjs --record --stage build --decision proceed --head a1`) === "build");
 t("stageOf: a quoted stage still parses", stageOf(`node state.mjs --record --stage "ready" --decision proceed`) === "ready");
