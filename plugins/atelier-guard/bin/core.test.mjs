@@ -359,6 +359,14 @@ t("driftDecision: already blocked once, no second block", driftDecision({ pr: U,
 	const first = stageStopDecision(run, pend);
 	t("stage: a pending stage blocks and names the PR, the stage, and the proof to run", first?.action === "block" && first.reason.includes(U) && /Ready/.test(first.reason) && /prove --run/.test(first.reason) && /aw-verify run/.test(first.reason), JSON.stringify(first));
 	t(`stage: blocks ${STAGE_STOP_BOUND} times per stage and head, then abandons with an abandoned: reason`, STAGE_STOP_BOUND === 3 && stageStopDecision({ ...run, stageBlocks: { [`ready@${H}`]: 2 } }, pend)?.action === "block" && /^abandoned: /.test(stageStopDecision({ ...run, stageBlocks: { [`ready@${H}`]: 3 } }, pend)?.reason ?? "") && stageStopDecision({ ...run, stageBlocks: { [`ready@${OLD}`]: 3 } }, pend)?.action === "block");
+	{
+		// Two abandons in one session for one stage and head must share a reason, so state.mjs escalates the second.
+		const { record, next } = await import("../../../skills/workflow/atelier/scripts/state.mjs");
+		const abandonAt = (n) => stageStopDecision({ ...run, stageBlocks: { [`ready@${H}`]: n } }, pend).reason;
+		const hold = (s, reason) => record(s, { stage: "ready", decision: "hold", head: H, reason });
+		const twice = hold(hold({ ...st({ build: { decision: "proceed", sha: H, reason: "aw Full" } }), stage: "build", refusal: null }, abandonAt(3)), abandonAt(4));
+		t("stage: a second abandon on one head in one session escalates", abandonAt(3) === abandonAt(4) && next(twice, H) === "escalated", `${abandonAt(3)} · ${abandonAt(4)} · ${next(twice, H)}`);
+	}
 	t("stage: nothing pending never blocks", stageStopDecision(run, { head: H, stage: null }) === null);
 	t("runFlags reads review, --no-deliver, and --from-session", JSON.stringify(runFlags(`/atelier review ${U}`)) === JSON.stringify({ fromSession: false, review: true, noDeliver: false }) && runFlags(`/atelier ${U} --no-deliver`).noDeliver && runFlags("--from-session --stop-before merge").fromSession && !runFlags("/atelier add a review page").review);
 	{

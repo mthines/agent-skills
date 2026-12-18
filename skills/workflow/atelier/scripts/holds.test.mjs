@@ -209,7 +209,7 @@ const CASES = {
 	// `abandoned:` prefix decides the kind, and a second abandon on one head escalates to a person.
 	abandoned: async () => {
 		const { record, next, render } = await load("state.mjs");
-		const reason = "abandoned: the session stopped 4 times at a1b2c3d without running Ready";
+		const reason = "abandoned: the session kept stopping at a1b2c3d without running Ready";
 		const once = record(built(), { stage: "ready", decision: "hold", head: H, reason });
 		const twice = record(once, { stage: "ready", decision: "hold", head: H, reason });
 		const contradiction = tryIt(() => record(built(), { stage: "ready", decision: "hold", head: H, reason, kind: "policy" }));

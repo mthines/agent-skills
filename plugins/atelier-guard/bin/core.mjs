@@ -750,7 +750,7 @@ export function stageStopDecision(marker, pending) {
 	const { stage, head } = pending;
 	const blocks = marker.stageBlocks?.[`${stage}@${head}`] ?? 0;
 	const short = head.slice(0, 7);
-	if (blocks >= STAGE_STOP_BOUND) return { action: "abandon", stage, head, reason: `abandoned: the session stopped ${blocks + 1} times at ${short} without running ${TITLE[stage]}` };
+	if (blocks >= STAGE_STOP_BOUND) return { action: "abandon", stage, head, reason: `abandoned: the session kept stopping at ${short} without running ${TITLE[stage]}` };
 	return { action: "block", stage, head, reason: `${STAGE_RULE} ${marker.pr} at ${short}: ${TITLE[stage]} has not run (stop ${blocks + 1} of ${STAGE_STOP_BOUND}; past that the stop passes and records an abandoned hold on the PR). ${TODO[stage]} If it needs a person, record ${TITLE[stage]} hold with Needs you: naming why, at this head, then stop.` };
 }
 
