@@ -640,12 +640,12 @@ export function pendingStage(marker, live) {
 	return stage;
 }
 
-// `pending` is `{ head, stage }`. Blocks STAGE_STOP_BOUND times per head, then returns the abandon: the stop passes,
+// `pending` is `{ head, stage }`. Blocks STAGE_STOP_BOUND times per stage and head, then returns the abandon: the stop passes,
 // and the caller records a hold of kind abandoned so the skip is on the PR, never silent.
 export function stageStopDecision(marker, pending) {
 	if (!marker?.pr || !pending?.stage || !pending.head) return null;
 	const { stage, head } = pending;
-	const blocks = marker.stageBlocks?.[head] ?? 0;
+	const blocks = marker.stageBlocks?.[`${stage}@${head}`] ?? 0;
 	const short = head.slice(0, 7);
 	if (blocks >= STAGE_STOP_BOUND) return { action: "abandon", stage, head, reason: `abandoned: the session stopped ${blocks + 1} times at ${short} without running ${TITLE[stage]}` };
 	return { action: "block", stage, head, reason: `${STAGE_RULE} ${marker.pr} at ${short}: ${TITLE[stage]} has not run (stop ${blocks + 1} of ${STAGE_STOP_BOUND}; past that the stop passes and records an abandoned hold on the PR). ${TODO[stage]} If it needs a person, record ${TITLE[stage]} hold with Needs you: naming why, at this head, then stop.` };
@@ -667,7 +667,8 @@ export async function stageStop(marker, { lookup = lookupStage, abandon = record
 	const cached = { ...marker, stageCache: pending };
 	const d = stageStopDecision(cached, pending);
 	if (!d) return { ...none, marker: cached };
-	const stageBlocks = { ...(marker.stageBlocks || {}), [d.head]: (marker.stageBlocks?.[d.head] ?? 0) + 1 };
+	const key = `${d.stage}@${d.head}`;
+	const stageBlocks = { ...(marker.stageBlocks || {}), [key]: (marker.stageBlocks?.[key] ?? 0) + 1 };
 	if (d.action === "abandon") {
 		const ok = await abandon(marker.pr, d).catch(() => false);
 		return { marker: { ...cached, stageBlocks, stageCache: { ...pending, stage: null } }, decision: null, abandoned: ok ? d : null };

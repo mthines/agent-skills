@@ -331,7 +331,7 @@ t("driftDecision: already blocked once, no second block", driftDecision({ pr: U,
 	const pend = { head: H, stage: "ready" };
 	const first = stageStopDecision(run, pend);
 	t("stage: a pending stage blocks and names the PR, the stage, and the proof to run", first?.action === "block" && first.reason.includes(U) && /Ready/.test(first.reason) && /prove --run/.test(first.reason) && /aw-verify run/.test(first.reason), JSON.stringify(first));
-	t(`stage: blocks ${STAGE_STOP_BOUND} times per head, then abandons with an abandoned: reason`, STAGE_STOP_BOUND === 3 && stageStopDecision({ ...run, stageBlocks: { [H]: 2 } }, pend)?.action === "block" && /^abandoned: /.test(stageStopDecision({ ...run, stageBlocks: { [H]: 3 } }, pend)?.reason ?? "") && stageStopDecision({ ...run, stageBlocks: { [OLD]: 3 } }, pend)?.action === "block");
+	t(`stage: blocks ${STAGE_STOP_BOUND} times per head, then abandons with an abandoned: reason`, STAGE_STOP_BOUND === 3 && stageStopDecision({ ...run, stageBlocks: { [`ready@${H}`]: 2 } }, pend)?.action === "block" && /^abandoned: /.test(stageStopDecision({ ...run, stageBlocks: { [`ready@${H}`]: 3 } }, pend)?.reason ?? "") && stageStopDecision({ ...run, stageBlocks: { [`ready@${OLD}`]: 3 } }, pend)?.action === "block");
 	t("stage: nothing pending never blocks", stageStopDecision(run, { head: H, stage: null }) === null);
 	t("runFlags reads review, --no-deliver, and --from-session", JSON.stringify(runFlags(`/atelier review ${U}`)) === JSON.stringify({ fromSession: false, review: true, noDeliver: false }) && runFlags(`/atelier ${U} --no-deliver`).noDeliver && runFlags("--from-session --stop-before merge").fromSession && !runFlags("/atelier add a review page").review);
 	{
@@ -349,6 +349,12 @@ t("driftDecision: already blocked once, no second block", driftDecision({ pr: U,
 		t("stageStop: blocks three times, abandons the fourth, then allows", outcomes.join(" ") === "block block block abandon allow", outcomes.join(" "));
 		t("stageStop: the comment is read once while no command runs, and the abandon is written once", lookups === 1 && abandons.length === 1 && abandons[0][0] === U && abandons[0][1] === "ready" && abandons[0][2] === H, `${lookups} ${JSON.stringify(abandons)}`);
 		const again = await stageStop({ ...m, toolCalls: 8, stageBlocks: {} }, opts);
+		{
+			let mm = { pr: U, recordedStages: ["build"], toolCalls: 7 };
+			for (let i = 0; i < STAGE_STOP_BOUND; i++) mm = (await stageStop(mm, { lookup: async () => live("ready", built), abandon: async () => true })).marker;
+			const mergeStop = await stageStop({ ...mm, toolCalls: 8 }, { lookup: async () => live("merge", { ...built, ready: { decision: "proceed", sha: H } }), abandon: async () => true });
+			t("stageStop: blocks spent on Ready never count against Merge on the same head", mergeStop.decision?.action === "block" && mergeStop.decision.stage === "merge" && !mergeStop.abandoned, JSON.stringify(mergeStop.decision));
+		}
 		t("stageStop: a command since the last stop reads the comment again", lookups === 2 && again.decision?.action === "block");
 		let reviewLookups = 0;
 		const review = await stageStop({ pr: U, review: true, toolCalls: 3 }, { lookup: async () => (reviewLookups++, live("ready", built)), abandon: async () => true });
