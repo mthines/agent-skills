@@ -7,8 +7,8 @@
 //      ATELIER_GUARD_CWD_REPO_FIXTURE=<owner/repo>|""   stub resolveCwdRepo (tests, both hosts; "" means unresolved)
 
 import { execFile, execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
@@ -57,11 +57,13 @@ export function writeMarker(dir, id, data) {
 
 // Start (or refresh) a session's marker: called once a prompt or a Skill call shows /atelier runs
 // in this session/thread. Carries forward anything already recorded (a resumed thread).
-export function startSession(dir, id, pr, { fromSession = false } = {}) {
+export function startSession(dir, id, pr, { fromSession = false, review = false, noDeliver = false } = {}) {
 	const prev = readMarker(dir, id) ?? {};
 	const marker = {
 		...prev,
 		fromSession,
+		review,
+		noDeliver,
 		createPrDelegated: false,
 		pr: pr ?? prev.pr ?? null,
 		startedAt: prev.startedAt ?? new Date().toISOString(),
@@ -74,6 +76,8 @@ export function startSession(dir, id, pr, { fromSession = false } = {}) {
 		awDelegated: prev.awDelegated ?? false,
 		escalatedAt: null,
 		askPendingFor: prev.askPendingFor ?? null,
+		stageBlocks: {},
+		stageCache: null,
 	};
 	writeMarker(dir, id, marker);
 	return marker;
@@ -330,7 +334,6 @@ export function noteBashCall(marker, command) {
 		...marker,
 		toolCalls: (marker.toolCalls || 0) + 1,
 		recordedStages: rec && !have.includes(rec.stage) ? [...have, rec.stage] : have,
-		lastRecord: rec ?? marker.lastRecord ?? null,
 	};
 }
 
@@ -439,42 +442,70 @@ export async function lookupCi(pr) {
 	}
 }
 
-// The proof judge's verdict for the PR at its live head, or null when it cannot be read (fail open).
-// It is the same `prove --check` the merge gate runs, so this hook never keeps a second definition of "proven":
-// `{ head, state: "ok" | "not-required" | "unproven", line }`. `--ui` goes with a user-visible diff, as in
-// rules/verification.md § Prove. A merge gate refusal is exit 1 with JSON on stdout, so a non-zero exit is read, not thrown.
+// The PR's live head and its sticky comment's state, as state.mjs reads it: `{ head, state, next }`, where `next` is
+// state.mjs's own next() on that head, so this hook never keeps a second stage machine. `state` is null when the
+// PR has no atelier comment yet. Null overall when anything cannot be read (fail open).
 const run = promisify(execFile);
-const outOf = async (file, args) => {
+const stdoutOf = async (file, args) => {
 	try {
-		const r = await run(file, args, { timeout: 15000, maxBuffer: 4 << 20, env: process.env });
-		return `${r.stdout}\n${r.stderr}`;
-	} catch (e) {
-		if (e?.killed || e?.code === "ENOENT") return null;
-		return `${e?.stdout ?? ""}\n${e?.stderr ?? ""}`;
-	}
-};
-
-export async function lookupProof(pr) {
-	const fx = process.env.ATELIER_GUARD_PROOF_FIXTURE;
-	if (fx) return fx === "error" ? null : { head: "abc1234def5678", state: fx === "ok" || fx === "not-required" ? fx : "unproven", line: fx === "ok" ? "PROOF: ok — 3 criteria proven" : "PROOF: incomplete — criteria still ⬜ after the run: AC-1" };
-	if (!pr) return null;
-	try {
-		const dir = skillScriptsDir("atelier", "ATELIER_DIR");
-		if (!dir) return null;
-		const driver = join(dir, "atelier.mjs");
-		if (!existsSync(driver)) return null;
-		const head = (await outOf("gh", ["pr", "view", pr, "--json", "headRefOid", "-q", ".headRefOid"]))?.trim().split("\n")[0];
-		if (!head || !/^[0-9a-f]{7,40}$/.test(head)) return null;
-		const gateOut = await outOf("node", [driver, "gate", "--pr", pr, "--contract-only"]);
-		const gate = JSON.parse(gateOut?.slice(gateOut.indexOf("{"), gateOut.lastIndexOf("}") + 1) ?? "null");
-		if (!gate) return null;
-		if (gate.proof_required === false || gate.proof_exempt) return { head, state: "not-required", line: "proof not required" };
-		const out = await outOf("node", [driver, "prove", "--check", "--pr", pr, "--head", head, ...(gate.user_visible ? ["--ui"] : [])]);
-		const line = [...String(out ?? "").matchAll(/^PROOF:.*$/gm)].at(-1)?.[0];
-		if (!line) return null;
-		return { head, state: /^PROOF: ok\b/.test(line) ? "ok" : "unproven", line };
+		return (await run(file, args, { timeout: 15000, maxBuffer: 4 << 20, env: process.env })).stdout;
 	} catch {
 		return null;
+	}
+};
+const atelierScripts = () => {
+	const dir = skillScriptsDir("atelier", "ATELIER_DIR");
+	return dir && existsSync(join(dir, "atelier.mjs")) && existsSync(join(dir, "state.mjs")) ? dir : null;
+};
+
+export async function lookupStage(pr) {
+	const fx = process.env.ATELIER_GUARD_STAGE_FIXTURE;
+	if (fx) {
+		try {
+			return fx === "error" ? null : JSON.parse(fx);
+		} catch {
+			return null;
+		}
+	}
+	if (!pr) return null;
+	try {
+		const dir = atelierScripts();
+		if (!dir) return null;
+		const head = (await stdoutOf("gh", ["pr", "view", pr, "--json", "headRefOid", "-q", ".headRefOid"]))?.trim();
+		if (!head || !/^[0-9a-f]{7,40}$/.test(head)) return null;
+		const body = await stdoutOf("node", [join(dir, "atelier.mjs"), "state", "--fetch", "--pr", pr]);
+		if (body === null) return null;
+		const { parse, next } = await import(pathToFileURL(join(dir, "state.mjs")).href);
+		const state = parse(body.trim());
+		return { head, state, next: state ? next(state, head) : null };
+	} catch {
+		return null;
+	}
+}
+
+// Writes the abandoned hold onto the PR's sticky comment through atelier's own state script, the same three calls
+// rules/stages.md § Record every decision makes. Returns whether it was written; any failure is silent.
+// ATELIER_GUARD_ABANDON_LOG=<file> appends the record there instead (tests).
+export async function recordAbandoned(pr, { stage, head, reason }) {
+	const log = process.env.ATELIER_GUARD_ABANDON_LOG;
+	if (log) {
+		appendFileSync(log, `${JSON.stringify({ pr, stage, head, reason })}\n`);
+		return true;
+	}
+	const dir = atelierScripts();
+	if (!dir || !pr) return false;
+	const tmp = mkdtempSync(join(tmpdir(), "atelier-guard-abandon-"));
+	try {
+		const driver = join(dir, "atelier.mjs");
+		const body = await stdoutOf("node", [driver, "state", "--fetch", "--pr", pr]);
+		if (body === null) return false;
+		writeFileSync(join(tmp, "state.md"), body);
+		const nextBody = await stdoutOf("node", [driver, "state", "--record", "--stage", stage, "--decision", "hold", "--head", head, "--reason", reason, "--pr", pr, "--body-file", join(tmp, "state.md")]);
+		if (!nextBody?.includes("atelier:v1:state")) return false;
+		writeFileSync(join(tmp, "next.md"), nextBody);
+		return (await stdoutOf("node", [driver, "state", "--upsert", "--pr", pr, "--body-file", join(tmp, "next.md")])) !== null;
+	} finally {
+		rmSync(tmp, { recursive: true, force: true });
 	}
 }
 
@@ -565,24 +596,81 @@ export function driftDecision(marker) {
 	return { reason: `${DRIFT_RULE} This session has ${marker.pr}, but never recorded Build, Ready, or Merge. Resume with /atelier ${marker.pr} to record state and continue, or if the run should stop here, record the stopping stage's outcome (hold, refuse, or failed) with a reason so the PR's atelier comment shows why.` };
 }
 
-export const PROOF_RULE =
-	"Atelier rule: a run is not finished while its sealed criteria are unproven, and the only way to stop short is a recorded hold. Run the proof the criteria name: prove --run for rows with a command, then aw-verify run (browser, screenshots, recording) for ui rows, then prove --check on the live head. Never end on a prose summary that says a check \"hasn't run\".";
+// ─────────────── The stage runner: a stop is allowed only once the stage machine says so ───────────────
 
-// A stop/agent-end the guard blocks once per head: the run has a PR, the proof judge says its criteria are not
-// proven at the live head, and the session ended without recording a hold, failure, or ask for that head. The
-// failure this closes (dash0hq/dash0#33945): the session adopted finished work, published the criteria, ran only the
-// test rows, and stopped with every ui criterion open and no browser run, screenshot, or recording on the PR.
-// The judge, not this function, decides "proven"; this only decides whether the stop is an honest recorded one.
-// No command ran since the block fired, so the head cannot have moved: skip the three subprocesses.
-export const needsProofCheck = (marker) => !!marker?.pr && !(marker.recordedStages || []).includes("merge") && marker.escalatedAt == null && marker.proofBlockedAt !== (marker.toolCalls || 0);
+// A stop the guard sees while the PR's sticky comment still names an unrun stage is the run skipping it. The stage
+// machine is state.mjs's next() on the live head, so the hook decides nothing about order itself; it only refuses to
+// let the session end ahead of it. A stop is honest once that stage carries a terminal record on the live head.
+export const STAGE_STOP_BOUND = 3;
+const TERMINAL = new Set(["hold", "failed", "refuse", "ask"]);
+const sameSha = (a, b) => !!a && !!b && (a.startsWith(b) || b.startsWith(a));
+const TITLE = { build: "Build", ready: "Ready", merge: "Merge", deliver: "Deliver" };
+const TODO = {
+	build: "Finish Build: the builder's hand-back, then the after-Build checklist (rules/build.md), then record it.",
+	ready: "Run Ready (rules/ready.md): review, CI, and the proof the criteria name: prove --run for rows with a command, then aw-verify run (browser, screenshots, recording) for ui rows, then prove --check on the live head. Never end on a prose summary that says a check \"hasn't run\".",
+	merge: "Run Merge (rules/merge.md): the merge gate on the live head, the approval wait, then the merge.",
+	deliver: "Run Deliver (rules/deliver.md): read the default branch's pipeline for the merge commit and record its result with --stage deliver.",
+};
+export const STAGE_RULE = "Atelier rule: a run ends only where the stage machine (atelier.mjs state --next) says it may: every stage it names runs and is recorded. The only way to stop short is a recorded hold, failed, refuse, or ask on the live head, with Needs you: saying why.";
 
-export function proofStopDecision(marker, proof) {
-	if (!marker?.pr || !proof || proof.state !== "unproven") return null;
-	if (marker.proofBlockedHead === proof.head) return null;
-	if ((marker.recordedStages || []).includes("merge")) return null;
-	if (marker.escalatedAt != null) return null; // state.mjs --next ended the run with no stage to run
-	const rec = marker.lastRecord;
-	const sameHead = rec && (!rec.head || proof.head.startsWith(rec.head) || rec.head.startsWith(proof.head));
-	if (sameHead && ["hold", "failed", "refuse", "ask"].includes(rec.decision)) return null;
-	return { reason: `${PROOF_RULE} ${marker.pr} at ${proof.head.slice(0, 7)}: ${proof.line}. Run the proof now. If a criterion needs a person, record Ready hold with Needs you: naming it, at this head, then stop.` };
+// The flags of an /atelier invocation (a prompt, or the Skill's arguments) that change what the guard judges.
+export function runFlags(text) {
+	const t = String(text || "");
+	return {
+		fromSession: /(?:^|\s)--from-session(?:\s|$)/.test(t),
+		review: /^\s*(?:\/atelier(?::atelier)?\s+)?review(?:\s|$)/i.test(t),
+		noDeliver: /(?:^|\s)--no-deliver(?:\s|$)/.test(t),
+	};
+}
+
+// The stage still open on the live head, or null when the session may stop. `live` is lookupStage's result.
+// Escalated, a PR with no atelier comment (the drift guard owns that), and a merge atelier only observed are never
+// pending. Deliver is pending after a recorded Merge proceed until a Deliver record exists, unless --no-deliver.
+export function pendingStage(marker, live) {
+	if (!live?.state || !live.head) return null;
+	const stages = live.state.stages || {};
+	let stage = live.next;
+	if (stage === "stop") {
+		if (stages.merge?.decision !== "proceed" || marker?.noDeliver || stages.deliver) return null;
+		return "deliver";
+	}
+	if (!TITLE[stage]) return null;
+	const e = stages[stage];
+	if (e && TERMINAL.has(e.decision) && sameSha(e.sha, live.head)) return null;
+	return stage;
+}
+
+// `pending` is `{ head, stage }`. Blocks STAGE_STOP_BOUND times per head, then returns the abandon: the stop passes,
+// and the caller records a hold of kind abandoned so the skip is on the PR, never silent.
+export function stageStopDecision(marker, pending) {
+	if (!marker?.pr || !pending?.stage || !pending.head) return null;
+	const { stage, head } = pending;
+	const blocks = marker.stageBlocks?.[head] ?? 0;
+	const short = head.slice(0, 7);
+	if (blocks >= STAGE_STOP_BOUND) return { action: "abandon", stage, head, reason: `abandoned: the session stopped ${blocks + 1} times at ${short} without running ${TITLE[stage]}` };
+	return { action: "block", stage, head, reason: `${STAGE_RULE} ${marker.pr} at ${short}: ${TITLE[stage]} has not run (stop ${blocks + 1} of ${STAGE_STOP_BOUND}; past that the stop passes and records an abandoned hold on the PR). ${TODO[stage]} If it needs a person, record ${TITLE[stage]} hold with Needs you: naming why, at this head, then stop.` };
+}
+
+// The shared stop driver both hosts call: reads the comment at most once per command the session ran (a stop with
+// no command since cannot see a new head or record), counts the block, and writes the abandon once. Returns the
+// marker to save and `decision` (a block to send back) or `abandoned` (the hold it wrote), both null to allow.
+export async function stageStop(marker, { lookup = lookupStage, abandon = recordAbandoned } = {}) {
+	const none = { marker, decision: null, abandoned: null };
+	if (!marker?.pr || marker.review || marker.escalatedAt != null) return none;
+	const at = marker.toolCalls || 0;
+	let pending = marker.stageCache?.at === at ? marker.stageCache : null;
+	if (!pending) {
+		const live = await lookup(marker.pr);
+		if (!live) return none;
+		pending = { at, head: live.head, stage: pendingStage(marker, live) };
+	}
+	const cached = { ...marker, stageCache: pending };
+	const d = stageStopDecision(cached, pending);
+	if (!d) return { ...none, marker: cached };
+	const stageBlocks = { ...(marker.stageBlocks || {}), [d.head]: (marker.stageBlocks?.[d.head] ?? 0) + 1 };
+	if (d.action === "abandon") {
+		const ok = await abandon(marker.pr, d).catch(() => false);
+		return { marker: { ...cached, stageBlocks, stageCache: { ...pending, stage: null } }, decision: null, abandoned: ok ? d : null };
+	}
+	return { marker: { ...cached, stageBlocks }, decision: d, abandoned: null };
 }

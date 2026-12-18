@@ -11,7 +11,9 @@
 //   UserPromptSubmit → agent.start   (inject the threads/gate rules, and THREADS:/CI: once a PR is named)
 //   PreToolUse (Bash) → tool.call    (deny a merge with no passing gate call yet, or while threads are open; deny a Ready proceed while threads are open)
 //   PostToolUse (new) → tool.result  (read a hand-rolled `gh pr create`'s PR URL, for drift; read a real merge-gate.mjs call's own MERGE_GATE: pass/refuse, to unlock or re-lock the merge guard)
-//   Stop → agent.end                 (block once: threads reopened, the session drifted, or the PR's criteria are unproven at its live head with no recorded hold)
+//   Stop → agent.end                 (block once: threads reopened or the session drifted; and, up to three times per head, while the PR's
+//                                     sticky comment names an unrun stage with no hold, failed, refuse, or ask on the live head; past that the
+//                                     stop passes and an abandoned hold is recorded on the PR)
 //
 // Amp never fires tool.call/tool.result for the `skill` tool (it runs on Amp's servers), so unlike
 // the Claude plugin's PreToolUse-on-Skill handler, this plugin sees an atelier run start only through a
@@ -20,7 +22,8 @@
 //
 // Env: ATELIER_GUARD_DIR      marker directory (default: this plugin's cache directory)
 //      ATELIER_GUARD_THREADS_FIXTURE=open|clear|error   stub the thread lookup (tests)
-//      ATELIER_GUARD_PROOF_FIXTURE=ok|not-required|unproven|error   stub the proof lookup (tests)
+//      ATELIER_GUARD_STAGE_FIXTURE=<json>|error   stub the sticky-comment lookup (tests)
+//      ATELIER_GUARD_ABANDON_LOG=<file>   append abandoned holds there instead of writing them to the PR (tests)
 
 import { join } from 'node:path'
 
@@ -37,19 +40,18 @@ import {
 	isGhPrCreate,
 	isRealGateCall,
 	lookupCi,
-	lookupProof,
 	lookupThreads,
-	needsProofCheck,
 	noteBashCall,
 	noteBashResult,
 	noteApprovalResult,
 	noteGateResult,
 	noteNextResult,
 	prFromPrompt,
-	proofStopDecision,
 	prTarget,
 	readMarker,
 	resealRequest,
+	runFlags,
+	stageStop,
 	startSession,
 	stopThreadsDecision,
 	writeMarker,
@@ -65,7 +67,7 @@ export default function (amp: PluginAPI) {
 		if (!isAtelierPrompt(event.message)) return {}
 		const id = event.thread.id
 		const dir = markerDir()
-		const marker = startSession(dir, id, prFromPrompt(event.message), { fromSession: /(?:^|\s)--from-session(?:\s|$)/.test(event.message) })
+		const marker = startSession(dir, id, prFromPrompt(event.message), runFlags(event.message))
 		const [th, c] = marker.pr ? await Promise.all([lookupThreads(marker.pr), lookupCi(marker.pr)]) : [null, null]
 		const lines = buildContextLines({ pr: marker.pr, th, ci: c })
 		ctx.logger.log(`atelier-guard: session ${id} started${marker.pr ? ` for ${marker.pr}` : ''}`)
@@ -146,12 +148,12 @@ export default function (amp: PluginAPI) {
 			return { action: 'continue', userMessage: drifted.reason }
 		}
 
-		const unproven = needsProofCheck(marker) ? await lookupProof(marker.pr) : null
-		const unfinished = proofStopDecision(marker, unproven)
-		if (unfinished) {
-			writeMarker(dir, id, { ...marker, proofBlockedHead: unproven!.head, proofBlockedAt: marker.toolCalls || 0 })
-			ctx.logger.log(`atelier-guard: blocking — unproven criteria on ${marker.pr}`)
-			return { action: 'continue', userMessage: unfinished.reason }
+		const judged = await stageStop(marker)
+		writeMarker(dir, id, judged.marker)
+		if (judged.abandoned) ctx.logger.log(`atelier-guard: ${judged.abandoned.stage} abandoned on ${marker.pr} at ${judged.abandoned.head.slice(0, 7)}`)
+		if (judged.decision) {
+			ctx.logger.log(`atelier-guard: blocking — ${judged.decision.stage} has not run on ${marker.pr}`)
+			return { action: 'continue', userMessage: judged.decision.reason }
 		}
 
 		return undefined

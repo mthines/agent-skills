@@ -44,8 +44,11 @@ import {
 	startSession,
 	stopThreadsDecision,
 	writeMarker,
-	needsProofCheck,
-	proofStopDecision,
+	pendingStage,
+	runFlags,
+	STAGE_STOP_BOUND,
+	stageStop,
+	stageStopDecision,
 	recordOf,
 } from "./core.mjs";
 
@@ -308,14 +311,53 @@ t("driftDecision: already blocked once, no second block", driftDecision({ pr: U,
 	t("recordOf ignores state calls that do not record", recordOf('node "$A/atelier.mjs" state --init --pr u') === null);
 	t("/Atelier in any case is a run, /atelier setup is not", isAtelierPrompt("/Atelier") && isAtelierPrompt("/ATELIER u") && !isAtelierPrompt("/Atelier setup"));
 	t("state-writing driver commands engage a session, read-only and setup commands do not", isAtelierScriptCall('node "$A/atelier.mjs" state --init --pr u') && isAtelierScriptCall('node "$A/atelier.mjs" state --record --stage build') && isAtelierScriptCall('node "$A/atelier.mjs" handback --write') && !isAtelierScriptCall('node "$A/atelier.mjs" gate --pr u --contract-only') && !isAtelierScriptCall('node "$A/atelier.mjs" prove --run --pr u') && !isAtelierScriptCall('node "$A/atelier.mjs" state --fetch --pr u') && !isAtelierScriptCall("node preflight.mjs --task x") && !isAtelierScriptCall('node "$A/atelier.mjs" init --check') && !isAtelierScriptCall("node other.mjs state"));
-	const P = { head: "5cd96c3a0694", state: "unproven", line: "PROOF: incomplete — AC-9" };
-	const run = { pr: "u", recordedStages: ["build"], lastRecord: { stage: "build", decision: "skipped", head: "5cd96c3" } };
-	t("proof: unproven criteria after only Build: block names the judge's line", proofStopDecision(run, P)?.reason.includes("PROOF: incomplete — AC-9"));
-	t("proof: a hold for the same head, in either prefix direction, is an honest stop", proofStopDecision({ ...run, lastRecord: { stage: "ready", decision: "hold", head: "5cd96c3" } }, P) === null && proofStopDecision({ ...run, lastRecord: { stage: "ready", decision: "hold", head: "5cd96c3a0694b9ca" } }, P) === null);
-	t("proof: a hold for another head is not", proofStopDecision({ ...run, lastRecord: { stage: "ready", decision: "hold", head: "1111111" } }, P) !== null);
-	t("proof: ok, not-required, or unreadable never blocks", proofStopDecision(run, { ...P, state: "ok" }) === null && proofStopDecision(run, { ...P, state: "not-required" }) === null && proofStopDecision(run, null) === null);
-	t("proof: blocks once per head", proofStopDecision({ ...run, proofBlockedHead: P.head }, P) === null);
-	t("proof: needs a PR, and a merged or escalated run is not re-proven", !needsProofCheck({ recordedStages: [] }) && !needsProofCheck({ pr: "u", recordedStages: ["merge"] }) && !needsProofCheck({ pr: "u", recordedStages: [], escalatedAt: 3 }) && needsProofCheck({ pr: "u", recordedStages: ["build"] }) && !needsProofCheck({ pr: "u", recordedStages: ["build"], toolCalls: 5, proofBlockedAt: 5 }) && needsProofCheck({ pr: "u", recordedStages: ["build"], toolCalls: 6, proofBlockedAt: 5 }));
+	// The stop decision reads the PR's sticky comment, never the command text: `live` is lookupStage's result,
+	// the live head, the parsed state, and state.mjs's own next() on that head.
+	const H = "5cd96c3a0694b9ca2fe1e6a2472b7f0eb0429674";
+	const OLD = "0123456789abcdef0123456789abcdef01234567";
+	const st = (stages) => ({ v: 1, pr: U, stages });
+	const live = (next, stages) => ({ head: H, next, state: st(stages) });
+	const built = { build: { decision: "proceed", sha: H } };
+	const merged = { ...built, ready: { decision: "proceed", sha: H }, merge: { decision: "proceed", sha: H } };
+	const run = { pr: U, recordedStages: ["build"], toolCalls: 7 };
+	t("stage: Ready not run on the live head is pending", pendingStage(run, live("ready", built)) === "ready");
+	t("stage: a Ready hold, failure, or Merge ask on the live head is an honest stop", pendingStage(run, live("ready", { ...built, ready: { decision: "hold", sha: H.slice(0, 7) } })) === null && pendingStage(run, live("ready", { ...built, ready: { decision: "failed", sha: H } })) === null && pendingStage(run, live("merge", { ...built, ready: { decision: "proceed", sha: H }, merge: { decision: "ask", sha: H } })) === null);
+	t("stage: a hold recorded on an older head does not excuse the live one", pendingStage(run, live("ready", { ...built, ready: { decision: "hold", sha: OLD } })) === "ready");
+	t("stage: a hold the session ran but the comment lacks (a refused record) does not excuse", pendingStage({ ...run, recordedStages: ["build", "ready"], lastRecord: { stage: "ready", decision: "hold", head: H } }, live("ready", built)) === "ready");
+	t("stage: escalated, and a PR with no atelier comment, are never pending", pendingStage(run, live("escalated", built)) === null && pendingStage(run, { head: H, next: "build", state: null }) === null && pendingStage(run, null) === null);
+	t("stage: merged without a Deliver record is pending Deliver", pendingStage(run, live("stop", merged)) === "deliver");
+	t("stage: a Deliver record, or a run with --no-deliver, ends it", pendingStage(run, live("stop", { ...merged, deliver: { decision: "hold", sha: "m" } })) === null && pendingStage({ ...run, noDeliver: true }, live("stop", merged)) === null);
+	t("stage: a merge atelier only observed (no Merge proceed) asks for no Deliver", pendingStage(run, { head: H, next: "stop", state: { ...st(built), observedMerge: true } }) === null);
+	const pend = { head: H, stage: "ready" };
+	const first = stageStopDecision(run, pend);
+	t("stage: a pending stage blocks and names the PR, the stage, and the proof to run", first?.action === "block" && first.reason.includes(U) && /Ready/.test(first.reason) && /prove --run/.test(first.reason) && /aw-verify run/.test(first.reason), JSON.stringify(first));
+	t(`stage: blocks ${STAGE_STOP_BOUND} times per head, then abandons with an abandoned: reason`, STAGE_STOP_BOUND === 3 && stageStopDecision({ ...run, stageBlocks: { [H]: 2 } }, pend)?.action === "block" && /^abandoned: /.test(stageStopDecision({ ...run, stageBlocks: { [H]: 3 } }, pend)?.reason ?? "") && stageStopDecision({ ...run, stageBlocks: { [OLD]: 3 } }, pend)?.action === "block");
+	t("stage: nothing pending never blocks", stageStopDecision(run, { head: H, stage: null }) === null);
+	t("runFlags reads review, --no-deliver, and --from-session", JSON.stringify(runFlags(`/atelier review ${U}`)) === JSON.stringify({ fromSession: false, review: true, noDeliver: false }) && runFlags(`/atelier ${U} --no-deliver`).noDeliver && runFlags("--from-session --stop-before merge").fromSession && !runFlags("/atelier add a review page").review);
+	{
+		// stageStop: the shared driver both hosts call. One lookup per command, bounded blocks, one abandon.
+		let lookups = 0;
+		const abandons = [];
+		const opts = { lookup: async () => (lookups++, live("ready", built)), abandon: async (pr, d) => (abandons.push([pr, d.stage, d.head]), true) };
+		let m = { pr: U, recordedStages: ["build"], toolCalls: 7 };
+		const outcomes = [];
+		for (let i = 0; i < 5; i++) {
+			const r = await stageStop(m, opts);
+			m = r.marker;
+			outcomes.push(r.decision ? "block" : r.abandoned ? "abandon" : "allow");
+		}
+		t("stageStop: blocks three times, abandons the fourth, then allows", outcomes.join(" ") === "block block block abandon allow", outcomes.join(" "));
+		t("stageStop: the comment is read once while no command runs, and the abandon is written once", lookups === 1 && abandons.length === 1 && abandons[0][0] === U && abandons[0][1] === "ready" && abandons[0][2] === H, `${lookups} ${JSON.stringify(abandons)}`);
+		const again = await stageStop({ ...m, toolCalls: 8, stageBlocks: {} }, opts);
+		t("stageStop: a command since the last stop reads the comment again", lookups === 2 && again.decision?.action === "block");
+		let reviewLookups = 0;
+		const review = await stageStop({ pr: U, review: true, toolCalls: 3 }, { lookup: async () => (reviewLookups++, live("ready", built)), abandon: async () => true });
+		t("stageStop: an /atelier review session is never judged", review.decision === null && !review.abandoned && reviewLookups === 0);
+		const unread = await stageStop({ pr: U, toolCalls: 3 }, { lookup: async () => null, abandon: async () => true });
+		t("stageStop: an unreadable comment fails open", unread.decision === null && !unread.abandoned);
+		const noPr = await stageStop({ toolCalls: 3 }, opts);
+		t("stageStop: a run with no PR is never judged", noPr.decision === null && lookups === 2);
+	}
 
 	writeFileSync(join(dir, "old.json"), "{}");
 	const old = (Date.now() - 8 * 24 * 3600 * 1000) / 1000;

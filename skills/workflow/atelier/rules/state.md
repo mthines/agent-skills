@@ -59,6 +59,7 @@ A reason that starts with a script's line or a prefix below decides the kind: pa
 | `needs-decision` | a person's decision | `skipped:`, `COMPANIONS: hold — skipped:`, `intake:`, `VERIFY: hold`, `verifying — … IN PROGRESS (hold)`, any other `MERGE_GATE: refuse`, `PIPELINE: none`, `no pipeline run for`, `revert needs a human`, `APPROVAL_WAIT: moved`, `CHECKS: human` | yes |
 | `blocked-env` | an environment the run cannot fix (no CI run, no sign-in, an expired secret) | `CI not run`, `CI_WAIT: not-run`, `CI: not-run`, `MERGE_GATE: refuse — CI not run`, `proof: sign-in` | yes |
 | `user-requested` | the user's own word | `CI not run: draft` (`--keep-draft`) | no |
+| `abandoned` | a session that kept stopping with this stage unrun; `atelier-guard` records it past its stop bound | `abandoned:` | yes |
 
 No kind fits → the stage did not hold: record `failed` (it needs a fix) or `refuse` (the gate said no).
 A stop the user asked for before the merge is Merge `ask`, never a hold.
