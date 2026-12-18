@@ -26,7 +26,8 @@ the two hosts cannot drift apart on what counts as a violation.
 
 An agent requests approval by running a standalone `node <literal intent.mjs path> --seal --reseal --after-build --body-file <absolute path> --was <absolute path of the contract being replaced> --behavior '<what the product does differently>' --reason '<why that is needed>'` command.
 The confirmation opens with the behavior change and why it is needed, in plain words, then lists the exact contract edits as detail: criteria added, changed (the differing text, was and now), or removed, and a count of the unchanged ones.
-A reseal without `--behavior`, `--reason`, or `--was`, or with a criterion id in either text, is blocked.
+A reseal without `--behavior`, `--reason`, or `--was`, with a criterion id in either text, or whose `--was` file does not hash to the `Sealed:` line the proposal still carries, is blocked.
+The confirmation also names the script that will run.
 Amp uses a human-only confirmation that can be answered in the thread on a phone; Claude Code returns `permissionDecision: "ask"` for its native command approval.
 Approval covers that invocation only, never another reseal, a bypassed hook, or a merge.
 Amp reads both files again after confirmation and rejects execution if what the person saw changed while waiting.
