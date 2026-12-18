@@ -74,7 +74,9 @@ async function run() {
 	const file = join(process.env.ATELIER_GUARD_DIR, "intent with spaces.md");
 	const body = "<!-- intent:v1 -->\nDone when: desktop layout fits\nSealed: 123456abcdef\nDoor: two-way — revert\n- AC-2 [ui:/chat] Fits at 768/1280/1652px — proof: ui\n<!-- /intent -->\n";
 	writeFileSync(file, body);
-	const command = `node /skills/intent.mjs --seal --reseal --after-build --body-file '${file}'`;
+	const wasFile = join(process.env.ATELIER_GUARD_DIR, "intent.was.md");
+	writeFileSync(wasFile, "<!-- intent:v1 -->\nDone when: desktop layout fits\nSealed: 123456abcdef\nDoor: two-way — revert\n- AC-1 [ui:/chat] Opens at 768px — proof: ui\n<!-- /intent -->\n");
+	const command = `node /skills/intent.mjs --seal --reseal --after-build --body-file '${file}' --was '${wasFile}' --behavior 'The chat page must also fit wide screens' --reason 'It only fit narrow screens, so wide-screen users saw it cut off'`;
 	let dialog;
 	let approve = false;
 	let mutate = false;
@@ -85,7 +87,15 @@ async function run() {
 	} } };
 	const reseal = (cmd = command) => amp._handlers["tool.call"]({ thread: { id: "T-reseal" }, toolUseID: "reseal", tool: "shell_command", input: { command: cmd } }, resealCtx);
 	t("reseal: declining the confirmation rejects execution", (await reseal())?.action === "reject-and-continue");
-	t("reseal: dialog requires a human and shows the exact file, contract, and command", dialog?.requireHuman === true && dialog.message.includes(file) && dialog.message.includes(body.trim().split("\n")[4]) && dialog.message.includes(command));
+	t("reseal: dialog requires a human and shows the exact file, contract, and command", dialog?.requireHuman === true && dialog.message.includes(file) && dialog.message.includes(body.trim().split("\n")[4]));
+	t("reseal: the dialog opens with the behavior change and why, then the exact edits", dialog.message.startsWith("What changes: The chat page must also fit wide screens\n\nWhy it is needed: It only fit narrow screens, so wide-screen users saw it cut off\n\nExact contract edits (1 added, 0 changed, 1 removed; 0 criteria unchanged):") && /- Removed AC-1\n {4}- AC-1 \[ui:\/chat\] Opens at 768px/.test(dialog.message) && /\+ Added AC-2/.test(dialog.message), dialog.message);
+	t("reseal: the title is the behavior change, not criterion ids", dialog.title === "Approve: The chat page must also fit wide screens" && !/AC-/.test(dialog.title), dialog.title);
+	t("reseal: a reseal with no --behavior, --reason, or --was, or one naming an AC id, is refused without a dialog", await (async () => {
+		dialog = undefined;
+		const variants = [command.replace(" --behavior 'The chat page must also fit wide screens'", ""), command.replace(" --reason 'It only fit narrow screens, so wide-screen users saw it cut off'", ""), command.replace(` --was '${wasFile}'`, ""), command.replace("The chat page must", "AC-2 must")];
+		const results = await Promise.all(variants.map((v) => reseal(v)));
+		return results.every((r) => r.action === "reject-and-continue") && !dialog;
+	})());
 	approve = true;
 	t("reseal: confirming allows that invocation even when review threads are open", (await reseal())?.action === "allow");
 	const intentScript = fileURLToPath(new URL("../../skills/workflow/intent/scripts/intent.mjs", import.meta.url));

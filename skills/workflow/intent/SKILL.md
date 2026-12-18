@@ -48,17 +48,26 @@ When one turns out wrong, [amend it](#amend-a-sealed-test-row) when the fix is s
 
 ## Human-approved reseal
 
-Show the old and proposed criteria, their IDs, and why the requirement changes before editing the local intent file as a proposal.
-Run one standalone command with literal paths and an absolute `--body-file` path; the guard presents the proposed contract and command for a person's confirmation in the thread, including on a phone:
+Before editing the local intent file as a proposal, copy the contract being replaced to a file next to it (`cp .agent/branch/intent.md .agent/branch/intent.was.md`; use the PR's region when the PR holds a different sealed set).
+Run one standalone command with literal paths, absolute `--body-file` and `--was` paths, `--behavior`, and `--reason`.
+The person is approving a behavior change, not an edit to a list, so both texts are plain product language: no AC ids, no criterion wording.
+`--behavior` says what the product does differently once the reseal stands, as a user or caller sees it. `--reason` says why that is needed: the requirement that changed, or what the old criteria got wrong.
+The guard opens the confirmation with those two texts, then lists the exact contract edits (added, changed with was and now, removed, and a count of the unchanged) as supporting detail.
+It refuses a reseal without `--behavior`, `--reason`, and `--was`, or with an AC id in either text; use one single-quoted sentence each:
 
 ```bash
-node /absolute/path/intent/scripts/intent.mjs --seal --reseal --after-build --body-file /absolute/path/.agent/branch/intent.md
+node /absolute/path/intent/scripts/intent.mjs --seal --reseal --after-build --body-file /absolute/path/.agent/branch/intent.md --was /absolute/path/.agent/branch/intent.was.md --behavior 'A GitHub, GitLab or account card opens its setup in place, with no intro card or Connect button first' --reason 'You asked for inline setup after the criteria were sealed, and no criterion covered it'
+```
+
+```text
+✗ --behavior 'AC-7 added, AC-3 names GitLab'    # an edit to a list, not a behavior
+✓ --behavior 'The setup card opens in place, with no Connect button first'
 ```
 
 In Amp, only the human-only confirmation authorizes execution; in Claude Code, approve the native command permission prompt.
 Chat approval can request that confirmation, but never substitutes for it, and a question, "ignore those errors", or "ship it" grants no reseal permission.
 Approval covers only this invocation; Amp rejects it if the intent file changes while the confirmation is pending.
-Declined or unavailable confirmation → stop with `Needs you: approve — reseal AC-<n> as proposed`; retry only when the person asks, or let them run the command directly.
+Declined or unavailable confirmation → stop with `Needs you: approve — <the behavior that changes, in one line>, because <why>`, so the person can decide from that line alone; retry only when the person asks, or let them run the command directly.
 Without the guard, require a user message naming the proposed criterion change and explicitly authorizing its reseal before running the command.
 After resealing, run `--check`, re-prove the changed criteria, and publish the contract; reseal approval waives no proof, review, CI, or merge gate.
 
