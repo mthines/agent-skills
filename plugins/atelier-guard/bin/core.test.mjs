@@ -295,6 +295,9 @@ t("driftDecision: already blocked once, no second block", driftDecision({ pr: U,
 	writeMarker(dir, "s1", s);
 	const resumed = startSession(dir, "s1", null);
 	t("startSession on a resumed id carries forward what was already recorded", resumed.pr === U && resumed.proceeded === true && resumed.stopBlocked === false);
+	writeMarker(dir, "s1", { ...resumed, stageBlocks: { [`ready@abc1234`]: 2 } });
+	t("startSession without resetStops (the agent's own atelier re-entry) keeps the stop-block count", startSession(dir, "s1", null).stageBlocks[`ready@abc1234`] === 2);
+	t("startSession with resetStops (a human prompt) clears the stop-block count", Object.keys(startSession(dir, "s1", null, { resetStops: true }).stageBlocks).length === 0);
 	t("readMarker on an unknown id is null, never throws", readMarker(dir, "nope") === null);
 	const sessionWork = startSession(dir, "adopt", null, { fromSession: true });
 	t("session adoption still denies hand-opening a PR before create-pr delegates", prCreateDecision(sessionWork) !== null);
@@ -331,7 +334,7 @@ t("driftDecision: already blocked once, no second block", driftDecision({ pr: U,
 	const pend = { head: H, stage: "ready" };
 	const first = stageStopDecision(run, pend);
 	t("stage: a pending stage blocks and names the PR, the stage, and the proof to run", first?.action === "block" && first.reason.includes(U) && /Ready/.test(first.reason) && /prove --run/.test(first.reason) && /aw-verify run/.test(first.reason), JSON.stringify(first));
-	t(`stage: blocks ${STAGE_STOP_BOUND} times per head, then abandons with an abandoned: reason`, STAGE_STOP_BOUND === 3 && stageStopDecision({ ...run, stageBlocks: { [`ready@${H}`]: 2 } }, pend)?.action === "block" && /^abandoned: /.test(stageStopDecision({ ...run, stageBlocks: { [`ready@${H}`]: 3 } }, pend)?.reason ?? "") && stageStopDecision({ ...run, stageBlocks: { [`ready@${OLD}`]: 3 } }, pend)?.action === "block");
+	t(`stage: blocks ${STAGE_STOP_BOUND} times per stage and head, then abandons with an abandoned: reason`, STAGE_STOP_BOUND === 3 && stageStopDecision({ ...run, stageBlocks: { [`ready@${H}`]: 2 } }, pend)?.action === "block" && /^abandoned: /.test(stageStopDecision({ ...run, stageBlocks: { [`ready@${H}`]: 3 } }, pend)?.reason ?? "") && stageStopDecision({ ...run, stageBlocks: { [`ready@${OLD}`]: 3 } }, pend)?.action === "block");
 	t("stage: nothing pending never blocks", stageStopDecision(run, { head: H, stage: null }) === null);
 	t("runFlags reads review, --no-deliver, and --from-session", JSON.stringify(runFlags(`/atelier review ${U}`)) === JSON.stringify({ fromSession: false, review: true, noDeliver: false }) && runFlags(`/atelier ${U} --no-deliver`).noDeliver && runFlags("--from-session --stop-before merge").fromSession && !runFlags("/atelier add a review page").review);
 	{

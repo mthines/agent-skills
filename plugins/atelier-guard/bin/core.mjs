@@ -56,8 +56,9 @@ export function writeMarker(dir, id, data) {
 }
 
 // Start (or refresh) a session's marker: called once a prompt or a Skill call shows /atelier runs
-// in this session/thread. Carries forward anything already recorded (a resumed thread).
-export function startSession(dir, id, pr, { fromSession = false, review = false, noDeliver = false } = {}) {
+// in this session/thread. Carries forward anything already recorded (a resumed thread). The stop-block count resets
+// only on `resetStops` (a human prompt), never on the agent's own re-entry through the atelier skill.
+export function startSession(dir, id, pr, { fromSession = false, review = false, noDeliver = false, resetStops = false } = {}) {
 	const prev = readMarker(dir, id) ?? {};
 	const marker = {
 		...prev,
@@ -76,7 +77,7 @@ export function startSession(dir, id, pr, { fromSession = false, review = false,
 		awDelegated: prev.awDelegated ?? false,
 		escalatedAt: null,
 		askPendingFor: prev.askPendingFor ?? null,
-		stageBlocks: {},
+		stageBlocks: resetStops ? {} : (prev.stageBlocks ?? {}),
 		stageCache: null,
 	};
 	writeMarker(dir, id, marker);

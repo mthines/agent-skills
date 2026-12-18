@@ -66,7 +66,7 @@ export async function handle(event, input, { dir = markerDir(), threads = lookup
 
 	if (event === "UserPromptSubmit") {
 		if (!isAtelierPrompt(input.prompt)) return null;
-		const marker = startSession(dir, id, prFromPrompt(input.prompt), runFlags(input.prompt));
+		const marker = startSession(dir, id, prFromPrompt(input.prompt), { ...runFlags(input.prompt), resetStops: true });
 		const [th, c] = marker.pr ? await Promise.all([threads(marker.pr), ci(marker.pr)]) : [null, null];
 		const lines = buildContextLines({ pr: marker.pr, th, ci: c });
 		return { hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: lines.join("\n") } };
