@@ -151,6 +151,7 @@ export default function (amp: PluginAPI) {
 		const judged = await stageStop(marker)
 		writeMarker(dir, id, judged.marker)
 		if (judged.abandoned) ctx.logger.log(`atelier-guard: ${judged.abandoned.stage} abandoned on ${marker.pr} at ${judged.abandoned.head.slice(0, 7)}`)
+		if (judged.abandonFailed) ctx.logger.log(`atelier-guard: ${judged.abandonFailed.stage} abandoned on ${marker.pr} at ${judged.abandonFailed.head.slice(0, 7)}, but the abandoned hold could not be written`)
 		if (judged.decision) {
 			ctx.logger.log(`atelier-guard: blocking — ${judged.decision.stage} has not run on ${marker.pr}`)
 			return { action: 'continue', userMessage: judged.decision.reason }

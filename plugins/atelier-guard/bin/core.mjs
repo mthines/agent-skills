@@ -654,9 +654,10 @@ export function stageStopDecision(marker, pending) {
 
 // The shared stop driver both hosts call: reads the comment at most once per command the session ran (a stop with
 // no command since cannot see a new head or record), counts the block, and writes the abandon once. Returns the
-// marker to save and `decision` (a block to send back) or `abandoned` (the hold it wrote), both null to allow.
+// marker to save and `decision` (a block to send back), `abandoned` (the hold it wrote), or `abandonFailed` (the hold
+// it could not write); all null to allow.
 export async function stageStop(marker, { lookup = lookupStage, abandon = recordAbandoned } = {}) {
-	const none = { marker, decision: null, abandoned: null };
+	const none = { marker, decision: null, abandoned: null, abandonFailed: null };
 	if (!marker?.pr || marker.review || marker.escalatedAt != null) return none;
 	const at = marker.toolCalls || 0;
 	let pending = marker.stageCache?.at === at ? marker.stageCache : null;
@@ -672,7 +673,7 @@ export async function stageStop(marker, { lookup = lookupStage, abandon = record
 	const stageBlocks = { ...(marker.stageBlocks || {}), [key]: (marker.stageBlocks?.[key] ?? 0) + 1 };
 	if (d.action === "abandon") {
 		const ok = await abandon(marker.pr, d).catch(() => false);
-		return { marker: { ...cached, stageBlocks, stageCache: { ...pending, stage: null } }, decision: null, abandoned: ok ? d : null };
+		return { marker: { ...cached, stageBlocks, stageCache: { ...pending, stage: null } }, decision: null, abandoned: ok ? d : null, abandonFailed: ok ? null : d };
 	}
-	return { marker: { ...cached, stageBlocks }, decision: d, abandoned: null };
+	return { marker: { ...cached, stageBlocks }, decision: d, abandoned: null, abandonFailed: null };
 }

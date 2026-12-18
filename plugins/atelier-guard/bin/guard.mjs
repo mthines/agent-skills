@@ -144,6 +144,8 @@ export async function handle(event, input, { dir = markerDir(), threads = lookup
 		const judged = await stageStop(marker, { lookup: stage, abandon });
 		writeMarker(dir, id, judged.marker);
 		if (judged.decision) return { decision: "block", reason: judged.decision.reason };
+		const a = judged.abandoned ?? judged.abandonFailed;
+		if (a) return { systemMessage: `atelier-guard: ${a.stage} abandoned on ${marker.pr} at ${a.head.slice(0, 7)} — ${judged.abandoned ? "an abandoned hold was recorded on the PR" : "the abandoned hold could not be written to the PR"}.` };
 		return null;
 	}
 
@@ -349,7 +351,8 @@ async function selfTest() {
 	const blocked = await stopOf("p1");
 	t("Ready not run on the live head: Stop blocks and names the PR, Ready, and the proof", blocked?.decision === "block" && blocked.reason.includes(U) && /Ready/.test(blocked.reason) && /aw-verify run/.test(blocked.reason), JSON.stringify(blocked));
 	t("the block repeats while Claude continues from it (stop_hook_active), up to the bound", (await stopOf("p1", true))?.decision === "block" && (await stopOf("p1", true))?.decision === "block");
-	t("the fourth stop on one head passes", (await stopOf("p1", true)) === null);
+	const fourth = await stopOf("p1", true);
+	t("the fourth stop on one head passes, saying the stage, the head, and the recorded abandoned hold", !fourth?.decision && /ready abandoned/.test(fourth?.systemMessage ?? "") && fourth.systemMessage.includes(HEAD.slice(0, 7)) && /abandoned hold was recorded on the PR/.test(fourth.systemMessage), JSON.stringify(fourth));
 	t("… and writes an abandoned Ready hold for that head on the PR", abandons.length === 1 && abandons[0].pr === U && abandons[0].stage === "ready" && abandons[0].head === HEAD && /^abandoned: /.test(abandons[0].reason), JSON.stringify(abandons));
 	t("a stop after the abandon writes nothing more", (await stopOf("p1")) === null && abandons.length === 1);
 	liveState = comment("ready", built, "f".repeat(40));

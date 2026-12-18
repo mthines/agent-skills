@@ -363,6 +363,9 @@ t("driftDecision: already blocked once, no second block", driftDecision({ pr: U,
 		const review = await stageStop({ pr: U, review: true, toolCalls: 3 }, { lookup: async () => (reviewLookups++, live("ready", built)), abandon: async () => true });
 		t("stageStop: an /atelier review session is never judged", review.decision === null && !review.abandoned && reviewLookups === 0);
 		const unread = await stageStop({ pr: U, toolCalls: 3 }, { lookup: async () => null, abandon: async () => true });
+		let fm = { pr: U, recordedStages: ["build"], toolCalls: 3, stageBlocks: { [`ready@${H}`]: STAGE_STOP_BOUND } };
+		const failed = await stageStop(fm, { lookup: async () => live("ready", built), abandon: async () => false });
+		t("stageStop: an abandon whose write fails passes the stop and reports abandonFailed", failed.decision === null && failed.abandoned === null && failed.abandonFailed?.stage === "ready");
 		t("stageStop: an unreadable comment fails open", unread.decision === null && !unread.abandoned);
 		const noPr = await stageStop({ toolCalls: 3 }, opts);
 		t("stageStop: a run with no PR is never judged", noPr.decision === null && lookups === 2);
