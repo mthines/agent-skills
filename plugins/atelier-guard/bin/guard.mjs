@@ -282,7 +282,7 @@ async function selfTest() {
 	t("clear threads: a Ready proceed record is allowed", (await bash("s6", `node state.mjs --record --stage ready --decision proceed --head abc --pr ${U}`)) === null && readMarker(dir, "s6").proceeded === true);
 	t("clear threads at Stop: no block", (await handle("Stop", { session_id: "s6", stop_hook_active: false }, opts)) === null);
 	state = { state: "open", head: "abc1234def5678", count: 1, reason: "1 unresolved at abc1234: cursor[bot] card.tsx:45" };
-	t("stop_hook_active: never blocks", (await handle("Stop", { session_id: "s6", stop_hook_active: true }, opts)) === null);
+	t("stop_hook_active: the one-shot threads check stays silent, and nothing is pending on the stage machine", (await handle("Stop", { session_id: "s6", stop_hook_active: true }, opts)) === null);
 	const stop = await handle("Stop", { session_id: "s6", stop_hook_active: false }, opts);
 	t("threads opened after a Ready proceed: Stop blocks", stop?.decision === "block" && /THREADS: open/.test(stop.reason), JSON.stringify(stop));
 	t("Stop blocks once", (await handle("Stop", { session_id: "s6", stop_hook_active: false }, opts)) === null);
