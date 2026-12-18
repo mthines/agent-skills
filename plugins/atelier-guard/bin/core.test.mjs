@@ -3,9 +3,10 @@
 //
 //   node core.test.mjs
 
-import { existsSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { rmSync } from "node:fs";
 
 // Unresolved by default: every existing test below assumes a bare PR number's repo cannot be learned
@@ -50,6 +51,8 @@ import {
 	stageStop,
 	stageStopDecision,
 	recordOf,
+	lookupStage,
+	recordAbandoned,
 } from "./core.mjs";
 
 let pass = 0;
@@ -370,6 +373,47 @@ t("driftDecision: already blocked once, no second block", driftDecision({ pr: U,
 		t("stageStop: an unreadable comment fails open", unread.decision === null && !unread.abandoned);
 		const noPr = await stageStop({ toolCalls: 3 }, opts);
 		t("stageStop: a run with no PR is never judged", noPr.decision === null && lookups === 2);
+	}
+
+	{
+		// The real comment read and abandon write: lookupStage and recordAbandoned run atelier's own state script
+		// (state --fetch, --record, --upsert) against a fake gh on PATH that serves one stored sticky comment.
+		const { render, parse } = await import(join(dirname(fileURLToPath(import.meta.url)), "../../../skills/workflow/atelier/scripts/state.mjs"));
+		const root = mkdtempSync(join(tmpdir(), "atelier-guard-gh-"));
+		const body = render({ v: 1, pr: U, stages: { build: { decision: "skipped", sha: H, reason: "existing PR" } } });
+		writeFileSync(join(root, "comment"), JSON.stringify({ id: 1, body }));
+		writeFileSync(join(root, "gh"), `#!/bin/sh
+case "$*" in
+  *viewer*) echo me ;;
+  *-X*) echo "$*" >> "${root}/writes"; node -e 'console.log(JSON.stringify({id:1,...JSON.parse(require("fs").readFileSync(0))}))' > "${root}/comment" ;;
+  */comments*) cat "${root}/comment" ;;
+  */pulls/*) echo ${H} ;;
+  "pr view"*headRefOid*) echo ${H} ;;
+  *) exit 1 ;;
+esac
+`);
+		chmodSync(join(root, "gh"), 0o755);
+		const keys = ["PATH", "ATELIER_DIR", "ATELIER_TELEMETRY", "ATELIER_GUARD_STAGE_FIXTURE", "ATELIER_GUARD_ABANDON_LOG"];
+		const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+		process.env.PATH = `${root}:${process.env.PATH}`;
+		process.env.ATELIER_DIR = join(dirname(fileURLToPath(import.meta.url)), "../../../skills/workflow/atelier");
+		process.env.ATELIER_TELEMETRY = "off";
+		delete process.env.ATELIER_GUARD_STAGE_FIXTURE;
+		delete process.env.ATELIER_GUARD_ABANDON_LOG;
+		const cwd = process.cwd();
+		process.chdir(dirname(fileURLToPath(import.meta.url))); // state --upsert takes its publisher lock in cwd's git dir
+		try {
+			const found = await lookupStage(U);
+			t("lookupStage: reads the live head and the sticky comment through state --fetch, and next() names Ready", found?.head === H && found.next === "ready" && found.state?.stages?.build?.decision === "skipped", JSON.stringify(found));
+			const d = stageStopDecision({ pr: U, stageBlocks: { [`ready@${H}`]: STAGE_STOP_BOUND } }, { head: H, stage: "ready" });
+			const ok = await recordAbandoned(U, d);
+			const written = parse(JSON.parse(readFileSync(join(root, "comment"), "utf8")).body);
+			t("recordAbandoned: state --record and --upsert PATCH the comment with an abandoned Ready hold on the head", ok === true && /-X PATCH/.test(readFileSync(join(root, "writes"), "utf8")) && written?.stages?.ready?.decision === "hold" && written.stages.ready.kind === "abandoned" && written.stages.ready.sha === H, JSON.stringify(written?.stages));
+		} finally {
+			process.chdir(cwd);
+			for (const k of keys) saved[k] === undefined ? delete process.env[k] : (process.env[k] = saved[k]);
+			rmSync(root, { recursive: true, force: true });
+		}
 	}
 
 	writeFileSync(join(dir, "old.json"), "{}");
