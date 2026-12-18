@@ -250,6 +250,8 @@ export function hostFacts(env = process.env, cwd = process.cwd()) {
 	// Links this run's trace to the harness's own spans for the same conversation (Amp's plugin spans carry it).
 	const conversation = env.AMP_CURRENT_THREAD_ID || env.AMP_THREAD_ID || env.CODEX_THREAD_ID;
 	if (conversation) out.conversation = conversation;
+	// Claude Code's session id names the transcripts the usage is read from. It is kept apart from `conversation` so the trace link and the resume correlation stay as they were.
+	if (harness === "claude-code" && env.CLAUDE_CODE_SESSION_ID) out.usage_session = env.CLAUDE_CODE_SESSION_ID;
 	const repo = originRepo(cwd);
 	if (repo) out.repo = repo;
 	const branch = currentBranch(cwd);

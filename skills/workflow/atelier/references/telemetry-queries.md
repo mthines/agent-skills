@@ -112,7 +112,9 @@ sum(increase({otel_metric_name="atelier.prs.merged", service_name="atelier", ate
 
 Cost is read from Amp's usage report, one request per stage window and one for the run, when the run ends ([why](./telemetry.md#why-usage-comes-from-amps-usage-report)).
 It covers the run's own window, sub-agent requests included, and nothing a person did in the thread between attempts.
-Cache writes are not separated in that report, so they are priced as ordinary input and the estimate runs low; a subscription-routed request shows `$0.00` in Amp itself, which is why the dollars come from `telemetry.pricing` and never from the report.
+In Claude Code the same numbers come from the session's transcripts instead ([why](./telemetry.md#why-claude-code-usage-comes-from-its-transcripts)); the attributes and metrics are identical, and `atelier.harness` says which source a run used.
+The Claude Code limits are one session id per run (a `/clear` starts another), transcripts that Claude Code's retention can delete, and a format that is internal and may change.
+Cache writes are not separated in either source, so they are priced as ordinary input and the estimate runs low; a subscription-routed request shows `$0.00` in Amp itself, which is why the dollars come from `telemetry.pricing` and never from the report.
 
 ```sql
 -- estimated cost per PR: one row per workflow, summing every attempt that shares atelier.workflow.id

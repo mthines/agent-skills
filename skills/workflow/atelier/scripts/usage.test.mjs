@@ -10,7 +10,7 @@
 // Exit 0 when every case run printed what it expects, 1 otherwise.
 
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -296,6 +296,135 @@ const CASES = {
 				`sub-agent=${/sub-agent requests included/.test(docs.queries) && /sub-agent/.test(docs.why) ? 1 : 0}`,
 				`cache-writes=${/Cache writes are not separated/.test(docs.queries) ? 1 : 0}`, `subscription=${/subscription-routed request shows `\$0\.00`/.test(docs.queries) ? 1 : 0}`,
 				`window=${/run's own window/.test(docs.queries) ? 1 : 0}`,
+			],
+		];
+	},
+
+	// Claude model ids map to the price table's names; anything else stays as it is.
+	"claude-model": async () => {
+		const { claudeModelName } = await load("usage.mjs");
+		const ids = ["claude-sonnet-5-5", "claude-opus-5-5", "claude-sonnet-4-5-20250929", "claude-sonnet-5", "claude-haiku-5-5", "claude-fable-5-2", "claude-sonnet-4-5-v1:0", "anthropic.claude-sonnet-4-5-20250929-v1:0", "us.anthropic.claude-opus-5-5-v1:0", "claude-sonnet-4-5@20250929", "global.anthropic.claude-sonnet-4-5-20250929-v1:0", "apac.anthropic.claude-sonnet-4-5-20250929-v1:0", "us-gov.anthropic.claude-sonnet-4-5-20250929-v1:0", "claude-3-5-sonnet-20241022", "gpt-6-sol", "<synthetic>", "", undefined];
+		return ["Sonnet 5.5 | Opus 5.5 | Sonnet 4.5 | Sonnet 5 | Haiku 5.5 | Fable 5.2 | Sonnet 4.5 | Sonnet 4.5 | Opus 5.5 | Sonnet 4.5 | Sonnet 4.5 | Sonnet 4.5 | Sonnet 4.5 | claude-3-5-sonnet-20241022 | gpt-6-sol | <synthetic> | unknown | unknown", [ids.map((id) => claudeModelName(id)).join(" | ")]];
+	},
+	// A session's transcripts into windows: dedupe by message id, sub-agents included, boundaries, torn lines, unsafe ids.
+	"claude-transcripts": async () => {
+		const { readClaudeUsage } = await load("usage.mjs");
+		const dir = mkdtempSync(join(tmpdir(), "atelier-claude-"));
+		try {
+			const sid = "11111111-2222-4333-8444-555555555555";
+			const proj = join(dir, "projects", "-work-repo");
+			mkdirSync(join(proj, sid, "subagents", "nested"), { recursive: true });
+			const at = (sec) => new Date(Date.UTC(2026, 11, 17, 10, 0, 0) + sec * 1000).toISOString();
+			const a = (id, sec, model, u, extra = {}) => JSON.stringify({ type: "assistant", uuid: `u-${id}-${sec}`, timestamp: at(sec), sessionId: sid, requestId: `req-${id}`, message: { id, model, role: "assistant", content: [], usage: u }, ...extra });
+			const U = (i, o, r, w) => ({ input_tokens: i, output_tokens: o, cache_read_input_tokens: r, cache_creation_input_tokens: w });
+			const main = [
+				a("m1", 5, "claude-sonnet-5-5", U(10, 3, 1000, 200)),            // window A: the first line of a response, 3 output tokens so far
+				a("m1", 5, "claude-sonnet-5-5", U(10, 100, 1000, 200)),          // the same response's last line: counted once, with the largest output
+				a("m2", 10, "claude-sonnet-5-5", U(20, 50, 2000, 0)),            // exactly the start of window B: B, not A
+				a("m3", 15, "claude-haiku-5-5", U(5, 5, 0, 0)),                  // window B, another model
+				a("m4", 20, "claude-sonnet-5-5", U(1, 1, 1, 1)),                 // exactly the end of window B: outside
+				a("m5", 12, "<synthetic>", U(9, 9, 9, 9)),                       // synthetic: skipped
+				JSON.stringify({ type: "user", timestamp: at(12), message: { role: "user", content: "hi", usage: U(7, 7, 7, 7) } }), // not an assistant record
+				'{"type":"assistant","timestamp":"' + at(11) + '","message":{"id":"torn","model":"claude-sonnet-5-5","usage":{"input_tok', // torn last line
+			].join("\n");
+			writeFileSync(join(proj, `${sid}.jsonl`), main);
+			writeFileSync(join(proj, sid, "subagents", "agent-aaa.jsonl"), a("s1", 6, "claude-sonnet-5-5", U(3, 30, 300, 0), { isSidechain: true, agentId: "aaa" }) + "\n");
+			writeFileSync(join(proj, sid, "subagents", "nested", "agent-bbb.jsonl"), a("s2", 11, "claude-sonnet-5-5", U(4, 40, 400, 0), { isSidechain: true, agentId: "bbb" }) + "\n");
+			writeFileSync(join(proj, sid, "subagents", "agent-aaa.meta.json"), JSON.stringify({ agentType: "general-purpose" }));
+			const win = (key, from, to) => ({ key, startNs: BigInt(Date.parse(at(from))) * 1_000_000n, endNs: BigInt(Date.parse(at(to))) * 1_000_000n });
+			const r = readClaudeUsage({ sessionId: sid, configDir: dir, windows: [win("A", 0, 10), win("B", 10, 20), win("empty", 100, 200)] });
+			const show = (k) => { const x = r.get(k); return x ? `${x.requests}req/cache=${x.cache_read}/${x.models.map((m) => `${m.model}:${m.requests}:${m.input}:${m.output}`).join(",")}` : "null"; };
+			const capped = readClaudeUsage({ sessionId: sid, configDir: dir, windows: [win("A", 0, 10)], maxBytes: 100 });
+			const sizes = [join(proj, `${sid}.jsonl`), join(proj, sid, "subagents", "agent-aaa.jsonl"), join(proj, sid, "subagents", "nested", "agent-bbb.jsonl")].map((f) => statSync(f).size);
+			const eachUnder = Math.max(...sizes) + 1; // every file is under this alone, the three together are not
+			const setCapped = readClaudeUsage({ sessionId: sid, configDir: dir, windows: [win("A", 0, 10)], maxBytes: eachUnder });
+			const setFits = readClaudeUsage({ sessionId: sid, configDir: dir, windows: [win("A", 0, 10)], maxBytes: sizes.reduce((a, b) => a + b, 0) });
+			const none = readClaudeUsage({ sessionId: "99999999-0000-4000-8000-000000000000", configDir: dir, windows: [win("A", 0, 10)] });
+			const unsafe = readClaudeUsage({ sessionId: "../../etc/passwd", configDir: dir, windows: [win("A", 0, 10)] });
+			const missingDir = readClaudeUsage({ sessionId: sid, configDir: join(dir, "nope"), windows: [win("A", 0, 10)] });
+			return [
+				"A 2req/cache=1300/Sonnet 5.5:2:1513:130 | B 3req/cache=2400/Sonnet 5.5:2:2424:90,Haiku 5.5:1:5:5 | empty null | no-transcript null unsafe null missing-dir null too-big null set-over-cap null set-fits ok",
+				["A", show("A"), "|", "B", show("B"), "|", "empty", show("empty"), "|", "no-transcript", String(none.get("A")), "unsafe", String(unsafe.get("A")), "missing-dir", String(missingDir.get("A")), "too-big", String(capped.get("A")), "set-over-cap", String(setCapped.get("A")), "set-fits", setFits.get("A") ? "ok" : "null"],
+			];
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	},
+	// collectUsage on a claude-code run: priced like Amp's, an unpriced model without cost, off switch, unreadable dir, Amp unchanged.
+	"claude-collect": async () => {
+		const { collectUsage } = await load("usage.mjs");
+		const { buildRun } = await load("telemetry.mjs");
+		const dir = mkdtempSync(join(tmpdir(), "atelier-claude-collect-"));
+		try {
+			const sid = "22222222-3333-4444-8555-666666666666";
+			const proj = join(dir, "projects", "-work-repo");
+			mkdirSync(proj, { recursive: true });
+			const at = (sec) => new Date(Number(BigInt(S) / 1_000_000n) + sec * 1000).toISOString();
+			const a = (id, sec, model, i, o, r, w) => JSON.stringify({ type: "assistant", timestamp: at(sec), message: { id, model, usage: { input_tokens: i, output_tokens: o, cache_read_input_tokens: r, cache_creation_input_tokens: w } } });
+			writeFileSync(join(proj, `${sid}.jsonl`), [
+				a("b1", 10, "claude-sonnet-5-5", 100, 1000, 900_000, 100_000), // build (2s..100s): 1,000,100 input (100 + 900,000 cache reads + 100,000 cache writes)
+				a("b2", 20, "claude-sonnet-4-5-20250929", 1000, 10, 0, 0),     // build: a model with no price
+				a("r1", 150, "claude-sonnet-5-5", 10, 100, 0, 0),              // ready (100s..200s)
+			].join("\n") + "\n");
+			const facts = (extra) => ({ repo: "acme/web", harness: "claude-code", usage_session: sid, ...extra });
+			const run = (f) => buildRun(ledger().map((r) => (r.t === "run" ? { ...r, facts: f } : r)));
+			const prices = { "Sonnet 5.5": SONNET };
+			const env = { CLAUDE_CONFIG_DIR: dir };
+			const u = await collectUsage(run(facts()), { env, pricing: prices });
+			const off = await collectUsage(run(facts()), { env: { ...env, ATELIER_USAGE: "off" }, pricing: prices });
+			const noDir = await collectUsage(run(facts()), { env: { CLAUDE_CONFIG_DIR: join(dir, "nope") }, pricing: prices });
+			const noSession = await collectUsage(run(facts({ usage_session: undefined })), { env, pricing: prices });
+			const codex = await collectUsage(run(facts({ harness: "codex" })), { env, pricing: prices });
+			const amp = await collectUsage(run({ repo: "acme/web", harness: "amp", conversation: "T-x" }), { env, pricing: prices, exec: async () => ({ code: 0, stdout: fixture("usage-report.txt") }) });
+			const round = (n) => Math.round(n * 1e6) / 1e6;
+			// per-model cache reads are used as given: a cache-heavy Sonnet beside a cold Haiku is not smeared by input share
+			const { estimateCost } = await load("usage.mjs");
+			const given = estimateCost({ models: [{ model: "Sonnet 5.5", requests: 1, input: 1_000_000, output: 0, cache_read: 1_000_000 }, { model: "Haiku 5.5", requests: 1, input: 1_000_000, output: 0, cache_read: 0 }], cache_read: 1_000_000, requests: 2 }, { "Sonnet 5.5": SONNET, "Haiku 5.5": HAIKU });
+			const build = u.stages[1];
+			return [
+				"stages preflight=null build=2req(Sonnet 5.5,Sonnet 4.5) build-cost=null sonnet-cost=0.3002 ready=Sonnet 5.5/0.00102 root-cost=null | off=null no-dir=null no-session=null codex=null | amp=18req | given: sonnet-cache=1000000 haiku-cache=0 usd=0.2",
+				[
+					"stages", `preflight=${u.stages[0]}`, `build=${build.requests}req(${build.models.map((m) => m.model).join(",")})`, `build-cost=${build.usd}`,
+					`sonnet-cost=${round(build.models[0].usd)}`, `ready=${u.stages[2].models.map((m) => m.model).join(",")}/${round(u.stages[2].usd)}`, `root-cost=${u.root.usd}`, "|",
+					`off=${off}`, `no-dir=${noDir}`, `no-session=${noSession}`, `codex=${codex}`, "|", `amp=${amp.root.requests}req`, "|",
+					"given:", `sonnet-cache=${given.models[0].cache_read}`, `haiku-cache=${given.models[1].cache_read}`, `usd=${round(given.usd)}`,
+				],
+			];
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	},
+	// Claude Code's session id is kept as a usage fact, and the conversation id and trace link are untouched.
+	"claude-session": async () => {
+		const { hostFacts } = await load("telemetry.mjs");
+		const base = { PATH: process.env.PATH, ATELIER_SMOKE: "1" };
+		const cc = hostFacts({ ...base, CLAUDECODE: "1", CLAUDE_CODE_SESSION_ID: "sess-1" });
+		const ccNoId = hostFacts({ ...base, CLAUDECODE: "1" });
+		const amp = hostFacts({ ...base, AMP_THREAD_ID: "T-1", CLAUDE_CODE_SESSION_ID: "stale" });
+		const codex = hostFacts({ ...base, CODEX_THREAD_ID: "c-1", CLAUDE_CODE_SESSION_ID: "stale" });
+		return [
+			"cc: harness=claude-code usage_session=sess-1 conversation=none | no-id: usage_session=none | amp: conversation=T-1 usage_session=none | codex: conversation=c-1 usage_session=none",
+			[
+				"cc:", `harness=${cc.harness}`, `usage_session=${cc.usage_session}`, `conversation=${cc.conversation ?? "none"}`, "|",
+				"no-id:", `usage_session=${ccNoId.usage_session ?? "none"}`, "|",
+				"amp:", `conversation=${amp.conversation}`, `usage_session=${amp.usage_session ?? "none"}`, "|",
+				"codex:", `conversation=${codex.conversation}`, `usage_session=${codex.usage_session ?? "none"}`,
+			],
+		];
+	},
+	// The docs name the transcript source and state its limits.
+	"claude-docs": async () => {
+		const read = (p) => readFileSync(fileURLToPath(script(p)), "utf8");
+		const docs = { rule: read("../rules/telemetry.md"), why: read("../references/telemetry.md"), queries: read("../references/telemetry-queries.md") };
+		const all = Object.values(docs).join("\n");
+		const has = (re) => (re.test(all) ? 1 : 0);
+		return [
+			"transcripts=1 session-var=1 clear=1 writes=1 retention=1 format=1 codex=1 amp-still=1 lower-bound=1",
+			[
+				`transcripts=${has(/~\/\.claude\/projects|<config>\/projects|CLAUDE_CONFIG_DIR/)}`, `session-var=${has(/CLAUDE_CODE_SESSION_ID/)}`, `clear=${has(/\/clear/)}`,
+				`writes=${has(/cache writes are priced as ordinary input|cache writes[^.\n]*ordinary input/i)}`, `retention=${has(/retention|deletes? (a |its )?(session|transcript)/i)}`,
+				`format=${has(/format is internal|internal format/i)}`, `codex=${has(/Codex[^.\n]*(no usage|exports? no usage|no usage attribute)/i)}`,
+				`amp-still=${has(/amp threads usage/)}`, `lower-bound=${has(/lower bound/i)}`,
 			],
 		];
 	},
