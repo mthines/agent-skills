@@ -10,7 +10,7 @@
 // Exit 0 when every case run printed what it expects, 1 otherwise.
 
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -303,8 +303,8 @@ const CASES = {
 	// Claude model ids map to the price table's names; anything else stays as it is.
 	"claude-model": async () => {
 		const { claudeModelName } = await load("usage.mjs");
-		const ids = ["claude-sonnet-5-5", "claude-opus-5-5", "claude-sonnet-4-5-20250929", "claude-sonnet-5", "claude-haiku-5-5", "claude-fable-5-2", "claude-sonnet-4-5-v1:0", "anthropic.claude-sonnet-4-5-20250929-v1:0", "us.anthropic.claude-opus-5-5-v1:0", "claude-sonnet-4-5@20250929", "claude-3-5-sonnet-20241022", "gpt-6-sol", "<synthetic>", "", undefined];
-		return ["Sonnet 5.5 | Opus 5.5 | Sonnet 4.5 | Sonnet 5 | Haiku 5.5 | Fable 5.2 | Sonnet 4.5 | Sonnet 4.5 | Opus 5.5 | Sonnet 4.5 | claude-3-5-sonnet-20241022 | gpt-6-sol | <synthetic> | unknown | unknown", [ids.map((id) => claudeModelName(id)).join(" | ")]];
+		const ids = ["claude-sonnet-5-5", "claude-opus-5-5", "claude-sonnet-4-5-20250929", "claude-sonnet-5", "claude-haiku-5-5", "claude-fable-5-2", "claude-sonnet-4-5-v1:0", "anthropic.claude-sonnet-4-5-20250929-v1:0", "us.anthropic.claude-opus-5-5-v1:0", "claude-sonnet-4-5@20250929", "global.anthropic.claude-sonnet-4-5-20250929-v1:0", "apac.anthropic.claude-sonnet-4-5-20250929-v1:0", "claude-3-5-sonnet-20241022", "gpt-6-sol", "<synthetic>", "", undefined];
+		return ["Sonnet 5.5 | Opus 5.5 | Sonnet 4.5 | Sonnet 5 | Haiku 5.5 | Fable 5.2 | Sonnet 4.5 | Sonnet 4.5 | Opus 5.5 | Sonnet 4.5 | Sonnet 4.5 | Sonnet 4.5 | claude-3-5-sonnet-20241022 | gpt-6-sol | <synthetic> | unknown | unknown", [ids.map((id) => claudeModelName(id)).join(" | ")]];
 	},
 	// A session's transcripts into windows: dedupe by message id, sub-agents included, boundaries, torn lines, unsafe ids.
 	"claude-transcripts": async () => {
@@ -335,12 +335,16 @@ const CASES = {
 			const r = readClaudeUsage({ sessionId: sid, configDir: dir, windows: [win("A", 0, 10), win("B", 10, 20), win("empty", 100, 200)] });
 			const show = (k) => { const x = r.get(k); return x ? `${x.requests}req/cache=${x.cache_read}/${x.models.map((m) => `${m.model}:${m.requests}:${m.input}:${m.output}`).join(",")}` : "null"; };
 			const capped = readClaudeUsage({ sessionId: sid, configDir: dir, windows: [win("A", 0, 10)], maxBytes: 100 });
+			const sizes = [join(proj, `${sid}.jsonl`), join(proj, sid, "subagents", "agent-aaa.jsonl"), join(proj, sid, "subagents", "nested", "agent-bbb.jsonl")].map((f) => statSync(f).size);
+			const eachUnder = Math.max(...sizes) + 1; // every file is under this alone, the three together are not
+			const setCapped = readClaudeUsage({ sessionId: sid, configDir: dir, windows: [win("A", 0, 10)], maxBytes: eachUnder });
+			const setFits = readClaudeUsage({ sessionId: sid, configDir: dir, windows: [win("A", 0, 10)], maxBytes: sizes.reduce((a, b) => a + b, 0) });
 			const none = readClaudeUsage({ sessionId: "99999999-0000-4000-8000-000000000000", configDir: dir, windows: [win("A", 0, 10)] });
 			const unsafe = readClaudeUsage({ sessionId: "../../etc/passwd", configDir: dir, windows: [win("A", 0, 10)] });
 			const missingDir = readClaudeUsage({ sessionId: sid, configDir: join(dir, "nope"), windows: [win("A", 0, 10)] });
 			return [
-				"A 2req/cache=1300/Sonnet 5.5:2:1513:130 | B 3req/cache=2400/Sonnet 5.5:2:2424:90,Haiku 5.5:1:5:5 | empty null | no-transcript null unsafe null missing-dir null too-big null",
-				["A", show("A"), "|", "B", show("B"), "|", "empty", show("empty"), "|", "no-transcript", String(none.get("A")), "unsafe", String(unsafe.get("A")), "missing-dir", String(missingDir.get("A")), "too-big", String(capped.get("A"))],
+				"A 2req/cache=1300/Sonnet 5.5:2:1513:130 | B 3req/cache=2400/Sonnet 5.5:2:2424:90,Haiku 5.5:1:5:5 | empty null | no-transcript null unsafe null missing-dir null too-big null set-over-cap null set-fits ok",
+				["A", show("A"), "|", "B", show("B"), "|", "empty", show("empty"), "|", "no-transcript", String(none.get("A")), "unsafe", String(unsafe.get("A")), "missing-dir", String(missingDir.get("A")), "too-big", String(capped.get("A")), "set-over-cap", String(setCapped.get("A")), "set-fits", setFits.get("A") ? "ok" : "null"],
 			];
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
@@ -415,12 +419,12 @@ const CASES = {
 		const all = Object.values(docs).join("\n");
 		const has = (re) => (re.test(all) ? 1 : 0);
 		return [
-			"transcripts=1 session-var=1 clear=1 writes=1 retention=1 format=1 codex=1 amp-still=1",
+			"transcripts=1 session-var=1 clear=1 writes=1 retention=1 format=1 codex=1 amp-still=1 lower-bound=1",
 			[
 				`transcripts=${has(/~\/\.claude\/projects|<config>\/projects|CLAUDE_CONFIG_DIR/)}`, `session-var=${has(/CLAUDE_CODE_SESSION_ID/)}`, `clear=${has(/\/clear/)}`,
 				`writes=${has(/cache writes are priced as ordinary input|cache writes[^.\n]*ordinary input/i)}`, `retention=${has(/retention|deletes? (a |its )?(session|transcript)/i)}`,
 				`format=${has(/format is internal|internal format/i)}`, `codex=${has(/Codex[^.\n]*(no usage|exports? no usage|no usage attribute)/i)}`,
-				`amp-still=${has(/amp threads usage/)}`,
+				`amp-still=${has(/amp threads usage/)}`, `lower-bound=${has(/lower bound/i)}`,
 			],
 		];
 	},

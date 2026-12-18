@@ -48,7 +48,7 @@ A failed, slow, or unreadable read leaves the run, its exit code, and its stdout
 | --- | --- |
 | `ATELIER_USAGE=off` | reads no usage |
 | `ATELIER_AMP_BIN` | the `amp` binary to call (Amp only) |
-| `ATELIER_USAGE_TIMEOUT_MS` | the limit of one call, default 20000 |
+| `ATELIER_USAGE_TIMEOUT_MS` | the limit of one `amp` call, default 20000 (Amp only; Claude Code transcripts are bounded by their total size) |
 | `telemetry.pricing` in `.agents/aw/atelier.yml` | a model's USD per million tokens (`input`, `output`, `cache_read`) by the name Amp reports; replaces the shipped entry for that model |
 
 `atelier.cost.usd` is an estimate from that table, never a bill.

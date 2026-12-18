@@ -127,7 +127,7 @@ export function runCommand(bin, args, { timeout = USAGE_TIMEOUT_MS, env = proces
 export function claudeModelName(id) {
 	const raw = String(id ?? "").trim();
 	// Bedrock and Vertex spell the same model `anthropic.claude-…-v1:0`, `us.anthropic.claude-…` or `claude-…@20250929`.
-	const m = raw.replace(/^(?:[a-z]{2}\.)?anthropic\./i, "").replace(/@(?=\d{8}$)/, "-").match(/^claude-(opus|sonnet|haiku|fable|mythos)-(\d+(?:-\d{1,2})?)(?:-\d{8})?(?:-v\d+(?::\d+)?)?$/i);
+	const m = raw.replace(/^(?:[a-z]+\.)?anthropic\./i, "").replace(/@(?=\d{8}$)/, "-").match(/^claude-(opus|sonnet|haiku|fable|mythos)-(\d+(?:-\d{1,2})?)(?:-\d{8})?(?:-v\d+(?::\d+)?)?$/i);
 	if (!m) return raw || "unknown";
 	return `${m[1][0].toUpperCase()}${m[1].slice(1).toLowerCase()} ${m[2].replace("-", ".")}`;
 }
@@ -165,7 +165,7 @@ export function claudeTranscriptFiles(sessionId, { configDir = process.env.CLAUD
 // the largest output seen; a sub-agent file that copies a parent record adds nothing. `input` counts cache reads and cache
 // writes (Amp's report does not separate writes either), so writes are priced as input. Windows are start-inclusive and
 // end-exclusive, so a request lands in exactly one stage (and in the run's own window).
-// The files are read whole and synchronously, so one over MAX_TRANSCRIPT_BYTES, or any file that cannot be read, makes the
+// The files are read whole and synchronously, so a set over MAX_TRANSCRIPT_BYTES in total, or any file that cannot be read, makes the
 // whole read null: partial totals would pass for the run's.
 export function readClaudeUsage({ sessionId, windows, configDir, maxBytes = MAX_TRANSCRIPT_BYTES }) {
 	const none = () => new Map(windows.map((w) => [w.key, null]));
@@ -174,8 +174,10 @@ export function readClaudeUsage({ sessionId, windows, configDir, maxBytes = MAX_
 		if (!files.length) return none();
 		const responses = new Map();
 		let anonymous = 0;
+		let total = 0;
 		for (const file of files) {
-			if (statSync(file).size > maxBytes) return none();
+			total += statSync(file).size;
+			if (total > maxBytes) return none();
 			for (const line of readFileSync(file, "utf8").split("\n")) {
 				if (!line.includes('"usage"')) continue;
 				let r;

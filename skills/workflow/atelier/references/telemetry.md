@@ -127,10 +127,13 @@ One API response can span several lines that repeat its usage, so a response cou
 A model id such as `claude-sonnet-5-5` maps to the price table's name (`Sonnet 5.5`); an id the mapping does not recognise keeps its own name and exports tokens with no cost.
 Cache writes are priced as ordinary input there too, which is the same low estimate as Amp's.
 
-Three limits are real.
+Four limits are real.
 A `/clear` starts a new session id, so a run that spans one reads only the session preflight saw.
 Claude Code deletes a session's transcripts after its retention period, so a run exported long after it ended can find none.
-And the format may change under the reader, in which case Claude Code runs go back to exporting no usage until it is updated.
+The format may change under the reader, in which case Claude Code runs go back to exporting no usage until it is updated.
+And output tokens, hence cost, are a lower bound: a response keeps its largest output, but a Claude Code version that wrote only the count at the start of streaming for a response never wrote the final one, and nothing can recover it.
+
+The set of transcripts is read whole and synchronously, so one over 128 MB in total, or any file that cannot be read, exports no usage, and `ATELIER_USAGE_TIMEOUT_MS` bounds only Amp's call.
 
 Unknown is never `0`.
 A `0` would join a sum as a free run and pull every average down, while an absent attribute is queryable as absent, the rule the exporter follows for every attribute.
