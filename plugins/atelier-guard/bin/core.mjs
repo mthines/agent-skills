@@ -628,17 +628,20 @@ export function runFlags(text) {
 // The stage still open on the live head, or null when the session may stop. `live` is lookupStage's result.
 // Escalated, a PR with no atelier comment (the drift guard owns that), and a merge atelier only observed are never
 // pending. Deliver is pending after a recorded Merge proceed until a Deliver record exists, unless --no-deliver.
+// The guard's own `abandoned` hold never excuses a stop: a resumed run must still run the stage, and abandoning it a
+// second time on one head is what escalates it to a person.
+const honest = (entry) => !!entry && entry.kind !== "abandoned";
 export function pendingStage(marker, live) {
 	if (!live?.state || !live.head) return null;
 	const stages = live.state.stages || {};
 	let stage = live.next;
 	if (stage === "stop") {
-		if (stages.merge?.decision !== "proceed" || marker?.noDeliver || stages.deliver) return null;
+		if (stages.merge?.decision !== "proceed" || marker?.noDeliver || honest(stages.deliver)) return null;
 		return "deliver";
 	}
 	if (!TITLE[stage]) return null;
 	const entry = stages[stage];
-	if (entry && TERMINAL.has(entry.decision) && sameSha(entry.sha, live.head)) return null;
+	if (honest(entry) && TERMINAL.has(entry.decision) && sameSha(entry.sha, live.head)) return null;
 	return stage;
 }
 

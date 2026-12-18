@@ -180,6 +180,7 @@ It keeps no stage order of its own, and reads the state comment, never the comma
 The hook blocks `STAGE_STOP_BOUND` (3) times per stage and head, and keeps judging while Claude continues from a block (`stop_hook_active`).
 The fourth stop for that stage on that head passes, and the hook records a `hold` of kind `abandoned` for the open stage on the sticky comment (`state --fetch`, `--record`, `--upsert`), so the skip shows on the PR instead of passing silently.
 On Claude that stop returns a `systemMessage` naming the stage, the head, and whether the hold was written; on Amp the plugin logs it.
+The guard's own `abandoned` hold never counts as an honest stop, so a resumed run still has to run the stage.
 A second `abandoned` hold on one head escalates, like any hold that needs a person ([atelier `rules/state.md` § Hold kinds](../../skills/workflow/atelier/rules/state.md#hold-kinds)).
 A new push is a new head and is judged again; a new `/atelier` message resets the count, and the agent's own `Skill("atelier")` re-entry does not.
 The comment is read once per command the session runs, so a turn that only talks adds no delay.
