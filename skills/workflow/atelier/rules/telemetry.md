@@ -37,15 +37,17 @@ Telemetry writes only to the ledger and stderr, never to stdout, and never chang
 
 ## Usage and cost
 
-Add nothing: the export reads usage itself, from Amp's `amp threads usage <thread> --details` for the run's thread, one call per stage window and one for the run.
-It reads only when an export target is set, the harness is Amp, and the run is not a smoke run.
-Any other harness exports no usage attribute at all; unknown is never `0`.
+Add nothing: the export reads usage itself, one read per stage window and one for the run.
+In Amp it runs `amp threads usage <thread> --details` for the run's thread.
+In Claude Code it reads the session's transcripts, `<config>/projects/<project>/<session>.jsonl` and each sub-agent's file under `<session>/subagents/`, where `<session>` is `CLAUDE_CODE_SESSION_ID` as preflight saw it and `<config>` is `CLAUDE_CONFIG_DIR` or `~/.claude`.
+It reads only when an export target is set and the run is not a smoke run.
+Codex and any other harness export no usage attribute at all; unknown is never `0`.
 A failed, slow, or unreadable read leaves the run, its exit code, and its stdout exactly as they were, and is never a `Degraded:` item.
 
 | Setting | Does |
 | --- | --- |
 | `ATELIER_USAGE=off` | reads no usage |
-| `ATELIER_AMP_BIN` | the `amp` binary to call |
+| `ATELIER_AMP_BIN` | the `amp` binary to call (Amp only) |
 | `ATELIER_USAGE_TIMEOUT_MS` | the limit of one call, default 20000 |
 | `telemetry.pricing` in `.agents/aw/atelier.yml` | a model's USD per million tokens (`input`, `output`, `cache_read`) by the name Amp reports; replaces the shipped entry for that model |
 

@@ -116,6 +116,22 @@ That makes `atelier.cost.usd` an estimate: public API list prices, per model, wi
 The report does not separate cache writes, so they are priced as ordinary input and the estimate runs low by the write premium.
 A model the table does not name, such as Haiku 5.5, whose price depends on the prompt size the report does not give, exports tokens and no cost.
 
+## Why Claude Code usage comes from its transcripts
+
+Claude Code has no command that reports a window's usage, but it appends every API response, with its token counts and a timestamp, to a transcript file per session and one per sub-agent.
+Reading those files gives the same per-window answer Amp's report does, with sub-agent requests included, and needs no new service or credential.
+Preflight saves `CLAUDE_CODE_SESSION_ID` as its own fact, `usage_session`, and leaves `gen_ai.conversation.id` and the resume correlation as they were, so adding a source changes no existing join.
+
+The transcript format is internal and Claude Code changes it between versions, so the reader is defensive: a missing directory, an unreadable file, a torn last line, or a record it does not recognise reads as no usage, never an error.
+One API response can span several lines that repeat its usage, so a response counts once, by its message id.
+A model id such as `claude-sonnet-5-5` maps to the price table's name (`Sonnet 5.5`); an id the mapping does not recognise keeps its own name and exports tokens with no cost.
+Cache writes are priced as ordinary input there too, which is the same low estimate as Amp's.
+
+Three limits are real.
+A `/clear` starts a new session id, so a run that spans one reads only the session preflight saw.
+Claude Code deletes a session's transcripts after its retention period, so a run exported long after it ended can find none.
+And the format may change under the reader, in which case Claude Code runs go back to exporting no usage until it is updated.
+
 Unknown is never `0`.
 A `0` would join a sum as a free run and pull every average down, while an absent attribute is queryable as absent, the rule the exporter follows for every attribute.
 For the same reason a window that used one priced and one unpriced model has no cost: a partial sum reads as the whole.

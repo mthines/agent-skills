@@ -10,6 +10,9 @@
 // throwing: usage is telemetry, and telemetry never decides (rules/telemetry.md).
 
 import { spawn, spawnSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadConfig, loadDefaults } from "./config.mjs";
 import { isMain } from "./lib.mjs";
@@ -111,6 +114,93 @@ export function runCommand(bin, args, { timeout = USAGE_TIMEOUT_MS, env = proces
 	});
 }
 
+// ─────────────── Claude Code: the session's transcripts ───────────────
+// Claude Code appends every API response to `<config>/projects/<project>/<session>.jsonl` and each sub-agent to
+// `<session>/subagents/**/agent-*.jsonl`, with the response's usage and a timestamp. Its record format is internal and
+// can change, so every read is defensive and an unreadable or unexpected file reads as no usage, never an error.
+
+// The display name the price table uses for a Claude model id: `claude-sonnet-5-5` → `Sonnet 5.5`, `claude-sonnet-4-5-20250929`
+// → `Sonnet 4.5`, `claude-sonnet-5` → `Sonnet 5`. An id with no family and version stays as it is: tokens export, the cost is unknown.
+export function claudeModelName(id) {
+	const m = String(id ?? "").trim().match(/^claude-(opus|sonnet|haiku|fable|mythos)-(\d+(?:-\d{1,2})?)(?:-\d{8})?(?:-v\d+(?::\d+)?)?$/i);
+	if (!m) return String(id ?? "").trim() || "unknown";
+	return `${m[1][0].toUpperCase()}${m[1].slice(1).toLowerCase()} ${m[2].replace("-", ".")}`;
+}
+
+const SAFE_SESSION = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+
+// Every transcript of one session: the main file and each sub-agent file, in any project directory under the config dir.
+export function claudeTranscriptFiles(sessionId, { configDir = process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude") } = {}) {
+	if (!SAFE_SESSION.test(String(sessionId ?? ""))) return [];
+	const files = [];
+	try {
+		const projects = join(configDir, "projects");
+		for (const project of readdirSync(projects)) {
+			const main = join(projects, project, `${sessionId}.jsonl`);
+			if (existsSync(main)) files.push(main);
+			const subs = join(projects, project, sessionId, "subagents");
+			const walk = (dir) => {
+				for (const e of readdirSync(dir, { withFileTypes: true })) {
+					const f = join(dir, e.name);
+					if (e.isDirectory()) walk(f);
+					else if (/^agent-.*\.jsonl$/.test(e.name)) files.push(f);
+				}
+			};
+			try { if (statSync(subs).isDirectory()) walk(subs); } catch {}
+		}
+	} catch {
+		return [];
+	}
+	return files;
+}
+
+// A window's usage from a session's transcripts, in the shape parseUsageReport() returns, per window key; null for a window
+// with no request. One API response can span several lines that repeat its usage, so a message counts once, by its id.
+// `input` counts cache reads and cache writes (the report Amp gives does not separate writes either), so writes are priced as input.
+// Windows are start-inclusive and end-exclusive, so a request lands in exactly one stage (and in the run's own window).
+export function readClaudeUsage({ sessionId, windows, configDir }) {
+	const out = new Map(windows.map((w) => [w.key, null]));
+	try {
+		const files = claudeTranscriptFiles(sessionId, { configDir });
+		if (!files.length) return out;
+		const seen = new Set();
+		const acc = new Map(windows.map((w) => [w.key, { byModel: new Map(), cache_read: 0, requests: 0 }]));
+		for (const file of files) {
+			let text;
+			try { text = readFileSync(file, "utf8"); } catch { continue; }
+			for (const line of text.split("\n")) {
+				if (!line.includes('"usage"')) continue;
+				let r;
+				try { r = JSON.parse(line); } catch { continue; } // a torn last line while the session is still writing
+				const msg = r?.message;
+				const u = msg?.usage;
+				if (r?.type !== "assistant" || !u || typeof msg.model !== "string" || msg.model === "<synthetic>") continue;
+				const key = `${msg.id ?? r.uuid ?? ""}|${r.requestId ?? ""}`;
+				if (key !== "|") { if (seen.has(key)) continue; seen.add(key); }
+				const t = Date.parse(r.timestamp);
+				if (!Number.isFinite(t)) continue;
+				const ns = BigInt(Math.round(t)) * MS_PER_NS;
+				const read = Number(u.cache_read_input_tokens) || 0;
+				const input = (Number(u.input_tokens) || 0) + read + (Number(u.cache_creation_input_tokens) || 0);
+				const name = claudeModelName(msg.model);
+				// A message counts in every window that holds it: the run's own window and its stage, as one report per window would.
+				for (const w of windows) {
+					if (ns < w.startNs || ns >= w.endNs) continue;
+					const a = acc.get(w.key);
+					const row = a.byModel.get(name) ?? { model: name, requests: 0, input: 0, output: 0 };
+					row.requests += 1; row.input += input; row.output += Number(u.output_tokens) || 0;
+					a.byModel.set(name, row);
+					a.cache_read += read; a.requests += 1;
+				}
+			}
+		}
+		for (const [k, a] of acc) if (a.requests > 0) out.set(k, { models: [...a.byModel.values()], cache_read: a.cache_read, requests: a.requests });
+	} catch {
+		return new Map(windows.map((w) => [w.key, null]));
+	}
+	return out;
+}
+
 // One report per window, keyed like the request: `windows` is [{ key, startNs, endNs }] and the result a Map of key → report | null.
 export async function readUsage({ thread, windows, exec = runCommand, bin = "amp", timeout = USAGE_TIMEOUT_MS, env = process.env }) {
 	const out = new Map();
@@ -131,11 +221,14 @@ export async function readUsage({ thread, windows, exec = runCommand, bin = "amp
 export async function collectUsage(run, { env = process.env, repoDir = repoRoot(), exec, pricing } = {}) {
 	try {
 		const f = run.facts ?? {};
-		if (f.harness !== "amp" || !f.conversation || f.smoke === true || String(env.ATELIER_USAGE).toLowerCase() === "off") return null;
+		const source = f.harness === "amp" && f.conversation ? "amp" : f.harness === "claude-code" && f.usage_session ? "claude" : null;
+		if (!source || f.smoke === true || String(env.ATELIER_USAGE).toLowerCase() === "off") return null;
 		const windows = [{ key: "root", startNs: run.startNs, endNs: run.endNs }];
 		run.stages.forEach((s, i) => { if (s.endNs > s.startNs) windows.push({ key: `s${i}`, startNs: s.startNs, endNs: s.endNs }); });
 		const timeout = Number(env.ATELIER_USAGE_TIMEOUT_MS) > 0 ? Number(env.ATELIER_USAGE_TIMEOUT_MS) : USAGE_TIMEOUT_MS;
-		const reports = await readUsage({ thread: f.conversation, windows, ...(exec ? { exec } : {}), bin: env.ATELIER_AMP_BIN || "amp", env, timeout });
+		const reports = source === "claude"
+			? readClaudeUsage({ sessionId: f.usage_session, windows, configDir: env.CLAUDE_CONFIG_DIR || undefined })
+			: await readUsage({ thread: f.conversation, windows, ...(exec ? { exec } : {}), bin: env.ATELIER_AMP_BIN || "amp", env, timeout });
 		if (![...reports.values()].some(Boolean)) return null;
 		const table = pricing ?? (await loadPricing(repoDir));
 		const price = (key) => {
