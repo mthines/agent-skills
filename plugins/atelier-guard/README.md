@@ -104,7 +104,7 @@ Claude side.
 | Claude hook | Amp event | Notes |
 | --- | --- | --- |
 | `UserPromptSubmit` | `agent.start` | Same `/atelier [<pr-url>]` match on the message text. Returns `message: { content, display: false }` — the rule and THREADS/CI lines reach the model but are not shown to the user, matching Claude's `additionalContext`. |
-| `PreToolUse` on `Skill` running `atelier` | **none — see below** | Amp never fires `tool.call`/`tool.result` for the `skill` tool (it runs on Amp's servers, like `Task` and `code_exec`), so this plugin cannot see an atelier run start any way other than the message text matching `/atelier` at `agent.start`. |
+| `PreToolUse` on `Skill` running `atelier` | **none — see below** | Amp never fires `tool.call`/`tool.result` for the `skill` tool (it runs on Amp's servers, like `Task` and `code_exec`), so this plugin sees an atelier run start only through the message text at `agent.start` or the state-writing script route described below. |
 | `PreToolUse` on `Bash` | `tool.call` | Uses `amp.helpers.shellCommandFromToolCall(event)` instead of checking a tool name, so it works whether the host's shell tool is called `Bash` or `shell_command`. Denial returns `{ action: 'reject-and-continue', message }`. |
 | *(new)* | `tool.result` | Mirrors the Claude `PostToolUse` hook: reads a `gh pr create` result's output for the PR URL (`noteBashResult`), and a real `merge-gate.mjs --pr <pr>` call's own `MERGE_GATE: pass`/`refuse` line to unlock or re-lock the merge guard (`noteGateResult`), a `state.mjs --next` result for the escalated drift exemption (`noteNextResult`), and an `approval-wait.mjs` call's `APPROVAL_WAIT: ask` / `approved` line to hold or release a merge that waits for a person's go (`noteApprovalResult`), same `core.mjs` functions. |
 | `Stop` | `agent.end` | A block is `{ action: 'continue', userMessage }` — Amp's way to keep the agent working instead of ending the turn, the same effect as Claude's `decision: "block"`. The threads-reopened, drift, and proof checks all use this. |
@@ -115,9 +115,9 @@ from a literal `/atelier …`, or the skill loads mid-conversation). Amp's `tool
 `tool.result` events are explicitly documented to never fire for `skill`, `Task`, `code_exec`,
 `tool_search`, `read_thread`, `create_thread`, and other tools that run on Amp's servers — so there
 is no event this plugin can hook to detect that the `atelier` skill loaded. In Amp, this guard
-engages when a message starts with `/atelier` (any letter case), or when a Bash call runs one of the run commands of `atelier.mjs` (`state`, `gate`, `prove`, `next`, `handback`, `baseline`, `forecast`).
+engages when a message starts with `/atelier` (any letter case), or when a Bash call writes the run's state through `atelier.mjs` (`state --init|--record|--upsert|--checkpoint|--next`, or `handback`).
 The second route covers a session that atelier entered through the skill tool, such as `Skill("atelier", "--from-session")`, because the run's own scripts are the one signal both hosts see.
-`atelier.mjs init`, `config`, `flow`, and `help` are setup and start nothing.
+Read-only calls (`gate`, `prove`, `state --fetch`), which `/atelier review` makes, and `init`, `config`, `flow`, and `help` start nothing.
 The Claude hooks use the same script route. The `atelier` skill's own `disable-model-invocation: true` means it
 never self-triggers from a vaguer description either, so a session that never types the literal
 `/atelier …` text runs with no guard on either host — write the message that way to get the
@@ -178,6 +178,8 @@ It reads the last `PROOF:` line and keeps no definition of "proven" of its own.
 | anything else, with no such record | blocks once for that head, names the PR and the judge's line, and tells the session to run `prove --run`, then `aw-verify run`, or to record a Ready hold with `Needs you:` |
 
 The block fires once per head, so a new push is judged again and a session that records its hold is never looped.
+A hold written with `--head "$HEAD"` names no sha the hook can read and counts for the live head.
+After a block, the lookup is skipped until the session runs another command, so a turn that only talks adds no delay.
 A merged run (a recorded `merge`) and a run that `state --next` ended as `escalated` are never re-proven.
 Any lookup that fails (no atelier skill on the machine, `gh` down, a timeout) allows the stop; `merge-gate.mjs` stays the hard stop at merge.
 

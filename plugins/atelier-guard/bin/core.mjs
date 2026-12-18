@@ -262,8 +262,9 @@ export function recordOf(command) {
 	const c = String(command || "");
 	if (!/(?:\bstate\.mjs\b|\batelier\.mjs["']?\s+state\b)/.test(c) || !/--record\b/.test(c)) return null;
 	const flag = (name) => c.match(new RegExp(`--${name}[\\s=]+["']?([\\w.-]+)`))?.[1] ?? null;
+	const hex = (v) => (/^[0-9a-f]{7,40}$/.test(v ?? "") ? v : null); // `--head "$HEAD"` is a variable, not a sha: no head named
 	const stage = flag("stage");
-	return stage ? { stage, decision: flag("decision"), head: flag("head") } : null;
+	return stage ? { stage, decision: flag("decision"), head: hex(flag("head")) } : null;
 }
 export const stageOf = (command) => recordOf(command)?.stage ?? null;
 
@@ -289,9 +290,10 @@ export function isGhPrCreate(command) {
 export const isAtelierPrompt = (p) => /(^|\s)\/atelier(?::atelier)?(\s|$)/i.test(String(p || "")) && !/^\s*\/atelier\s+setup\s*$/i.test(String(p || ""));
 // A run's own scripts are the one signal both hosts see: Amp never fires an event for the `skill` tool, and a
 // session can load atelier from a message that is not literally `/atelier` (the agent re-enters through
-// Skill("atelier", "--from-session"), or the user types another case). A Bash call to the driver's run commands
-// proves a run is under way; `preflight.mjs` is not matched, since any repo can have a script of that name. `init`, `config`, `flow`, and `help` are setup, never a run.
-export const isAtelierScriptCall = (command) => /\batelier\.mjs["']?\s+(?:state|gate|prove|next|handback|baseline|forecast)\b/.test(String(command || ""));
+// Skill("atelier", "--from-session"), or the user types another case). A Bash call that writes the run's state (`state --init|--record|--upsert|--checkpoint|--next`) or a
+// hand-back proves a run is under way; read-only calls (`gate`, `prove`, `state --fetch`) never do, since
+// `/atelier review` makes them and must stay unguarded; `preflight.mjs` is not matched, since any repo can have a script of that name. `init`, `config`, `flow`, and `help` are setup, never a run.
+export const isAtelierScriptCall = (command) => /\batelier\.mjs["']?\s+(?:state\s+(?:\S+\s+)*?--(?:init|record|upsert|checkpoint|next)\b|handback\b)/.test(String(command || ""));
 export const isAtelierSkill = (k) => /^(?:[\w-]+:)?atelier$/.test(String(k || ""));
 // `aw` is the dispatcher Build always delegates to (SKILL.md § Running a request step 3,
 // rules/stages.md's Build row: `Skill("aw", "<request> <build suffix>")`). Used only by the
@@ -571,7 +573,8 @@ export const PROOF_RULE =
 // failure this closes (dash0hq/dash0#33945): the session adopted finished work, published the criteria, ran only the
 // test rows, and stopped with every ui criterion open and no browser run, screenshot, or recording on the PR.
 // The judge, not this function, decides "proven"; this only decides whether the stop is an honest recorded one.
-export const needsProofCheck = (marker) => !!marker?.pr && !(marker.recordedStages || []).includes("merge") && marker.escalatedAt == null;
+// No command ran since the block fired, so the head cannot have moved: skip the three subprocesses.
+export const needsProofCheck = (marker) => !!marker?.pr && !(marker.recordedStages || []).includes("merge") && marker.escalatedAt == null && marker.proofBlockedAt !== (marker.toolCalls || 0);
 
 export function proofStopDecision(marker, proof) {
 	if (!marker?.pr || !proof || proof.state !== "unproven") return null;
@@ -579,7 +582,7 @@ export function proofStopDecision(marker, proof) {
 	if ((marker.recordedStages || []).includes("merge")) return null;
 	if (marker.escalatedAt != null) return null; // state.mjs --next ended the run with no stage to run
 	const rec = marker.lastRecord;
-	const sameHead = rec?.head && (proof.head.startsWith(rec.head) || rec.head.startsWith(proof.head));
+	const sameHead = rec && (!rec.head || proof.head.startsWith(rec.head) || rec.head.startsWith(proof.head));
 	if (sameHead && ["hold", "failed", "refuse", "ask"].includes(rec.decision)) return null;
 	return { reason: `${PROOF_RULE} ${marker.pr} at ${proof.head.slice(0, 7)}: ${proof.line}. Run the proof now. If a criterion needs a person, record Ready hold with Needs you: naming it, at this head, then stop.` };
 }

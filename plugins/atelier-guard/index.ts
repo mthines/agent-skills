@@ -14,9 +14,9 @@
 //   Stop → agent.end                 (block once: threads reopened, the session drifted, or the PR's criteria are unproven at its live head with no recorded hold)
 //
 // Amp never fires tool.call/tool.result for the `skill` tool (it runs on Amp's servers), so unlike
-// the Claude plugin's PreToolUse-on-Skill handler, this plugin cannot see an atelier run started
-// any other way than a message whose text begins with /atelier — the same text UserPromptSubmit
-// matches on the Claude side. See README.md for this gap.
+// the Claude plugin's PreToolUse-on-Skill handler, this plugin sees an atelier run start only through a
+// message beginning with /atelier (any case) or a Bash call that writes the run's state with atelier.mjs.
+// See README.md for this gap.
 //
 // Env: ATELIER_GUARD_DIR      marker directory (default: this plugin's cache directory)
 //      ATELIER_GUARD_THREADS_FIXTURE=open|clear|error   stub the thread lookup (tests)
@@ -149,7 +149,7 @@ export default function (amp: PluginAPI) {
 		const unproven = needsProofCheck(marker) ? await lookupProof(marker.pr) : null
 		const unfinished = proofStopDecision(marker, unproven)
 		if (unfinished) {
-			writeMarker(dir, id, { ...marker, proofBlockedHead: unproven!.head })
+			writeMarker(dir, id, { ...marker, proofBlockedHead: unproven!.head, proofBlockedAt: marker.toolCalls || 0 })
 			ctx.logger.log(`atelier-guard: blocking — unproven criteria on ${marker.pr}`)
 			return { action: 'continue', userMessage: unfinished.reason }
 		}

@@ -138,7 +138,7 @@ export async function handle(event, input, { dir = markerDir(), threads = lookup
 		const unproven = needsProofCheck(marker) ? await proof(marker.pr) : null;
 		const unfinished = proofStopDecision(marker, unproven);
 		if (unfinished) {
-			writeMarker(dir, id, { ...marker, proofBlockedHead: unproven.head });
+			writeMarker(dir, id, { ...marker, proofBlockedHead: unproven.head, proofBlockedAt: marker.toolCalls || 0 });
 			return { decision: "block", reason: unfinished.reason };
 		}
 		return null;
@@ -348,6 +348,7 @@ async function selfTest() {
 	t("criteria unproven and only Build recorded: Stop blocks, names the PR and the judge's line", unfinished?.decision === "block" && unfinished.reason.includes(U) && /PROOF: incomplete/.test(unfinished.reason) && /aw-verify run/.test(unfinished.reason), JSON.stringify(unfinished));
 	t("the proof block fires once per head", (await stopOf("p1")) === null);
 	proofState = { ...unproven, head: "f".repeat(40) };
+	await bash("p1", "git push");
 	t("a new head is judged again", (await stopOf("p1"))?.decision === "block");
 	proofState = unproven;
 	await handle("UserPromptSubmit", { session_id: "p2", prompt: `/atelier ${U}` }, opts);
@@ -368,9 +369,24 @@ async function selfTest() {
 	// A run the host never reported as /atelier: Amp cannot see the skill tool, and the agent re-enters atelier itself.
 	await bash("p7", `node "$A/atelier.mjs" config --adapters`);
 	t("setup commands do not start a run", !readMarker(dir, "p7"));
-	await bash("p7", `node "$A/atelier.mjs" prove --check --pr ${U} --head ${HEAD}`);
-	t("a driver run command starts the session without a /atelier prompt", readMarker(dir, "p7")?.pr === U);
+	await bash("p7", `node "$A/atelier.mjs" gate --pr ${U} --contract-only`);
+	await bash("p7", `node "$A/atelier.mjs" prove --run --pr ${U} --head ${HEAD}`);
+	t("read-only calls (/atelier review makes them) start no session", !readMarker(dir, "p7"));
+	await bash("p7", `node "$A/atelier.mjs" state --init --pr ${U}`);
+	t("a state-writing driver call starts the session without a /atelier prompt", readMarker(dir, "p7")?.pr === U);
 	t("… and its Stop is judged on proof like any other", (await stopOf("p7"))?.decision === "block");
+	let lookups = 0;
+	proofState = unproven;
+	const counting = { ...opts, proof: async () => (lookups++, proofState) };
+	await handle("UserPromptSubmit", { session_id: "p8", prompt: `/atelier ${U}` }, counting);
+	await handle("Stop", { session_id: "p8", stop_hook_active: false }, counting);
+	t("a stop with no command run since the block does not look the proof up again", (await handle("Stop", { session_id: "p8", stop_hook_active: false }, counting)) === null && lookups === 1);
+	await handle("PreToolUse", { session_id: "p8", tool_name: "Bash", tool_input: { command: "echo more" } }, counting);
+	await handle("Stop", { session_id: "p8", stop_hook_active: false }, counting);
+	t("a command run since the block makes the next stop look again", lookups === 2);
+	await handle("UserPromptSubmit", { session_id: "p9", prompt: `/atelier ${U}` }, opts);
+	await bash("p9", `node "$A/atelier.mjs" state --record --stage ready --decision hold --head "$HEAD" --pr ${U}`);
+	t("a hold written with --head \"$HEAD\" counts for the live head", (await stopOf("p9")) === null);
 
 	writeFileSync(join(dir, "old.json"), "{}");
 	rmSync(dir, { recursive: true, force: true });

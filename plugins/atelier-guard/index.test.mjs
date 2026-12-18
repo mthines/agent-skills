@@ -245,8 +245,10 @@ async function run() {
 	t("agent.end: a Ready hold recorded for the live head is an honest stop", (await end("T-hold", "needs you")) === undefined);
 	await call("T-script", "shell_command", { command: `node "$A/atelier.mjs" config --adapters` });
 	t("tool.call: a setup command starts no session", (await end("T-script", "done")) === undefined);
-	await call("T-script", "shell_command", { command: `node "$A/atelier.mjs" prove --check --pr ${U} --head abc1234` });
-	t("tool.call: a driver run command starts the session although no /atelier message was seen", (await end("T-script", "done"))?.action === "continue");
+	await call("T-script", "shell_command", { command: `node "$A/atelier.mjs" gate --pr ${U} --contract-only` });
+	t("tool.call: a read-only gate call (as /atelier review makes) starts no session", (await end("T-script", "done")) === undefined);
+	await call("T-script", "shell_command", { command: `node "$A/atelier.mjs" state --init --pr ${U}` });
+	t("tool.call: a state-writing driver call starts the session although no /atelier message was seen", (await end("T-script", "done"))?.action === "continue");
 	delete process.env.ATELIER_GUARD_PROOF_FIXTURE;
 
 	rmSync(process.env.ATELIER_GUARD_DIR, { recursive: true, force: true });
