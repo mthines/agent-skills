@@ -160,10 +160,10 @@ const CASES = {
 			tryIt(() => wake(hold, { state: "MERGED" })).ok, tryIt(() => wake(hold, {}, { watch: "proof" })).ok, tryIt(() => wake(hold, {}, { watch: "other" })).ok,
 		]];
 	},
-	// A hold names one of the ten kinds, or is refused.
+	// A hold names one of the eleven kinds, or is refused.
 	"hold-needs-kind": async () => {
 		const { record, HOLD_KINDS } = await load("state.mjs");
-		const namesAll = (m) => HOLD_KINDS.length === 10 && HOLD_KINDS.every((k) => m.includes(k));
+		const namesAll = (m) => HOLD_KINDS.length === 11 && HOLD_KINDS.every((k) => m.includes(k));
 		const refused = (extra) => {
 			const r = tryIt(() => record(built(), { stage: "ready", decision: "hold", head: H, reason: "something looked odd", ...extra }));
 			return !r.ok && namesAll(r.message) ? "refused-naming-kinds" : `unexpected:${short(r)}`;
@@ -204,6 +204,20 @@ const CASES = {
 		const once = hold(built());
 		const twice = hold(once);
 		return ["ready escalated ready ready retry-shown", [next(once, H), next(twice, H), next(twice, H2), next(twice, H, { retry: true }), /--retry/.test(render(twice)) ? "retry-shown" : "no-retry"]];
+	},
+	// atelier-guard records `abandoned` when a session stopped past its bound with a stage unrun: the reason's
+	// `abandoned:` prefix decides the kind, and a second abandon on one head escalates to a person.
+	abandoned: async () => {
+		const { record, next, render } = await load("state.mjs");
+		const reason = "abandoned: the session kept stopping at a1b2c3d without running Ready";
+		const once = record(built(), { stage: "ready", decision: "hold", head: H, reason });
+		const twice = record(once, { stage: "ready", decision: "hold", head: H, reason });
+		const contradiction = tryIt(() => record(built(), { stage: "ready", decision: "hold", head: H, reason, kind: "policy" }));
+		return ["abandoned ready escalated refused shown", [
+			once.stages.ready.kind, next(once, H), next(twice, H),
+			contradiction.ok ? "accepted" : "refused",
+			/stopped before this stage finished/.test(render(once)) ? "shown" : "not-shown",
+		]];
 	},
 	// `autonomy: ask` or `--stop-before merge` turns an approval into `ask`; `--merge` is the go.
 	"autonomy-ask": async () => {

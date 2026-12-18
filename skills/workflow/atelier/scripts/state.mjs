@@ -103,7 +103,7 @@ const DONE = new Set(["proceed", "skipped"]);
 
 // Every hold says what it waits on (rules/state.md § Hold kinds): one closed list for the record, the comment,
 // and telemetry, so "CI is still running" never reads like "a person has to decide".
-export const HOLD_KINDS = ["waiting-ci", "ci-red", "waiting-approval", "waiting-pipeline", "waiting-check", "policy", "needs-review", "needs-decision", "blocked-env", "user-requested"];
+export const HOLD_KINDS = ["waiting-ci", "ci-red", "waiting-approval", "waiting-pipeline", "waiting-check", "policy", "needs-review", "needs-decision", "blocked-env", "user-requested", "abandoned"];
 const KIND_INFO = {
 	"waiting-ci": { what: "CI is still running", then: "Nothing to fix. Re-run once CI has finished:" },
 	"ci-red": { what: "CI was red when atelier last read it, a snapshot of one commit and not a verdict on the change", then: "Fix CI or re-run its failed jobs; this thread resumes itself once CI finishes. Or re-run:" },
@@ -115,6 +115,8 @@ const KIND_INFO = {
 	"needs-decision": { what: "a person has to decide", then: "Decide, then re-run:" },
 	"blocked-env": { what: "the environment blocks the run", then: "Fix the environment, then re-run:" },
 	"user-requested": { what: "you asked for it", then: "When you are ready, re-run:" },
+	// Written by atelier-guard when a session kept stopping with this stage unrun (plugins/atelier-guard § Stage runner).
+	abandoned: { what: "the session stopped before this stage finished", then: "Resume the run:" },
 };
 export { NEEDS_YOU_TYPES, needsYou };
 // A red CI line from ci-ran.mjs, ci-wait.mjs, the merge gate, or a stopped `ready.ci-red` loop (atelier.mjs next).
@@ -127,6 +129,7 @@ export const ESCALATE_AT = 2;
 // run waits on, so the caller never has to pick the kind for it (and cannot pick a different one).
 const KIND_BY_REASON = [
 	[/^(?:CI_WAIT|CI): pending\b/, "waiting-ci"],
+	[/^abandoned:/, "abandoned"],
 	// CI changes on its own (a re-run, a fix pushed by someone else), so red CI is a snapshot the run waits on.
 	[CI_RED, "ci-red"],
 	[/^CI not run: draft\b/, "user-requested"],

@@ -248,5 +248,5 @@ export function agentScript(name, file, envVar, env = process.env) {
 // What a person must do for a hold, as one typed request (rules/terminal-contract.md § Needs you); a waiting-* or ci-red hold needs nobody: the thread resumes on CI.
 export const NEEDS_YOU_TYPES = ["decide", "approve", "fix-env", "review"];
 export function needsYou(kind) {
-	return { "needs-decision": "decide", policy: "approve", "user-requested": "approve", "needs-review": "review", "blocked-env": "fix-env" }[kind] ?? null;
+	return { "needs-decision": "decide", policy: "approve", "user-requested": "approve", "needs-review": "review", "blocked-env": "fix-env", abandoned: "decide" }[kind] ?? null;
 }

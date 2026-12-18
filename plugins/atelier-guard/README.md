@@ -68,7 +68,7 @@ The flag alone never permits a bare `gh pr create`, a later user invocation rese
 | `PreToolUse` on `Skill` | `atelier` → writes the marker; `aw` (in a session that already has one) → sets `awDelegated: true`, the signal the `gh pr create` check below reads |
 | `PreToolUse` on `Bash` | `gh pr create` with `awDelegated` not yet set → denied, naming the rule that Build delegates to `aw` (never a bare `gh pr create` on the agent's own authority) — closes the loophole where a session hand-builds a change and opens its own PR instead of running `aw`, the root cause behind the "existing PR" skip and the drift failures below; `gh pr merge` or the REST merge route with no real (non-`--early`, non-`--contract-only`) `merge-gate.mjs --pr <pr>` call having printed `MERGE_GATE: pass` **for the exact PR this command targets** yet in this session → denied, naming the gate and the PR; a merge while threads are open (gate already passed for this PR) → denied with the threads named; `state.mjs --record --stage ready --decision proceed` while threads are open → denied the same way. A pass recorded for a different PR (the session moved on with a later `/atelier <other-pr>`) never covers this one, whichever form named the PR — a full URL or the bare number SKILL.md's own `<pr-url|#n>` documents (`gh pr merge 41`, `--pr 41`, `#41`) compare equal to each other **only when both sides' repos match**; two full URLs for the same number in different repos are never the same PR. A bare number carries no repo of its own, so it is resolved against the repo this process's cwd is actually checked out from (`resolveCwdRepo`, `git remote get-url origin` — the same source `prepare`'s own `ci-ran.mjs`/`threads.mjs` use for a bare number) before it is compared or stored, closing the gap where a gate pass for one repo's PR #41 would otherwise cover a bare `gh pr merge 41` in a different repo sharing the same session; when that resolution fails (no git, no origin), a bare number falls back to matching by number alone, the same fails-open posture every other lookup here already has. Allowed commands are remembered. A Merge `proceed` record is never denied: it is written after the merge |
 | `PostToolUse` on `Bash` | `gh pr create` → reads the new PR's URL from the command's output, so a session that opens a PR by hand (not through `state.mjs`) is still tracked for the drift check below. A real `merge-gate.mjs --pr <pr>` call → reads its own `MERGE_GATE: pass`/`refuse` line, scoped to the PR the command itself named (a URL or a bare number alike): a pass sets the merge guard's unlock to that exact PR, a refusal clears it outright (whichever PR it was for), and a pass with no PR the command named at all unlocks nothing; `--early` and `--contract-only` calls are never read as unlocking it. An `approval-wait.mjs` call — reads its final `APPROVAL_WAIT:` line: `ask` (the repo's `autonomy: ask`, or `--stop-before merge`) marks that PR as waiting for a person's go, so `gh pr merge` is denied even though the gate passed; a later `approved` or `merged` line for the same PR (the user's `/atelier <pr> --merge` run) lifts it, and every other result changes nothing |
-| `Stop` | the session allowed a Ready `proceed` or a merge and threads are open now → blocks once; or the session has a known PR and never recorded any stage after real work → blocks once, naming the PR and `/atelier <pr>` as the way to resume; or the session has a PR whose criteria `prove --check` calls unproven at the live head and recorded no `hold`, `failed`, `refuse`, or `ask` for that head → blocks once per head, naming the judge's line ([§ The proof guard](#the-proof-guard-both-hosts)) |
+| `Stop` | the session allowed a Ready `proceed` or a merge and threads are open now → blocks once; or the session has a known PR and never recorded any stage after real work → blocks once, naming the PR and `/atelier <pr>` as the way to resume; or the PR's sticky comment names an unrun stage (Deliver too, after a merge) with no `hold`, `failed`, `refuse`, or `ask` on the live head → blocks up to 3 times per stage and head, then passes with a `systemMessage` and records an `abandoned` hold ([§ The stage runner](#the-stage-runner-both-hosts)) |
 
 A lookup that fails (GitHub down, a timeout, no `prepare` skill) allows the action and prints
 nothing.
@@ -109,7 +109,7 @@ Claude side.
 | `PreToolUse` on `Skill` running `atelier` | **none — see below** | Amp never fires `tool.call`/`tool.result` for the `skill` tool (it runs on Amp's servers, like `Task` and `code_exec`), so this plugin sees an atelier run start only through the message text at `agent.start` or the state-writing script route described below. |
 | `PreToolUse` on `Bash` | `tool.call` | Uses `amp.helpers.shellCommandFromToolCall(event)` instead of checking a tool name, so it works whether the host's shell tool is called `Bash` or `shell_command`. Denial returns `{ action: 'reject-and-continue', message }`. |
 | *(new)* | `tool.result` | Mirrors the Claude `PostToolUse` hook: reads a `gh pr create` result's output for the PR URL (`noteBashResult`), and a real `merge-gate.mjs --pr <pr>` call's own `MERGE_GATE: pass`/`refuse` line to unlock or re-lock the merge guard (`noteGateResult`), a `state.mjs --next` result for the escalated drift exemption (`noteNextResult`), and an `approval-wait.mjs` call's `APPROVAL_WAIT: ask` / `approved` line to hold or release a merge that waits for a person's go (`noteApprovalResult`), same `core.mjs` functions. |
-| `Stop` | `agent.end` | A block is `{ action: 'continue', userMessage }` — Amp's way to keep the agent working instead of ending the turn, the same effect as Claude's `decision: "block"`. The threads-reopened, drift, and proof checks all use this. |
+| `Stop` | `agent.end` | A block is `{ action: 'continue', userMessage }` — Amp's way to keep the agent working instead of ending the turn, the same effect as Claude's `decision: "block"`. The threads-reopened, drift, and stage-runner checks all use this. |
 
 **Gap: no equivalent for `PreToolUse` on the `Skill` tool.** The Claude plugin treats the Skill
 tool running `atelier` as a second way a session can start (in case a prompt reads differently
@@ -163,32 +163,36 @@ should actually stop there. This does not replace `state.mjs`'s own refusals (op
 CI, missing evidence) — it catches the one failure those checks cannot see: a run that never
 called them at all.
 
-## The proof guard (both hosts)
+## The stage runner (both hosts)
 
 The background: dash0hq/dash0#33945 adopted finished work through `/atelier --from-session`, ran only the test rows, and stopped.
 Every `ui` criterion was still open, and the PR carried no browser run, screenshots, or recording.
-The skills gave the right order of steps, but nothing made a session follow it.
+The skills gave the right order of stages, and atelier's scripts refuse a stage recorded out of order, but nothing stopped a session from ending before the next stage ran at all.
 
-At `Stop` / `agent.end`, in a session with a known PR, the hook asks the one judge the merge gate also uses:
-`atelier.mjs gate --pr <pr> --contract-only` for `proof_required`, `proof_exempt`, and `user_visible`, then `atelier.mjs prove --check --pr <pr> --head <live head> [--ui]`.
-It reads the last `PROOF:` line and keeps no definition of "proven" of its own.
+At `Stop` / `agent.end`, in a session with a known PR, the hook reads the PR's sticky atelier comment and asks atelier's own stage machine which stage is open: `state.mjs`'s `next()` on the live head.
+It keeps no stage order of its own, and reads the state comment, never the commands the session ran, so a `state --record` that `state.mjs` refused excuses nothing.
 
-| Judge says | Hook does |
+| The comment says | Hook does |
 | --- | --- |
-| `PROOF: ok`, proof not required, or exempt | allows the stop |
-| anything else, and the session's last `state --record` is a `hold`, `failed`, `refuse`, or `ask` for the live head | allows the stop: it is a recorded, honest one |
-| anything else, with no such record | blocks once for that head, names the PR and the judge's line, and tells the session to run `prove --run`, then `aw-verify run`, or to record a Ready hold with `Needs you:` |
+| `next()` names Build, Ready, or Merge, and that stage has a `hold`, `failed`, `refuse`, or `ask` on the live head | allows the stop: it is a recorded, honest one |
+| `next()` names Build, Ready, or Merge with no such record | blocks, names the PR, the stage, and how to run it (for Ready: `prove --run`, then `aw-verify run`), or to record its hold with `Needs you:` |
+| Merge recorded `proceed` and no Deliver record yet | blocks for Deliver, unless the invocation carried `--no-deliver` |
+| `escalated`, `stop`, or no atelier comment yet (the drift guard owns that case) | allows the stop |
 
-The block fires once per head, so a new push is judged again and a session that records its hold is never looped.
-A hold written with `--head "$HEAD"` names no sha the hook can read and counts for the live head.
-After a block, the lookup is skipped until the session runs another command, so a turn that only talks adds no delay.
-A merged run (a recorded `merge`) and a run that `state --next` ended as `escalated` are never re-proven.
+The hook blocks `STAGE_STOP_BOUND` (3) times per stage and head, and keeps judging while Claude continues from a block (`stop_hook_active`).
+The fourth stop for that stage on that head passes, and the hook records a `hold` of kind `abandoned` for the open stage on the sticky comment (`state --fetch`, `--record`, `--upsert`), so the skip shows on the PR instead of passing silently.
+On Claude that stop returns a `systemMessage` naming the stage, the head, and whether the hold was written; on Amp the plugin logs it.
+The guard's own `abandoned` hold never counts as an honest stop, so a resumed run still has to run the stage.
+A second `abandoned` hold on one head escalates, like any hold that needs a person ([atelier `rules/state.md` § Hold kinds](../../skills/workflow/atelier/rules/state.md#hold-kinds)).
+A new push is a new head and is judged again; a new `/atelier` message resets the count, and the agent's own `Skill("atelier")` re-entry does not.
+The comment is read once per command the session runs, so a turn that only talks adds no delay.
+An `/atelier review` session records no stage and is never judged.
 Any lookup that fails (no atelier skill on the machine, `gh` down, a timeout) allows the stop; `merge-gate.mjs` stays the hard stop at merge.
 
 The `UserPromptSubmit` match for `/atelier` is case-insensitive, and the state-record reader accepts the documented `atelier.mjs state --record` spelling as well as `state.mjs --record`.
 Before that fix the drift guard never saw a stage recorded through the driver.
 
-Env: `ATELIER_DIR` points at the atelier skill when it is not under `~/.claude/skills` or `~/.agents/skills`; `ATELIER_GUARD_PROOF_FIXTURE=ok|not-required|unproven|error` stubs the lookup in tests.
+Env: `ATELIER_DIR` points at the atelier skill when it is not under `~/.claude/skills` or `~/.agents/skills`; `ATELIER_GUARD_STAGE_FIXTURE=<json>|error` stubs the comment lookup and `ATELIER_GUARD_ABANDON_LOG=<file>` captures the abandoned holds in tests.
 
 ## Test
 

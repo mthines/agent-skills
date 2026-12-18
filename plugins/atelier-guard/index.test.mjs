@@ -16,6 +16,8 @@ import { sealOfRegion } from "./bin/core.mjs";
 
 process.env.ATELIER_GUARD_DIR = mkdtempSync(join(tmpdir(), "atelier-guard-amp-"));
 process.env.ATELIER_GUARD_THREADS_FIXTURE = "open";
+// The PR's sticky comment is unreadable unless a test sets it, so no test reaches gh; that fails open.
+process.env.ATELIER_GUARD_STAGE_FIXTURE = "error";
 // Unresolved by default: this process's own git checkout would otherwise leak into a bare-number test,
 // making it depend on wherever the test happens to run from. Toggled briefly where noted below.
 process.env.ATELIER_GUARD_CWD_REPO_FIXTURE = "";
@@ -251,27 +253,54 @@ async function run() {
 	const ranOn = await end("T-escalated", "did more");
 	t("… but commands run after it with nothing recorded are drift again", ranOn?.action === "continue" && /printed escalated/.test(ranOn.userMessage), JSON.stringify(ranOn));
 
-	// Proof at agent.end (dash0hq/dash0#33945). Amp never reports the skill tool, so a session adopted from finished
-	// work is seen only through the scripts it runs. Its end must be a recorded hold, not a prose summary.
+	// The stage runner at agent.end (the same core.mjs decision as Claude's Stop). Amp never reports the skill tool,
+	// so a session adopted from finished work is seen only through the scripts it runs; the stop is judged on the
+	// PR's sticky comment, which ATELIER_GUARD_STAGE_FIXTURE stands in for here.
+	const HEAD = "5cd96c3a0694b9ca2fe1e6a2472b7f0eb0429674";
 	const REC = (stage, decision, head) => `node "$A/atelier.mjs" state --record --stage ${stage} --decision ${decision} --head ${head} --pr ${U}`;
+	const live = (next, stages) => { process.env.ATELIER_GUARD_STAGE_FIXTURE = JSON.stringify({ head: HEAD, next, state: { v: 1, pr: U, stages } }); };
+	const built = { build: { decision: "skipped", sha: HEAD } };
+	const abandonLog = join(process.env.ATELIER_GUARD_DIR, "abandoned.jsonl");
+	process.env.ATELIER_GUARD_ABANDON_LOG = abandonLog;
+	const abandoned = () => { try { return readFileSync(abandonLog, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
 	await start("T-proof", `/Atelier ${U}`);
 	await call("T-proof", "shell_command", { command: REC("build", "skipped", "5cd96c3") });
-	process.env.ATELIER_GUARD_PROOF_FIXTURE = "ok";
-	t("agent.end: every criterion proven, no block", (await end("T-proof", "done")) === undefined);
-	process.env.ATELIER_GUARD_PROOF_FIXTURE = "unproven";
+	live("escalated", { ...built, ready: { decision: "hold", sha: HEAD, kind: "needs-review", repeat: 2 } });
+	t("agent.end: an escalated hold leaves no stage to run, no block", (await end("T-proof", "done")) === undefined);
+	live("ready", built);
+	await call("T-proof", "shell_command", { command: "echo next" });
 	const unfinished = await end("T-proof", "AC-9 hasn't run");
-	t("agent.end: criteria unproven and no hold recorded: continue, with the judge's line and the PR", unfinished?.action === "continue" && unfinished.userMessage.includes(U) && /PROOF: incomplete/.test(unfinished.userMessage), JSON.stringify(unfinished));
-	t("agent.end: the proof block fires once per head", (await end("T-proof", "still here")) === undefined);
+	t("agent.end: Ready not run on the live head: continue, naming the PR, Ready, and the proof", unfinished?.action === "continue" && unfinished.userMessage.includes(U) && /Ready/.test(unfinished.userMessage) && /aw-verify run/.test(unfinished.userMessage), JSON.stringify(unfinished));
+	t("agent.end: it blocks up to three times on one head", (await end("T-proof", "still here"))?.action === "continue" && (await end("T-proof", "still here"))?.action === "continue");
+	t("agent.end: the fourth end passes and records an abandoned Ready hold for the live head", (await end("T-proof", "giving up")) === undefined && abandoned().length === 1 && abandoned()[0].stage === "ready" && abandoned()[0].head === HEAD && abandoned()[0].pr === U, JSON.stringify(abandoned()));
+	t("agent.end: nothing more is recorded after the abandon", (await end("T-proof", "bye")) === undefined && abandoned().length === 1);
 	await start("T-hold", `/atelier ${U}`);
-	await call("T-hold", "shell_command", { command: REC("ready", "hold", "abc1234") });
-	t("agent.end: a Ready hold recorded for the live head is an honest stop", (await end("T-hold", "needs you")) === undefined);
+	live("ready", { ...built, ready: { decision: "hold", sha: HEAD.slice(0, 7) } });
+	t("agent.end: a Ready hold on the live head, read from the comment, is an honest stop", (await end("T-hold", "needs you")) === undefined);
+	await start("T-refused", `/atelier ${U}`);
+	await call("T-refused", "shell_command", { command: REC("ready", "hold", "5cd96c3") });
+	live("ready", built);
+	t("agent.end: a hold the comment does not show (refused by state.mjs) does not excuse the stop", (await end("T-refused", "held"))?.action === "continue");
+	const merged = { ...built, ready: { decision: "proceed", sha: HEAD }, merge: { decision: "proceed", sha: HEAD } };
+	live("stop", merged);
+	await start("T-deliver", `/atelier ${U}`);
+	t("agent.end: merged without a Deliver record continues to Deliver", /Deliver/.test((await end("T-deliver", "merged"))?.userMessage ?? ""));
+	await start("T-nodeliver", `/atelier ${U} --no-deliver`);
+	t("agent.end: merged under --no-deliver ends", (await end("T-nodeliver", "merged")) === undefined);
+	await start("T-review", `/atelier review ${U}`);
+	live("ready", built);
+	t("agent.end: an /atelier review session is never judged", (await end("T-review", "reviewed")) === undefined);
 	await call("T-script", "shell_command", { command: `node "$A/atelier.mjs" config --adapters` });
 	t("tool.call: a setup command starts no session", (await end("T-script", "done")) === undefined);
 	await call("T-script", "shell_command", { command: `node "$A/atelier.mjs" gate --pr ${U} --contract-only` });
 	t("tool.call: a read-only gate call (as /atelier review makes) starts no session", (await end("T-script", "done")) === undefined);
 	await call("T-script", "shell_command", { command: `node "$A/atelier.mjs" state --init --pr ${U}` });
 	t("tool.call: a state-writing driver call starts the session although no /atelier message was seen", (await end("T-script", "done"))?.action === "continue");
-	delete process.env.ATELIER_GUARD_PROOF_FIXTURE;
+	process.env.ATELIER_GUARD_STAGE_FIXTURE = "error";
+	await start("T-error", `/atelier ${U}`);
+	t("agent.end: an unreadable comment fails open", (await end("T-error", "done")) === undefined);
+	process.env.ATELIER_GUARD_STAGE_FIXTURE = "error";
+	delete process.env.ATELIER_GUARD_ABANDON_LOG;
 
 	rmSync(process.env.ATELIER_GUARD_DIR, { recursive: true, force: true });
 	console.log(`atelier-guard amp plugin self-test: ${pass} passed, ${fail} failed`);

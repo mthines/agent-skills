@@ -34,7 +34,7 @@ Take the type from the script that stopped the run, never from your own reading:
 | Stop | Type |
 | --- | --- |
 | `atelier.mjs next` printed `NEEDS_YOU: <type>` | that type |
-| a hold whose kind is `needs-decision` | `decide` |
+| a hold whose kind is `needs-decision` or `abandoned` | `decide` |
 | a hold whose kind is `policy` or `user-requested`, or Merge `ask` | `approve` |
 | a hold whose kind is `needs-review` | `review` |
 | a hold whose kind is `blocked-env` (a missing secret, token, or sign-in included) | `fix-env` |

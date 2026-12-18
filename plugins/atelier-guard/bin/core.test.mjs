@@ -3,9 +3,10 @@
 //
 //   node core.test.mjs
 
-import { existsSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { rmSync } from "node:fs";
 
 // Unresolved by default: every existing test below assumes a bare PR number's repo cannot be learned
@@ -47,9 +48,14 @@ import {
 	startSession,
 	stopThreadsDecision,
 	writeMarker,
-	needsProofCheck,
-	proofStopDecision,
+	pendingStage,
+	runFlags,
+	STAGE_STOP_BOUND,
+	stageStop,
+	stageStopDecision,
 	recordOf,
+	lookupStage,
+	recordAbandoned,
 } from "./core.mjs";
 import { parseIntent, sealOf } from "../../../skills/workflow/intent/scripts/intent.mjs";
 
@@ -311,6 +317,9 @@ t("driftDecision: already blocked once, no second block", driftDecision({ pr: U,
 	writeMarker(dir, "s1", s);
 	const resumed = startSession(dir, "s1", null);
 	t("startSession on a resumed id carries forward what was already recorded", resumed.pr === U && resumed.proceeded === true && resumed.stopBlocked === false);
+	writeMarker(dir, "s1", { ...resumed, stageBlocks: { [`ready@abc1234`]: 2 } });
+	t("startSession without resetStops (the agent's own atelier re-entry) keeps the stop-block count", startSession(dir, "s1", null).stageBlocks[`ready@abc1234`] === 2);
+	t("startSession with resetStops (a human prompt) clears the stop-block count", Object.keys(startSession(dir, "s1", null, { resetStops: true }).stageBlocks).length === 0);
 	t("readMarker on an unknown id is null, never throws", readMarker(dir, "nope") === null);
 	const sessionWork = startSession(dir, "adopt", null, { fromSession: true });
 	t("session adoption still denies hand-opening a PR before create-pr delegates", prCreateDecision(sessionWork) !== null);
@@ -327,14 +336,113 @@ t("driftDecision: already blocked once, no second block", driftDecision({ pr: U,
 	t("recordOf ignores state calls that do not record", recordOf('node "$A/atelier.mjs" state --init --pr u') === null);
 	t("/Atelier in any case is a run, /atelier setup is not", isAtelierPrompt("/Atelier") && isAtelierPrompt("/ATELIER u") && !isAtelierPrompt("/Atelier setup"));
 	t("state-writing driver commands engage a session, read-only and setup commands do not", isAtelierScriptCall('node "$A/atelier.mjs" state --init --pr u') && isAtelierScriptCall('node "$A/atelier.mjs" state --record --stage build') && isAtelierScriptCall('node "$A/atelier.mjs" handback --write') && !isAtelierScriptCall('node "$A/atelier.mjs" gate --pr u --contract-only') && !isAtelierScriptCall('node "$A/atelier.mjs" prove --run --pr u') && !isAtelierScriptCall('node "$A/atelier.mjs" state --fetch --pr u') && !isAtelierScriptCall("node preflight.mjs --task x") && !isAtelierScriptCall('node "$A/atelier.mjs" init --check') && !isAtelierScriptCall("node other.mjs state"));
-	const P = { head: "5cd96c3a0694", state: "unproven", line: "PROOF: incomplete — AC-9" };
-	const run = { pr: "u", recordedStages: ["build"], lastRecord: { stage: "build", decision: "skipped", head: "5cd96c3" } };
-	t("proof: unproven criteria after only Build: block names the judge's line", proofStopDecision(run, P)?.reason.includes("PROOF: incomplete — AC-9"));
-	t("proof: a hold for the same head, in either prefix direction, is an honest stop", proofStopDecision({ ...run, lastRecord: { stage: "ready", decision: "hold", head: "5cd96c3" } }, P) === null && proofStopDecision({ ...run, lastRecord: { stage: "ready", decision: "hold", head: "5cd96c3a0694b9ca" } }, P) === null);
-	t("proof: a hold for another head is not", proofStopDecision({ ...run, lastRecord: { stage: "ready", decision: "hold", head: "1111111" } }, P) !== null);
-	t("proof: ok, not-required, or unreadable never blocks", proofStopDecision(run, { ...P, state: "ok" }) === null && proofStopDecision(run, { ...P, state: "not-required" }) === null && proofStopDecision(run, null) === null);
-	t("proof: blocks once per head", proofStopDecision({ ...run, proofBlockedHead: P.head }, P) === null);
-	t("proof: needs a PR, and a merged or escalated run is not re-proven", !needsProofCheck({ recordedStages: [] }) && !needsProofCheck({ pr: "u", recordedStages: ["merge"] }) && !needsProofCheck({ pr: "u", recordedStages: [], escalatedAt: 3 }) && needsProofCheck({ pr: "u", recordedStages: ["build"] }) && !needsProofCheck({ pr: "u", recordedStages: ["build"], toolCalls: 5, proofBlockedAt: 5 }) && needsProofCheck({ pr: "u", recordedStages: ["build"], toolCalls: 6, proofBlockedAt: 5 }));
+	// The stop decision reads the PR's sticky comment, never the command text: `live` is lookupStage's result,
+	// the live head, the parsed state, and state.mjs's own next() on that head.
+	const H = "5cd96c3a0694b9ca2fe1e6a2472b7f0eb0429674";
+	const OLD = "0123456789abcdef0123456789abcdef01234567";
+	const st = (stages) => ({ v: 1, pr: U, stages });
+	const live = (next, stages) => ({ head: H, next, state: st(stages) });
+	const built = { build: { decision: "proceed", sha: H } };
+	const merged = { ...built, ready: { decision: "proceed", sha: H }, merge: { decision: "proceed", sha: H } };
+	const run = { pr: U, recordedStages: ["build"], toolCalls: 7 };
+	t("stage: Ready not run on the live head is pending", pendingStage(run, live("ready", built)) === "ready");
+	t("stage: a Ready hold, failure, or Merge ask on the live head is an honest stop", pendingStage(run, live("ready", { ...built, ready: { decision: "hold", sha: H.slice(0, 7) } })) === null && pendingStage(run, live("ready", { ...built, ready: { decision: "failed", sha: H } })) === null && pendingStage(run, live("merge", { ...built, ready: { decision: "proceed", sha: H }, merge: { decision: "ask", sha: H } })) === null);
+	t("stage: the guard's own abandoned hold on the live head does not excuse a later stop", pendingStage(run, live("ready", { ...built, ready: { decision: "hold", kind: "abandoned", sha: H } })) === "ready" && pendingStage(run, live("stop", { ...merged, deliver: { decision: "hold", kind: "abandoned", sha: "m" } })) === "deliver");
+	t("stage: a hold recorded on an older head does not excuse the live one", pendingStage(run, live("ready", { ...built, ready: { decision: "hold", sha: OLD } })) === "ready");
+	t("stage: a hold whose sha is a prefix of under 7 chars does not excuse the live head", pendingStage(run, live("ready", { ...built, ready: { decision: "hold", sha: H.slice(0, 1) } })) === "ready");
+	t("stage: a hold the session ran but the comment lacks (a refused record) does not excuse", pendingStage({ ...run, recordedStages: ["build", "ready"], lastRecord: { stage: "ready", decision: "hold", head: H } }, live("ready", built)) === "ready");
+	t("stage: escalated, and a PR with no atelier comment, are never pending", pendingStage(run, live("escalated", built)) === null && pendingStage(run, { head: H, next: "build", state: null }) === null && pendingStage(run, null) === null);
+	t("stage: merged without a Deliver record is pending Deliver", pendingStage(run, live("stop", merged)) === "deliver");
+	t("stage: a Deliver record, or a run with --no-deliver, ends it", pendingStage(run, live("stop", { ...merged, deliver: { decision: "hold", sha: "m" } })) === null && pendingStage({ ...run, noDeliver: true }, live("stop", merged)) === null);
+	t("stage: a merge atelier only observed (no Merge proceed) asks for no Deliver", pendingStage(run, { head: H, next: "stop", state: { ...st(built), observedMerge: true } }) === null);
+	const pend = { head: H, stage: "ready" };
+	const first = stageStopDecision(run, pend);
+	t("stage: a pending stage blocks and names the PR, the stage, and the proof to run", first?.action === "block" && first.reason.includes(U) && /Ready/.test(first.reason) && /prove --run/.test(first.reason) && /aw-verify run/.test(first.reason), JSON.stringify(first));
+	t(`stage: blocks ${STAGE_STOP_BOUND} times per stage and head, then abandons with an abandoned: reason`, STAGE_STOP_BOUND === 3 && stageStopDecision({ ...run, stageBlocks: { [`ready@${H}`]: 2 } }, pend)?.action === "block" && /^abandoned: /.test(stageStopDecision({ ...run, stageBlocks: { [`ready@${H}`]: 3 } }, pend)?.reason ?? "") && stageStopDecision({ ...run, stageBlocks: { [`ready@${OLD}`]: 3 } }, pend)?.action === "block");
+	{
+		// Two abandons in one session for one stage and head must share a reason, so state.mjs escalates the second.
+		const { record, next } = await import("../../../skills/workflow/atelier/scripts/state.mjs");
+		const abandonAt = (n) => stageStopDecision({ ...run, stageBlocks: { [`ready@${H}`]: n } }, pend).reason;
+		const hold = (s, reason) => record(s, { stage: "ready", decision: "hold", head: H, reason });
+		const twice = hold(hold({ ...st({ build: { decision: "proceed", sha: H, reason: "aw Full" } }), stage: "build", refusal: null }, abandonAt(3)), abandonAt(4));
+		t("stage: a second abandon on one head in one session escalates", abandonAt(3) === abandonAt(4) && next(twice, H) === "escalated", `${abandonAt(3)} · ${abandonAt(4)} · ${next(twice, H)}`);
+	}
+	t("stage: nothing pending never blocks", stageStopDecision(run, { head: H, stage: null }) === null);
+	t("runFlags reads review, --no-deliver, and --from-session", JSON.stringify(runFlags(`/atelier review ${U}`)) === JSON.stringify({ fromSession: false, review: true, noDeliver: false }) && runFlags(`/atelier ${U} --no-deliver`).noDeliver && runFlags("--from-session --stop-before merge").fromSession && !runFlags("/atelier add a review page").review);
+	{
+		// stageStop: the shared driver both hosts call. One lookup per command, bounded blocks, one abandon.
+		let lookups = 0;
+		const abandons = [];
+		const opts = { lookup: async () => (lookups++, live("ready", built)), abandon: async (pr, d) => (abandons.push([pr, d.stage, d.head]), true) };
+		let m = { pr: U, recordedStages: ["build"], toolCalls: 7 };
+		const outcomes = [];
+		for (let i = 0; i < 5; i++) {
+			const r = await stageStop(m, opts);
+			m = r.marker;
+			outcomes.push(r.decision ? "block" : r.abandoned ? "abandon" : "allow");
+		}
+		t("stageStop: blocks three times, abandons the fourth, then allows", outcomes.join(" ") === "block block block abandon allow", outcomes.join(" "));
+		t("stageStop: the comment is read once while no command runs, and the abandon is written once", lookups === 1 && abandons.length === 1 && abandons[0][0] === U && abandons[0][1] === "ready" && abandons[0][2] === H, `${lookups} ${JSON.stringify(abandons)}`);
+		const again = await stageStop({ ...m, toolCalls: 8, stageBlocks: {} }, opts);
+		{
+			let mm = { pr: U, recordedStages: ["build"], toolCalls: 7 };
+			for (let i = 0; i < STAGE_STOP_BOUND; i++) mm = (await stageStop(mm, { lookup: async () => live("ready", built), abandon: async () => true })).marker;
+			const mergeStop = await stageStop({ ...mm, toolCalls: 8 }, { lookup: async () => live("merge", { ...built, ready: { decision: "proceed", sha: H } }), abandon: async () => true });
+			t("stageStop: blocks spent on Ready never count against Merge on the same head", mergeStop.decision?.action === "block" && mergeStop.decision.stage === "merge" && !mergeStop.abandoned, JSON.stringify(mergeStop.decision));
+		}
+		t("stageStop: a command since the last stop reads the comment again", lookups === 2 && again.decision?.action === "block");
+		let reviewLookups = 0;
+		const review = await stageStop({ pr: U, review: true, toolCalls: 3 }, { lookup: async () => (reviewLookups++, live("ready", built)), abandon: async () => true });
+		t("stageStop: an /atelier review session is never judged", review.decision === null && !review.abandoned && reviewLookups === 0);
+		const unread = await stageStop({ pr: U, toolCalls: 3 }, { lookup: async () => null, abandon: async () => true });
+		let fm = { pr: U, recordedStages: ["build"], toolCalls: 3, stageBlocks: { [`ready@${H}`]: STAGE_STOP_BOUND } };
+		const failed = await stageStop(fm, { lookup: async () => live("ready", built), abandon: async () => false });
+		t("stageStop: an abandon whose write fails passes the stop and reports abandonFailed", failed.decision === null && failed.abandoned === null && failed.abandonFailed?.stage === "ready");
+		t("stageStop: an unreadable comment fails open", unread.decision === null && !unread.abandoned);
+		const noPr = await stageStop({ toolCalls: 3 }, opts);
+		t("stageStop: a run with no PR is never judged", noPr.decision === null && lookups === 2);
+	}
+
+	{
+		// The real comment read and abandon write: lookupStage and recordAbandoned run atelier's own state script
+		// (state --fetch, --record, --upsert) against a fake gh on PATH that serves one stored sticky comment.
+		const { render, parse } = await import(join(dirname(fileURLToPath(import.meta.url)), "../../../skills/workflow/atelier/scripts/state.mjs"));
+		const root = mkdtempSync(join(tmpdir(), "atelier-guard-gh-"));
+		const body = render({ v: 1, pr: U, stages: { build: { decision: "skipped", sha: H, reason: "existing PR" } } });
+		writeFileSync(join(root, "comment"), JSON.stringify({ id: 1, body }));
+		writeFileSync(join(root, "gh"), `#!/bin/sh
+case "$*" in
+  *viewer*) echo me ;;
+  *-X*) echo "$*" >> "${root}/writes"; node -e 'console.log(JSON.stringify({id:1,...JSON.parse(require("fs").readFileSync(0))}))' > "${root}/comment" ;;
+  */comments*) cat "${root}/comment" ;;
+  */pulls/*) echo ${H} ;;
+  "pr view"*headRefOid*) echo ${H} ;;
+  *) exit 1 ;;
+esac
+`);
+		chmodSync(join(root, "gh"), 0o755);
+		const keys = ["PATH", "ATELIER_DIR", "ATELIER_TELEMETRY", "ATELIER_GUARD_STAGE_FIXTURE", "ATELIER_GUARD_ABANDON_LOG"];
+		const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+		process.env.PATH = `${root}:${process.env.PATH}`;
+		process.env.ATELIER_DIR = join(dirname(fileURLToPath(import.meta.url)), "../../../skills/workflow/atelier");
+		process.env.ATELIER_TELEMETRY = "off";
+		delete process.env.ATELIER_GUARD_STAGE_FIXTURE;
+		delete process.env.ATELIER_GUARD_ABANDON_LOG;
+		const cwd = process.cwd();
+		process.chdir(dirname(fileURLToPath(import.meta.url))); // state --upsert takes its publisher lock in cwd's git dir
+		try {
+			const found = await lookupStage(U);
+			t("lookupStage: reads the live head and the sticky comment through state --fetch, and next() names Ready", found?.head === H && found.next === "ready" && found.state?.stages?.build?.decision === "skipped", JSON.stringify(found));
+			const d = stageStopDecision({ pr: U, stageBlocks: { [`ready@${H}`]: STAGE_STOP_BOUND } }, { head: H, stage: "ready" });
+			const ok = await recordAbandoned(U, d);
+			const written = parse(JSON.parse(readFileSync(join(root, "comment"), "utf8")).body);
+			t("recordAbandoned: state --record and --upsert PATCH the comment with an abandoned Ready hold on the head", ok === true && /-X PATCH/.test(readFileSync(join(root, "writes"), "utf8")) && written?.stages?.ready?.decision === "hold" && written.stages.ready.kind === "abandoned" && written.stages.ready.sha === H, JSON.stringify(written?.stages));
+		} finally {
+			process.chdir(cwd);
+			for (const k of keys) saved[k] === undefined ? delete process.env[k] : (process.env[k] = saved[k]);
+			rmSync(root, { recursive: true, force: true });
+		}
+	}
 
 	writeFileSync(join(dir, "old.json"), "{}");
 	const old = (Date.now() - 8 * 24 * 3600 * 1000) / 1000;
