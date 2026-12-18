@@ -91,13 +91,13 @@ export default function (amp: PluginAPI) {
 			if (!request) return { action: 'reject-and-continue', message: denied.reason }
 			try {
 				const approved = await ctx.ui.confirm({
-					title: 'Approve criterion reseal?',
+					title: request.title,
 					message: request.message,
 					confirmButtonText: 'Approve reseal',
 					requireHuman: true,
 				})
 				if (!approved) return { action: 'reject-and-continue', message: 'Reseal declined. Keep the run blocked; do not retry unless the person asks.' }
-				if (resealRequest(sh.command)?.body !== request.body) return { action: 'reject-and-continue', message: 'The intent file changed while approval was pending. Show the revised criteria and request a new confirmation.' }
+				if (resealRequest(sh.command)?.message !== request.message) return { action: 'reject-and-continue', message: 'The intent file changed while approval was pending. Request a new confirmation for the revised contract.' }
 				return { action: 'allow' }
 			} catch {
 				return { action: 'reject-and-continue', message: 'Reseal confirmation unavailable. Keep the run blocked with Needs you: approve; the person can retry the confirmation later or run the command directly.' }

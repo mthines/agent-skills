@@ -35,6 +35,7 @@ import {
 	isRealGateCall,
 	lookupCi,
 	lookupProof,
+	sealOfRegion,
 	lookupThreads,
 	markerPath,
 	noteBashCall,
@@ -91,7 +92,7 @@ export async function handle(event, input, { dir = markerDir(), threads = lookup
 		writeMarker(dir, id, marker);
 		if (classify(command) === "reseal") {
 			const request = resealRequest(command);
-			const reason = request?.message ?? bashDecision({ command, threads: null, marker }).reason;
+			const reason = request ? `${request.title}\n\n${request.message}` : bashDecision({ command, threads: null, marker }).reason;
 			return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: request ? "ask" : "deny", permissionDecisionReason: reason } };
 		}
 		if (isGhPrCreate(command)) {
@@ -180,11 +181,17 @@ async function selfTest() {
 	t("/atelier <pr> injects the THREADS and CI lines and the rule", /THREADS: open/.test(text) && /CI: green/.test(text) && /never record Ready proceed with open threads/.test(text), text);
 	t("/atelier <pr> also injects the merge-gate rule", /nothing merges .* until .* merge-gate\.mjs/.test(text) && /Ship it.* never skips or overrides/.test(text), text);
 	t("/atelier <pr> writes the session marker with the PR", readMarker(dir, "s1")?.pr === U);
+	const regionOf = (seal, row) => `<!-- intent:v1 -->\nDone when: desktop layout fits\nSealed: ${seal}\n${row}\n<!-- /intent -->\n`;
+	const wasRow = "- AC-2 [ui:/chat] Fits at 768px — proof: ui";
+	const oldSeal = sealOfRegion(regionOf("000000000000", wasRow));
 	const intentFile = join(dir, "intent.md");
-	writeFileSync(intentFile, "<!-- intent:v1 -->\nDone when: desktop layout fits\nSealed: 123456abcdef\n- AC-2 [ui:/chat] Fits at 768/1280/1652px — proof: ui\n<!-- /intent -->\n");
-	const reseal = `node /skills/intent.mjs --seal --reseal --after-build --body-file '${intentFile}'`;
+	writeFileSync(intentFile, regionOf(oldSeal, "- AC-2 [ui:/chat] Fits at 768/1280/1652px — proof: ui"));
+	const wasFile = join(dir, "was.md");
+	writeFileSync(wasFile, regionOf(oldSeal, wasRow));
+	const reseal = `node /skills/intent.mjs --seal --reseal --after-build --body-file '${intentFile}' --was '${wasFile}' --behavior 'The chat page must also fit wide screens' --reason 'It only fit narrow screens, so wide-screen users saw it cut off'`;
 	const resealAsk = (await bash("s1", reseal))?.hookSpecificOutput;
-	t("reseal asks for native command approval with the proposed contract", resealAsk?.permissionDecision === "ask" && resealAsk.permissionDecisionReason.includes("768/1280/1652"));
+	t("reseal asks for native command approval with the proposed contract", resealAsk?.permissionDecision === "ask" && resealAsk.permissionDecisionReason.includes("768/1280/1652") && /^Approve: The chat page must also fit wide screens\n\nWhat changes: The chat page must also fit wide screens\n\nWhy it is needed: It only fit narrow screens/.test(resealAsk.permissionDecisionReason));
+	t("a reseal with no behavior is denied, naming the flags it needs", /--behavior/.test((await bash("s1", reseal.replace(" --behavior 'The chat page must also fit wide screens'", "")))?.hookSpecificOutput?.permissionDecisionReason ?? ""));
 	t("reseal approval is requested on every invocation, not remembered", (await bash("s1", reseal))?.hookSpecificOutput?.permissionDecision === "ask");
 	t("reseal with additional shell commands remains denied", denied(await bash("s1", `${reseal}; echo surprise`)));
 	t("open threads, no gate call yet: gh pr merge is denied", denied(await bash("s1", `gh pr merge ${U} --squash`)));
