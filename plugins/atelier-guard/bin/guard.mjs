@@ -334,7 +334,7 @@ async function selfTest() {
 
 	// The stage runner at Stop: the PR's sticky comment, read through state.mjs's own next(), names the stage that
 	// is still open. A stop is honest only once that stage carries a hold, failure, refusal, or ask on the live head;
-	// otherwise the stop is blocked up to three times per head, and the fourth records an abandoned hold.
+	// otherwise the stop is blocked up to three times per stage and head, and the fourth records an abandoned hold.
 	const HEAD = "5cd96c3a0694b9ca2fe1e6a2472b7f0eb0429674";
 	const built = { build: { decision: "skipped", sha: HEAD } };
 	const comment = (next, stages, head = HEAD) => ({ head, next, state: { v: 1, pr: U, stages } });

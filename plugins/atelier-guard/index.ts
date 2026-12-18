@@ -11,7 +11,7 @@
 //   UserPromptSubmit → agent.start   (inject the threads/gate rules, and THREADS:/CI: once a PR is named)
 //   PreToolUse (Bash) → tool.call    (deny a merge with no passing gate call yet, or while threads are open; deny a Ready proceed while threads are open)
 //   PostToolUse (new) → tool.result  (read a hand-rolled `gh pr create`'s PR URL, for drift; read a real merge-gate.mjs call's own MERGE_GATE: pass/refuse, to unlock or re-lock the merge guard)
-//   Stop → agent.end                 (block once: threads reopened or the session drifted; and, up to three times per head, while the PR's
+//   Stop → agent.end                 (block once: threads reopened or the session drifted; and, up to three times per stage and head, while the PR's
 //                                     sticky comment names an unrun stage with no hold, failed, refuse, or ask on the live head; past that the
 //                                     stop passes and an abandoned hold is recorded on the PR)
 //
