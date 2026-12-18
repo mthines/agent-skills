@@ -303,8 +303,8 @@ const CASES = {
 	// Claude model ids map to the price table's names; anything else stays as it is.
 	"claude-model": async () => {
 		const { claudeModelName } = await load("usage.mjs");
-		const ids = ["claude-sonnet-5-5", "claude-opus-5-5", "claude-sonnet-4-5-20250929", "claude-sonnet-5", "claude-haiku-5-5", "claude-fable-5-2", "claude-sonnet-4-5-v1:0", "gpt-6-sol", "<synthetic>", "", undefined];
-		return ["Sonnet 5.5 | Opus 5.5 | Sonnet 4.5 | Sonnet 5 | Haiku 5.5 | Fable 5.2 | Sonnet 4.5 | gpt-6-sol | <synthetic> | unknown | unknown", [ids.map((id) => claudeModelName(id)).join(" | ")]];
+		const ids = ["claude-sonnet-5-5", "claude-opus-5-5", "claude-sonnet-4-5-20250929", "claude-sonnet-5", "claude-haiku-5-5", "claude-fable-5-2", "claude-sonnet-4-5-v1:0", "anthropic.claude-sonnet-4-5-20250929-v1:0", "us.anthropic.claude-opus-5-5-v1:0", "claude-sonnet-4-5@20250929", "claude-3-5-sonnet-20241022", "gpt-6-sol", "<synthetic>", "", undefined];
+		return ["Sonnet 5.5 | Opus 5.5 | Sonnet 4.5 | Sonnet 5 | Haiku 5.5 | Fable 5.2 | Sonnet 4.5 | Sonnet 4.5 | Opus 5.5 | Sonnet 4.5 | claude-3-5-sonnet-20241022 | gpt-6-sol | <synthetic> | unknown | unknown", [ids.map((id) => claudeModelName(id)).join(" | ")]];
 	},
 	// A session's transcripts into windows: dedupe by message id, sub-agents included, boundaries, torn lines, unsafe ids.
 	"claude-transcripts": async () => {
@@ -318,8 +318,8 @@ const CASES = {
 			const a = (id, sec, model, u, extra = {}) => JSON.stringify({ type: "assistant", uuid: `u-${id}-${sec}`, timestamp: at(sec), sessionId: sid, requestId: `req-${id}`, message: { id, model, role: "assistant", content: [], usage: u }, ...extra });
 			const U = (i, o, r, w) => ({ input_tokens: i, output_tokens: o, cache_read_input_tokens: r, cache_creation_input_tokens: w });
 			const main = [
-				a("m1", 5, "claude-sonnet-5-5", U(10, 100, 1000, 200)),          // window A
-				a("m1", 5, "claude-sonnet-5-5", U(10, 100, 1000, 200)),          // the same response again (a split line): counted once
+				a("m1", 5, "claude-sonnet-5-5", U(10, 3, 1000, 200)),            // window A: the first line of a response, 3 output tokens so far
+				a("m1", 5, "claude-sonnet-5-5", U(10, 100, 1000, 200)),          // the same response's last line: counted once, with the largest output
 				a("m2", 10, "claude-sonnet-5-5", U(20, 50, 2000, 0)),            // exactly the start of window B: B, not A
 				a("m3", 15, "claude-haiku-5-5", U(5, 5, 0, 0)),                  // window B, another model
 				a("m4", 20, "claude-sonnet-5-5", U(1, 1, 1, 1)),                 // exactly the end of window B: outside
@@ -334,12 +334,13 @@ const CASES = {
 			const win = (key, from, to) => ({ key, startNs: BigInt(Date.parse(at(from))) * 1_000_000n, endNs: BigInt(Date.parse(at(to))) * 1_000_000n });
 			const r = readClaudeUsage({ sessionId: sid, configDir: dir, windows: [win("A", 0, 10), win("B", 10, 20), win("empty", 100, 200)] });
 			const show = (k) => { const x = r.get(k); return x ? `${x.requests}req/cache=${x.cache_read}/${x.models.map((m) => `${m.model}:${m.requests}:${m.input}:${m.output}`).join(",")}` : "null"; };
+			const capped = readClaudeUsage({ sessionId: sid, configDir: dir, windows: [win("A", 0, 10)], maxBytes: 100 });
 			const none = readClaudeUsage({ sessionId: "99999999-0000-4000-8000-000000000000", configDir: dir, windows: [win("A", 0, 10)] });
 			const unsafe = readClaudeUsage({ sessionId: "../../etc/passwd", configDir: dir, windows: [win("A", 0, 10)] });
 			const missingDir = readClaudeUsage({ sessionId: sid, configDir: join(dir, "nope"), windows: [win("A", 0, 10)] });
 			return [
-				"A 2req/cache=1300/Sonnet 5.5:2:1513:130 | B 3req/cache=2400/Sonnet 5.5:2:2424:90,Haiku 5.5:1:5:5 | empty null | no-transcript null unsafe null missing-dir null",
-				["A", show("A"), "|", "B", show("B"), "|", "empty", show("empty"), "|", "no-transcript", String(none.get("A")), "unsafe", String(unsafe.get("A")), "missing-dir", String(missingDir.get("A"))],
+				"A 2req/cache=1300/Sonnet 5.5:2:1513:130 | B 3req/cache=2400/Sonnet 5.5:2:2424:90,Haiku 5.5:1:5:5 | empty null | no-transcript null unsafe null missing-dir null too-big null",
+				["A", show("A"), "|", "B", show("B"), "|", "empty", show("empty"), "|", "no-transcript", String(none.get("A")), "unsafe", String(unsafe.get("A")), "missing-dir", String(missingDir.get("A")), "too-big", String(capped.get("A"))],
 			];
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
@@ -372,13 +373,17 @@ const CASES = {
 			const codex = await collectUsage(run(facts({ harness: "codex" })), { env, pricing: prices });
 			const amp = await collectUsage(run({ repo: "acme/web", harness: "amp", conversation: "T-x" }), { env, pricing: prices, exec: async () => ({ code: 0, stdout: fixture("usage-report.txt") }) });
 			const round = (n) => Math.round(n * 1e6) / 1e6;
+			// per-model cache reads are used as given: a cache-heavy Sonnet beside a cold Haiku is not smeared by input share
+			const { estimateCost } = await load("usage.mjs");
+			const given = estimateCost({ models: [{ model: "Sonnet 5.5", requests: 1, input: 1_000_000, output: 0, cache_read: 1_000_000 }, { model: "Haiku 5.5", requests: 1, input: 1_000_000, output: 0, cache_read: 0 }], cache_read: 1_000_000, requests: 2 }, { "Sonnet 5.5": SONNET, "Haiku 5.5": HAIKU });
 			const build = u.stages[1];
 			return [
-				"stages preflight=null build=2req(Sonnet 5.5,Sonnet 4.5) build-cost=null sonnet-cost=0.301908 ready=Sonnet 5.5/0.00102 root-cost=null | off=null no-dir=null no-session=null codex=null | amp=18req",
+				"stages preflight=null build=2req(Sonnet 5.5,Sonnet 4.5) build-cost=null sonnet-cost=0.3002 ready=Sonnet 5.5/0.00102 root-cost=null | off=null no-dir=null no-session=null codex=null | amp=18req | given: sonnet-cache=1000000 haiku-cache=0 usd=0.2",
 				[
 					"stages", `preflight=${u.stages[0]}`, `build=${build.requests}req(${build.models.map((m) => m.model).join(",")})`, `build-cost=${build.usd}`,
 					`sonnet-cost=${round(build.models[0].usd)}`, `ready=${u.stages[2].models.map((m) => m.model).join(",")}/${round(u.stages[2].usd)}`, `root-cost=${u.root.usd}`, "|",
-					`off=${off}`, `no-dir=${noDir}`, `no-session=${noSession}`, `codex=${codex}`, "|", `amp=${amp.root.requests}req`,
+					`off=${off}`, `no-dir=${noDir}`, `no-session=${noSession}`, `codex=${codex}`, "|", `amp=${amp.root.requests}req`, "|",
+					"given:", `sonnet-cache=${given.models[0].cache_read}`, `haiku-cache=${given.models[1].cache_read}`, `usd=${round(given.usd)}`,
 				],
 			];
 		} finally {

@@ -20,6 +20,7 @@ import { isMain } from "./lib.mjs";
 export const USAGE_TIMEOUT_MS = 20_000;
 const MICRO = 1_000_000;
 const MAX_OUTPUT = 8 * 1024 * 1024;
+const MAX_TRANSCRIPT_BYTES = 128 * 1024 * 1024;
 const EXIT_GRACE_MS = 250;
 
 const int = (s) => Number(String(s).replace(/,/g, ""));
@@ -59,9 +60,11 @@ export function estimateCost(report, pricing = {}) {
 	const totalInput = report.models.reduce((n, m) => n + m.input, 0);
 	let cacheLeft = Math.min(report.cache_read, totalInput);
 	const rows = report.models.map((m, i) => {
+		// A source that tells each model's own cache reads (Claude Code's transcripts) is used as given; Amp's report gives only a window total, shared by input.
+		const given = Number.isFinite(m.cache_read);
 		const last = i === report.models.length - 1;
-		const share = last ? cacheLeft : Math.min(cacheLeft, Math.round((report.cache_read * m.input) / (totalInput || 1)));
-		cacheLeft -= share;
+		const share = given ? m.cache_read : last ? cacheLeft : Math.min(cacheLeft, Math.round((report.cache_read * m.input) / (totalInput || 1)));
+		if (!given) cacheLeft -= share;
 		const cache_read = Math.min(share, m.input);
 		const p = price[m.model.trim().toLowerCase()];
 		const usd = p ? ((m.input - cache_read) * p.input + cache_read * p.cache_read + m.output * p.output) / MICRO : null;
@@ -122,8 +125,10 @@ export function runCommand(bin, args, { timeout = USAGE_TIMEOUT_MS, env = proces
 // The display name the price table uses for a Claude model id: `claude-sonnet-5-5` → `Sonnet 5.5`, `claude-sonnet-4-5-20250929`
 // → `Sonnet 4.5`, `claude-sonnet-5` → `Sonnet 5`. An id with no family and version stays as it is: tokens export, the cost is unknown.
 export function claudeModelName(id) {
-	const m = String(id ?? "").trim().match(/^claude-(opus|sonnet|haiku|fable|mythos)-(\d+(?:-\d{1,2})?)(?:-\d{8})?(?:-v\d+(?::\d+)?)?$/i);
-	if (!m) return String(id ?? "").trim() || "unknown";
+	const raw = String(id ?? "").trim();
+	// Bedrock and Vertex spell the same model `anthropic.claude-…-v1:0`, `us.anthropic.claude-…` or `claude-…@20250929`.
+	const m = raw.replace(/^(?:[a-z]{2}\.)?anthropic\./i, "").replace(/@(?=\d{8}$)/, "-").match(/^claude-(opus|sonnet|haiku|fable|mythos)-(\d+(?:-\d{1,2})?)(?:-\d{8})?(?:-v\d+(?::\d+)?)?$/i);
+	if (!m) return raw || "unknown";
 	return `${m[1][0].toUpperCase()}${m[1].slice(1).toLowerCase()} ${m[2].replace("-", ".")}`;
 }
 
@@ -155,50 +160,60 @@ export function claudeTranscriptFiles(sessionId, { configDir = process.env.CLAUD
 }
 
 // A window's usage from a session's transcripts, in the shape parseUsageReport() returns, per window key; null for a window
-// with no request. One API response can span several lines that repeat its usage, so a message counts once, by its id.
-// `input` counts cache reads and cache writes (the report Amp gives does not separate writes either), so writes are priced as input.
-// Windows are start-inclusive and end-exclusive, so a request lands in exactly one stage (and in the run's own window).
-export function readClaudeUsage({ sessionId, windows, configDir }) {
-	const out = new Map(windows.map((w) => [w.key, null]));
+// with no request. Claude Code writes one line per content block of an API response, each repeating the response's input
+// tokens but only the output counted so far, so a response is one record keyed by its message id and request id, keeping
+// the largest output seen; a sub-agent file that copies a parent record adds nothing. `input` counts cache reads and cache
+// writes (Amp's report does not separate writes either), so writes are priced as input. Windows are start-inclusive and
+// end-exclusive, so a request lands in exactly one stage (and in the run's own window).
+// The files are read whole and synchronously, so one over MAX_TRANSCRIPT_BYTES, or any file that cannot be read, makes the
+// whole read null: partial totals would pass for the run's.
+export function readClaudeUsage({ sessionId, windows, configDir, maxBytes = MAX_TRANSCRIPT_BYTES }) {
+	const none = () => new Map(windows.map((w) => [w.key, null]));
 	try {
 		const files = claudeTranscriptFiles(sessionId, { configDir });
-		if (!files.length) return out;
-		const seen = new Set();
-		const acc = new Map(windows.map((w) => [w.key, { byModel: new Map(), cache_read: 0, requests: 0 }]));
+		if (!files.length) return none();
+		const responses = new Map();
+		let anonymous = 0;
 		for (const file of files) {
-			let text;
-			try { text = readFileSync(file, "utf8"); } catch { continue; }
-			for (const line of text.split("\n")) {
+			if (statSync(file).size > maxBytes) return none();
+			for (const line of readFileSync(file, "utf8").split("\n")) {
 				if (!line.includes('"usage"')) continue;
 				let r;
 				try { r = JSON.parse(line); } catch { continue; } // a torn last line while the session is still writing
 				const msg = r?.message;
 				const u = msg?.usage;
 				if (r?.type !== "assistant" || !u || typeof msg.model !== "string" || msg.model === "<synthetic>") continue;
-				const key = `${msg.id ?? r.uuid ?? ""}|${r.requestId ?? ""}`;
-				if (key !== "|") { if (seen.has(key)) continue; seen.add(key); }
 				const t = Date.parse(r.timestamp);
 				if (!Number.isFinite(t)) continue;
-				const ns = BigInt(Math.round(t)) * MS_PER_NS;
+				const id = `${msg.id ?? r.uuid ?? ""}|${r.requestId ?? ""}`;
+				const key = id === "|" ? `anonymous-${anonymous++}` : id;
 				const read = Number(u.cache_read_input_tokens) || 0;
-				const input = (Number(u.input_tokens) || 0) + read + (Number(u.cache_creation_input_tokens) || 0);
-				const name = claudeModelName(msg.model);
-				// A message counts in every window that holds it: the run's own window and its stage, as one report per window would.
-				for (const w of windows) {
-					if (ns < w.startNs || ns >= w.endNs) continue;
-					const a = acc.get(w.key);
-					const row = a.byModel.get(name) ?? { model: name, requests: 0, input: 0, output: 0 };
-					row.requests += 1; row.input += input; row.output += Number(u.output_tokens) || 0;
-					a.byModel.set(name, row);
-					a.cache_read += read; a.requests += 1;
-				}
+				const rec = {
+					ns: BigInt(Math.round(t)) * MS_PER_NS, model: claudeModelName(msg.model), read,
+					input: (Number(u.input_tokens) || 0) + read + (Number(u.cache_creation_input_tokens) || 0), output: Number(u.output_tokens) || 0,
+				};
+				const had = responses.get(key);
+				if (!had || rec.output > had.output) responses.set(key, had ? { ...rec, ns: had.ns } : rec);
 			}
 		}
+		const acc = new Map(windows.map((w) => [w.key, { byModel: new Map(), cache_read: 0, requests: 0 }]));
+		for (const rec of responses.values()) {
+			// A response counts in every window that holds it: the run's own window and its stage, as one report per window would.
+			for (const w of windows) {
+				if (rec.ns < w.startNs || rec.ns >= w.endNs) continue;
+				const a = acc.get(w.key);
+				const row = a.byModel.get(rec.model) ?? { model: rec.model, requests: 0, input: 0, output: 0, cache_read: 0 };
+				row.requests += 1; row.input += rec.input; row.output += rec.output; row.cache_read += rec.read;
+				a.byModel.set(rec.model, row);
+				a.cache_read += rec.read; a.requests += 1;
+			}
+		}
+		const out = none();
 		for (const [k, a] of acc) if (a.requests > 0) out.set(k, { models: [...a.byModel.values()], cache_read: a.cache_read, requests: a.requests });
+		return out;
 	} catch {
-		return new Map(windows.map((w) => [w.key, null]));
+		return none();
 	}
-	return out;
 }
 
 // One report per window, keyed like the request: `windows` is [{ key, startNs, endNs }] and the result a Map of key → report | null.
