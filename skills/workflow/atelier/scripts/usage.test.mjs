@@ -303,8 +303,8 @@ const CASES = {
 	// Claude model ids map to the price table's names; anything else stays as it is.
 	"claude-model": async () => {
 		const { claudeModelName } = await load("usage.mjs");
-		const ids = ["claude-sonnet-5-5", "claude-opus-5-5", "claude-sonnet-4-5-20250929", "claude-sonnet-5", "claude-haiku-5-5", "claude-fable-5-2", "claude-sonnet-4-5-v1:0", "anthropic.claude-sonnet-4-5-20250929-v1:0", "us.anthropic.claude-opus-5-5-v1:0", "claude-sonnet-4-5@20250929", "global.anthropic.claude-sonnet-4-5-20250929-v1:0", "apac.anthropic.claude-sonnet-4-5-20250929-v1:0", "claude-3-5-sonnet-20241022", "gpt-6-sol", "<synthetic>", "", undefined];
-		return ["Sonnet 5.5 | Opus 5.5 | Sonnet 4.5 | Sonnet 5 | Haiku 5.5 | Fable 5.2 | Sonnet 4.5 | Sonnet 4.5 | Opus 5.5 | Sonnet 4.5 | Sonnet 4.5 | Sonnet 4.5 | claude-3-5-sonnet-20241022 | gpt-6-sol | <synthetic> | unknown | unknown", [ids.map((id) => claudeModelName(id)).join(" | ")]];
+		const ids = ["claude-sonnet-5-5", "claude-opus-5-5", "claude-sonnet-4-5-20250929", "claude-sonnet-5", "claude-haiku-5-5", "claude-fable-5-2", "claude-sonnet-4-5-v1:0", "anthropic.claude-sonnet-4-5-20250929-v1:0", "us.anthropic.claude-opus-5-5-v1:0", "claude-sonnet-4-5@20250929", "global.anthropic.claude-sonnet-4-5-20250929-v1:0", "apac.anthropic.claude-sonnet-4-5-20250929-v1:0", "us-gov.anthropic.claude-sonnet-4-5-20250929-v1:0", "claude-3-5-sonnet-20241022", "gpt-6-sol", "<synthetic>", "", undefined];
+		return ["Sonnet 5.5 | Opus 5.5 | Sonnet 4.5 | Sonnet 5 | Haiku 5.5 | Fable 5.2 | Sonnet 4.5 | Sonnet 4.5 | Opus 5.5 | Sonnet 4.5 | Sonnet 4.5 | Sonnet 4.5 | Sonnet 4.5 | claude-3-5-sonnet-20241022 | gpt-6-sol | <synthetic> | unknown | unknown", [ids.map((id) => claudeModelName(id)).join(" | ")]];
 	},
 	// A session's transcripts into windows: dedupe by message id, sub-agents included, boundaries, torn lines, unsafe ids.
 	"claude-transcripts": async () => {
