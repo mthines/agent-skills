@@ -229,6 +229,26 @@ async function run() {
 	const ranOn = await end("T-escalated", "did more");
 	t("… but commands run after it with nothing recorded are drift again", ranOn?.action === "continue" && /printed escalated/.test(ranOn.userMessage), JSON.stringify(ranOn));
 
+	// Proof at agent.end (dash0hq/dash0#33945). Amp never reports the skill tool, so a session adopted from finished
+	// work is seen only through the scripts it runs. Its end must be a recorded hold, not a prose summary.
+	const REC = (stage, decision, head) => `node "$A/atelier.mjs" state --record --stage ${stage} --decision ${decision} --head ${head} --pr ${U}`;
+	await start("T-proof", `/Atelier ${U}`);
+	await call("T-proof", "shell_command", { command: REC("build", "skipped", "5cd96c3") });
+	process.env.ATELIER_GUARD_PROOF_FIXTURE = "ok";
+	t("agent.end: every criterion proven, no block", (await end("T-proof", "done")) === undefined);
+	process.env.ATELIER_GUARD_PROOF_FIXTURE = "unproven";
+	const unfinished = await end("T-proof", "AC-9 hasn't run");
+	t("agent.end: criteria unproven and no hold recorded: continue, with the judge's line and the PR", unfinished?.action === "continue" && unfinished.userMessage.includes(U) && /PROOF: incomplete/.test(unfinished.userMessage), JSON.stringify(unfinished));
+	t("agent.end: the proof block fires once per head", (await end("T-proof", "still here")) === undefined);
+	await start("T-hold", `/atelier ${U}`);
+	await call("T-hold", "shell_command", { command: REC("ready", "hold", "abc1234") });
+	t("agent.end: a Ready hold recorded for the live head is an honest stop", (await end("T-hold", "needs you")) === undefined);
+	await call("T-script", "shell_command", { command: `node "$A/atelier.mjs" config --adapters` });
+	t("tool.call: a setup command starts no session", (await end("T-script", "done")) === undefined);
+	await call("T-script", "shell_command", { command: `node "$A/atelier.mjs" prove --check --pr ${U} --head abc1234` });
+	t("tool.call: a driver run command starts the session although no /atelier message was seen", (await end("T-script", "done"))?.action === "continue");
+	delete process.env.ATELIER_GUARD_PROOF_FIXTURE;
+
 	rmSync(process.env.ATELIER_GUARD_DIR, { recursive: true, force: true });
 	console.log(`atelier-guard amp plugin self-test: ${pass} passed, ${fail} failed`);
 	process.exit(fail === 0 ? 0 : 1);

@@ -6,11 +6,12 @@
 // Env: ATELIER_GUARD_THREADS_FIXTURE=open|clear|error   stub the thread lookup (tests, both hosts)
 //      ATELIER_GUARD_CWD_REPO_FIXTURE=<owner/repo>|""   stub resolveCwdRepo (tests, both hosts; "" means unresolved)
 
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 
 const WEEK_MS = 7 * 24 * 3600 * 1000;
 
@@ -257,12 +258,14 @@ export function gateVerdict(outputText) {
 // The stage a `state.mjs --record` command names (build|ready|merge|deliver), or null when the
 // command is not a record call. Feeds the drift guard below: a session that recorded nothing at
 // all, after opening a PR and doing real work, has drifted.
-export function stageOf(command) {
+export function recordOf(command) {
 	const c = String(command || "");
-	if (!/state\.mjs\b/.test(c) || !/--record\b/.test(c)) return null;
-	const m = c.match(/--stage[\s=]+["']?(\w+)/);
-	return m ? m[1] : null;
+	if (!/(?:\bstate\.mjs\b|\batelier\.mjs["']?\s+state\b)/.test(c) || !/--record\b/.test(c)) return null;
+	const flag = (name) => c.match(new RegExp(`--${name}[\\s=]+["']?([\\w.-]+)`))?.[1] ?? null;
+	const stage = flag("stage");
+	return stage ? { stage, decision: flag("decision"), head: flag("head") } : null;
 }
+export const stageOf = (command) => recordOf(command)?.stage ?? null;
 
 // `gh pr create`, or the REST equivalent: a POST to the `pulls` collection endpoint (never a
 // specific PR's own path, like `/pulls/41/merge` or `/pulls/41`, which the merge guard and the
@@ -283,7 +286,12 @@ export function isGhPrCreate(command) {
 	if (/(-X|--method)[\s=]*["']?(get|put|patch|delete)["']?\b/i.test(c)) return false;
 	return /(^|\s)(-f|-F|--field|--raw-field)[\s=]/.test(c);
 }
-export const isAtelierPrompt = (p) => /(^|\s)\/atelier(?::atelier)?(\s|$)/.test(String(p || "")) && !/^\s*\/atelier\s+setup\s*$/.test(String(p || ""));
+export const isAtelierPrompt = (p) => /(^|\s)\/atelier(?::atelier)?(\s|$)/i.test(String(p || "")) && !/^\s*\/atelier\s+setup\s*$/i.test(String(p || ""));
+// A run's own scripts are the one signal both hosts see: Amp never fires an event for the `skill` tool, and a
+// session can load atelier from a message that is not literally `/atelier` (the agent re-enters through
+// Skill("atelier", "--from-session"), or the user types another case). A Bash call to the driver's run commands
+// proves a run is under way; `preflight.mjs` is not matched, since any repo can have a script of that name. `init`, `config`, `flow`, and `help` are setup, never a run.
+export const isAtelierScriptCall = (command) => /\batelier\.mjs["']?\s+(?:state|gate|prove|next|handback|baseline|forecast)\b/.test(String(command || ""));
 export const isAtelierSkill = (k) => /^(?:[\w-]+:)?atelier$/.test(String(k || ""));
 // `aw` is the dispatcher Build always delegates to (SKILL.md § Running a request step 3,
 // rules/stages.md's Build row: `Skill("aw", "<request> <build suffix>")`). Used only by the
@@ -314,9 +322,14 @@ export function extractOutputText(raw) {
 // A Bash/shell command the guard observed running (PreToolUse / tool.call time): counts it, and
 // remembers the stage when it was a state.mjs --record call.
 export function noteBashCall(marker, command) {
-	const stage = stageOf(command);
+	const rec = recordOf(command);
 	const have = marker.recordedStages || [];
-	return { ...marker, toolCalls: (marker.toolCalls || 0) + 1, recordedStages: stage && !have.includes(stage) ? [...have, stage] : have };
+	return {
+		...marker,
+		toolCalls: (marker.toolCalls || 0) + 1,
+		recordedStages: rec && !have.includes(rec.stage) ? [...have, rec.stage] : have,
+		lastRecord: rec ?? marker.lastRecord ?? null,
+	};
 }
 
 // A Bash/shell command's result (PostToolUse / tool.result time): a `gh pr create` that printed a
@@ -424,6 +437,45 @@ export async function lookupCi(pr) {
 	}
 }
 
+// The proof judge's verdict for the PR at its live head, or null when it cannot be read (fail open).
+// It is the same `prove --check` the merge gate runs, so this hook never keeps a second definition of "proven":
+// `{ head, state: "ok" | "not-required" | "unproven", line }`. `--ui` goes with a user-visible diff, as in
+// rules/verification.md § Prove. A merge gate refusal is exit 1 with JSON on stdout, so a non-zero exit is read, not thrown.
+const run = promisify(execFile);
+const outOf = async (file, args) => {
+	try {
+		const r = await run(file, args, { timeout: 15000, maxBuffer: 4 << 20, env: process.env });
+		return `${r.stdout}\n${r.stderr}`;
+	} catch (e) {
+		if (e?.killed || e?.code === "ENOENT") return null;
+		return `${e?.stdout ?? ""}\n${e?.stderr ?? ""}`;
+	}
+};
+
+export async function lookupProof(pr) {
+	const fx = process.env.ATELIER_GUARD_PROOF_FIXTURE;
+	if (fx) return fx === "error" ? null : { head: "abc1234def5678", state: fx === "ok" || fx === "not-required" ? fx : "unproven", line: fx === "ok" ? "PROOF: ok — 3 criteria proven" : "PROOF: incomplete — criteria still ⬜ after the run: AC-1" };
+	if (!pr) return null;
+	try {
+		const dir = skillScriptsDir("atelier", "ATELIER_DIR");
+		if (!dir) return null;
+		const driver = join(dir, "atelier.mjs");
+		if (!existsSync(driver)) return null;
+		const head = (await outOf("gh", ["pr", "view", pr, "--json", "headRefOid", "-q", ".headRefOid"]))?.trim().split("\n")[0];
+		if (!head || !/^[0-9a-f]{7,40}$/.test(head)) return null;
+		const gateOut = await outOf("node", [driver, "gate", "--pr", pr, "--contract-only"]);
+		const gate = JSON.parse(gateOut?.slice(gateOut.indexOf("{"), gateOut.lastIndexOf("}") + 1) ?? "null");
+		if (!gate) return null;
+		if (gate.proof_required === false || gate.proof_exempt) return { head, state: "not-required", line: "proof not required" };
+		const out = await outOf("node", [driver, "prove", "--check", "--pr", pr, "--head", head, ...(gate.user_visible ? ["--ui"] : [])]);
+		const line = [...String(out ?? "").matchAll(/^PROOF:.*$/gm)].at(-1)?.[0];
+		if (!line) return null;
+		return { head, state: /^PROOF: ok\b/.test(line) ? "ok" : "unproven", line };
+	} catch {
+		return null;
+	}
+}
+
 // ─────────────── Decisions ───────────────
 
 export const ASK_RULE =
@@ -509,4 +561,25 @@ export function driftDecision(marker) {
 	if ((marker.toolCalls || 0) < DRIFT_MIN_TOOL_CALLS) return null;
 	if (sinceEscalated !== null) return { reason: `${DRIFT_RULE} state.mjs --next printed escalated for ${marker.pr}, which runs no stage, yet this session ran ${sinceEscalated} more commands and recorded nothing. If they only wrote the report, stop again. If a stage ran, record its outcome with state.mjs --record so the PR's atelier comment shows it.` };
 	return { reason: `${DRIFT_RULE} This session has ${marker.pr}, but never recorded Build, Ready, or Merge. Resume with /atelier ${marker.pr} to record state and continue, or if the run should stop here, record the stopping stage's outcome (hold, refuse, or failed) with a reason so the PR's atelier comment shows why.` };
+}
+
+export const PROOF_RULE =
+	"Atelier rule: a run is not finished while its sealed criteria are unproven, and the only way to stop short is a recorded hold. Run the proof the criteria name: prove --run for rows with a command, then aw-verify run (browser, screenshots, recording) for ui rows, then prove --check on the live head. Never end on a prose summary that says a check \"hasn't run\".";
+
+// A stop/agent-end the guard blocks once per head: the run has a PR, the proof judge says its criteria are not
+// proven at the live head, and the session ended without recording a hold, failure, or ask for that head. The
+// failure this closes (dash0hq/dash0#33945): the session adopted finished work, published the criteria, ran only the
+// test rows, and stopped with every ui criterion open and no browser run, screenshot, or recording on the PR.
+// The judge, not this function, decides "proven"; this only decides whether the stop is an honest recorded one.
+export const needsProofCheck = (marker) => !!marker?.pr && !(marker.recordedStages || []).includes("merge") && marker.escalatedAt == null;
+
+export function proofStopDecision(marker, proof) {
+	if (!marker?.pr || !proof || proof.state !== "unproven") return null;
+	if (marker.proofBlockedHead === proof.head) return null;
+	if ((marker.recordedStages || []).includes("merge")) return null;
+	if (marker.escalatedAt != null) return null; // state.mjs --next ended the run with no stage to run
+	const rec = marker.lastRecord;
+	const sameHead = rec?.head && (proof.head.startsWith(rec.head) || rec.head.startsWith(proof.head));
+	if (sameHead && ["hold", "failed", "refuse", "ask"].includes(rec.decision)) return null;
+	return { reason: `${PROOF_RULE} ${marker.pr} at ${proof.head.slice(0, 7)}: ${proof.line}. Run the proof now. If a criterion needs a person, record Ready hold with Needs you: naming it, at this head, then stop.` };
 }
