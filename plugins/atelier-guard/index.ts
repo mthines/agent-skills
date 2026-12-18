@@ -11,15 +11,16 @@
 //   UserPromptSubmit → agent.start   (inject the threads/gate rules, and THREADS:/CI: once a PR is named)
 //   PreToolUse (Bash) → tool.call    (deny a merge with no passing gate call yet, or while threads are open; deny a Ready proceed while threads are open)
 //   PostToolUse (new) → tool.result  (read a hand-rolled `gh pr create`'s PR URL, for drift; read a real merge-gate.mjs call's own MERGE_GATE: pass/refuse, to unlock or re-lock the merge guard)
-//   Stop → agent.end                 (block once: threads reopened, or the session drifted)
+//   Stop → agent.end                 (block once: threads reopened, the session drifted, or the PR's criteria are unproven at its live head with no recorded hold)
 //
 // Amp never fires tool.call/tool.result for the `skill` tool (it runs on Amp's servers), so unlike
-// the Claude plugin's PreToolUse-on-Skill handler, this plugin cannot see an atelier run started
-// any other way than a message whose text begins with /atelier — the same text UserPromptSubmit
-// matches on the Claude side. See README.md for this gap.
+// the Claude plugin's PreToolUse-on-Skill handler, this plugin sees an atelier run start only through a
+// message beginning with /atelier (any case) or a Bash call that writes the run's state with atelier.mjs.
+// See README.md for this gap.
 //
 // Env: ATELIER_GUARD_DIR      marker directory (default: this plugin's cache directory)
 //      ATELIER_GUARD_THREADS_FIXTURE=open|clear|error   stub the thread lookup (tests)
+//      ATELIER_GUARD_PROOF_FIXTURE=ok|not-required|unproven|error   stub the proof lookup (tests)
 
 import { join } from 'node:path'
 
@@ -32,16 +33,20 @@ import {
 	driftDecision,
 	extractOutputText,
 	isAtelierPrompt,
+	isAtelierScriptCall,
 	isGhPrCreate,
 	isRealGateCall,
 	lookupCi,
+	lookupProof,
 	lookupThreads,
+	needsProofCheck,
 	noteBashCall,
 	noteBashResult,
 	noteApprovalResult,
 	noteGateResult,
 	noteNextResult,
 	prFromPrompt,
+	proofStopDecision,
 	prTarget,
 	readMarker,
 	resealRequest,
@@ -74,6 +79,7 @@ export default function (amp: PluginAPI) {
 		const id = event.thread.id
 		const dir = markerDir()
 		let marker = readMarker(dir, id)
+		if (!marker && isAtelierScriptCall(sh.command)) marker = startSession(dir, id, prTarget(sh.command)) // atelier loaded through the skill tool, which Amp never reports
 		if (!marker) return { action: 'allow' }
 		marker = noteBashCall(marker, sh.command)
 		writeMarker(dir, id, marker)
@@ -138,6 +144,14 @@ export default function (amp: PluginAPI) {
 			writeMarker(dir, id, { ...marker, driftBlocked: true })
 			ctx.logger.log(`atelier-guard: blocking — drift on ${marker.pr}`)
 			return { action: 'continue', userMessage: drifted.reason }
+		}
+
+		const unproven = needsProofCheck(marker) ? await lookupProof(marker.pr) : null
+		const unfinished = proofStopDecision(marker, unproven)
+		if (unfinished) {
+			writeMarker(dir, id, { ...marker, proofBlockedHead: unproven!.head, proofBlockedAt: marker.toolCalls || 0 })
+			ctx.logger.log(`atelier-guard: blocking — unproven criteria on ${marker.pr}`)
+			return { action: 'continue', userMessage: unfinished.reason }
 		}
 
 		return undefined

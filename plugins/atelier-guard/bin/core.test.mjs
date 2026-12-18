@@ -23,6 +23,7 @@ import {
 	extractOutputText,
 	gateVerdict,
 	isAtelierPrompt,
+	isAtelierScriptCall,
 	isAtelierSkill,
 	isAwSkill,
 	isGhPrCreate,
@@ -43,6 +44,9 @@ import {
 	startSession,
 	stopThreadsDecision,
 	writeMarker,
+	needsProofCheck,
+	proofStopDecision,
+	recordOf,
 } from "./core.mjs";
 
 let pass = 0;
@@ -296,6 +300,22 @@ t("driftDecision: already blocked once, no second block", driftDecision({ pr: U,
 	t("create-pr alone never waives a normal run's builder requirement", prCreateDecision(noteSkillCall(startSession(dir, "normal", null), "create-pr")) !== null);
 	t("a later normal invocation clears session adoption permission", prCreateDecision(noteSkillCall(startSession(dir, "adopt", null), "create-pr")) !== null);
 	t("session adoption still denies a merge without a passing gate", bashDecision({ command: `gh pr merge ${U}`, marker: throughCreatePr, threads: { state: "clear" } }) !== null);
+
+	// recordOf reads both documented spellings of a state record, with its decision and head.
+	t("recordOf reads the driver spelling used by the skill docs", JSON.stringify(recordOf('node "$A/atelier.mjs" state --record --stage ready --decision hold --head abc1234 --pr u')) === JSON.stringify({ stage: "ready", decision: "hold", head: "abc1234" }));
+	t("recordOf reads the direct script spelling", recordOf("node state.mjs --record --stage=merge --decision=proceed --head=abc")?.stage === "merge");
+	t("recordOf reads no head from a shell variable", recordOf('node "$A/atelier.mjs" state --record --stage ready --decision hold --head "$HEAD"')?.head === null);
+	t("recordOf ignores state calls that do not record", recordOf('node "$A/atelier.mjs" state --init --pr u') === null);
+	t("/Atelier in any case is a run, /atelier setup is not", isAtelierPrompt("/Atelier") && isAtelierPrompt("/ATELIER u") && !isAtelierPrompt("/Atelier setup"));
+	t("state-writing driver commands engage a session, read-only and setup commands do not", isAtelierScriptCall('node "$A/atelier.mjs" state --init --pr u') && isAtelierScriptCall('node "$A/atelier.mjs" state --record --stage build') && isAtelierScriptCall('node "$A/atelier.mjs" handback --write') && !isAtelierScriptCall('node "$A/atelier.mjs" gate --pr u --contract-only') && !isAtelierScriptCall('node "$A/atelier.mjs" prove --run --pr u') && !isAtelierScriptCall('node "$A/atelier.mjs" state --fetch --pr u') && !isAtelierScriptCall("node preflight.mjs --task x") && !isAtelierScriptCall('node "$A/atelier.mjs" init --check') && !isAtelierScriptCall("node other.mjs state"));
+	const P = { head: "5cd96c3a0694", state: "unproven", line: "PROOF: incomplete — AC-9" };
+	const run = { pr: "u", recordedStages: ["build"], lastRecord: { stage: "build", decision: "skipped", head: "5cd96c3" } };
+	t("proof: unproven criteria after only Build: block names the judge's line", proofStopDecision(run, P)?.reason.includes("PROOF: incomplete — AC-9"));
+	t("proof: a hold for the same head, in either prefix direction, is an honest stop", proofStopDecision({ ...run, lastRecord: { stage: "ready", decision: "hold", head: "5cd96c3" } }, P) === null && proofStopDecision({ ...run, lastRecord: { stage: "ready", decision: "hold", head: "5cd96c3a0694b9ca" } }, P) === null);
+	t("proof: a hold for another head is not", proofStopDecision({ ...run, lastRecord: { stage: "ready", decision: "hold", head: "1111111" } }, P) !== null);
+	t("proof: ok, not-required, or unreadable never blocks", proofStopDecision(run, { ...P, state: "ok" }) === null && proofStopDecision(run, { ...P, state: "not-required" }) === null && proofStopDecision(run, null) === null);
+	t("proof: blocks once per head", proofStopDecision({ ...run, proofBlockedHead: P.head }, P) === null);
+	t("proof: needs a PR, and a merged or escalated run is not re-proven", !needsProofCheck({ recordedStages: [] }) && !needsProofCheck({ pr: "u", recordedStages: ["merge"] }) && !needsProofCheck({ pr: "u", recordedStages: [], escalatedAt: 3 }) && needsProofCheck({ pr: "u", recordedStages: ["build"] }) && !needsProofCheck({ pr: "u", recordedStages: ["build"], toolCalls: 5, proofBlockedAt: 5 }) && needsProofCheck({ pr: "u", recordedStages: ["build"], toolCalls: 6, proofBlockedAt: 5 }));
 
 	writeFileSync(join(dir, "old.json"), "{}");
 	const old = (Date.now() - 8 * 24 * 3600 * 1000) / 1000;

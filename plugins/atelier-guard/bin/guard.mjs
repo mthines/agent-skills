@@ -15,6 +15,7 @@
 //
 // Env: ATELIER_GUARD_DIR      marker directory (default ~/.claude/state/atelier-guard)
 //      ATELIER_GUARD_THREADS_FIXTURE=open|clear|error   stub the thread lookup (tests)
+//      ATELIER_GUARD_PROOF_FIXTURE=ok|not-required|unproven|error   stub the proof lookup (tests)
 //      ATELIER_GUARD_CWD_REPO_FIXTURE=<owner/repo>|""   stub resolveCwdRepo, core.mjs's git-remote lookup (tests)
 
 import { join } from "node:path";
@@ -28,10 +29,12 @@ import {
 	driftDecision,
 	extractOutputText,
 	isAtelierPrompt,
+	isAtelierScriptCall,
 	isAtelierSkill,
 	isGhPrCreate,
 	isRealGateCall,
 	lookupCi,
+	lookupProof,
 	lookupThreads,
 	markerPath,
 	noteBashCall,
@@ -39,9 +42,11 @@ import {
 	noteApprovalResult,
 	noteGateResult,
 	noteNextResult,
+	needsProofCheck,
 	noteSkillCall,
 	prCreateDecision,
 	prFromPrompt,
+	proofStopDecision,
 	prTarget,
 	readMarker,
 	resealRequest,
@@ -53,7 +58,7 @@ import {
 const markerDir = () => process.env.ATELIER_GUARD_DIR || join(homedir(), ".claude", "state", "atelier-guard");
 
 // One hook event → the JSON to print, or null for silence.
-export async function handle(event, input, { dir = markerDir(), threads = lookupThreads, ci = lookupCi } = {}) {
+export async function handle(event, input, { dir = markerDir(), threads = lookupThreads, ci = lookupCi, proof = lookupProof } = {}) {
 	const id = input?.session_id;
 	if (!id) return null;
 
@@ -80,6 +85,7 @@ export async function handle(event, input, { dir = markerDir(), threads = lookup
 		if (input.tool_name !== "Bash") return null;
 		const command = input.tool_input?.command;
 		let marker = readMarker(dir, id);
+		if (!marker && isAtelierScriptCall(command)) marker = startSession(dir, id, prTarget(command)); // a run that never typed /atelier
 		if (!marker) return null;
 		marker = noteBashCall(marker, command);
 		writeMarker(dir, id, marker);
@@ -129,6 +135,12 @@ export async function handle(event, input, { dir = markerDir(), threads = lookup
 			writeMarker(dir, id, { ...marker, driftBlocked: true });
 			return { decision: "block", reason: drifted.reason };
 		}
+		const unproven = needsProofCheck(marker) ? await proof(marker.pr) : null;
+		const unfinished = proofStopDecision(marker, unproven);
+		if (unfinished) {
+			writeMarker(dir, id, { ...marker, proofBlockedHead: unproven.head, proofBlockedAt: marker.toolCalls || 0 });
+			return { decision: "block", reason: unfinished.reason };
+		}
 		return null;
 	}
 
@@ -153,7 +165,8 @@ async function selfTest() {
 	const U = "https://github.com/acme/web/pull/41";
 	const U2 = "https://github.com/acme/web/pull/42";
 	let state = { state: "open", head: "abc1234def5678", count: 1, reason: "1 unresolved at abc1234: cursor[bot] card.tsx:45" };
-	const opts = { dir, threads: async () => state, ci: async () => ({ state: "green", reason: "1 check ran" }) };
+	let proofState = null; // the proof judge's verdict; null = unreadable, which fails open
+	const opts = { dir, threads: async () => state, ci: async () => ({ state: "green", reason: "1 check ran" }), proof: async () => proofState };
 	const bash = (s, command) => handle("PreToolUse", { session_id: s, tool_name: "Bash", tool_input: { command } }, opts);
 	const bashResult = (s, command, tool_response) => handle("PostToolUse", { session_id: s, tool_name: "Bash", tool_input: { command }, tool_response }, opts);
 	const denied = (r) => r?.hookSpecificOutput?.permissionDecision === "deny";
@@ -312,6 +325,68 @@ async function selfTest() {
 	for (let i = 0; i < 4; i++) await bash("s-escalated", `echo after ${i}`);
 	const ranOn = await handle("Stop", { session_id: "s-escalated", stop_hook_active: false }, opts);
 	t("… but commands run after it with nothing recorded are drift again", ranOn?.decision === "block" && /printed escalated/.test(ranOn.reason), JSON.stringify(ranOn));
+
+	// Proof at Stop (dash0hq/dash0#33945): a run that adopted finished work, ran only the test rows, and stopped
+	// with every ui criterion open and no browser run must be stopped once, and only a recorded hold for the
+	// live head is an honest way to end short. The judge is `prove --check`; these tests stub its verdict.
+	const HEAD = "5cd96c3a0694b9ca2fe1e6a2472b7f0eb0429674";
+	const unproven = { head: HEAD, state: "unproven", line: "PROOF: incomplete — criteria still ⬜ after the run: AC-9" };
+	const stopOf = (s) => handle("Stop", { session_id: s, stop_hook_active: false }, opts);
+	const record = (s, stage, decision, head) => bash(s, `node "$A/atelier.mjs" state --record --stage ${stage} --decision ${decision} --head ${head} --pr ${U}`);
+	await handle("UserPromptSubmit", { session_id: "p1", prompt: `/Atelier ${U}` }, opts);
+	t("a differently cased /Atelier starts the session", readMarker(dir, "p1")?.pr === U);
+	await record("p1", "build", "skipped", HEAD.slice(0, 7));
+	t("an atelier.mjs state --record call is read as a recorded stage", readMarker(dir, "p1")?.recordedStages?.includes("build") === true && readMarker(dir, "p1")?.lastRecord?.decision === "skipped");
+	proofState = null;
+	t("proof unreadable: Stop fails open", (await stopOf("p1")) === null);
+	proofState = { head: HEAD, state: "ok", line: "PROOF: ok — 11 criteria proven" };
+	t("every criterion proven: Stop is allowed", (await stopOf("p1")) === null);
+	proofState = { head: HEAD, state: "not-required", line: "proof not required" };
+	t("proof not required: Stop is allowed", (await stopOf("p1")) === null);
+	proofState = unproven;
+	const unfinished = await stopOf("p1");
+	t("criteria unproven and only Build recorded: Stop blocks, names the PR and the judge's line", unfinished?.decision === "block" && unfinished.reason.includes(U) && /PROOF: incomplete/.test(unfinished.reason) && /aw-verify run/.test(unfinished.reason), JSON.stringify(unfinished));
+	t("the proof block fires once per head", (await stopOf("p1")) === null);
+	proofState = { ...unproven, head: "f".repeat(40) };
+	await bash("p1", "git push");
+	t("a new head is judged again", (await stopOf("p1"))?.decision === "block");
+	proofState = unproven;
+	await handle("UserPromptSubmit", { session_id: "p2", prompt: `/atelier ${U}` }, opts);
+	await record("p2", "ready", "hold", HEAD.slice(0, 7));
+	t("a Ready hold recorded for the live head is an honest stop", (await stopOf("p2")) === null);
+	await handle("UserPromptSubmit", { session_id: "p3", prompt: `/atelier ${U}` }, opts);
+	await record("p3", "ready", "hold", "0123456");
+	t("a hold recorded for an older head does not excuse the live one", (await stopOf("p3"))?.decision === "block");
+	await handle("UserPromptSubmit", { session_id: "p4", prompt: `/atelier ${U}` }, opts);
+	await record("p4", "ready", "proceed", HEAD.slice(0, 7));
+	t("Ready proceed with unproven criteria is not an honest stop", (await stopOf("p4"))?.decision === "block");
+	await handle("UserPromptSubmit", { session_id: "p5", prompt: `/atelier ${U}` }, opts);
+	await record("p5", "merge", "proceed", HEAD.slice(0, 7));
+	t("a merged PR is never re-proven at Stop", (await stopOf("p5")) === null);
+	await handle("UserPromptSubmit", { session_id: "p6", prompt: "/atelier add a toggle" }, opts);
+	t("a run with no PR yet has nothing to prove", (await stopOf("p6")) === null);
+
+	// A run the host never reported as /atelier: Amp cannot see the skill tool, and the agent re-enters atelier itself.
+	await bash("p7", `node "$A/atelier.mjs" config --adapters`);
+	t("setup commands do not start a run", !readMarker(dir, "p7"));
+	await bash("p7", `node "$A/atelier.mjs" gate --pr ${U} --contract-only`);
+	await bash("p7", `node "$A/atelier.mjs" prove --run --pr ${U} --head ${HEAD}`);
+	t("read-only calls (/atelier review makes them) start no session", !readMarker(dir, "p7"));
+	await bash("p7", `node "$A/atelier.mjs" state --init --pr ${U}`);
+	t("a state-writing driver call starts the session without a /atelier prompt", readMarker(dir, "p7")?.pr === U);
+	t("… and its Stop is judged on proof like any other", (await stopOf("p7"))?.decision === "block");
+	let lookups = 0;
+	proofState = unproven;
+	const counting = { ...opts, proof: async () => (lookups++, proofState) };
+	await handle("UserPromptSubmit", { session_id: "p8", prompt: `/atelier ${U}` }, counting);
+	await handle("Stop", { session_id: "p8", stop_hook_active: false }, counting);
+	t("a stop with no command run since the block does not look the proof up again", (await handle("Stop", { session_id: "p8", stop_hook_active: false }, counting)) === null && lookups === 1);
+	await handle("PreToolUse", { session_id: "p8", tool_name: "Bash", tool_input: { command: "echo more" } }, counting);
+	await handle("Stop", { session_id: "p8", stop_hook_active: false }, counting);
+	t("a command run since the block makes the next stop look again", lookups === 2);
+	await handle("UserPromptSubmit", { session_id: "p9", prompt: `/atelier ${U}` }, opts);
+	await bash("p9", `node "$A/atelier.mjs" state --record --stage ready --decision hold --head "$HEAD" --pr ${U}`);
+	t("a hold written with --head \"$HEAD\" counts for the live head", (await stopOf("p9")) === null);
 
 	writeFileSync(join(dir, "old.json"), "{}");
 	rmSync(dir, { recursive: true, force: true });
