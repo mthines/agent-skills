@@ -604,7 +604,8 @@ export function driftDecision(marker) {
 // let the session end ahead of it. A stop is honest once that stage carries a terminal record on the live head.
 export const STAGE_STOP_BOUND = 3;
 const TERMINAL = new Set(["hold", "failed", "refuse", "ask"]);
-const sameSha = (a, b) => !!a && !!b && (a.startsWith(b) || b.startsWith(a));
+// state.mjs's sameSha, kept local (core.mjs never imports state.mjs statically): a prefix of under 7 chars names nothing.
+const sameSha = (a, b) => !!a && !!b && (a === b || (Math.min(a.length, b.length) >= 7 && (a.startsWith(b) || b.startsWith(a))));
 const TITLE = { build: "Build", ready: "Ready", merge: "Merge", deliver: "Deliver" };
 const TODO = {
 	build: "Finish Build: the builder's hand-back, then the after-Build checklist (rules/build.md), then record it.",
