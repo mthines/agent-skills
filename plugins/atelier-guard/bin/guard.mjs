@@ -144,8 +144,8 @@ export async function handle(event, input, { dir = markerDir(), threads = lookup
 		const judged = await stageStop(marker, { lookup: stage, abandon });
 		writeMarker(dir, id, judged.marker);
 		if (judged.decision) return { decision: "block", reason: judged.decision.reason };
-		const a = judged.abandoned ?? judged.abandonFailed;
-		if (a) return { systemMessage: `atelier-guard: ${a.stage} abandoned on ${marker.pr} at ${a.head.slice(0, 7)} — ${judged.abandoned ? "an abandoned hold was recorded on the PR" : "the abandoned hold could not be written to the PR"}.` };
+		const ended = judged.abandoned ?? judged.abandonFailed;
+		if (ended) return { systemMessage: `atelier-guard: ${ended.stage} abandoned on ${marker.pr} at ${ended.head.slice(0, 7)} — ${judged.abandoned ? "an abandoned hold was recorded on the PR" : "the abandoned hold could not be written to the PR"}.` };
 		return null;
 	}
 

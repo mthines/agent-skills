@@ -485,7 +485,7 @@ export async function lookupStage(pr) {
 }
 
 // Writes the abandoned hold onto the PR's sticky comment through atelier's own state script, the same three calls
-// rules/stages.md § Record every decision makes. Returns whether it was written; any failure is silent.
+// rules/stages.md § Record every decision makes. Returns whether it was written: false on any failure, never a throw.
 // ATELIER_GUARD_ABANDON_LOG=<file> appends the record there instead (tests).
 export async function recordAbandoned(pr, { stage, head, reason }) {
 	const log = process.env.ATELIER_GUARD_ABANDON_LOG;
@@ -637,8 +637,8 @@ export function pendingStage(marker, live) {
 		return "deliver";
 	}
 	if (!TITLE[stage]) return null;
-	const e = stages[stage];
-	if (e && TERMINAL.has(e.decision) && sameSha(e.sha, live.head)) return null;
+	const entry = stages[stage];
+	if (entry && TERMINAL.has(entry.decision) && sameSha(entry.sha, live.head)) return null;
 	return stage;
 }
 
@@ -668,13 +668,13 @@ export async function stageStop(marker, { lookup = lookupStage, abandon = record
 		pending = { at, head: live.head, stage: pendingStage(marker, live) };
 	}
 	const cached = { ...marker, stageCache: pending };
-	const d = stageStopDecision(cached, pending);
-	if (!d) return { ...none, marker: cached };
-	const key = `${d.stage}@${d.head}`;
+	const verdict = stageStopDecision(cached, pending);
+	if (!verdict) return { ...none, marker: cached };
+	const key = `${verdict.stage}@${verdict.head}`;
 	const stageBlocks = { ...(marker.stageBlocks || {}), [key]: (marker.stageBlocks?.[key] ?? 0) + 1 };
-	if (d.action === "abandon") {
-		const ok = await abandon(marker.pr, d).catch(() => false);
-		return { marker: { ...cached, stageBlocks, stageCache: { ...pending, stage: null } }, decision: null, abandoned: ok ? d : null, abandonFailed: ok ? null : d };
+	if (verdict.action === "abandon") {
+		const ok = await abandon(marker.pr, verdict).catch(() => false);
+		return { marker: { ...cached, stageBlocks, stageCache: { ...pending, stage: null } }, decision: null, abandoned: ok ? verdict : null, abandonFailed: ok ? null : verdict };
 	}
-	return { marker: { ...cached, stageBlocks }, decision: d, abandoned: null, abandonFailed: null };
+	return { marker: { ...cached, stageBlocks }, decision: verdict, abandoned: null, abandonFailed: null };
 }
