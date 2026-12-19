@@ -42,7 +42,8 @@ Skip it on a PR that is already ready for review (`gh pr view <pr-url> --json is
    `--no-ci` leaves CI to the steps below.
 2. Read its `Stop reason:` line with the [review](#review) table, except `ci-red`, which `--no-ci` never returns.
 3. Read the head again: `SHA=$(gh pr view <pr-url> --json headRefOid -q .headRefOid)`.
-   A fix the loop pushed seconds ago has no checks yet; run `create-pr`'s registration poll (`rules/registration-poll.md`) before the evidence in [After undrafting](#after-undrafting), so a repo whose CI runs on drafts is not read as one whose CI skips them.
+   When the loop pushed a fix, its checks may not exist yet: run the registration poll (`skills/delivery/create-pr/rules/registration-poll.md`) once before the evidence in step 4, so a repo whose CI runs on drafts is not read as one whose CI skips them.
+   `registered` or `no-ci` → step 4 (the evidence then reads `not-run` for `no-ci`); `tooling-failure` → `hold`, `Needs you: fix-env — <the poll's error>`.
 4. Run the [CI evidence](#ci-evidence) command on that head. `CI: red` → `Skill("prepare", "<pr-url> --single --no-threads")` on the draft, then step 1 once more on its new head; go on to [After undrafting](#after-undrafting) either way.
    Any other state goes straight there.
 

@@ -3,7 +3,7 @@ name: create-pr
 description: >
   Writes a short narrative PR description (≤ 25 lines, hard ceiling 40), pushes and opens a draft PR
   first so CI starts, runs review-loop on it while CI runs until every thread is resolved, and hands
-  red CI to ci-auto-fix; the PR stays a draft. Flags: --split
+  red CI to ci-auto-fix; the PR stays a draft (unless --merge). Flags: --split
   (2–4 dependency-ordered draft PRs), --quick, --no-review, --no-simplify, --no-quality,
   --no-post-review, --no-media, --merge (squash-merge on a clean review-loop convergence); invoke with /create-pr.
 disable-model-invocation: false
@@ -24,7 +24,7 @@ Order, never reversed:
 1. Push the branch and open the draft PR (Step 6): CI starts.
 2. Review the draft while CI runs and push fixes as follow-up commits (Step 6.5).
 3. Watch CI on the latest head (Steps 7–8).
-4. A person, or Atelier's Ready, marks the PR ready for review; `create-pr` leaves it a draft.
+4. A person, or Atelier's Ready, marks the PR ready for review; `create-pr` leaves it a draft, except that `--merge` undrafts through `review-loop`'s merge gates.
 
 Never mark the PR ready before Step 6.5 has returned and its fixes are pushed. **Why:** a reviewer that skips drafts and runs once per PR, such as Darkplane in `dash0hq/dash0`, starts at the undraft and would spend its one review on unreviewed code ([rationale](./references/design-rationale.md#why-the-review-runs-while-ci-runs-and-the-pr-stays-a-draft)).
 
@@ -223,7 +223,7 @@ Review loop (review-loop / pr-reviewer):
 
 CI:
   Watch attempts: <the `ci-watch attempt N/4` lines you printed, or "none needed">
-  Final status: <green | which checks red>
+  Final status: <green | not run on the draft (<reason>) | which checks red>
   Auto-fixed: <one line per fix, or "none">
   ci-auto-fix: <the `ci-auto-fix invocation N/2` lines you printed, or "not needed">
 

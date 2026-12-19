@@ -264,7 +264,7 @@
               }
             },
             "review_sources": {
-              "description": "GitHub reviewers that supply the Ready review. When configured, all must submit a review on the current head, unless a person's standing approval (GitHub review decision APPROVED) waives the pending ones. Omit to use pr-reviewer. These reviewers wait for the undraft; Ready's draft review by pr-reviewer runs first either way.",
+              "description": "GitHub reviewers that supply the Ready review. When configured, all must submit a review on the current head, unless a person's standing approval (GitHub review decision APPROVED) waives the pending ones. Omit to use pr-reviewer. These reviewers wait for the undraft; On a draft, Ready's draft review by pr-reviewer runs first either way.",
               "type": "array",
               "minItems": 1,
               "items": {
