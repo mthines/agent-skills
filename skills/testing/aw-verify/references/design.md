@@ -79,3 +79,12 @@ The fixture login is run by the user or a scheduler by default, because a creden
 It is personal, not committed, because a committed key would grant the same sign-in to every agent that clones the repo.
 The exact-host match and the never-create-accounts rule keep a redirect or a sign-up page from widening that grant.
 
+
+## Media evidence
+
+A reviewer approves a visual change by looking at it, and a `[ui:…]` criterion can be proven by a command: intent's method table sends jsdom and Storybook tests to `test`, so `intent --check` counts no runtime criterion and aw-verify runs no browser.
+A UI PR then merged with no screenshot, or with `not attached` after an upload failed on an Amp orb.
+So the media requirement hangs on the changed files, never on the proof method: a rendering file in the UI surface owes screenshots or one stated reason, and the proof methods stay as cheap as before.
+The rule reads paths only because the merge gate sees file lists and no patches, and two gates that disagree refuse a PR the builder's own gate passed.
+Capture is cheap and looking is not, so a run captures every planned state (capped at 8) and views one contact sheet.
+A story or route link in each caption lets a reviewer open the live state instead of trusting a thumbnail.

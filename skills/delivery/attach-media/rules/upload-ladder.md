@@ -136,6 +136,9 @@ A missing config key, an exit code other than 0, or no URL on stdout all mean "n
 
 ### A ready-made command for an Amp orb
 
+`verify-comment.mjs` runs `amp-publish.sh` by itself when GitHub's upload returned `404`, `amp` is on PATH, and no `media.upload_command` is set, so an orb needs no configuration; a configured command always wins.
+A diff that changes a rendering file fails aw-verify's gate when its upload fails and the report holds no media.
+
 Every Amp orb hits this rung — `uploads.github.com` returns `404` from inside one, on every run, with no way to clear it from that side.
 An orb is already an authenticated Amp session, so its own CLI can publish a file to a public URL with no extra secret: [`scripts/amp-publish.sh`](../scripts/amp-publish.sh) wraps `amp -x` calling the `thread_file_url` tool with `public: true`, and prints the one URL it returns.
 Pair it with `amp files delete`, the CLI's own unpublish command, as `media.delete_command`:
@@ -174,6 +177,6 @@ The reason is exactly one of the following:
 | `no GitHub token` | `gh` is absent or unauthenticated and neither env var is set. The usual case is an MCP-only cloud session. |
 | `GitHub Enterprise Server` | The repo host is not `github.com` and not a `*.ghe.com` Enterprise Cloud host. |
 | `no write access` | Either rung returned `403`. |
-| `upload endpoint unavailable` | Rung 2 returned `404`, and no `media.upload_command` is configured ([Rung 2.5](#rung-25--a-configured-fallback-upload-command)). |
+| `upload endpoint unavailable` | Rung 2 returned `404`, no `media.upload_command` is configured, and `amp` is not on PATH ([Rung 2.5](#rung-25--a-configured-fallback-upload-command)). |
 
 Add the one command the user can run on a machine with gh ≥ 2.99: `gh pr edit <n> --attach <file>`, and, when every rung failed, mention `media.upload_command` as the way to stop hitting this on every run.

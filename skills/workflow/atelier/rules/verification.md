@@ -51,9 +51,9 @@ A PR whose every changed file is a kind of change CI already proves needs no sea
 ## Prove
 
 1. Check: `node "$A/atelier.mjs" prove --check --pr <pr-url> --head <sha> [--ui] [--browser]`.
-   Pass `--ui` when the gate's `user_visible` is `true`, and `--browser` when the route is `preview`.
+   Pass `--ui` when the gate's `user_visible` is `true`, `--browser` when the route is `preview`, and `--media` when the gate's `media_required` is `true`.
 2. `PROOF: ok` → done.
-3. Otherwise run the verifier once ([Who verifies](#who-verifies)), then check again.
+3. Otherwise run the verifier once ([Who verifies](#who-verifies)), then check again; a problem that names only a rendering file's media runs `Skill("aw-verify", "media <pr-url>")` ([Media](#media)) in its place.
 4. Act on the last line:
 
 | Last line | Exit | Do |
@@ -83,6 +83,17 @@ A problem that names criteria (`… since then AC-2 b/y.ts changed: re-verify AC
 ```text
 ✗ report at abc1234, head def5678 touched only docs/ owned by AC-3 → re-verify every criterion
 ✓ the same → PROOF: incomplete — … re-verify AC-3 on the head def5678 → aw-verify for AC-3 → PROOF: ok
+```
+
+## Media
+
+`gate` prints `media_required`: `true` when the diff changes a rendering file in the UI surface (aw-verify's `rules/media-evidence.md`), whatever the criteria's proof methods are.
+Under `aw-verify`, `prove --check --media` then also refuses a verify report with no screenshot, no recording, and no `media: not needed — <reason>` line; a failed upload is such a report.
+The refusal is `PROOF: incomplete — the diff changes a rendering file …`: run `Skill("aw-verify", "media <pr-url>")` once, then check again; never write the line yourself for a change a person can see.
+
+```text
+✗ every criterion is a sealed test → PROOF: ok, no screenshot, merge
+✓ every criterion is a sealed test, media_required: true → aw-verify media → screenshots in the report → PROOF: ok
 ```
 
 ## Re-prove after a loop
