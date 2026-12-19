@@ -46,8 +46,8 @@ The body reads top to bottom as what, why, and then the proof; nothing is stated
 | --- | --- | --- | --- |
 | 1 | The narrative: the template's summary, or Why and What changed | open | you |
 | 2 | One metadata table when the template has one: ticket, preview, flag | open | you |
-| 3 | The verify report: verdict, open items, criteria table, media, then a closed Details block | open, Details closed | `verify-comment.mjs` |
-| 4 | The sealed criteria: the rendered table inside the verify report, and the raw `<!-- intent:v1 -->` and `<!-- intent-report:v1 -->` regions in one closed fold nested in Details, above its metadata line (last in the body while the report has no Details) | table open, raw regions closed inside Details | `aw-verify intent` (create-pr Step 6.3); `intent.mjs --publish` alone leaves bare text and is never the last write |
+| 3 | The verify report: verdict, open items, criteria rows, media, then a closed Details block | open, Details closed | `verify-comment.mjs` |
+| 4 | The sealed criteria: the rendered criteria rows inside the verify report, and the raw `<!-- intent:v1 -->` and `<!-- intent-report:v1 -->` regions in one closed fold nested in Details, above its metadata line (last in the body while the report has no Details) | table open, raw regions closed inside Details | `aw-verify intent` (create-pr Step 6.3); `intent.mjs --publish` alone leaves bare text and is never the last write |
 
 - **A repo PR template wins over the lean default, every run.** Check the template locations in Step 1 first; with one, the body is the template filled in, and you add no `Why`, `What changed`, `How to verify`, or `Notes for reviewers` headings the template lacks. The Summary carries the why in 1–2 sentences, then at most 3–4 one-line bullets for what changed and anything a reviewer must know; the proof comes from the verify report, not from a "How to verify" section.
 - The metadata table keeps the template's header (`| Desc. | Value |`) and these rows, in this order, one per fact that exists: `Ticket`, `Preview link`, `Feature flagged`. Drop a row only when it has no value; never write `N/A` or a placeholder.

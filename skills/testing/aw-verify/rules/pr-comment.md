@@ -40,7 +40,7 @@ Everything a skill writes into the PR description is readable by a reviewer and 
 
 ```text
 ✗ <!-- verify:section=intent -->\n<!-- AC-1 [ui:/x] … -->            (a reader sees nothing)
-✓ <details><summary>📋 Acceptance criteria — 3 criteria · 1 guardrail</summary>\n\n| | Criterion | Proven by |\n| ⬜&nbsp;AC‑1 | … | ui:/x · … |\n\n</details>
+✓ <details open><summary>📋 Acceptance criteria · 3 ⬜ · 1 guardrail</summary>\n\n<br>\n\n<details><summary>⬜ <b>AC‑1</b> Short title</summary>\n\n…\n\n**Checked:** ui:/x · …\n\n</details>\n</details>
 ```
 
 ## Contents
@@ -123,30 +123,66 @@ When a hand-written comment already exists, post the real one first, then delete
 ## Layout: verdict, criteria, media, then Details
 
 A reviewer reads top-down and stops once they trust the result, so the report opens with the verdict and one sentence, shows what needs a person, then the proof grouped by promise.
-A **promise** is one requirement of the brief and the criteria that cover it (`(covers: R-n)`); the criteria table and the proof use the same promise names, in the same order.
-The acceptance criteria sit once, open, between the verdict and the proof, in the `intent` region ([`intent.md § Step 6`](./intent.md#step-4--publish-the-criteria-on-the-pr)); the report never repeats them.
+A **promise** is one requirement of the brief and the criteria that cover it (`(covers: R-n)`); the criteria rows and the proof use the same promise names, in the same order.
+The acceptance criteria sit once, between the verdict and the proof, in the `intent` region ([`intent.md § Step 6`](./intent.md#step-4--publish-the-criteria-on-the-pr)); the report never repeats them.
+The verdict is one short line (`## ✅ Verified`) with the done line under it as a `###` heading; a clean run writes no summary sentence, because the criteria rows show the result.
+Each criterion is one collapsed row (mark, ID, short title) that opens to the criterion, what was checked, what was not, and clickable evidence ([`intent.md § Row body`](./intent.md#step-4--publish-the-criteria-on-the-pr)).
 The script writes the aggregate's proof after the criteria (the footer), and the metadata line, which only the gates read, as the last line inside Details.
 
 ```markdown
-## ✅ Verified — a saved view can be renamed in place
+## ✅ Verified
 
-Renaming a view saves on Enter, cancels on Escape, and survives a reload. **Nothing needs your attention.**
+### A saved view can be renamed in place
 
-<details open><summary>📋 Acceptance criteria — 4 criteria · 4 ✅ · 1 guardrail</summary>
+<details open><summary>📋 Acceptance criteria · 4 ✅ · 1 guardrail</summary>
 
-| | Criterion | Proven by |
-| :-- | :-- | :-- |
-| | **A view can be renamed in place** | |
-| ✅&nbsp;AC‑1 | When the user presses Enter in a view's name field, the list shall show the new name. | ui:/views · seen in the browser |
-| ✅&nbsp;AC‑2 | When the user presses Escape while renaming, the list shall keep the old name. | ui:/views · seen in the browser |
-| | **The new name survives a reload** | |
-| ✅&nbsp;AC‑3 | When the page is reloaded after a rename, the list shall show the new name. | ui:/views · seen in the browser |
-| ✅&nbsp;AC‑4 | When a rename is saved, `PUT /api/views/:id` shall return 200 with the stored name. | api:PUT /api/views/:id · read from its trace |
-| | **Guardrails** | |
-| 🛡️&nbsp;G‑1 | Keep unchanged: the order of the views list. | guardrail |
+<br>
 
-<sub>**Proven by** reads: where the criterion lives, then how it was observed. …</sub>
+**A view can be renamed in place**
 
+<details><summary>✅ <b>AC‑1</b> Enter saves the new name</summary>
+
+When the user presses Enter in a view's name field, the list shall show the new name.
+
+**Checked:** ui:/views · seen in the browser at 1280 and 375 px
+
+</details>
+<details><summary>✅ <b>AC‑2</b> Escape keeps the old name</summary>
+
+When the user presses Escape while renaming, the list shall keep the old name.
+
+**Checked:** ui:/views · seen in the browser
+
+</details>
+
+**The new name survives a reload**
+
+<details><summary>✅ <b>AC‑3</b> The name survives a reload</summary>
+
+When the page is reloaded after a rename, the list shall show the new name.
+
+**Checked:** ui:/views · seen in the browser
+
+</details>
+<details><summary>✅ <b>AC‑4</b> A rename is stored</summary>
+
+When a rename is saved, `PUT /api/views/:id` shall return 200 with the stored name.
+
+**Checked:** api:PUT /api/views/:id · read from its trace
+
+<sub>Evidence: [trace](https://app.dash0.com/…)</sub>
+
+</details>
+
+**Guardrails**
+
+<details><summary>🛡️ <b>G‑1</b> The views order is unchanged</summary>
+
+Keep unchanged: the order of the views list.
+
+**Checked:** guardrail
+
+</details>
 </details>
 
 ▶️ ✅ <b>The whole flow: rename a view, then reload</b> → the new name stays <sup> · AC-1,AC-3 · 3e8b1d2</sup>
@@ -261,7 +297,7 @@ The gate refuses a non-passing report whose summary, bullet count, or bullet len
 - Every other `in_scope: false` finding is a **Notes** line and never moves the verdict ([`report.md § Verdict`](./report.md#verdict)).
 - Never a separate "Open items" block, and never a reason inline in the summary sentence: this alert is the only place open items appear above **Details**.
 
-Items in the Note are plain bullets, never checkboxes: the Note says what is open, and the verdict and criteria table record when it is done.
+Items in the Note are plain bullets, never checkboxes: the Note says what is open, and the verdict and criteria rows record when it is done.
 Use unchecked tasks only for **Worth a look in the preview**, where a reviewer ticks what they looked at; keep unrelated observations in **Notes** as ordinary bullets.
 Keep each task's wording and scope stable across refreshes.
 Append `<!-- manual-check:v1 {"paths":["src/feature"]} -->` only when those repository-relative files or directories cover all code relevant to the task; omit it to bind the task to the entire tree.
@@ -314,7 +350,7 @@ A screenshot proves a criterion only when the reader can tell which promise it b
 1. **The whole-flow recording leads.** Put the worker's `walkthrough` first when available, as one caption line `▶️ <emoji> <b><what I did></b> → <what happened> <sup> · <provenance></sup>` and, on the next line, its bare `.mp4` URL.
    Preserve `Partial` and the blocker when the task stopped early.
    Custom witness videos always precede screenshots, even without a walkthrough; label each by its own criterion.
-2. **One heading per promise,** in the order of the criteria table, a promise with a failed criterion first: `#### <status> <promise> · <k> of <n> criteria`. `<status>` is the worst status of its criteria, and `<promise>` is the group row's text, verbatim. Criteria with no promise (no brief, or no `covers`) share one heading named after the headline's change.
+2. **One heading per promise,** in the order of the criteria rows, a promise with a failed criterion first: `#### <status> <promise> · <k> of <n> criteria`. `<status>` is the worst status of its criteria, and `<promise>` is the group row's text, verbatim. Criteria with no promise (no brief, or no `covers`) share one heading named after the headline's change.
 3. **Its screenshots sit directly under the heading,** in tables of at most two columns. Never more than two columns: a narrower thumbnail is too small to read without opening it. Header cell: `<emoji> <short action → outcome>`, words only, under 40 characters, never an `AC-n`. Body cell: `<img src="<url>" width="420" alt="<what the reader should notice> · <provenance>">`. Align columns `:---:`.
 4. Keep diagnostic recordings in finding threads, outside the aggregate media strip.
 5. **A criterion with no picture is named,** under its promise: `*Not pictured: <what>. <What proves it instead>.*`

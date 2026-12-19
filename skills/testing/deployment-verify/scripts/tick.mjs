@@ -49,6 +49,9 @@ const INTENT_RE = /<!-- verify:section=intent -->([\s\S]*?)<!-- \/verify:section
 const CRITERION_RE = /^- (?:(⬜|✅|❌|⏭️) )?(?:(🚀) )?((?:AC|G)-\d+) \[([a-z]+)(?::([^\]]*))?\] (.+)$/;
 // The table form of the same region: `| ✅&nbsp;AC‑1 | text | api:PUT /x · w1 · [link] |` (ID with a non-breaking hyphen).
 const ROW_RE = /^\|\s*(?:(⬜|✅|❌|⏭️)(?:&nbsp;| ))?(?:(🚀)(?:&nbsp;| ))?(?:🛡️(?:&nbsp;| ))?((?:AC|G)[-\u2011]\d+)\s*\|\s*((?:\\\||\\(?!\|)|[^|\\])+?)\s*\|\s*((?:\\\||\\(?!\|)|[^|\\])*?)\s*\|$/;
+// The collapsed-row form of the same region (what a new report writes): `<details><summary>✅ <b>AC‑1</b> Title</summary>`,
+// the criterion as the first paragraph, then `**Checked:** api:PUT /x · …`. Kept in step with verify-comment.mjs by L1 G132.
+const DETAIL_HEAD = /^<details(?: open)?><summary>(?:(⬜|✅|❌|⏭️) )?(?:(🚀) )?(?:(🛡️) )?<b>((?:AC|G)[-\u2011]\d+)<\/b>(?: (.*))?<\/summary>$/;
 const EXCEPTION_OUTCOMES = ["ROLLED_BACK", "ESCALATE", "INCONCLUSIVE"];
 const HOLD_EVENT = "AWAITING_APPROVAL";
 const LABEL = "deployment-verify";
@@ -139,10 +142,29 @@ function criterionOf(line) {
 	return { id, kind, target: kind === "guardrail" || !k ? "" : (k[2] || "").trim(), text: r[4].replace(/\\\|/g, "|"), status: r[1] || null, prod: Boolean(r[2]) };
 }
 
+function detailsCriterion(lines, i) {
+	const h = DETAIL_HEAD.exec(lines[i].trim());
+	if (!h) return null;
+	const id = h[4].replace("\u2011", "-");
+	let text = null, checked = null;
+	for (let j = i + 1; j < lines.length && lines[j].trim() !== "</details>"; j++) {
+		const t = lines[j].trim();
+		if (!t) continue;
+		if (text === null) text = t;
+		else if (t.startsWith("**Checked:** ")) checked ??= t.slice("**Checked:** ".length);
+	}
+	if (text === null) return null;
+	const k = /^([a-z]+)(?::(.*))?$/.exec((checked ?? "").split(" · ")[0].trim());
+	const kind = id.startsWith("G-") ? "guardrail" : k ? k[1] : null;
+	if (!kind) return null;
+	return { id, kind, target: kind === "guardrail" || !k ? "" : (k[2] || "").trim(), text, status: h[1] || null, prod: Boolean(h[2]) };
+}
+
 export function parseCriteria(body, comments = []) {
 	const region = [body, ...comments.filter((c) => c.trusted).map((c) => c.body)]
 		.map((t) => (t && /^<!-- verify:report -->[ \t]*$/m.test(t) ? t.match(INTENT_RE)?.[1] : null)).find(Boolean);
-	return (region || "").split("\n").map(criterionOf).filter(Boolean);
+	const lines = (region || "").split("\n");
+	return lines.map((l, i) => detailsCriterion(lines, i) ?? criterionOf(l)).filter(Boolean);
 }
 
 // What the rollout watches: an api:/worker:/telemetry: criterion is `watched` when a contract root span

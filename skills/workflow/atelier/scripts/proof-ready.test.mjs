@@ -43,7 +43,7 @@ checks:
 		const merged = report(results);
 		assert.deepEqual(mediaItems(merged).map(({ sha, crit }) => [sha, crit]), [["abc1234", critHash("Saved")], ["def5678", critHash("Loaded")]]);
 		assert.match(mediaFreshnessProblems(merged, [], { head: results.head, affectedSince: () => ({ all: false, ids: ["AC-1"] }) })[0], /AC-1.*abc1234/);
-		assert.match(mediaFreshnessProblems(merged.replace("| Saved |", "| Changed |"), [], { head: results.head })[0], /criterion text has changed/);
+		assert.match(mediaFreshnessProblems(merged.replace("\n\nSaved\n\n", "\n\nChanged\n\n"), [], { head: results.head })[0], /criterion text has changed/);
 		const legacy = (ac) => report({ ...results, media: [{ ...results.media[0], ac, crit: null }] });
 		const nonUI = (body, affectedSince) => mediaFreshnessProblems(body, [], { head: results.head, diffFiles: () => ["api/a.ts"], classify: () => ({ isUI: false }), affectedSince });
 		const untouched = () => ({ all: false, ids: [] });

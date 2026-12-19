@@ -121,7 +121,12 @@ function tuckMeta(rest, meta) {
   const end = m ? rest.indexOf("</details>", m.index) : -1;
   return end === -1 ? `${rest}\n\n${meta}` : `${rest.slice(0, end).trimEnd()}\n\n${meta}\n\n${rest.slice(end)}`;
 }
-const headlineOf = (region) => (region.split("\n").find((l) => l.trim() && !l.includes(STALE)) || "");
+// The verdict line, and the done line under it when the report has one (`## ✅ Verified` then `### <what is true now>`),
+// joined the way a legacy one-line headline reads: `## ✅ Verified — <what is true now>`.
+const headlineOf = (region) => {
+  const ls = region.split("\n").filter((l) => l.trim() && !l.includes(STALE));
+  return /^##\s/.test(ls[0] || "") && /^###\s+\S/.test(ls[1] || "") ? `${ls[0]} — ${ls[1].replace(/^###\s+/, "")}` : ls[0] || "";
+};
 // Keep the internal failure status for plain headlines and legacy reports alike.
 export const verdictOf = (region) => {
   const token = headlineOf(region).match(/^#{2,3}\s+(Not verified\b|\S+)/)?.[1];
@@ -158,15 +163,18 @@ const LOCAL_PATH = new RegExp([
 // The text of a region outside every <details> block and apart from its headline, the <sub> line and
 // blank lines. An aggregate with none of it opens to nothing but closed rows.
 export function visibleBody(region) {
-  let depth = 0;
+  let depth = 0, last = "", done = false;
   const open = [];
   for (const line of region.split("\n")) {
     const t = line.trim();
     const opens = (t.match(/<details\b/gi) || []).length, closes = (t.match(/<\/details>/gi) || []).length;
-    if (depth === 0 && opens === 0 && t && !/^#{1,6}\s/.test(t) && !/^<sub>/.test(t) && !t.includes(STALE)) open.push(t);
+    // The done line (`###` right under the `##` verdict) is the report's one sentence, so it counts as visible text, however short.
+    if (depth === 0 && opens === 0 && /^###\s+\S/.test(t) && /^##\s/.test(last)) done = true;
+    else if (depth === 0 && opens === 0 && t && !/^#{1,6}\s/.test(t) && !/^<sub>/.test(t) && !t.includes(STALE)) open.push(t);
+    if (t && depth === 0) last = t;
     depth = Math.max(0, depth + opens - closes);
   }
-  return open.join("\n").length >= 40;
+  return done || open.join("\n").length >= 40;
 }
 
 // A markdown image, <img>/<video> src or bare recording line that is not an https URL: after the upload
@@ -243,8 +251,12 @@ export function foldCheck(body) {
   return { ok: !hidden, mediaCount, hidden };
 }
 
-// The criteria of an `intent` region, in one of two strict grammars a reader parses with no model.
-// Table rows (what a new report writes): `| ✅&nbsp;AC‑1 | text | ui · w1 · [link] |`, a guardrail as
+// The criteria of an `intent` region, in one of three strict grammars a reader parses with no model.
+// Collapsed rows (what a new report writes): one `<details>` per criterion, `<summary>✅ <b>AC‑1</b> Short title</summary>`,
+// then the full criterion as the first paragraph and `**Checked:** ui:/settings · what was observed` (the kind and
+// optional target first, as the table's last column starts), then `**Not checked:** …` on a ⏭️ row and
+// `<sub>Evidence: [link](…)</sub>` when something links. A guardrail is `🛡️ <b>G‑1</b>` and needs no Checked line.
+// Table rows (the previous form, still read): `| ✅&nbsp;AC‑1 | text | ui · w1 · [link] |`, a guardrail as
 // `| 🛡️&nbsp;G‑1 | text | guardrail |`. The first cell is an optional status, an optional 🚀 and the ID (written with a
 // non-breaking hyphen U+2011 so it never wraps; parsed back to `-`); the Proven by cell starts with the kind, `ui`,
 // `api`, `worker` or `telemetry`, optionally `kind:target` (`api:PUT /api/x`, the target a production watch
@@ -288,21 +300,64 @@ function criterionOf(line, { local = false } = {}) {
   return { id, kind, target: id.startsWith("G-") || !k ? "" : (k[2] || "").trim(), text: unescapeCell(r[4]), status: r[1] || null, prod: Boolean(r[2]) };
 }
 
+const DETAIL_HEAD = /^<details(?: open)?><summary>(?:(⬜|✅|❌|⏭️) )?(?:(🚀) )?(?:(🛡️) )?<b>((?:AC|G)[-\u2011]\d+)<\/b>(?: (.*))?<\/summary>$/;
+// One collapsed row from its `<summary>` line at lines[i] to its `</details>`; null when lines[i] is not a row head.
+function detailsCriterion(lines, i) {
+  const h = DETAIL_HEAD.exec(lines[i].trim());
+  if (!h) return null;
+  const id = h[4].replace("\u2011", "-");
+  let text = null, checked = null;
+  for (let j = i + 1; j < lines.length && lines[j].trim() !== "</details>"; j++) {
+    const t = lines[j].trim();
+    if (!t) continue;
+    if (text === null) text = t;   // the first paragraph is the criterion, whatever it starts with
+    else if (t.startsWith("**Checked:** ")) checked ??= t.slice("**Checked:** ".length);
+  }
+  if (text === null) return null;
+  const k = /^([a-z]+)(?::(.*))?$/.exec((checked ?? "").split(" · ")[0].trim());
+  const kind = id.startsWith("G-") ? "guardrail" : k ? k[1] : null;
+  if (!kind) return null;
+  return { id, kind, target: kind === "guardrail" || !k ? "" : (k[2] || "").trim(), text, status: h[1] || null, prod: Boolean(h[2]) };
+}
+
+const DETAIL_ROW_IDS = (region) => new Set((region || "").split("\n").map((l) => DETAIL_HEAD.exec(l.trim())?.[4]?.replace("\u2011", "-")).filter(Boolean));
+
 export function parseIntent(region, { local = false } = {}) {
-  return (region || "").split("\n").map((l) => criterionOf(l, { local })).filter(Boolean);
+  const lines = (region || "").split("\n");
+  return lines.map((l, i) => detailsCriterion(lines, i) ?? criterionOf(l, { local })).filter(Boolean);
 }
 
 // The table and the capture fingerprint both omit the sealed baseline clause.
 const criterionText = (c) => c.statement.replace(/\s*\(base:.*\)\s*$/, "");
 
+// A row's short title: the criterion's first sentence, cut at a word under 60 characters. `<` is escaped, because
+// the title sits in a <summary>.
+const TITLE_MAX = 60;
+const oneLine = (v) => String(v).replace(/\s+/g, " ").trim();
+const escapeTitle = (v) => oneLine(v).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+export function titleOf(text) {
+  const first = oneLine(text).split(/(?<=[.!?])\s/)[0].replace(/[.!?]$/, "");
+  return escapeTitle(first.length <= TITLE_MAX ? first : `${first.slice(0, TITLE_MAX - 1).replace(/\s+\S*$/, "")}…`);
+}
+// An evidence value a reviewer can open: an item that holds an absolute URL (a Markdown link, an image or a bare URL) is kept;
+// a bare file name, a relative link and a local path are dropped.
+const linkedEvidence = (e) => (Array.isArray(e) ? e : e ? [e] : []).map(oneLine).filter((x) => /https?:\/\//.test(x) && !LOCAL_PATH.test(x.replace(/https?:\/\/[^\s)]*/g, ""))).join(" · ");
+
 // The `intent` region rendered from sealed intent:v1 rows ({ id, kind, target, statement, proof }), every criterion ⬜.
-// With `results` ({ "AC-1": { status: "✅", how: "seen in the browser at 320 px" } }) each row carries its result.
+// With `results` ({ "AC-1": { status: "✅", how: "seen in the browser at 320 px", title, not_checked, evidence } }) each row
+// carries its result: `how` is the Checked line, `not_checked` (or `reason`) shows on a ⏭️ row, and `evidence` only when it links.
 export function intentTable(criteria, results = {}) {
-  const cell = (s) => s.replace(/\|/g, "\\|");
   const st = (c) => results[c.id]?.status ?? "⬜";
-  const rows = criteria.map((c) => `| ${st(c)}&nbsp;${c.id.replace("-", "\u2011")} | ${cell(criterionText(c))} | ${cell(["api", "worker", "telemetry"].includes(c.kind) && c.target ? `${c.kind}:${c.target}` : c.kind)} · ${cell(results[c.id]?.how ?? c.proof)} |`);
-  return [`<details open><summary>${summaryLine(criteria.map((c) => ({ id: c.id, kind: c.kind, status: st(c) })))}</summary>`, "",
-    "| | Criterion | Checked |", "| :-- | :-- | :-- |", ...rows, "", "</details>"].join("\n");
+  const rows = criteria.flatMap((c) => {
+    const r = results[c.id] ?? {};
+    const surface = c.target ? `${c.kind}:${c.target}` : c.kind;
+    const how = oneLine(r.how ?? c.proof).replace(new RegExp(`^${surface.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*·\\s*`), "");
+    const gap = st(c) === "⏭️" && (r.not_checked ?? r.reason) ? oneLine(r.not_checked ?? r.reason) : null;
+    const evidence = linkedEvidence(r.evidence);
+    return [`<details><summary>${st(c)} <b>${c.id.replace("-", "\u2011")}</b> ${r.title ? escapeTitle(r.title) : titleOf(criterionText(c))}</summary>`, "", oneLine(criterionText(c)), "",
+      `**Checked:** ${surface} · ${how}`, "", ...(gap ? [`**Not checked:** ${gap}`, ""] : []), ...(evidence ? [`<sub>Evidence: ${evidence}</sub>`, ""] : []), "</details>"];
+  });
+  return [`<details open><summary>${summaryLine(criteria.map((c) => ({ id: c.id, kind: c.kind, status: st(c) })))}</summary>`, "", "<br>", "", ...rows, "</details>"].join("\n");
 }
 
 // The `aggregate` region rendered from a results file, so a run never fills report.md.template by hand.
@@ -343,9 +398,12 @@ export function renderResults(r, criteria) {
   const tasks = items.length > 5 ? [...items.slice(0, 4).map((i) => i.task), `+${items.length - 4} more in Details`] : items.map((i) => i.task);
   const alert = items.length ? ["> [!NOTE]", `> **${title}**`, ">", ...tasks.map((task) => `> - ${task}`), ""] : [];
   const summary = clip(r.summary, SUMMARY_MAX);
-  return [`## ${emoji ? `${emoji} ` : ""}${words} — ${r.headline}`, "", summary, "", ...alert, ...mediaGrid(r, ids, criteria),
+  // A clean run says nothing more than its verdict and the done line: the criteria rows carry the rest.
+  const clean = emoji === "✅";
+  const done = String(r.headline).trim().replace(/^./, (c) => c.toUpperCase());
+  return [`## ${emoji ? `${emoji} ` : ""}${words}`, "", `### ${done}`, "", ...(clean ? [] : [summary, ""]), ...alert, ...mediaGrid(r, ids, criteria),
     "<details><summary>Details</summary>", "", `**How I tested it.** ${r.approach}${r.url ? ` (${r.env}: ${r.url})` : ""}`, "",
-    ...(summary !== r.summary.replace(/\s+/g, " ").trim() ? ["**Run summary**", "", r.summary, ""] : []),
+    ...(clean || summary !== r.summary.replace(/\s+/g, " ").trim() ? ["**Run summary**", "", r.summary, ""] : []),
     ...(items.length ? ["**Checks still open**", "", ...items.map((i) => `- ${i.detail}`), ""] : []),
     ...(r.telemetry ? [`**Telemetry** · ${r.telemetry}`, ""] : []),
     ...(r.notes?.length ? r.notes.map((n) => `- ${n}`).concat("") : []),
@@ -412,22 +470,25 @@ export function mediaGrid(r, ids = [], criteria = []) {
 }
 
 // The region with every status and 🚀 removed: what "the criteria text" means once the PR is merged.
-const stripMarks = (region) => (region || "").split("\n").map((l) => l
+export const stripMarks = (region) => (region || "").split("\n").map((l) => l
   .replace(/^(- )(?:(?:⬜|✅|❌|⏭️) )?(?:🚀 )?((?:AC|G)-\d+ \[)/, "$1$2")
-  .replace(ROW_MARKS, "$1$2")).join("\n");
+  .replace(ROW_MARKS, "$1$2")
+  .replace(/^(<details(?: open)?><summary>)(?:(?:⬜|✅|❌|⏭️) )?(?:🚀 )?(?=(?:🛡️ )?<b>(?:AC|G)[-\u2011]\d)/, "$1")).join("\n");
 
-// `📋 Acceptance criteria — 18 criteria · 15 ✅ · 3 ⏭️ · 3 guardrails`: the counts a reviewer sees while the
-// table is collapsed. Rewritten from the parsed rows whenever the region is a table, so a mark never leaves it stale.
+// `📋 Acceptance criteria · 15 ✅ · 3 ⏭️ · 3 guardrails`: the counts a reviewer sees while the rows are collapsed, with
+// no total (the marks add up to it). Rewritten from the parsed rows whenever the region is rows or a table, so a mark never
+// leaves it stale. A region with no marks at all (older lines) falls back to the total.
 function summaryLine(criteria) {
   const acs = criteria.filter((c) => c.kind !== "guardrail");
   const gs = criteria.length - acs.length;
-  const parts = [`${acs.length} ${acs.length === 1 ? "criterion" : "criteria"}`];
+  const parts = [];
   for (const st of ["✅", "❌", "⏭️", "⬜"]) { const n = acs.filter((c) => c.status === st).length; if (n) parts.push(`${n} ${st}`); }
+  if (!parts.length) parts.push(`${acs.length} ${acs.length === 1 ? "criterion" : "criteria"}`);
   if (gs) parts.push(`${gs} ${gs === 1 ? "guardrail" : "guardrails"}`);
-  return `📋 Acceptance criteria — ${parts.join(" · ")}`;
+  return `📋 Acceptance criteria · ${parts.join(" · ")}`;
 }
 const refreshSummary = (region) => {
-  if (!/^\s*\|/m.test(region)) return region;
+  if (!/^\s*\||^<details(?: open)?><summary>(?:[^<]*)<b>(?:AC|G)/m.test(region)) return region;
   return region.replace(/(<details(?: open)?><summary>)📋 Acceptance criteria[^<]*(<\/summary>)/, `$1${summaryLine(parseIntent(region))}$2`);
 };
 
@@ -440,6 +501,15 @@ export function applyMarks(region, marks, { local = false } = {}) {
     if (m.status !== undefined && !STATUSES.includes(m.status)) throw new Error(`refused: unknown status "${m.status}" for ${id} (expected ${STATUSES.join(" ")})`);
   }
   const out = region.split("\n").map((l) => {
+    const d = DETAIL_HEAD.exec(l.trim());
+    if (d) {
+      const m = marks[d[4].replace("\u2011", "-")];
+      if (!m) return l;
+      const status = m.status !== undefined ? m.status : d[1] || null;
+      const prod = m.prod !== undefined ? m.prod : Boolean(d[2]);
+      const lead = [status, prod ? PROD : null].filter(Boolean).map((x) => `${x} `).join("");
+      return `<details${l.trim().startsWith("<details open>") ? " open" : ""}><summary>${lead}${d[3] ? "🛡️ " : ""}<b>${d[4]}</b>${d[5] !== undefined ? ` ${d[5]}` : ""}</summary>`;
+    }
     const c = criterionOf(l, { local });
     if (!c || !marks[c.id]) return l;
     const m = marks[c.id];
@@ -521,7 +591,7 @@ export function splice(existing, section, content, { replaceAll = false, now = n
   if (section === "intent") {
     if (/<!--/.test(content)) throw new Error("refused: the intent region holds an HTML comment, which a reader cannot see");
     if (!/^\s*<details(?: open)?>\s*<summary>/.test(content)) throw new Error("refused: the intent region must open with a <details><summary> (open, so a reviewer sees the criteria)");
-    if (parseIntent(content).length === 0) throw new Error("refused: the intent region holds no criterion row (`| ⬜&nbsp;AC‑n | text | kind:target · … |`) or line (`- AC-n [surface:target] text`)");
+    if (parseIntent(content).length === 0) throw new Error("refused: the intent region holds no criterion row (`<details><summary>⬜ <b>AC‑n</b> title</summary>` with a `**Checked:** kind:target · …` line) or line (`- AC-n [surface:target] text`)");
   }
   const date = now.toISOString().slice(0, 16).replace("T", " ") + " UTC";
   let fresh = normalize(content.replaceAll("{{UPDATED}}", date)).trim();
@@ -1003,7 +1073,8 @@ function writeBody({ slug, prNumber, prUrl, prBody, bodyReport, found, section, 
 
 // The completeness gate a run ends with: what is missing from the PR's report, as one line each (empty = complete).
 // `prBody` is the PR description, `comments` the verify comment bodies (newest first); `ui` is true for a UI diff.
-const VERDICT_HEADLINE = /^##\s+(?:✅ Verified|⚠️ Verified with open items|(?:❌ )?Not verified|⛔ Blocked) — \S/;
+// The verdict line: `## ✅ Verified` with the done line as a `###` heading under it, or the older one-line `## ✅ Verified — <headline>`.
+const VERDICT_HEADLINE = /^##\s+(?:✅ Verified|⚠️ Verified with open items|(?:❌ )?Not verified|⛔ Blocked)(?: — \S|\s*$)/;
 export function checkReport(prBody, comments = [], { ui = false } = {}) {
   const source = bodyBlock(prBody) || comments.find((c) => c.startsWith(MARKER)) || "";
   const regions = parseRegions(source);
@@ -1015,6 +1086,10 @@ export function checkReport(prBody, comments = [], { ui = false } = {}) {
     noReport: "no aggregate region: post the report (report.md)",
     setMarks: "set them with --marks",
   });
+  // A collapsed row the reader cannot parse (no `**Checked:** <kind>` line) would otherwise vanish from every gate.
+  const heads = (intent || "").split("\n").filter((l) => DETAIL_HEAD.test(l.trim())).length;
+  const readable = intent ? parseIntent(intent).filter((c) => DETAIL_ROW_IDS(intent).has(c.id)).length : 0;
+  if (heads > readable) problems.push(`${heads - readable} criterion row(s) in the intent region have no readable \`**Checked:** <kind>\` line, so no gate sees them`);
   // The browser checks are published as a sealed intent region with a ui criterion (a legacy spec block still counts).
   const uiPublished = /<!-- (?:ui-verify:v2|ui-verify:v1|preview-spec:v1) -->/.test(prBody || "") || /<!-- intent:v1 -->[\s\S]*?\[ui:[\s\S]*?<!-- \/intent -->/.test(prBody || "");
   if (ui && !uiPublished) problems.push("no ui criterion in the PR's intent region and no ui-verify spec block (publish the sealed criteria)");
@@ -1145,7 +1220,8 @@ function attentionProblem(report) {
   const alert = top.match(/^> \[!(?:NOTE|WARNING|CAUTION)\]\s*\n> \*\*(?:Checks need a fix|Verification still needed|Needs your verification)\*\*\s*\n>\s*\n((?:>[^\n]*\n?)+)/m);
   const tasks = alert?.[1].match(/^> - (?:\[[ xX]\] )?\S.+/gm) || [];
   const stray = (alert?.[1].split("\n") || []).some((l) => l.trim() && l.trim() !== ">" && !/^> - \S/.test(l));
-  const summary = top.slice(top.indexOf(first) + first.length, alert?.index ?? top.length).trim();
+  // The `###` done line under a bare verdict is the headline, not the summary.
+  const summary = top.slice(top.indexOf(first) + first.length, alert?.index ?? top.length).trim().replace(/^###[^\n]*\n?/, "").trim();
   if (!alert || tasks.length === 0 || tasks.length > 5 || stray || tasks.some((t) => t.replace(/\s*<!--.*?-->/g, "").length > TASK_MAX) || !summary || summary.length > SUMMARY_MAX || /\n\s*\n/.test(summary) || (top.match(/^> \[!/gm) || []).length !== 1)
     return "a non-passing report needs a visible titled checklist immediately below one short summary (summary under 160 characters, one Note, at most five one-line tasks under 130 characters; put the full evidence in Details)";
   return null;
@@ -1167,7 +1243,8 @@ function checkCompleteness(rows, report, { noIntent, noReport, setMarks, unmarke
   }
   if (report === null) { problems.push(noReport); return problems; }
   const first = report.split("\n").find((l) => l.trim()) || "";
-  if (!VERDICT_HEADLINE.test(first)) problems.push(`the report must open with "## <✅ Verified | ⚠️ Verified with open items | Not verified | ⛔ Blocked> — <headline>" (report.md.template), not "${first.slice(0, 60)}"`);
+  if (!VERDICT_HEADLINE.test(first)) problems.push(`the report must open with "## <✅ Verified | ⚠️ Verified with open items | Not verified | ⛔ Blocked>" and a "### <what is true now>" line under it (report.md.template), not "${first.slice(0, 60)}"`);
+  else if (!/ — \S/.test(first) && !/^###\s+\S/.test(report.split("\n").filter((l) => l.trim())[1] || "")) problems.push('the verdict line has no "### <what is true now>" line under it (report.md.template)');
   if (!visibleBody(report)) problems.push("the report shows only its headline and collapsed blocks; put the summary, what needs a human and the findings in the open above Details");
   const attention = attentionProblem(report);
   if (attention) problems.push(attention);
@@ -1256,10 +1333,10 @@ function selfTest() {
       {
         const marks = { "AC-1": { status: "✅" }, "AC-2": { status: "❌" } };
         const failed = renderResults({ ...base, criteria: marks, open: ["Fix the observed failure"] }, crit);
-        assert(failed.startsWith("## Not verified —") && failed.includes("> [!NOTE]") && !failed.includes("[!CAUTION]"), "a failed report has a plain headline and Note; its criterion retains the failure mark");
+        assert(failed.startsWith("## Not verified\n") && failed.includes("> [!NOTE]") && !failed.includes("[!CAUTION]"), "a failed report has a plain headline and Note; its criterion retains the failure mark");
         const page = withBlock("t", splice(splice("", "intent", intentTable(crit, marks)), "aggregate", failed));
         assert(checkReport(page).length === 0 && provenProblems(page).some((p) => p.includes("Not verified")), "a neutral headline passes completeness but still refuses the merge");
-        assert(provenProblems(page.replaceAll("❌&nbsp;", "✅&nbsp;")).some((p) => p.includes("Not verified")), "the neutral verdict alone refuses the merge, even with passing criterion rows");
+        assert(provenProblems(page.replaceAll("❌ <b>", "✅ <b>")).some((p) => p.includes("Not verified")), "the neutral verdict alone refuses the merge, even with passing criterion rows");
         const legacy = failed.replace("## Not verified", "## ❌ Not verified");
         assert(verdictOf(failed) === "❌" && verdictOf(legacy) === "❌", "plain and legacy headlines retain the same internal verdict");
         const old = splice("", "aggregate", legacy);
@@ -1271,12 +1348,12 @@ function selfTest() {
           assert(incomplete.includes("> [!NOTE]") && !incomplete.split("\n")[0].includes("❌"), "incomplete and blocked checks use a Note, not a failure alert");
         }
         const table = intentTable([...crit, { ...crit[0], id: "AC-3" }, { ...crit[0], id: "AC-4" }], { ...marks, "AC-3": { status: "⏭️" } });
-        assert(["✅&nbsp;AC‑1", "❌&nbsp;AC‑2", "⏭️&nbsp;AC‑3", "⬜&nbsp;AC‑4"].every((s) => table.includes(s)), "mixed criteria distinguish a pass, an observed failure, partial verification, and no run");
+        assert(["✅ <b>AC‑1</b>", "❌ <b>AC‑2</b>", "⏭️ <b>AC‑3</b>", "⬜ <b>AC‑4</b>"].every((s) => table.includes(s)), "mixed criteria distinguish a pass, an observed failure, partial verification, and no run");
       }
-      assert(verdict({ "AC-1": { status: "✅" }, "AC-2": { status: "✅" } }).startsWith("## ✅ Verified —"), "results: every criterion ✅ → ✅");
+      assert(verdict({ "AC-1": { status: "✅" }, "AC-2": { status: "✅" } }).startsWith("## ✅ Verified"), "results: every criterion ✅ → ✅");
       assert(verdict({ "AC-1": { status: "✅" } }).startsWith("## ⚠️"), "results: a criterion with no result stays ⬜ and caps at ⚠️, never ✅");
       assert(verdict({ "AC-1": { status: "✅" }, "AC-2": { status: "✅" } }, { open: ["look at the hover"] }).startsWith("## ⚠️"), "results: an open item caps at ⚠️");
-      assert(verdict({ "AC-1": { status: "⏭️" }, "AC-2": { status: "❌" } }).startsWith("## Not verified —"), "results: ❌ outranks ⏭️");
+      assert(verdict({ "AC-1": { status: "⏭️" }, "AC-2": { status: "❌" } }) === "## Not verified", "results: ❌ outranks ⏭️");
       assert(verdict({ "AC-1": { status: "❌" } }, { blocked: "auth" }).startsWith("## ⛔"), "results: blocked outranks ❌");
       let threw = false; try { renderResults({ ...base, criteria: { "AC-9": { status: "✅" } } }, crit); } catch { threw = true; }
       assert(threw, "results: an ID the sealed region lacks is refused");
@@ -1289,8 +1366,8 @@ function selfTest() {
       assert(withMedia.includes("**▶ ❌ Whole flow**") && withMedia.includes("| ✅ Shot 0 | ✅ Shot 1 |") && withMedia.includes("+1 more screenshots"), "results media: headed by the criterion's status, two to a row, six shown");
       assert(foldCheck(withMedia).ok && withMedia.indexOf("flow.mp4") < withMedia.indexOf("<summary>Details"), "results media: nothing a reviewer must click to see sits above the fold");
       const openTable = intentTable(crit);
-      assert(intentTable([{ ...crit[0], statement: "Saving shows a toast (base: saves silently)" }]).includes("| Saving shows a toast |"), "the criteria table drops the sealed (base: …) clause");
-      assert(openTable.startsWith("<details open><summary>📋") && applyMarks(openTable, { "AC-1": { status: "✅" } }).includes("2 criteria · 1 ✅ · 1 ⬜") && parseIntent(splice("", "intent", openTable)).length === 2, "the criteria table opens expanded, and marking it still refreshes its counts");
+      assert(intentTable([{ ...crit[0], statement: "Saving shows a toast (base: saves silently)" }]).includes("\n\nSaving shows a toast\n\n"), "the criteria rows drop the sealed (base: …) clause");
+      assert(openTable.startsWith("<details open><summary>📋") && applyMarks(openTable, { "AC-1": { status: "✅" } }).includes("📋 Acceptance criteria · 1 ✅ · 1 ⬜") && parseIntent(splice("", "intent", openTable)).length === 2, "the criteria table opens expanded, and marking it still refreshes its counts");
       {
         const res = { "AC-1": { status: "✅" }, "AC-2": { status: "❌" } };
         const page = splice(splice("", "intent", intentTable(crit, res)), "aggregate", withMedia, { head: "abcdef1234" });
@@ -1349,7 +1426,7 @@ function selfTest() {
       assert(badAc, "results media: a screenshot naming a criterion the sealed region lacks is refused");
       assert(checkReport(body, [], { ui: true }).length === 1 && browserProblems(body, [], { head: "abcdef1234" }).length === 0 && provenProblems(body, [], { head: "abcdef1234" }).length === 0, "results: the rendered regions pass the report, browser, and merge gates (only the ui spec check, met by a sealed ui row in a real PR body, is left)");
     }
-    assert(rendered.length === 2 && rendered[0].text === "a | b" && rendered[0].kind === "ui" && rendered[0].target === "" && rendered.every((c) => c.status === "⬜"), "--from-intent renders rows the gate parses, every criterion unrun");
+    assert(rendered.length === 2 && rendered[0].text === "a | b" && rendered[0].kind === "ui" && rendered[0].target === "/x" && rendered.every((c) => c.status === "⬜"), "--from-intent renders rows the gate parses, every criterion unrun");
     assert(checkReport("<!-- intent:v1 -->\n" + withBlock("t", splice("", "aggregate", aggOk))).some((p) => p.includes("the sealed intent:v1 block is there")), "with a sealed region, the gate names the missing checklist copy, not the criteria");
     assert(checkReport(withBlock("t", splice(splice("", "intent", intentOk.replace("✅&nbsp;AC", "⬜&nbsp;AC")), "aggregate", aggOk))).some((p) => p.includes("still ⬜")), "a criterion left ⬜ fails the gate");
     assert(checkReport(withBlock("t", splice(splice("", "intent", intentOk), "aggregate", aggOk.replace("✅ Verified — does x", "Verdict: verified")))).some((p) => p.includes("must open with")), "a free-text verdict fails the gate");
@@ -1584,7 +1661,7 @@ function selfTest() {
   assert(trows.length === 3 && trows[0].id === "AC-1" && trows[0].kind === "ui" && trows[1].kind === "api" && trows[1].target === "PUT /api/x" && trows[1].text === "PUT stores a | b" && trows[2].kind === "guardrail" && trows[2].id === "G-1", "table rows parse to the same criteria as lines, with a non-breaking hyphen ID and an escaped pipe");
   const tmarked = applyMarks(tbl(), { "AC-1": { status: "✅" }, "AC-2": { status: "⏭️", prod: true } });
   const tm = parseIntent(tmarked);
-  assert(tm[0].status === "✅" && tm[1].status === "⏭️" && tm[1].prod && tm[2].status === null && tmarked.includes("| ✅&nbsp;AC\u20111 |") && tmarked.includes("| 🛡️&nbsp;G\u20111 |") && tmarked.includes("2 criteria · 1 ✅ · 1 ⏭️ · 1 guardrail</summary>"), "marks on table rows rewrite the first cell and refresh the summary counts");
+  assert(tm[0].status === "✅" && tm[1].status === "⏭️" && tm[1].prod && tm[2].status === null && tmarked.includes("| ✅&nbsp;AC\u20111 |") && tmarked.includes("| 🛡️&nbsp;G\u20111 |") && tmarked.includes("📋 Acceptance criteria · 1 ✅ · 1 ⏭️ · 1 guardrail</summary>"), "marks on table rows rewrite the first cell and refresh the summary counts");
   assert(applyMarks(tmarked, { "AC-1": { status: "⬜" } }).includes("| ⬜&nbsp;AC\u20111 |") && stripMarks(tmarked).includes("| AC\u20111 |"), "a status can be reset, and stripMarks leaves a bare ID cell");
   const tsp = splice("", "intent", tbl(), { now: t });
   assert(intentFrom(tsp).length === 3, "a table region is accepted by splice and read back by intentFrom");

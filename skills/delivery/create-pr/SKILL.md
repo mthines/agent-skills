@@ -101,11 +101,11 @@ Record its first report line for Step 10. Never write a media placeholder.
 
 ## Step 6.3: Publish the acceptance criteria (delegated to `aw-verify intent`)
 
-Run on every PR that has sealed criteria, so the body always shows the rendered `📋 Acceptance criteria` table (`verify:section=intent`) and never the raw `<!-- intent:v1 -->` text; a PR counts when `.agent/{branch}/intent.md` exists or the body holds an `<!-- intent:v1 -->` region. Never skip it on `--no-media`, `--no-quality`, or `--existing`.
+Run on every PR that has sealed criteria, so the body always shows the rendered `📋 Acceptance criteria` rows (`verify:section=intent`) and never the raw `<!-- intent:v1 -->` text; a PR counts when `.agent/{branch}/intent.md` exists or the body holds an `<!-- intent:v1 -->` region. Never skip it on `--no-media`, `--no-quality`, or `--existing`.
 
 1. Make the region valid and sealed: `intent.mjs --check --body-file <the PR body or .agent/{branch}/intent.md>` must print `INTENT: ok` with a seal; when it does not, fix the rows (every `test` row needs its command, a profile's `Covers` line) and `--seal --after-build` (the change is already built), never hand-edit a sealed row.
-2. Record the tests' evidence once: `intent.mjs --run --write --pr <pr-url> --head <sha>`, which runs each `test` command and writes the `intent-report:v1` rows the table shows. Skip it when the body already holds a passing `intent-report:v1` for the head, and when the user said not to run tests, say `criteria published without test evidence` in Step 10 instead.
-3. Publish: `Skill("aw-verify", "intent <pr-url>")`, which writes the table with `verify-comment.mjs --section intent`. Never publish with `intent.mjs --publish` alone: it writes only the bare region, which renders as unformatted text.
+2. Record the tests' evidence once: `intent.mjs --run --write --pr <pr-url> --head <sha>`, which runs each `test` command and writes the `intent-report:v1` rows the criteria rows show. Skip it when the body already holds a passing `intent-report:v1` for the head, and when the user said not to run tests, say `criteria published without test evidence` in Step 10 instead.
+3. Publish: `Skill("aw-verify", "intent <pr-url>")`, which writes the collapsed criteria rows with `verify-comment.mjs --section intent`. Never publish with `intent.mjs --publish` alone: it writes only the bare region, which renders as unformatted text.
 4. Normalize the layout, last: `node "${AW_VERIFY_DIR:-$HOME/.claude/skills/aw-verify}/scripts/verify-comment.mjs" --pr <pr-url> --normalize`. The script owns the page layout (narrative, then the verify report with the sealed regions in one closed fold inside its Details block); never place or fold regions by hand, and never copy its markup into a body. It prints `NORMALIZE: ok` or `NORMALIZE: done`.
 5. A merged PR prints `the PR is merged, so its criteria are frozen`: keep it as is and record `criteria: frozen (merged)`.
 

@@ -1585,6 +1585,18 @@ const renderReport = (payload) => {
     `tick ${parseCriteria(body).length} vs verify ${intentFrom(body).length}`);
 }
 
+{
+  const { splice, withBlock, intentFrom, intentTable } = await import(pathToFileURL(join(REPO_ROOT, "skills/testing/aw-verify/scripts/verify-comment.mjs")).href);
+  const { parseCriteria } = await import(pathToFileURL(join(REPO_ROOT, "skills/testing/deployment-verify/scripts/tick.mjs")).href);
+  const crit = [{ id: "AC-1", kind: "ui", target: "/a", statement: "one", proof: "ui" }, { id: "AC-2", kind: "api", target: "PUT /b", statement: "two", proof: "api" }];
+  const region = intentTable(crit, { "AC-1": { status: "⬜" }, "AC-2": { status: "✅", how: "w2 · [t](https://x)" } }).replace(/<\/details>$/, "<details><summary>🛡️ <b>G‑1</b> Keep</summary>\n\nkeep\n\n**Checked:** guardrail\n\n</details>\n</details>");
+  const body = withBlock("Intro.", splice("", "intent", region));
+  const key = (l) => JSON.stringify(l);
+  s.check("G132c tick.mjs parseCriteria reads the collapsed-row intent region exactly as verify-comment.mjs intentFrom does (executed)",
+    parseCriteria(body).length === 3 && parseCriteria(body)[1].target === "PUT /b" && parseCriteria(body)[1].status === "✅" && key(parseCriteria(body)) === key(intentFrom(body)),
+    `tick ${parseCriteria(body).length} vs verify ${intentFrom(body).length}`);
+}
+
 // ── G133: every verify-comment.mjs call a shipped skill file spells out uses only flags the script reads; an unknown flag exits 1 ──
 {
   const { FLAGS } = await import(pathToFileURL(join(REPO_ROOT, "skills/testing/aw-verify/scripts/verify-comment.mjs")).href);
