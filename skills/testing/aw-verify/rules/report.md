@@ -75,7 +75,7 @@ The gate (`verify-comment.mjs --check`, with or without `--local`) fails a `ui:`
 A criterion with no UI path is tagged `api:`, `worker:`, or `check` at intent time, never `ui:`.
 **Why:** [`../references/design.md § A ui: criterion needs the browser`](../references/design.md#a-ui-criterion-needs-the-browser).
 
-Such an AC never shows `✅ pass`; its Proof cell in the criteria table names the substitute (`tests`, `sibling surface`, …). For a stand-in that caps the run, the `Why not ✅` bullet names the AC and the surface left uncovered; for a tests-only AC, **Worth a look in the preview** names it instead and no `Why not ✅` bullet is written.
+Such an AC never shows `✅ pass`; its `Checked:` line in the criteria rows names the substitute (`tests`, `sibling surface`, …). For a stand-in that caps the run, the `Why not ✅` bullet names the AC and the surface left uncovered; for a tests-only AC, **Worth a look in the preview** names it instead and no `Why not ✅` bullet is written.
 `{{TELEMETRY_VERDICT}}` is copied from the receipt's `[receipt] verdict:` line, never re-derived from the per-AC lines.
 
 ```text
@@ -128,8 +128,8 @@ The layout is [`pr-comment.md § Layout`](./pr-comment.md#layout-verdict-criteri
 | Placeholder | Content |
 | --- | --- |
 | `{{VERDICT}}` | `✅ Verified`, `⚠️ Verified with open items`, `Not verified`, or `⛔ Blocked` (§ Verdict) |
-| `{{HEADLINE}}` | What the change does, in the user's words; the whole `##` line under 70 characters |
-| `{{SUMMARY}}` | One sentence: what works for the user |
+| `{{HEADLINE}}` | What the change does, in the user's words, as the `### ` line directly under the `##` verdict line; one sentence |
+| `{{SUMMARY}}` | One sentence: what works for the user. Left out under a clean `✅ Verified`, where the criteria rows show the result |
 | `{{ATTENTION}}` | `**Nothing needs your attention.**` under a ✅ with no bullets; otherwise nothing |
 | `{{ATTENTION_PART}}` | Per [`pr-comment.md § Attention line`](./pr-comment.md#attention-line): one `> [!NOTE]` alert with the title matching the open items, then one `> - **<AC id or label>** <what is wrong> → <what to do>` bullet per item (plain bullets, no checkbox), a flag left set included, at most five; otherwise nothing |
 | `{{HEAD_SHA7}}` / `{{ENV}}` / `{{FINDING_COUNT}}` | The template's last line, which the script moves to the report's footer. Seven-character head SHA; `local` or `preview`; `<n> findings` (`<n> findings (<k> fixed)` after a fix loop). Never a CI state |

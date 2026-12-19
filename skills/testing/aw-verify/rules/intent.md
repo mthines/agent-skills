@@ -61,7 +61,9 @@ Whenever a PR resolves, every run, every surface, a UI diff or not: publish the 
 This is not optional and does not depend on the push policy: it is the `intent` region of the PR's verify report, written by the same script and under the same trust rules as the report ([`pr-comment.md § Where the report lives`](./pr-comment.md#where-the-report-lives)); on anyone else's PR where posting needs a yes, ask once for both.
 
 1. A sealed region (the usual case): a `run` publishes it with its results through the Run card's step 6 `--results` call; the `intent` operation, which runs nothing, uses `node "$VC" --pr <pr-url> --section intent --from-intent <the PR body or .agent/{branch}/intent.md>`. Go to step 3.
-   A derived, unsealed region only: render [`templates/intent-block.md.template`](../templates/intent-block.md.template) from `intent.md`: a collapsed `<details>` holding a table headed `| | Criterion | Proven by |`, one row per criterion, `| ⬜&nbsp;AC‑n | <criterion verbatim> | <kind> |` (the ID with a non-breaking hyphen, the Proven by cell starting `<kind>:<target>` for every kind: `ui:/settings`, `api:PUT /api/x`, `worker:<component>`, `telemetry:<span>`), each requirement in `intent.md` heading the criteria that cover it as a group row `| | **<requirement>** | |`, then `| | **Guardrails** | |` and each guardrail from `intent.md` as `| 🛡️&nbsp;G‑n | <text> | guardrail |`, and the template's legend line under the table. Write it to `.agent/{branch}/verify/comment-intent.md`.
+   A derived, unsealed region only: render [`templates/intent-block.md.template`](../templates/intent-block.md.template) from `intent.md`: an open `<details>` headed `📋 Acceptance criteria · <marks>`, then one collapsed row per criterion, `<details><summary>⬜ <b>AC‑n</b> <short title></summary>` holding the criterion verbatim and a `**Checked:** <kind>:<target> · <what was observed>` line (the ID with a non-breaking hyphen, the kind first for every kind: `ui:/settings`, `api:PUT /api/x`, `worker:<component>`, `telemetry:<span>`).
+   Each requirement in `intent.md` heads the criteria that cover it as a bold group line `**<requirement>**`, then `**Guardrails**` and each guardrail as `<details><summary>🛡️ <b>G‑n</b> <short title></summary>` with `**Checked:** guardrail`.
+   Write it to `.agent/{branch}/verify/comment-intent.md`.
 2. `node "$VC" --pr <pr-url> --section intent --file .agent/{branch}/verify/comment-intent.md`
    The script renders the region under the verdict, whichever was written first.
 3. Exit `1` with `the PR is merged, so its criteria are frozen` → keep the PR's criteria, note `criteria: frozen (merged)`, and compare yours against them in `intent.md` as a `spec-drift` finding when they differ.
@@ -91,9 +93,27 @@ Each criterion row carries a leading status that says where it stands, so a revi
 ✓ AC-3 ❌ — submitted the form and observed a 500 instead of the required success.
 ```
 
-After the report renders (and after each fix-loop re-verify), fill each row's Proven by cell and set the statuses, in two steps.
+After the report renders (and after each fix-loop re-verify), complete each row's body and set the statuses, in two steps.
 
-**Proven by.** Re-publish the region with every Proven by cell completed: `<kind>:<target> · <how it was observed> · <link>` (keep the target exactly as published; a cell without it makes `deployment-verify` read the criterion as unwatched), where the observation is in words (`seen in the browser`, `read from its trace`, `covered by tests`), never a media link, and the link is the strongest proof the run has: a Dash0 deep link to the trace or traces explorer, else a SHA-pinned link to the committed test file, else a screenshot. Reword nothing else, and keep every group row and the legend line. A merged PR freezes the rows, so fill the cells before the merge.
+**Row body.** Re-publish the region with every row completed.
+A results file (`--results`) carries it per criterion: `title`, `how`, `not_checked`, `evidence`.
+
+| Part | Write | Never |
+| --- | --- | --- |
+| Title (`<summary>`) | A short behaviour under 60 characters, in the user's words: "A stale version is reported, not overwritten" | The criterion cut off mid-sentence, an ID, a file name |
+| `**Checked:**` | Only what was observed, as `<kind>:<target> · <what was observed>`: where it was seen, at which sizes or inputs, what it showed, in two sentences at most. Keep the target exactly as published; a row without it makes `deployment-verify` read the criterion as unwatched | An earlier run's provenance, a file name, "tests do not substitute for them", a list of other passing tests |
+| `**Not checked:**` | On a `⏭️` row only: the path, input or state no run exercised, and why | A line on a passing row |
+| `<sub>Evidence:</sub>` | Clickable links only: a Dash0 deep link to the trace or traces explorer, else a SHA-pinned link to the committed test file, else a screenshot or recording | A bare file name, a local path, a scratch directory; with no link, no Evidence line |
+
+```text
+✗ **Checked:** ui · Exact-head terminal Threads and Sub-agents have neutral Finished text … Earlier evidence covers shared and empty states … See colors-final/verdict.yml, terminal-*.json
+✓ **Checked:** ui:/agent0 · Finished threads at 375, 768 and 1280 px: text matches the footer, no horizontal overflow, no axe violations.
+  **Not checked:** the Waiting state: the test child cannot suspend for a question.
+  <sub>Evidence: [walkthrough](https://github.com/user-attachments/assets/…)</sub>
+```
+
+Reword nothing else, and keep every group line.
+A merged PR freezes the rows, so fill them before the merge.
 
 **Status.** Write the marks from the final results, one call for all criteria:
 
@@ -101,8 +121,8 @@ After the report renders (and after each fix-loop re-verify), fill each row's Pr
 node "$VC" --pr <pr-url> --section intent --marks '{"AC-1":{"status":"✅"},"AC-2":{"status":"❌"},"AC-3":{"status":"⏭️"}}'
 ```
 
-`--marks` changes only the leading marks of existing rows, never their text, a group row, or the legend, and refreshes the counts in the summary (`18 criteria · 15 ✅ · 3 ⏭️ · 3 guardrails`); an unknown ID or status exits `1`.
-The older line form (`- ⬜ AC-1 [ui:/x] text`) is still read and marked, so a PR written by an earlier version keeps working.
+`--marks` changes only the leading marks of existing rows, never a title, the criterion text, a Checked line or a group line, and refreshes the counts in the heading (`📋 Acceptance criteria · 15 ✅ · 3 ⏭️ · 3 guardrails`, with no total); an unknown ID or status exits `1`.
+The older table form (`| ⬜&nbsp;AC‑1 | text | ui:/x · … |`) and line form (`- ⬜ AC-1 [ui:/x] text`) are still read and marked, so a PR written by an earlier version keeps working.
 A merged PR freezes the criteria text and still takes marks.
 With no PR yet, mark the run directory's `intent.md` the same way, `node "$VC" --local .agent/<branch>/verify --marks '<json>'`, before `--check --local` ([run card Step 7](../SKILL.md#run-card)); an AC line there with no mark counts as not run.
 That `intent.md` also reads a sealed region's AC line copied verbatim (`- [ ] AC-1 (covers: R1) [ui:/x] — text`), and the mark goes after the checkbox.

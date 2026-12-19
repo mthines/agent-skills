@@ -49,9 +49,12 @@ The alternative, teaching every gate to look in a second place, would have left 
 ## Proof is grouped by promise
 
 A flat list of criteria and a separate strip of screenshots made the reader match them by `AC-n`, which nobody does at a glance.
-A brief already groups criteria under requirements (`(covers: R-n)`), so the criteria table, the promise table, and the media headings all use those requirements as their groups: a screenshot sits under the promise it shows, and the heading is the correlation.
-Group rows carry no ID, so the row parser, `--marks`, and the merge freeze skip them without knowing they exist.
-The **Proven by** legend exists because `ui:/views · browser` is the gate's grammar, not a reader's; the first token stays machine-read and the words after it are for the reviewer.
+A brief already groups criteria under requirements (`(covers: R-n)`), so the criteria rows, the promise table, and the media headings all use those requirements as their groups: a screenshot sits under the promise it shows, and the heading is the correlation.
+Group lines carry no ID, so the row parser, `--marks`, and the merge freeze skip them without knowing they exist.
+Each criterion is one collapsed row, not a table row, because a three-column table gave the criterion a thin column beside a long `Checked` command and cut the command off on a phone.
+A row reads as one line (mark, ID, short behaviour title) and opens to the criterion and what was checked.
+`Checked` starts with `ui:/views`, the gate's grammar, then facts in words for the reviewer; the first token stays machine-read.
+Evidence is links only, because a file name in a local scratch directory gives a reviewer nothing to open.
 
 ## The gate runs before the PR too
 

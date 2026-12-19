@@ -1,35 +1,72 @@
 <!-- This is the `intent` region `verify-comment.mjs --section intent` writes into the PR's verify report.
-     It is the only place the criteria appear: a table in a collapsed <details>, which the script renders under the verdict. The report body
-     never repeats them. Copy every criterion from .agent/{branch}/verify/intent.md verbatim; never reword one.
+     It is the only place the criteria appear: one collapsed row per criterion in an open <details>, which the script renders under the
+     verdict. The report body never repeats them. Copy every criterion from .agent/{branch}/verify/intent.md verbatim; never reword one.
      No HTML comment inside the region: a reader cannot see one. Delete this comment when writing the file.
      Row grammar (parsed by parseIntent, no model):
-       | <status>&nbsp;[🚀&nbsp;]AC‑n | <criterion text> | <kind>[:<target>] · <witnesses> · <links> |
-       | 🛡️&nbsp;G‑n | <guardrail, verbatim from intent.md> | guardrail |
-       | | **<promise: the requirement these criteria cover>** | |      (a group row: no ID, so no parser reads it)
-     - One group row per requirement that has criteria, in intent.md's order, then `| | **Guardrails** | |`.
-       Criteria that cover no requirement come first, under no group row. No requirement → no group rows.
-     - The last column is `Proven by`: `<kind>[:<target>]`, then how it was observed, in words
-       (`seen in the browser`, `read from its trace`, `test: fails → passes`). Keep the legend line as it is.
-     - The ID uses a non-breaking hyphen (U+2011) so it never wraps; `&nbsp;` joins mark and ID.
+       <details><summary><status> [🚀 ]<b>AC‑n</b> <short title></summary>     one line, the only part a later run's `--marks` rewrites
+       <criterion text, verbatim>                                              the first paragraph
+       **Checked:** <kind>[:<target>] · <what was observed>                    the kind first, then facts only
+       **Not checked:** <what, and why>                                        a ⏭️ row only
+       <sub>Evidence: <links></sub>                                             only when it holds a link
+       </details>
+       <details><summary>🛡️ <b>G‑n</b> <short title></summary> … the guardrail verbatim … **Checked:** guardrail … </details>
+       **<promise: the requirement these criteria cover>**                      (a group line: no ID, so no parser reads it)
+     - One group line per requirement that has criteria, in intent.md's order, then `**Guardrails**`.
+       Criteria that cover no requirement come first, under no group line. No requirement → no group lines.
+     - The title is a short behaviour, under 60 characters, in the user's words ("A stale version is reported, not overwritten"),
+       never the criterion cut off. The results file may carry one per criterion (`title`); otherwise the script cuts the first sentence.
+     - Checked states only what was observed, in two sentences at most: where it was seen, at which sizes or inputs, what it showed.
+       Never an earlier run's provenance, a file name, or a sentence about what other tests passed. A test: its result on the base, then on the branch.
+     - Not checked names the path, input or state no run exercised, and why. Evidence holds clickable links only: a screenshot or
+       recording, a SHA-pinned test-file link, a Dash0 deep link (traces explorer or trace). No link → no Evidence line; never a file name.
+     - The ID uses a non-breaking hyphen (U+2011) so it never wraps.
      - First publication: every AC starts ⬜ (not run). Later runs change only the leading mark (✅ ❌ ⏭️, 🚀)
-       through `--marks`, which also refreshes the counts in the summary. Never reword a row.
-     - Proof starts with `<kind>:<target>` for every kind (ui:/settings, api:PUT /api/x, worker:<component>,
+       through `--marks`, which also refreshes the counts in the heading. Never reword a row.
+     - Checked starts with `<kind>:<target>` for every kind (ui:/settings, api:PUT /api/x, worker:<component>,
        telemetry:<span>), so the production watch and the draft contract read the target. A sealed region's
        untagged criterion reads `check` until a run finds its surface.
-     - Proof links are Dash0 deep links (traces explorer or trace), SHA-pinned test-file links, or screenshots.
-     - Escape a literal | in a cell as \|. -->
-<details><summary>📋 Acceptance criteria — {{N_AC}} criteria · {{N_G}} guardrails</summary>
+     - The heading lists the marks only: `📋 Acceptance criteria · 3 ✅ · 1 ⏭️`, plus `· 2 guardrails` when there are any. No total.
+     - A row's blank lines (after </summary>, between paragraphs, before </details>) are required: GitHub shows raw Markdown without them. -->
+<details open><summary>📋 Acceptance criteria · {{N}} ⬜ · {{N_G}} guardrails</summary>
 
-| | Criterion | Proven by |
-| :-- | :-- | :-- |
-| | **{{promise 1}}** | |
-| ⬜&nbsp;AC‑1 | {{criterion, with its (base: …) clause}} | ui:/settings/notifications · {{witnesses}} · {{links}} |
-| ⬜&nbsp;AC‑2 | {{criterion}} | api:PUT /api/notification-settings · {{witnesses}} · {{links}} |
-| | **{{promise 2}}** | |
-| ⬜&nbsp;AC‑3 | {{criterion}} | telemetry:notification.saved · {{witnesses}} · {{links}} |
-| | **Guardrails** | |
-| 🛡️&nbsp;G‑1 | {{guardrail, verbatim from intent.md}} | guardrail |
+<br>
 
-<sub>**Proven by** reads: where the criterion lives (`ui:` a page, `api:` an endpoint, `worker:` a background script, `telemetry:` a recorded signal, `check` no surface of its own), then how it was observed; for a test, its result on the base, then on the branch. [How criteria are written](https://github.com/mthines/agent-skills/blob/main/skills/testing/aw-verify/rules/intent.md#step-3--write-acceptance-criteria-sources-2-and-3-only)</sub>
+**{{promise 1}}**
 
+<details><summary>⬜ <b>AC‑1</b> {{short title}}</summary>
+
+{{criterion, with its (base: …) clause}}
+
+**Checked:** ui:/settings/notifications · {{what was observed}}
+
+</details>
+<details><summary>⬜ <b>AC‑2</b> {{short title}}</summary>
+
+{{criterion}}
+
+**Checked:** api:PUT /api/notification-settings · {{what was observed}}
+
+<sub>Evidence: [trace]({{Dash0 trace URL}})</sub>
+
+</details>
+
+**{{promise 2}}**
+
+<details><summary>⬜ <b>AC‑3</b> {{short title}}</summary>
+
+{{criterion}}
+
+**Checked:** telemetry:notification.saved · {{what was observed}}
+
+</details>
+
+**Guardrails**
+
+<details><summary>🛡️ <b>G‑1</b> {{short title}}</summary>
+
+{{guardrail, verbatim from intent.md}}
+
+**Checked:** guardrail
+
+</details>
 </details>

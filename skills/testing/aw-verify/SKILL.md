@@ -98,7 +98,7 @@ Agent(subagent_type="general-purpose",
 ## Definition of done
 
 - [ ] `verify-comment.mjs --check [--ui]` printed `report complete` after the last post, or, with no PR, `--check --local` printed `local report complete`: it is the proof of the next four items on the PR, so a run that skipped any of them cannot pass it.
-- [ ] The `intent` region on the PR, written by the `--results` call, its statuses (`⬜ ✅ ❌ ⏭️`) and Proven by cells matching the final results; a `test` row shows its `intent-report:v1` run as its proof.
+- [ ] The `intent` region on the PR, written by the `--results` call, its statuses (`⬜ ✅ ❌ ⏭️`) and each row's `Checked:` line matching the final results; a `test` row shows its `intent-report:v1` run as its proof.
 - [ ] `intent.md`, `probes.jsonl`, `findings.jsonl`, and `results.json` under `.agent/{branch}/verify/`; `ui.md`, `shots/`, and `layout.jsonl` for a UI change.
 - [ ] Every AC and guardrail: `pass`, `fixed → pass`, `fail`, or `⏭️ not verified on target (<what ran instead>)`, with evidence; every changed surface in the Coverage table.
 - [ ] A `TELEMETRY` block covering every window, or the `not read (no criterion has a backend effect)` line step 4 allows; a connected Dash0 MCP server is never a reason to skip a run step 4 requires.
