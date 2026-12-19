@@ -56,6 +56,14 @@ const CASES = {
 		const unconfigured = await g(["components/ui/src/a.css"], mkdtempSync(join(tmpdir(), "media-gate-")));
 		return ["css-required hook-no test-no unconfigured-no", [css === true ? "css-required" : `css:${css}`, hook === false ? "hook-no" : `hook:${hook}`, test === false ? "test-no" : `test:${test}`, unconfigured === false ? "unconfigured-no" : `unc:${unconfigured}`].join(" ")];
 	},
+
+	// A repo whose verifier is not aw-verify owes no media: the gate neither asks for it nor loads aw-verify's script.
+	"other-verifier-no-media": async () => {
+		const dir = repo();
+		writeFileSync(join(dir, ".agents", "aw", "atelier.yml"), "version: 1\nadapters:\n  verify: \"command:true\"\n");
+		const r = await gate({ files: ["components/ui/src/a.css"], body: OWN, surfaceJson: UI, repoDir: dir });
+		return ["false", String(r.media_required)];
+	},
 };
 
 const names = process.argv.slice(2).filter((a) => a !== "--self-test");

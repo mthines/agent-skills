@@ -1043,7 +1043,7 @@ export async function gate({ files, body, surfaceJson, surfaceFile, repoDir = pr
 	const proofReq = configured && !exempt;
 	const notRequired = exempt ? `not required (${exempt}: CI proves it)` : "not required (not configured for this repo)";
 	const verifier = proofReq ? await verifierFor(repoDir) : null;
-	const mediaRequired = proofReq ? await renderedChange(files, { surfaceJson, surfaceFile }) : false;
+	const mediaRequired = proofReq && verifier === "aw-verify" ? await renderedChange(files, { surfaceJson, surfaceFile }) : false;
 	const proof = proofReq && comments ? await proofCheck({ body, comments, ui: ui.isUI, mediaRequired, head: ci?.head ?? null, proven: !early, repoDir, surfaceJson, surfaceFile, verifier }) : null;
 	const proofRefusal = proofReq && d.decision === "pass" && proof ? decideProof(proof, { ui: ui.isUI, early, verifier }) : null;
 	if (proofRefusal) [d, refusedBy] = [proofRefusal, "proof"];
