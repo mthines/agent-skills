@@ -350,11 +350,12 @@ export function intentTable(criteria, results = {}) {
   const st = (c) => results[c.id]?.status ?? "⬜";
   const rows = criteria.flatMap((c) => {
     const r = results[c.id] ?? {};
-    const surface = ["api", "worker", "telemetry"].includes(c.kind) && c.target ? `${c.kind}:${c.target}` : c.kind;
+    const surface = c.target ? `${c.kind}:${c.target}` : c.kind;
+    const how = oneLine(r.how ?? c.proof).replace(new RegExp(`^${surface.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*·\\s*`), "");
     const gap = st(c) === "⏭️" && (r.not_checked ?? r.reason) ? oneLine(r.not_checked ?? r.reason) : null;
     const evidence = linkedEvidence(r.evidence);
     return [`<details><summary>${st(c)} <b>${c.id.replace("-", "\u2011")}</b> ${r.title ? escapeTitle(r.title) : titleOf(criterionText(c))}</summary>`, "", oneLine(criterionText(c)), "",
-      `**Checked:** ${surface} · ${oneLine(r.how ?? c.proof)}`, "", ...(gap ? [`**Not checked:** ${gap}`, ""] : []), ...(evidence ? [`<sub>Evidence: ${evidence}</sub>`, ""] : []), "</details>"];
+      `**Checked:** ${surface} · ${how}`, "", ...(gap ? [`**Not checked:** ${gap}`, ""] : []), ...(evidence ? [`<sub>Evidence: ${evidence}</sub>`, ""] : []), "</details>"];
   });
   return [`<details open><summary>${summaryLine(criteria.map((c) => ({ id: c.id, kind: c.kind, status: st(c) })))}</summary>`, "", "<br>", "", ...rows, "</details>"].join("\n");
 }
@@ -1425,7 +1426,7 @@ function selfTest() {
       assert(badAc, "results media: a screenshot naming a criterion the sealed region lacks is refused");
       assert(checkReport(body, [], { ui: true }).length === 1 && browserProblems(body, [], { head: "abcdef1234" }).length === 0 && provenProblems(body, [], { head: "abcdef1234" }).length === 0, "results: the rendered regions pass the report, browser, and merge gates (only the ui spec check, met by a sealed ui row in a real PR body, is left)");
     }
-    assert(rendered.length === 2 && rendered[0].text === "a | b" && rendered[0].kind === "ui" && rendered[0].target === "" && rendered.every((c) => c.status === "⬜"), "--from-intent renders rows the gate parses, every criterion unrun");
+    assert(rendered.length === 2 && rendered[0].text === "a | b" && rendered[0].kind === "ui" && rendered[0].target === "/x" && rendered.every((c) => c.status === "⬜"), "--from-intent renders rows the gate parses, every criterion unrun");
     assert(checkReport("<!-- intent:v1 -->\n" + withBlock("t", splice("", "aggregate", aggOk))).some((p) => p.includes("the sealed intent:v1 block is there")), "with a sealed region, the gate names the missing checklist copy, not the criteria");
     assert(checkReport(withBlock("t", splice(splice("", "intent", intentOk.replace("✅&nbsp;AC", "⬜&nbsp;AC")), "aggregate", aggOk))).some((p) => p.includes("still ⬜")), "a criterion left ⬜ fails the gate");
     assert(checkReport(withBlock("t", splice(splice("", "intent", intentOk), "aggregate", aggOk.replace("✅ Verified — does x", "Verdict: verified")))).some((p) => p.includes("must open with")), "a free-text verdict fails the gate");

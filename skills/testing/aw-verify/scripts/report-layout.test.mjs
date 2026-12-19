@@ -77,11 +77,12 @@ const CASES = {
     const out = intentTable(crit, results);
     t(out.startsWith("<details open><summary>📋 Acceptance criteria · 2 ✅ · 1 ⏭️</summary>\n\n<br>\n\n"), "the heading counts the marks, has no total, and is followed by a line break");
     t(count(out, "<details><summary>") === 3 && !out.includes("| Criterion |") && !/\d+ criteri/.test(out.split("\n")[0]), "each criterion is one collapsed row, and no table is left");
-    t(out.includes("<details><summary>✅ <b>AC‑1</b> Saving shows a toast</summary>\n\nSaving shows a toast. Then it fades.\n\n**Checked:** ui · seen in the browser at 320 px\n\n"), "a row holds the title, the full criterion, then Checked starting with the kind");
+    t(out.includes("<details><summary>✅ <b>AC‑1</b> Saving shows a toast</summary>\n\nSaving shows a toast. Then it fades.\n\n**Checked:** ui:/x · seen in the browser at 320 px\n\n"), "a row holds the title, the full criterion, then Checked starting with the kind");
     t(out.includes("**Checked:** api:PUT /api/x · tests only") && out.includes("A bad body gets a 400\n\n"), "an api row names its target and the sealed (base: …) clause is dropped");
     t(count(out, "**Not checked:**") === 1 && out.includes("**Not checked:** The live endpoint was not called."), "Not checked shows on the ⏭️ row only");
     t(count(out, "Evidence:") === 1 && out.includes("<sub>Evidence: [video](https://github.com/user-attachments/assets/aaaa)</sub>"), "Evidence shows only where something links");
     t(intentTable(crit).startsWith("<details open><summary>📋 Acceptance criteria · 3 ⬜</summary>"), "an unrun set reads 3 ⬜");
+    t(intentTable(crit.slice(0, 1), { "AC-1": { status: "✅", how: "ui:/x · seen" } }).includes("**Checked:** ui:/x · seen\n") && !intentTable(crit.slice(0, 1), { "AC-1": { status: "✅", how: "ui:/x · seen" } }).includes("ui:/x · ui:/x"), "a ui row names its target, and a how that already starts with the surface is not doubled");
     const agg = "## ✅ Verified\n\n### Saving works\n\n<details><summary>Details</summary>\n\nmore\n\n</details>";
     const broken = intentTable(crit.slice(0, 2), { "AC-1": { status: "✅" }, "AC-2": { status: "✅" } }).replace(/\*\*Checked:\*\* ui[^\n]*\n\n/, "");
     t(checkReport(withBlock("t", splice(splice("", "intent", broken), "aggregate", agg))).some((p) => p.includes("no readable")), "a row with no Checked line is reported, never silently dropped");
@@ -92,7 +93,7 @@ const CASES = {
     const crit = [{ id: "AC-1", kind: "ui", target: "/x", statement: "Saving shows a toast", proof: "ui" }, { id: "AC-2", kind: "api", target: "PUT /api/x", statement: "A bad body gets a 400", proof: "api" }];
     const region = intentTable(crit);
     const rows = parseIntent(region);
-    t(rows.length === 2 && rows[0].id === "AC-1" && rows[0].kind === "ui" && rows[0].target === "" && rows[0].text === "Saving shows a toast" && rows[0].status === "⬜" && !rows[0].prod && rows[1].kind === "api" && rows[1].target === "PUT /api/x", "rows read back with id, kind, target, text and mark");
+    t(rows.length === 2 && rows[0].id === "AC-1" && rows[0].kind === "ui" && rows[0].target === "/x" && rows[0].text === "Saving shows a toast" && rows[0].status === "⬜" && !rows[0].prod && rows[1].kind === "api" && rows[1].target === "PUT /api/x", "rows read back with id, kind, target, text and mark");
     const withGuard = region.replace("</details>\n", "</details>\n").replace(/<\/details>$/, "<details><summary>🛡️ <b>G‑1</b> Keep the temp path</summary>\n\nKeep unchanged: the macOS and Linux temp path\n\n**Checked:** guardrail\n\n</details>\n</details>");
     const g = parseIntent(withGuard).find((c) => c.id === "G-1");
     t(g?.kind === "guardrail" && g.text === "Keep unchanged: the macOS and Linux temp path", "a guardrail row reads as a guardrail");
@@ -152,7 +153,7 @@ const CASES = {
     const none = intentTable([{ id: "AC-1", kind: "lib", target: "x", statement, proof: "test" }]);
     t(none.includes(`\n\n${statement}\n\n`), "the criterion text under the title is the sealed text word for word");
     const hostile = intentTable([{ id: "AC-1", kind: "lib", target: "x", statement: "x works", proof: "test" }], { "AC-1": { status: "✅", title: "a</summary><b>AC-9</b>\nsecond line", how: "one\ntwo" } });
-    t(!hostile.includes("</summary><b>AC-9") && parseIntent(hostile).length === 1 && parseIntent(hostile)[0].id === "AC-1" && hostile.includes("**Checked:** lib · one two"), "a supplied title or Checked text is escaped and kept on one line, so it cannot add or break a row");
+    t(!hostile.includes("</summary><b>AC-9") && parseIntent(hostile).length === 1 && parseIntent(hostile)[0].id === "AC-1" && hostile.includes("**Checked:** lib:x · one two"), "a supplied title or Checked text is escaped and kept on one line, so it cannot add or break a row");
     const given = intentTable([{ id: "AC-1", kind: "lib", target: "x", statement, proof: "test" }], { "AC-1": { status: "✅", title: "Every record carries a contributor tag" } });
     t(given.includes("<b>AC‑1</b> Every record carries a contributor tag</summary>") && given.includes(`\n\n${statement}\n\n`), "a title from the results file wins and the text is unchanged");
   },
