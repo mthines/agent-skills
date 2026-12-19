@@ -8,7 +8,7 @@
 // the middle, and the last still. Exit 2 is a real error (no input, a failed encode).
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -28,7 +28,7 @@ export function sheet(out, files) {
 	return `SHEET: ${out} (${files.length} stills)`;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
 	const argv = process.argv.slice(2);
 	try {
 		if (argv.includes("--self-test")) {

@@ -9,7 +9,7 @@
 // (stdout, or --out). The browser worker captures each `iframe` URL; the report links each `link`.
 
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 export const CAP = 8;
@@ -78,7 +78,7 @@ async function main(argv) {
 		process.exit(2);
 	}
 }
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
 	if (process.argv.includes("--self-test")) {
 		const src = 'export default { title: "A/B" };\nexport const Default = {};\nexport const Wide = {};\n';
 		const p = planStories({ files: [{ path: "x.stories.tsx", source: src, changedLines: [3] }], storybook: "https://sb.test/", head: "abcdef1234" });

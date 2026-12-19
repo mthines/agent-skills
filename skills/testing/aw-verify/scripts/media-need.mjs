@@ -13,7 +13,7 @@
 // has a view, style, or story extension, and is not a test. The rule reads paths only, so the merge gate, which
 // sees file lists and no patches, reaches the same answer as aw-verify's own gate (rules/media-evidence.md).
 
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -53,7 +53,7 @@ function main(argv) {
 	}
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
 	if (process.argv.includes("--self-test")) {
 		const ui = { include: ["components/ui/**"], mode: "replace" };
 		const ok = mediaNeed({ files: ["components/ui/a.css", "components/ui/use-a.ts", "components/ui/a.test.tsx"], surface: ui }).files.join() === "components/ui/a.css"
