@@ -16,7 +16,7 @@ export const CAP = 8;
 
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 // Storybook's own story name from an export: `NeedsAttention` → `Needs Attention`, `State0` → `State 0`.
-const startCase = (s) => s.replace(/([a-z])([A-Z])|([A-Za-z])(\d)|(\d)([A-Za-z])|_+/g, (m, a, b, c, d, e, f) => (a ? `${a} ${b}` : c ? `${c} ${d}` : e ? `${e} ${f}` : " ")).trim();
+const startCase = (s) => s.replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").replace(/([a-z])([A-Z])|([A-Za-z])(\d)|(\d)([A-Za-z])|_+/g, (m, a, b, c, d, e, f) => (a ? `${a} ${b}` : c ? `${c} ${d}` : e ? `${e} ${f}` : " ")).trim();
 
 // The stories of one file, with the first and last line of each: { name, export, start, end }.
 export function storiesOf(source) {
@@ -31,8 +31,10 @@ export function planStories({ files, storybook, criteria = [], head }) {
 	const base = storybook.replace(/\/+$/, "");
 	const stills = [];
 	for (const f of files) {
-		const title = f.source.match(/\btitle:\s*["'`]([^"'`]+)["'`]/)?.[1] ?? f.path.split("/").pop().replace(/\.stories\..*$/, "");
 		const stories = storiesOf(f.source);
+		// The title belongs to the meta, which sits before the first story; a `title` inside a story's args is not it.
+		const meta = f.source.split("\n").slice(0, (stories[0]?.start ?? Infinity) - 1).join("\n");
+		const title = meta.match(/\btitle:\s*["'`]([^"'`]+)["'`]/)?.[1] ?? f.path.split("/").pop().replace(/\.stories\..*$/, "");
 		const first = stories[0]?.start ?? Infinity;
 		const lines = f.changedLines ?? [];
 		const changed = stories.filter((s) => f.added || lines.some((n) => n < first || (n >= s.start && n <= s.end)));

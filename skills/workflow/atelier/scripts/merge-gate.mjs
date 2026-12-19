@@ -128,12 +128,13 @@ export function gitDiffFiles(repoDir) {
 export function decideProof(problems, { ui = false, early = false, verifier = "aw-verify" } = {}) {
 	if (!problems?.length) return null;
 	const more = problems.length > 1 ? ` (+${problems.length - 1} more)` : "";
-	const run = ui ? "/aw-verify run preview <pr>: a UI diff" : "atelier prove --run <pr>: each sealed test command proves its criterion, and /aw-verify run local <pr> proves one that needs a running app";
+	const mediaProblem = problems.some((p) => /rendering file/.test(p));
+	const run = mediaProblem ? "/aw-verify media <pr>: the diff changes a rendering file" : ui ? "/aw-verify run preview <pr>: a UI diff" : "atelier prove --run <pr>: each sealed test command proves its criterion, and /aw-verify run local <pr> proves one that needs a running app";
 	const how = verifier === "aw-verify"
 		? [
 			early ? `Still in Build: run ${run.split(":")[0]} now (${run}),` : `Record this on Ready (failed), then run /aw-verify on <pr> (${run}),`,
-			early ? `until verify-comment.mjs --pr <pr> --check${ui ? " --ui" : ""} prints \`report complete\`, then run this early gate again. What the report lacks:`
-				: `until verify-comment.mjs --pr <pr> --check${ui ? " --ui" : ""} --proven prints \`report complete\`, then re-run /atelier <pr>. What the report lacks:`,
+			early ? `until verify-comment.mjs --pr <pr> --check${ui ? " --ui" : ""}${mediaProblem ? " --media" : ""} prints \`report complete\`, then run this early gate again. What the report lacks:`
+				: `until verify-comment.mjs --pr <pr> --check${ui ? " --ui" : ""}${mediaProblem ? " --media" : ""} --proven prints \`report complete\`, then re-run /atelier <pr>. What the report lacks:`,
 		]
 		: [`Run prove.mjs --run (only the criteria intent.mjs --affected lists after a loop), and record a person's word with prove.mjs --human <AC-n> --by <who> only when they give it, until prove.mjs --check prints PROOF: ok. What is missing:`];
 	return { decision: "refuse", reason: `no proof the criteria hold: ${problems[0]}${more}`, how: [...how, ...problems.map((p) => `  - ${p}`)].join("\n"), proof: problems };

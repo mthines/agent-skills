@@ -121,7 +121,8 @@ const CASES = {
 		const big = planStories({ files: [{ path: "components/ui/src/b/b.stories.tsx", source: many(12), added: true }], storybook: "https://sb.test", criteria: [], head: HEAD });
 		const ids = added.stills.map((s) => s.id);
 		const withFlow = planStories({ files: [{ path: "a.stories.tsx", source: STORIES, added: true }], storybook: "https://sb.test", criteria: [{ id: "AC-2", kind: "ui", target: "/x", proof: "ui" }], head: HEAD });
-		return ["ids default-first link-and-iframe provenance edited-one meta-all cap-8 recording", [
+		const tricky = planStories({ files: [{ path: "a/hi.stories.tsx", source: 'const meta = { component: X };\nexport default meta;\nexport const HTMLView: Story = { args: { title: "hi" } };\n', added: true }], storybook: "https://sb.test", criteria: [], head: HEAD });
+		return ["ids default-first link-and-iframe provenance edited-one meta-all cap-8 recording acronym-and-args-title", [
 			ids.join() === "workshop-designs-workflow-runs-panel--default,workshop-designs-workflow-runs-panel--needs-attention,workshop-designs-workflow-runs-panel--no-runs" ? "ids" : `ids:${ids}`,
 			added.stills[0].name === "Default" ? "default-first" : `first:${added.stills[0].name}`,
 			added.stills[1].link === "https://sb.test/?path=/story/workshop-designs-workflow-runs-panel--needs-attention" && added.stills[1].iframe === "https://sb.test/iframe.html?id=workshop-designs-workflow-runs-panel--needs-attention&viewMode=story" ? "link-and-iframe" : `link:${added.stills[1].link}`,
@@ -130,6 +131,7 @@ const CASES = {
 			meta.stills.length === 3 ? "meta-all" : `meta:${meta.stills.length}`,
 			big.stills.length === 8 && big.capped === 4 ? "cap-8" : `big:${big.stills.length}/${big.capped}`,
 			withFlow.recording === true && added.recording === false ? "recording" : `rec:${withFlow.recording}/${added.recording}`,
+			tricky.stills[0].id === "hi--html-view" ? "acronym-and-args-title" : `tricky:${tricky.stills[0].id}`,
 		].join(" ")];
 	},
 
