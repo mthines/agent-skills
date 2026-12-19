@@ -198,6 +198,7 @@ Proof depth follows the methods the region holds, never a tier label.
 
 `--check` prints which criteria need a runtime; when the count is 0, no stack, browser, or telemetry query runs.
 A docs or copy change is one `test` row (`pnpm lint`, a `grep`, the build) and nothing more: cheap, never absent.
+The method never decides whether a reviewer sees a change: a diff that changes a rendering file also carries screenshots, whatever its rows prove with (`aw-verify` `rules/media-evidence.md`).
 
 ## Amend a sealed test row
 

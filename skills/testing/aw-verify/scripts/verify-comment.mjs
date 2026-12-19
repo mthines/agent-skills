@@ -363,7 +363,9 @@ export function intentTable(criteria, results = {}) {
 // The `aggregate` region rendered from a results file, so a run never fills report.md.template by hand.
 // The verdict follows from the results: blocked → ⛔, any ❌ → ❌, any ⏭️ or ⬜ or an open item → ⚠️, else ✅.
 // r = { headline, summary, approach, env, url, head, pr, telemetry, criteria: { "AC-n": { status, how } },
-//       open: [<what needs a human>], notes: [<line>], media: [<path or URL> | { file, ac: "AC-n[,AC-m]", caption, video }], built_with: "atelier" }
+//       open: [<what needs a human>], notes: [<line>], media: [<path or URL> | { file, ac: "AC-n[,AC-m]", caption, video, link }],
+//       media_not_needed: "<why a person needs no screenshot>", built_with: "atelier" }
+// `link` is the live state a reviewer can open (a story or route URL); it becomes the caption's link.
 // `video: true` marks a recording whose URL has no extension (a GitHub user-attachments asset). `width` is the
 // screenshot's pixel width; the CLI reads it from a local file, and an uploaded URL may carry it.
 // Layout: verdict, one sentence, what needs a human, then the media by criterion (recordings first, screenshots
@@ -406,6 +408,7 @@ export function renderResults(r, criteria) {
     ...(clean || summary !== r.summary.replace(/\s+/g, " ").trim() ? ["**Run summary**", "", r.summary, ""] : []),
     ...(items.length ? ["**Checks still open**", "", ...items.map((i) => `- ${i.detail}`), ""] : []),
     ...(r.telemetry ? [`**Telemetry** · ${r.telemetry}`, ""] : []),
+    ...(r.media_not_needed ? [`media: not needed — ${r.media_not_needed}`, ""] : []),
     ...(r.notes?.length ? r.notes.map((n) => `- ${n}`).concat("") : []),
     ...(r.pr ? [`Re-run: \`/aw-verify run ${r.env} ${r.pr}\``, ""] : []),
     ...(r.built_with === "atelier" ? [CREDIT, ""] : []),
@@ -449,11 +452,11 @@ export function mediaGrid(r, ids = [], criteria = []) {
   });
   const out = [];
   const isVideo = (m) => m.video === true || RECORDING.test(m.file);
-  for (const v of items.filter(isVideo)) out.push(`**▶ ${v.mark ? `${v.mark} ` : ""}${v.caption}**<sup>${v.prov}</sup>`, "", v.file, "");
+  for (const v of items.filter(isVideo)) out.push(`**▶ ${v.mark ? `${v.mark} ` : ""}${v.caption}**<sup>${v.prov}</sup>${v.link ? ` · [open live](${v.link})` : ""}`, "", v.file, "");
   const shots = items.filter((m) => !isVideo(m));
   // A crop under WIDE px reads at half width, so two share a row; a wider screenshot gets the row to itself.
   const wide = (m) => (m.width ?? 0) >= WIDE;
-  const table = (row) => [`| ${row.map((m) => `${m.mark ? `${m.mark} ` : ""}${short(m.caption)}`).join(" | ")} |`, `|${" :---: |".repeat(row.length)}`,
+  const table = (row) => [`| ${row.map((m) => `${m.mark ? `${m.mark} ` : ""}${m.link ? `[${short(m.caption)}](${m.link})` : short(m.caption)}`).join(" | ")} |`, `|${" :---: |".repeat(row.length)}`,
     `| ${row.map((m) => `<img src="${m.file}" width="${row.length === 1 && wide(m) ? 860 : 420}" alt="${m.caption}${m.prov}">`).join(" | ")} |`, ""];
   const rows = (list) => {
     const out = [];
@@ -816,6 +819,18 @@ export function mediaJustifications(prBody) {
   return [...(prBody || "").matchAll(JUSTIFICATION)].map((m) => ({ sha: m[1], reason: m[2].trim() })).filter((j) => j.reason);
 }
 
+// A diff that changes a rendering file (media-need.mjs) puts a person's eyes on the result: the aggregate holds at
+// least one screenshot or recording, or one line `media: not needed — <reason>` (rules/media-evidence.md). Media
+// that failed to upload leaves the region without any, so an upload failure fails this check too.
+const MEDIA_NOT_NEEDED = /^media: not needed — \S/m;
+export function mediaProblems(prBody, comments = [], { rendered = false } = {}) {
+  if (!rendered) return [];
+  const agg = parseRegions(bodyBlock(prBody) || comments.find((c) => c.startsWith(MARKER)) || "").get("aggregate");
+  if (agg && (mediaItems(agg).length || MEDIA_NOT_NEEDED.test(agg))) return [];
+  const upload = agg && /not attached \(/.test(agg) ? " The report lists media as not attached: fix the upload (on an Amp orb attach-media's amp-publish.sh) and post it again." : "";
+  return [`the diff changes a rendering file, so the PR's verify report needs at least one screenshot or recording for a person to approve, or one line \`media: not needed — <reason>\` (rules/media-evidence.md).${agg ? "" : " The PR has no verify report yet."}${upload}`];
+}
+
 // A host-agnostic last resort when the GitHub upload endpoint fails (it returns 404 for some hosting
 // setups — see upload-ladder.md's rung 2 note): a shell command, named only by an env var the caller
 // (never this script) sets from `~/.agents/aw/config.yml` → `media.upload_command` per `config.md` §
@@ -824,8 +839,12 @@ export function mediaJustifications(prBody) {
 // script treats the same as a GitHub asset URL. No destination is built in here: this repo is generic
 // and used by many hosts, so the command is whatever the user's own infrastructure needs (an S3
 // bucket, an internal artifact store, a working GHE upload) — never GitHub- or Amp-specific.
-export async function uploadViaFallbackCommand(file, type, log) {
-  const tpl = process.env.AW_MEDIA_UPLOAD_COMMAND;
+// On an Amp host (`amp` on PATH) GitHub's 404 is permanent, so with no command configured the bundled
+// attach-media/scripts/amp-publish.sh stands in; a configured command always wins.
+const AMP_PUBLISH = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "delivery", "attach-media", "scripts", "amp-publish.sh");
+const ampHost = () => spawnSync("sh", ["-c", "command -v amp"], { encoding: "utf8" }).status === 0 && existsSync(AMP_PUBLISH);
+export async function uploadViaFallbackCommand(file, type, log, { githubStatus = null } = {}) {
+  const tpl = process.env.AW_MEDIA_UPLOAD_COMMAND || (githubStatus === 404 && ampHost() ? `bash '${AMP_PUBLISH}' '{file}'` : null);
   if (!tpl) return null;
   const cmd = tpl.replaceAll("{file}", file).replaceAll("{content_type}", type);
   const r = spawnSync("sh", ["-c", cmd], { encoding: "utf8", timeout: 120_000 });
@@ -851,16 +870,17 @@ export async function uploadMedia(content, { slug, baseDirs, log = (m) => consol
     const type = MEDIA_TYPES[path.split(".").pop().toLowerCase()];
     if (!file || !type) { log(`verify-comment: not uploaded (missing or unknown type): ${path}`); continue; }
     if (statSync(file).size > 10 * 1024 * 1024) { log(`verify-comment: not uploaded (over 10 MB): ${path}`); continue; }
-    let url = null;
+    let url = null, githubStatus = null;
     if (auth) {
       const r = await fetch(`https://uploads.github.com/user-attachments/assets?name=${encodeURIComponent(basename(file))}&content_type=${encodeURIComponent(type)}&repository_id=${repoId}`, { method: "POST", headers: { ...auth, "Content-Type": "application/octet-stream" }, body: read(file) });
       url = r.ok ? (await r.json()).url : null;
+      githubStatus = r.status;
       if (!url) {
         const extra = r.status === 404 ? " — upload endpoint unavailable on this host; never retried against another host" : "";
         log(`verify-comment: GitHub upload failed (${r.status}${extra}): ${path}`);
       }
     }
-    if (!url) url = await uploadViaFallbackCommand(file, type, log);
+    if (!url) url = await uploadViaFallbackCommand(file, type, log, { githubStatus });
     if (!url) { log(`verify-comment: not uploaded (every upload route failed or is unconfigured): ${path}`); continue; }
     out = out.replace(new RegExp(`(?<![\\w./-])${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "g"), () => url);
     log(`verify-comment: uploaded ${basename(file)}`);
@@ -1861,7 +1881,7 @@ function selfTest() {
 
 // Every flag the CLI reads; an unknown one exits 1, so a renamed flag fails loudly instead of being ignored.
 export const FLAGS = ["--pr", "--repo", "--section", "--file", "--replace-all", "--to", "--dry-run", "--existing", "--seed",
-  "--head", "--notice-out", "--comment-url", "--marks", "--print", "--self-test", "--check", "--ui", "--no-upload", "--local", "--proven", "--browser", "--fold-check", "--body-file", "--media-fresh", "--repo-dir", "--surface-json", "--from-intent", "--results", "--normalize"];
+  "--head", "--notice-out", "--comment-url", "--marks", "--print", "--self-test", "--check", "--ui", "--no-upload", "--local", "--proven", "--browser", "--fold-check", "--body-file", "--media-fresh", "--media", "--repo-dir", "--surface-json", "--from-intent", "--results", "--normalize"];
 const args = process.argv.slice(2);
 const opt = (k) => { const i = args.indexOf(k); return i === -1 ? undefined : args[i + 1]; };
 const has = (k) => args.includes(k);
@@ -1959,7 +1979,7 @@ else if (isMain) {
       const comments = gh(["api", `repos/${slug}/issues/${num}/comments`, "--paginate", "--jq", ".[] | (.body | @base64)"]).split("\n").filter(Boolean).map((b) => Buffer.from(b, "base64").toString("utf8")).reverse();
       const liveHead = has("--proven") || has("--browser") || has("--media-fresh") ? gh(["api", `repos/${slug}/pulls/${num}`, "--jq", ".head.sha"]).trim() : null;
       const affectedSince = await affectedSinceFor(body, opt("--repo-dir") || process.cwd(), liveHead);
-      let mediaProblems = [];
+      let freshProblems = [];
       if (has("--media-fresh")) {
         const repoDir = opt("--repo-dir") || process.cwd();
         const diffFiles = existsSync(join(repoDir, ".git")) ? gitDiffFiles(repoDir) : null;
@@ -1972,11 +1992,17 @@ else if (isMain) {
             classifyFn = (files) => classify(files, surface);
           } catch (e) { console.error(`verify-comment: --media-fresh could not load the ui-verify UI-file classifier (${e.message}); a stale item cannot be confirmed fresh and will be refused`); }
         }
-        mediaProblems = mediaFreshnessProblems(body, comments, { head: liveHead, diffFiles, classify: classifyFn, affectedSince });
+        freshProblems = mediaFreshnessProblems(body, comments, { head: liveHead, diffFiles, classify: classifyFn, affectedSince });
       }
-      const problems = [...checkReport(body, comments, { ui: has("--ui") }), ...(has("--proven") ? provenProblems(body, comments, { head: liveHead, affectedSince }) : []), ...(has("--browser") ? browserProblems(body, comments, { head: liveHead, affectedSince }) : []), ...mediaProblems];
+      let needProblems = [];
+      if (has("--media")) {
+        const { mediaNeed } = await import("./media-need.mjs");
+        const changed = gh(["api", `repos/${slug}/pulls/${num}/files`, "--paginate", "--jq", ".[].filename"]).split("\n").filter(Boolean);
+        needProblems = mediaProblems(body, comments, { rendered: mediaNeed({ files: changed, surface: opt("--surface-json") ? JSON.parse(opt("--surface-json")) : null }).required });
+      }
+      const problems = [...checkReport(body, comments, { ui: has("--ui") }), ...(has("--proven") ? provenProblems(body, comments, { head: liveHead, affectedSince }) : []), ...(has("--browser") ? browserProblems(body, comments, { head: liveHead, affectedSince }) : []), ...freshProblems, ...needProblems];
       if (problems.length) { console.error(`verify-comment: the PR's report is incomplete:\n${problems.map((p) => `  - ${p}`).join("\n")}`); process.exit(1); }
-      console.log("report complete: intent region ticked, aggregate in the template shape" + (has("--ui") ? ", browser checks published" : "") + (has("--proven") ? ", every criterion proven" : "") + (has("--browser") ? ", browser run on the preview at the head" : "") + (has("--media-fresh") ? ", media fresh at the head" : ""));
+      console.log("report complete: intent region ticked, aggregate in the template shape" + (has("--ui") ? ", browser checks published" : "") + (has("--proven") ? ", every criterion proven" : "") + (has("--browser") ? ", browser run on the preview at the head" : "") + (has("--media-fresh") ? ", media fresh at the head" : "") + (has("--media") ? ", media present or not needed" : ""));
       process.exit(0);
     }
     if (opt("--results")) {

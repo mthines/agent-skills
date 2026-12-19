@@ -1234,7 +1234,7 @@ async function fetchReadyProof({ pr, head, repoDir }) {
 	const comments = (view.comments || []).map((c) => c.body || "").reverse();
 	const surfaceJson = await repoSurface(repoDir);
 	const ui = userVisible(files, { surfaceJson });
-	const problems = await proofCheck({ body, comments, ui: ui.isUI, head, proven: true, repoDir, surfaceJson });
+	const problems = await proofCheck({ body, comments, ui: ui.isUI, files, head, proven: true, repoDir, surfaceJson });
 	return { required: true, head, problems };
 }
 

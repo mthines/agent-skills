@@ -12,7 +12,7 @@ argument-hint: '<task-description> [--no-confirm] [--defer-review-to-ready] [--p
 license: MIT
 metadata:
   author: mthines
-  version: '3.0.0'
+  version: '3.1.0'
   workflow_type: builder
   tags: [autonomous, workflow, builder, intent]
 ---
@@ -70,10 +70,12 @@ Run every step on every change; the intent region sizes the proof, not a tier.
    ```
 
    Pass `--built-with atelier` when the request carries atelier's build suffix.
+   Then ask whether a person needs to see the change: `node "$M" --base <base-ref> --surface-json '<the repo's ui.yml surface>'`. `MEDIA: required …` → `Skill("aw-verify", "media <pr-url>")` (add `--built-with atelier` as above); it captures Storybook stills or routes, adds them to `.agent/<branch>/results.json`, and republishes. `MEDIA: not needed …` → nothing to do. The proof methods stay as they are; media is for a reviewer's eyes.
 8. **Hand back** the [terminal block](#terminal-block).
 
 `I` is `${CLAUDE_SKILL_DIR}/../intent/scripts/intent.mjs`, else `$HOME/.claude/skills/intent/scripts/intent.mjs`.
 `V` is `${CLAUDE_SKILL_DIR}/../../testing/aw-verify/scripts/verify-comment.mjs`, else `$HOME/.claude/skills/aw-verify/scripts/verify-comment.mjs`.
+`M` is the `media-need.mjs` beside `V`.
 `L` is `$(cd -P "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/aw}/../../.." && pwd)/agents/shared/scripts/lessons.mjs`.
 
 ```text

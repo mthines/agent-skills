@@ -41,7 +41,7 @@ import { pathToFileURL } from "node:url";
 
 import { atelierConfig, deploymentVerificationEnabled, flagsEnabled, legacyMergeValue } from "./config.mjs";
 import { globToRegExp, isMain, makeTester, parseArgs, skillDir } from "./lib.mjs";
-import { proofCheck, verifierFor } from "./prove.mjs";
+import { proofCheck, renderedChange, verifierFor } from "./prove.mjs";
 import { repoHasCi, repoMatchesPr } from "./preflight.mjs";
 import { markGate } from "./telemetry.mjs";
 
@@ -128,12 +128,13 @@ export function gitDiffFiles(repoDir) {
 export function decideProof(problems, { ui = false, early = false, verifier = "aw-verify" } = {}) {
 	if (!problems?.length) return null;
 	const more = problems.length > 1 ? ` (+${problems.length - 1} more)` : "";
-	const run = ui ? "/aw-verify run preview <pr>: a UI diff" : "atelier prove --run <pr>: each sealed test command proves its criterion, and /aw-verify run local <pr> proves one that needs a running app";
+	const mediaProblem = problems.some((p) => /rendering file/.test(p));
+	const run = mediaProblem ? "/aw-verify media <pr>: the diff changes a rendering file" : ui ? "/aw-verify run preview <pr>: a UI diff" : "atelier prove --run <pr>: each sealed test command proves its criterion, and /aw-verify run local <pr> proves one that needs a running app";
 	const how = verifier === "aw-verify"
 		? [
 			early ? `Still in Build: run ${run.split(":")[0]} now (${run}),` : `Record this on Ready (failed), then run /aw-verify on <pr> (${run}),`,
-			early ? `until verify-comment.mjs --pr <pr> --check${ui ? " --ui" : ""} prints \`report complete\`, then run this early gate again. What the report lacks:`
-				: `until verify-comment.mjs --pr <pr> --check${ui ? " --ui" : ""} --proven prints \`report complete\`, then re-run /atelier <pr>. What the report lacks:`,
+			early ? `until verify-comment.mjs --pr <pr> --check${ui ? " --ui" : ""}${mediaProblem ? " --media" : ""} prints \`report complete\`, then run this early gate again. What the report lacks:`
+				: `until verify-comment.mjs --pr <pr> --check${ui ? " --ui" : ""}${mediaProblem ? " --media" : ""} --proven prints \`report complete\`, then re-run /atelier <pr>. What the report lacks:`,
 		]
 		: [`Run prove.mjs --run (only the criteria intent.mjs --affected lists after a loop), and record a person's word with prove.mjs --human <AC-n> --by <who> only when they give it, until prove.mjs --check prints PROOF: ok. What is missing:`];
 	return { decision: "refuse", reason: `no proof the criteria hold: ${problems[0]}${more}`, how: [...how, ...problems.map((p) => `  - ${p}`)].join("\n"), proof: problems };
@@ -1042,7 +1043,8 @@ export async function gate({ files, body, surfaceJson, surfaceFile, repoDir = pr
 	const proofReq = configured && !exempt;
 	const notRequired = exempt ? `not required (${exempt}: CI proves it)` : "not required (not configured for this repo)";
 	const verifier = proofReq ? await verifierFor(repoDir) : null;
-	const proof = proofReq && comments ? await proofCheck({ body, comments, ui: ui.isUI, head: ci?.head ?? null, proven: !early, repoDir, surfaceJson, surfaceFile, verifier }) : null;
+	const mediaRequired = proofReq && verifier === "aw-verify" ? await renderedChange(files, { surfaceJson, surfaceFile }) : false;
+	const proof = proofReq && comments ? await proofCheck({ body, comments, ui: ui.isUI, mediaRequired, head: ci?.head ?? null, proven: !early, repoDir, surfaceJson, surfaceFile, verifier }) : null;
 	const proofRefusal = proofReq && d.decision === "pass" && proof ? decideProof(proof, { ui: ui.isUI, early, verifier }) : null;
 	if (proofRefusal) [d, refusedBy] = [proofRefusal, "proof"];
 	else if (proof && d.decision === "pass") d = { ...d, reason: `${d.reason}; ${early ? "verify report present (proven at Ready)" : `every criterion proven (${verifier === "aw-verify" ? "verify report complete" : "prove.mjs"})`}` };
@@ -1064,7 +1066,7 @@ export async function gate({ files, body, surfaceJson, surfaceFile, repoDir = pr
 	// (the same reasoning as `tiers`/`triggerSummary` above). `ui_lines`/`story_lines` are the matched-UI-diff
 	// line count this run saw, split by STORY_RE; both null when there were no stats to measure from.
 	const triggerKinds = triggers?.kinds?.length ? [...new Set(triggers.kinds)].join(",") : null;
-	return { ...rest, blocker_code: refusedBy === "contract" && contract.missing === "contract" && !triggers?.length ? "missing_contract" : refusedBy, refused_by: refusedBy, user_visible: ui.isUI, hosted, has_flag_contract: contract.has, flag: contract.flag ?? null, no_flag_class: passedNoFlag ? noFlag.class : null, human_verified: humanVerifiedOut ?? null, flag_triggers: triggers, trigger_kinds: triggerKinds, new_ui_files: triggers?.newUiFiles ?? null, ui_lines: typeof triggers?.uiLines === "number" ? triggers.uiLines : null, story_lines: typeof triggers?.storyLines === "number" ? triggers.storyLines : null, warning: d.warning ?? null, ui_files: ui.matched, ci: ciOut, threads: threadsOut, proof_required: proofReq, proof_exempt: exempt, proof: proofOut, door };
+	return { ...rest, blocker_code: refusedBy === "contract" && contract.missing === "contract" && !triggers?.length ? "missing_contract" : refusedBy, refused_by: refusedBy, user_visible: ui.isUI, hosted, has_flag_contract: contract.has, flag: contract.flag ?? null, no_flag_class: passedNoFlag ? noFlag.class : null, human_verified: humanVerifiedOut ?? null, flag_triggers: triggers, trigger_kinds: triggerKinds, new_ui_files: triggers?.newUiFiles ?? null, ui_lines: typeof triggers?.uiLines === "number" ? triggers.uiLines : null, story_lines: typeof triggers?.storyLines === "number" ? triggers.storyLines : null, warning: d.warning ?? null, ui_files: ui.matched, ci: ciOut, threads: threadsOut, proof_required: proofReq, proof_exempt: exempt, media_required: mediaRequired, proof: proofOut, door };
 }
 
 export async function changedFiles(view, pr, gh) {

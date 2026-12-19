@@ -12,7 +12,7 @@ license: MIT
 disable-model-invocation: true
 metadata:
   author: mthines
-  version: '0.10.0'
+  version: '0.11.0'
   workflow_type: orchestrator
   tags: [workflow, orchestrator, merge, gate, loops, resumable, telemetry]
 ---
