@@ -18,6 +18,8 @@ Both criteria pass on the branch, and each test fails on the base, so each one c
 
 **How I tested it.** No UI file in the diff, so no browser or environment ran. Each criterion is one command, run on the branch and again on the base with the branch's tests laid over it; a fail on the base shows the test catches the change. `verify-comment.mjs --run` executed every command and read its exit code; none was typed by hand.
 
+media: not needed — the fixture report stands in for any diff
+
 ```sh
 pnpm vitest run render-lib -t <case>
 ```

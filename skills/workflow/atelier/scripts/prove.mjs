@@ -203,7 +203,23 @@ async function isRevertProof(body) {
 
 // Every proof problem, fails first, then what is missing, then what a person owes. The merge gate refuses on the
 // first; `--check` prints them all. `proven: false` (the early gate) asks only that the regions parse.
-export async function proofCheck({ body, comments = [], ui = false, browser = false, head = null, proven = true, repoDir = null, surfaceJson = null, surfaceFile = null, verifier = null }) {
+// A diff that changes a rendering file (aw-verify's media-need.mjs) must put screenshots in front of a person.
+// `files` is the PR's changed paths; a caller that already knows the answer passes `mediaRequired`.
+export async function renderedChange(files, { surfaceJson = null, surfaceFile = null } = {}) {
+	const { mediaNeed } = await import(pathToFileURL(join(skillDir("aw-verify", "testing", "AW_VERIFY_DIR"), "scripts", "media-need.mjs")).href);
+	return mediaNeed({ files, surface: surfaceJson ? JSON.parse(surfaceJson) : surfaceFile ? JSON.parse(readFileSync(surfaceFile, "utf8")) : null }).required;
+}
+
+export async function proofCheck(o) {
+	const problems = await proofProblems(o);
+	const { body, comments = [], proven = true, files = null, mediaRequired = null, surfaceJson = null, surfaceFile = null } = o;
+	const v = o.verifier ?? (await verifierFor(o.repoDir ?? null));
+	if (!proven || v !== "aw-verify" || (await isRevertProof(body)) || !(mediaRequired ?? (files ? await renderedChange(files, { surfaceJson, surfaceFile }) : false))) return problems;
+	const { mediaProblems } = await import(pathToFileURL(join(skillDir("aw-verify", "testing", "AW_VERIFY_DIR"), "scripts", "verify-comment.mjs")).href);
+	return [...problems, ...mediaProblems(body, comments, { rendered: true })];
+}
+
+async function proofProblems({ body, comments = [], ui = false, browser = false, head = null, proven = true, repoDir = null, surfaceJson = null, surfaceFile = null, verifier = null }) {
 	const v = verifier ?? (await verifierFor(repoDir));
 	if (v === "aw-verify" && !(await isRevertProof(body)) && (await needsRuntime(body))) {
 		const { checkReport, provenProblems, browserProblems, mediaFreshnessProblems } = await import(pathToFileURL(join(skillDir("aw-verify", "testing", "AW_VERIFY_DIR"), "scripts", "verify-comment.mjs")).href);
@@ -348,7 +364,7 @@ async function main() {
 			const report = verifier === "aw-verify" && !(await isRevertProof(full)) && (await needsRuntime(full));
 			if (report && !view) throw new Error("verify: aw-verify reads the PR's verify report and its comments: pass --pr <url>");
 			const comments = (view?.comments ?? []).map((c) => c.body ?? "").reverse();
-			const problems = await proofCheck({ body: full, comments, ui: !!a.ui, browser: !!a.browser, head: a.head, repoDir, verifier });
+			const problems = await proofCheck({ body: full, comments, ui: !!a.ui, browser: !!a.browser, mediaRequired: a.media ? true : null, head: a.head, repoDir, verifier });
 			for (const p of problems) console.log(`- ${p}`);
 			const proven = report ? 0 : (await judge({ body: full, head: a.head, verifier, changedSince: gitChangedSince(repoDir, a.head), revertExact: gitRevertExact(repoDir) })).proven;
 			const r = proofLine(problems, { proven });
