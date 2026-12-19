@@ -9,7 +9,7 @@
 //   ├─ atelier.stage preflight          preflight.mjs itself; its gaps
 //   ├─ atelier.stage build              aw, from preflight's end to the companions check (or Build's record)
 //   ├─ atelier.stage companions         the after-Build checklist: companions, sentinel, early gate
-//   ├─ atelier.stage ready              undraft, CI, prepare, CI evidence
+//   ├─ atelier.stage ready              draft review, undraft, CI, prepare, CI evidence
 //   │  └─ atelier.wait ci               a command run through `telemetry.mjs wait ci -- <cmd>`
 //   │  └─ atelier.proof AC-n            one per criterion at its last prove --check: method, status, failed before passing
 //   └─ atelier.stage merge              gate, prepare --merge

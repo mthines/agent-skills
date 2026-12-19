@@ -163,7 +163,7 @@
           }
         },
         "ready": {
-          "description": "The ready stage: undraft the PR, wait for CI, resolve review threads, and prove the acceptance criteria.",
+          "description": "The ready stage: review the draft while its CI runs, undraft the PR, wait for CI on the latest head, resolve review threads, and prove the acceptance criteria.",
           "type": "object",
           "additionalProperties": false,
           "properties": {
@@ -264,7 +264,7 @@
               }
             },
             "review_sources": {
-              "description": "GitHub reviewers that supply the Ready review. When configured, all must submit a review on the current head, unless a person's standing approval (GitHub review decision APPROVED) waives the pending ones. Omit to use pr-reviewer. Build keeps its normal reviewer.",
+              "description": "GitHub reviewers that supply the Ready review. When configured, all must submit a review on the current head, unless a person's standing approval (GitHub review decision APPROVED) waives the pending ones. Omit to use pr-reviewer. These reviewers wait for the undraft; Ready's draft review by pr-reviewer runs first either way.",
               "type": "array",
               "minItems": 1,
               "items": {
