@@ -1,5 +1,5 @@
 ---
-title: Ready — undraft, review, CI evidence, repo checks, proof
+title: Ready — draft review, undraft, review, CI evidence, repo checks, proof
 impact: HIGH
 tags: [atelier, ready, review-loop, ci, proof]
 ---
@@ -7,7 +7,7 @@ tags: [atelier, ready, review-loop, ci, proof]
 # Ready
 
 Load this file when the Ready stage runs.
-Order: [orb preview](./orb-preview.md#when-it-runs) → [undraft](#after-undrafting) → `Skill("prepare", "<pr-url> --single --no-threads")` → [review](#review) → [CI evidence](#ci-evidence) → [`ready.after-review` checks](#repo-checks) → [proof](#proof) → `ready.after-proof` checks → [decide](#decide).
+Order: [orb preview](./orb-preview.md#when-it-runs) → [draft review](#draft-review), while the draft's CI runs → [undraft](#after-undrafting) → `Skill("prepare", "<pr-url> --single --no-threads")` → [review](#review) → [CI evidence](#ci-evidence) → [`ready.after-review` checks](#repo-checks) → [proof](#proof) → `ready.after-proof` checks → [decide](#decide).
 `$A` is the scripts dir ([`step0.md`](./step0.md)).
 
 ## Decide
@@ -31,10 +31,31 @@ Pass every failing line to [`atelier.mjs next --failure-line`](./loops.md#ask-th
 | `PROOF: incomplete` or `PROOF: human` | `hold` | that line |
 | `CHECKS:` not `pass` | as [repo-checks.md](./repo-checks.md#what-the-result-does) says | its line |
 
+## Draft review
+
+Runs while the PR is a draft, before anything undrafts it: Build's push already started CI, so the review overlaps it wherever CI runs on drafts.
+Skip it on a PR that is already ready for review (`gh pr view <pr-url> --json isDraft -q .isDraft` prints `false`); the [review](#review) step below covers it.
+**Why:** a reviewer that runs once, when the PR leaves draft, would spend its one review on unreviewed code ([design](../references/design.md#review-before-undraft)).
+
+1. `Skill("review-loop", "<pr-url> --no-ci [--cap <n>]")` at the top level of the session, never with `--external-ready`, `--force`, or `--merge`.
+   The ordinary reviewer runs even when `stages.ready.review_sources` is configured: those reviewers wait for the undraft.
+   `--no-ci` leaves CI to the steps below.
+2. Read its `Stop reason:` line with the [review](#review) table, except `ci-red`, which `--no-ci` never returns.
+3. Read the head again: `SHA=$(gh pr view <pr-url> --json headRefOid -q .headRefOid)`.
+   When the loop pushed a fix, its checks may not exist yet: run the registration poll (`skills/delivery/create-pr/rules/registration-poll.md`) once before the evidence in step 4, so a repo whose CI runs on drafts is not read as one whose CI skips them.
+   `registered` or `no-ci` → step 4 (the evidence then reads `not-run` for `no-ci`); `tooling-failure` → `hold`, `Needs you: fix-env — <the poll's error>`.
+4. Run the [CI evidence](#ci-evidence) command on that head. `CI: red` → `Skill("prepare", "<pr-url> --single --no-threads")` on the draft, then step 1 once more on its new head; go on to [After undrafting](#after-undrafting) either way.
+   Any other state goes straight there.
+
+```text
+✗ gh pr ready; review-loop        # a once-per-PR reviewer reads the code before the review fixes
+✓ review-loop on the draft → fixes pushed → CI evidence at the new head → gh pr ready
+```
+
 ## After undrafting
 
-Run the [CI evidence](#ci-evidence) command before `gh pr ready`.
-`CI: green`, `red`, or `pending` → CI already ran on the draft: go to `prepare`.
+Run the [CI evidence](#ci-evidence) command at the head the [draft review](#draft-review) ended on, before `gh pr ready`; a head that moved since needs the command again.
+`CI: green`, `red`, or `pending` → CI already ran on the draft: undraft, then go to `prepare` (`prepare` waits out `pending`; the CI evidence after the review reads the latest head again).
 `CI: not-run` → after `gh pr ready`, re-read `gh pr checks <pr-url> --json name,state,startedAt` until a check started after the undraft, then [wait for CI](#waiting-for-ci), then `prepare`.
 No new check within 5 minutes → `hold`, reason `CI not run: no checks started after undraft`.
 
@@ -46,6 +67,7 @@ No new check within 5 minutes → `hold`, reason `CI not run: no checks started 
 ## Review
 
 The review runs after `prepare` and before the proof, so every commit Ready pushes is reviewed and the proof sees the final head.
+On a PR the [draft review](#draft-review) already reviewed, `review-loop` stops `already-reviewed` on an unmoved head and reviews only what `prepare` pushed since.
 **Why:** atelier merges without a person reading the diff.
 
 1. `stages.ready.review_sources` configured → `Skill("review-loop", "<pr-url> --external-ready [--cap <n>] --max-wait <minutes>")`, even on an unchanged head; pass its receipt to the Ready record with `--review-receipt`.

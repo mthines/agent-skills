@@ -74,7 +74,7 @@ The builder is a config, so it runs with `aw` or any other builder.
 ```
 
 1. **Build and review.** Runs the configured builder, then the review loop until the diff is clean.
-2. **Verify.** Undrafts the PR, waits for real CI, gets it green with [`prepare`](./skills/delivery/prepare/SKILL.md), resolves every review thread, and requires proof for every criterion.
+2. **Verify.** Reviews the draft while its CI runs, then undrafts the PR once the review's fixes are pushed, waits for real CI on the latest head, gets it green with [`prepare`](./skills/delivery/prepare/SKILL.md), resolves every review thread, and requires proof for every criterion.
 3. **Merge.** A script gate refuses an open review thread and a user-visible change that needs a rollout without a feature-flag contract, then squash-merges.
 4. **Deliver.** Reads `main`'s pipeline for the merge commit, fixes a red one once, and reverts the merge when the fix stays red.
 

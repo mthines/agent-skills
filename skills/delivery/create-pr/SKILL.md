@@ -1,8 +1,9 @@
 ---
 name: create-pr
 description: >
-  Writes a short narrative PR description (≤ 25 lines, hard ceiling 40), pushes, opens a draft PR,
-  runs review-loop until every thread is resolved, and hands red CI to ci-auto-fix. Flags: --split
+  Writes a short narrative PR description (≤ 25 lines, hard ceiling 40), pushes and opens a draft PR
+  first so CI starts, runs review-loop on it while CI runs until every thread is resolved, and hands
+  red CI to ci-auto-fix; the PR stays a draft (unless --merge). Flags: --split
   (2–4 dependency-ordered draft PRs), --quick, --no-review, --no-simplify, --no-quality,
   --no-post-review, --no-media, --merge (squash-merge on a clean review-loop convergence); invoke with /create-pr.
 disable-model-invocation: false
@@ -16,7 +17,21 @@ metadata:
 
 # Create Pull Request
 
-Write a short, narrative PR description that tells reviewers *why* the change exists and *what* to expect in the diff, open it as a draft, converge it, and watch CI.
+Write a short, narrative PR description that tells reviewers *why* the change exists and *what* to expect in the diff, push and open it as a draft right away so CI starts, review it in parallel with CI, and watch CI on the final head.
+
+Order, never reversed:
+
+1. Push the branch and open the draft PR (Step 6): CI starts.
+2. Review the draft while CI runs and push fixes as follow-up commits (Step 6.5).
+3. Watch CI on the latest head (Steps 7–8).
+4. A person, or Atelier's Ready, marks the PR ready for review; `create-pr` leaves it a draft, except that `--merge` undrafts through `review-loop`'s merge gates.
+
+Never mark the PR ready before Step 6.5 has returned and its fixes are pushed. **Why:** a reviewer that skips drafts and runs once per PR, such as Darkplane in `dash0hq/dash0`, starts at the undraft and would spend its one review on unreviewed code ([rationale](./references/design-rationale.md#why-the-review-runs-while-ci-runs-and-the-pr-stays-a-draft)).
+
+```text
+✗ gh pr create --draft; gh pr ready; review-loop    # the once-per-PR reviewer reads unreviewed code
+✓ gh pr create --draft; review-loop (CI running); fixes pushed; CI watched at the last head; ready is someone else's step
+```
 
 ## Contents
 
@@ -63,7 +78,8 @@ Worked examples: [`rules/description-examples.md`](./rules/description-examples.
 
 ## Step 6: Push and Create Draft PR
 
-Open the PR as a **draft** so `pr-reviewer` can post inline comments during Step 6.5.
+Open the PR as a **draft**, straight after the push and before any review, so CI starts now and `pr-reviewer` can post inline comments during Step 6.5.
+A repo whose CI skips drafts starts none here; Step 7b reports that instead of calling it green.
 
 ```bash
 git push                    # tracking already configured by gw add
@@ -98,6 +114,8 @@ The browser proof (`✅ Verified — …`, screenshots, recordings) is a separat
 
 ## Step 6.5: Post-draft quality loop (delegated to `review-loop`)
 
+Runs while the draft's CI runs; every fix is a follow-up commit pushed to the PR branch, never an amend of a pushed commit.
+
 Skip entirely on `--no-quality`, `--no-post-review`, or a non-code-only diff (docs, generated artefacts, lockfiles, asset binaries).
 Otherwise evaluate in this precedence order (first match wins):
 
@@ -117,7 +135,7 @@ Rows 1–3, `--no-quality`, `--no-post-review`, and `--split` never run `review-
 # wrong:   /create-pr --merge --quick → gh pr merge (no review ran, so nothing approved it)
 ```
 
-**Always pass `--no-ci` to `review-loop` here** — Steps 7–8 own CI for this invocation and cover every commit the loop pushes.
+**Always pass `--no-ci` to `review-loop` here** — Steps 7–8 own CI for this invocation and cover every commit the loop pushes, so they watch the head the loop ended on, never the head Step 6 pushed.
 
 **Rows 3 and 4 both need sub-agent dispatch.** Before taking either row, confirm that **some** available tool dispatches a sub-agent — a capability check, never a tool-name check (`Task` in Claude Code, `Agent` in the Agent SDK, `task` in OpenCode-based hosts such as Dash0 Agent0). If none does, do not attempt the dispatch and do not fall through to row 2 — record `NOT REVIEWED (sub-agent dispatch unavailable)` for Step 10.
 
@@ -157,7 +175,7 @@ timeout 540 gh pr checks <pr-number> --watch
 
 | Exit | Next |
 | ---- | ---- |
-| 0 | CI green — jump to Step 10 |
+| 0 | Checks are terminal. Run `node "${PREPARE_DIR:-$HOME/.claude/skills/prepare}/scripts/ci-ran.mjs" --pr <pr-url> --head "$(gh pr view <pr-number> --json headRefOid -q .headRefOid)"`: `CI: green` → Step 10; `CI: not-run` → CI skipped the draft, so report `CI: not run on the draft — <its reason>` and never green, then Step 10 |
 | 124 | Timed out with checks still running — watch again, up to **4 attempts total** (≈ 36 min). After the fourth, run `gh pr checks <pr-number>` once, report the still-pending checks, and escalate — never watch again |
 | 127, or stderr matching `command not found` / `could not resolve` / `authentication` / `rate limit` | **Tooling failure, not a CI failure** (`timeout` is absent on stock macOS — use `gtimeout`). Report it; do **not** fan out CI-log triage against a run that never failed |
 | Any other non-zero | A check genuinely failed — go to Step 8 |
@@ -181,7 +199,7 @@ Skill("ci-auto-fix", "<pr-url>")   → fixed | still-failing | escalated, with i
 - Disable, skip, or set `continue-on-error` on a failing check
 - Delete or weaken tests, lint rules, or type checks
 - Push with `--no-verify` or otherwise skip hooks
-- Mark the PR ready-for-review while checks are red
+- Mark the PR ready-for-review while checks are red, or before Step 6.5 returned
 
 ## Step 10: Report
 
@@ -205,7 +223,7 @@ Review loop (review-loop / pr-reviewer):
 
 CI:
   Watch attempts: <the `ci-watch attempt N/4` lines you printed, or "none needed">
-  Final status: <green | which checks red>
+  Final status: <green | not run on the draft (<reason>) | which checks red>
   Auto-fixed: <one line per fix, or "none">
   ci-auto-fix: <the `ci-auto-fix invocation N/2` lines you printed, or "not needed">
 

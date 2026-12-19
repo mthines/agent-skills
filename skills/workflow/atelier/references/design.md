@@ -10,6 +10,7 @@ tags: [atelier, design, rationale]
 - [Sequence, never re-implement](#sequence-never-re-implement)
 - [The merge gate](#the-merge-gate)
 - [Ready on real CI](#ready-on-real-ci)
+- [Review before undraft](#review-before-undraft)
 - [Approval is the repo's choice](#approval-is-the-repos-choice)
 - [Preflight](#preflight)
 - [A skipped companion holds Build](#a-skipped-companion-holds-build)
@@ -92,6 +93,14 @@ A repo may scope an external check to the paths it builds (`stages.ready.ci.scop
 The scope lives in `ci-ran.mjs` for the same reason the rule does: Ready, `prepare`, the gate, and `review-loop` read one verdict.
 It fails closed: it never touches a required check or an Actions run, it needs the complete changed-file list read at the head the CI was read at, and when the list is unknown or `.agents/aw/` changes the scoped check must have passed.
 A Ready `proceed` stores the verdict it was based on, and the merge gate reads CI again at the head right before the merge, because a state comment is data anyone can edit and a comment written before the evidence existed must not be trusted on resume.
+
+## Review before undraft
+
+Build pushes a draft PR, so CI starts there wherever the repo runs it on drafts, and Ready reviews the draft while it runs instead of after: a review that fits inside the CI wait costs nothing, and a CI failure unrelated to the code shows up before anyone waits on it.
+Ready marks the PR ready for review only once that review's fixes are pushed, because a reviewer that skips drafts and runs once per PR, such as Darkplane in `dash0hq/dash0`, starts at the undraft and would otherwise spend its one review on unreviewed code.
+The draft review is the ordinary `review-loop` with `--no-ci`; external `review_sources` still wait for the undraft, so they review the code the draft review already cleaned.
+Where the repo skips CI on drafts, which `dash0hq/dash0`'s `pr-ci` and `e2e-for-pr` workflows do, nothing overlaps: the review still goes first and CI starts at the undraft, as the paragraph above requires.
+Ready never posts `/review` or any other request to an external reviewer; a repo whose reviewer needs one asks for it through its own configuration.
 
 ## Approval is the repo's choice
 

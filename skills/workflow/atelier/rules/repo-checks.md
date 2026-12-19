@@ -78,6 +78,6 @@ stages:
       - login: "accessibility-review[bot]"
 ```
 
-1. Omit `review_sources` for the built-in review only; Build never reviews the draft, so Ready's review is the first one.
+1. Omit `review_sources` for the built-in review only; Build never reviews the draft, so on a draft Ready's [draft review](./ready.md#draft-review) is the first one, and it runs ahead of the external reviewers, which wait for the undraft.
 2. A pending reviewer holds Ready until its review arrives, unless a person has approved: when GitHub's review decision is `APPROVED` and a person's (not a bot's) latest review is `APPROVED`, even on an older commit, the pending reviewers are waived and `ready-reviews.mjs` reports `waivedBy`. A person's `CHANGES_REQUESTED` or a dismissed approval cancels the waiver. The repo's "dismiss stale approvals" setting decides whether a later push cancels it.
 3. `stages.merge.approval` still decides merge approval.

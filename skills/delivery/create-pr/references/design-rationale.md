@@ -8,6 +8,8 @@ Read on demand. The rules these explain live in [`../SKILL.md`](../SKILL.md); th
 - [Why there is no separate external-bot watch](#why-there-is-no-separate-external-bot-watch)
 - [Why the CI caps are local, never shared](#why-the-ci-caps-are-local-never-shared)
 - [Why the Step 10 slots are mandatory](#why-the-step-10-slots-are-mandatory)
+- [Why there is one review, not two](#why-there-is-one-review-not-two)
+- [Why the review runs while CI runs, and the PR stays a draft](#why-the-review-runs-while-ci-runs-and-the-pr-stays-a-draft)
 
 ## Why Step 6.5 always passes `--no-ci`
 
@@ -44,3 +46,12 @@ A named skip in the `Review loop` slot says the review exists and why it did not
 
 A local review before the push and a posted review after it read the same diff twice.
 The posted one is the one reviewers see and the one `implement-suggestion` answers, so it is the one kept; split mode keeps the local one only because no PR exists to post on.
+
+## Why the review runs while CI runs, and the PR stays a draft
+
+CI, especially end-to-end, usually outlasts the review, so a review that starts when the draft opens costs about nothing, and a CI failure unrelated to the code shows up before anyone waits on it.
+The push comes first for that reason; the review never comes before it.
+The PR stays a draft until Step 6.5 has returned and its fixes are pushed, because a reviewer that skips drafts and runs once per PR (Darkplane in `dash0hq/dash0` starts at the undraft) would spend its one review on unreviewed code.
+Where the repo skips CI on drafts (`dash0hq/dash0`'s `pr-ci` and `e2e-for-pr` do), nothing overlaps and CI starts at the undraft; the review still comes first.
+`create-pr` never marks the PR ready itself: a person, or Atelier's Ready after its own draft review, does that.
+Atelier's Ready runs the same review on a draft that `create-pr --no-post-review` or `--existing` left unreviewed (Atelier's `rules/ready.md` § Draft review).
