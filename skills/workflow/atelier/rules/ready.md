@@ -222,8 +222,9 @@ node "$A/atelier.mjs" rollback --run --pr <pr-url> --head <sha> --repo-dir <the 
 
 `test failed` → Ready `failed`, reason = the line, `Needs you:` the failing plan; never edit the plan to pass.
 Exit 2 because the checkout is not at `--head` or has uncommitted changes → Ready `failed`, reason = its stderr; check out the head, then run Ready again.
-Exit 2 because no test is configured or the plan was edited after publishing → Ready `hold --kind needs-decision`, reason = its stderr, `Needs you:` configure `stages.merge.rollback.test`, or run `rollback.mjs --publish` again.
-The merge gate refuses the same two cases, and Merge records the same `needs-decision` hold ([`merge.md`](./merge.md#decide)).
+Exit 2 because no test is configured, the plan was edited after publishing, the plan is invalid (`no usable plan: …`), or the test was killed by a signal → Ready `hold --kind needs-decision`, reason = its stderr.
+`Needs you:` configure `stages.merge.rollback.test`, fix the plan and run `rollback.mjs --publish` again, or re-run the test.
+The merge gate refuses the missing test, the edited plan, and the invalid plan, and Merge records the same `needs-decision` hold ([`merge.md`](./merge.md#decide)).
 
 ## Proof
 
