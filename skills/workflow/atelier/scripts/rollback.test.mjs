@@ -82,6 +82,13 @@ try {
 	assert.match(tail(cli("--check", "--body-file", body, "--head", HEAD)), /no Tested: line/);
 	writeFileSync(body, text.replace("one hour", "one year"));
 	assert.match(tail(cli("--check", "--body-file", body, "--head", HEAD)), /edited after it was published/);
+	// --run refuses the edited plan and writes nothing, so only --publish can bless an edit.
+	const edited = readFileSync(body, "utf8");
+	r = cli("--run", "--body-file", body, "--head", HEAD);
+	assert.equal(r.status, 2);
+	assert.match(r.stderr, /the plan was edited after it was published: run rollback\.mjs --publish again/);
+	assert.equal(readFileSync(body, "utf8"), edited);
+	assert.match(tail(cli("--check", "--body-file", body, "--head", HEAD)), /edited after it was published/);
 
 	// Hand-edited Tested: for an older plan does not count.
 	writeDraft(plan);

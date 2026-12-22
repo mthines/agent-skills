@@ -245,9 +245,12 @@ async function main() {
 		// The test runs on repoDir's tree, so Tested: may only name the commit that tree is at; a non-git directory is not checked.
 		const at = spawnSync("git", ["rev-parse", "HEAD"], { cwd: repoDir, encoding: "utf8" });
 		if (at.status === 0 && !sameSha(at.stdout.trim(), a.head.toLowerCase())) throw new Error(`${repoDir} is at ${at.stdout.trim()}, not --head ${a.head}: check out --head before running the test`);
-		const plan = draftRun ? readDraft(readFileSync(draft, "utf8")) : parseRegion(body).plan;
+		const region = draftRun ? null : parseRegion(body);
+		const plan = draftRun ? readDraft(readFileSync(draft, "utf8")) : region.plan;
 		const problems = planProblems(plan);
 		if (problems.length) throw new Error(`no usable plan: ${problems[0]}`);
+		// A pass rewrites Plan:, so testing a hand-edited plan would publish the edit without --publish.
+		if (region && region.planLine !== planHash(plan)) throw new Error("the plan was edited after it was published: run rollback.mjs --publish again");
 		if (plan.kind === "none") {
 			console.log("ROLLBACK: nothing to run — kind none needs no test");
 			return 0;
