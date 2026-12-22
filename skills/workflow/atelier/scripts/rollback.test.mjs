@@ -145,6 +145,16 @@ try {
 	assert.equal(r.status, 0, r.stderr);
 	assert.ok(readFileSync(repoBody, "utf8").includes(`Tested: ${at.slice(0, 7)} plan:`));
 
+	// An uppercase --head is stored lowercase, which is the only form the gate reads back.
+	r = inRepo("--run", "--body-file", repoBody, "--head", at.toUpperCase());
+	assert.equal(r.status, 0, r.stderr);
+	assert.equal(tail(inRepo("--check", "--body-file", repoBody, "--head", at)), "ROLLBACK: ok — sql, tested at " + at.slice(0, 7));
+	// A tracked file changed since the commit: the test would not be running on --head.
+	writeFileSync(join(repo, ".agents", "aw", "atelier.yml"), "version: 1\nstages:\n  merge:\n    rollback:\n      test: node -e \"0\"\n# edited\n");
+	r = inRepo("--run", "--body-file", repoBody, "--head", at);
+	assert.equal(r.status, 2);
+	assert.match(r.stderr, /uncommitted changes/);
+
 	// Extract writes what the test would read; a run with no configured test is a usage error.
 	const out = join(dir, "plan.sql");
 	assert.equal(cli("--extract", "--body-file", body, "--out", out).status, 0);

@@ -245,9 +245,11 @@ async function main() {
 	}
 	if (a.run) {
 		if (typeof a.head !== "string" || !/^[0-9a-f]{7,40}$/i.test(a.head)) throw new Error("pass --head <sha>");
+		a.head = a.head.toLowerCase();
 		// The test runs on repoDir's tree, so Tested: may only name the commit that tree is at; a non-git directory is not checked.
 		const at = spawnSync("git", ["rev-parse", "HEAD"], { cwd: repoDir, encoding: "utf8" });
-		if (at.status === 0 && !sameSha(at.stdout.trim(), a.head.toLowerCase())) throw new Error(`${repoDir} is at ${at.stdout.trim()}, not --head ${a.head}: check out --head before running the test`);
+		if (at.status === 0 && !sameSha(at.stdout.trim(), a.head)) throw new Error(`${repoDir} is at ${at.stdout.trim()}, not --head ${a.head}: check out --head before running the test`);
+		if (at.status === 0 && spawnSync("git", ["status", "--porcelain", "--untracked-files=no"], { cwd: repoDir, encoding: "utf8" }).stdout.trim()) throw new Error(`${repoDir} has uncommitted changes: commit or stash them so the test runs on --head`);
 		const region = draftRun ? null : parseRegion(body);
 		const plan = draftRun ? readDraft(readFileSync(draft, "utf8")) : region.plan;
 		const problems = planProblems(plan);

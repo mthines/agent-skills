@@ -217,10 +217,11 @@ Run only when the PR body has a `rollback:v1` region ([`rollback.md`](./rollback
 `prepare` and the review fixes move the head, so run the test again on the head Ready ends on, after `prepare` and before the proof check:
 
 ```bash
-node "$A/atelier.mjs" rollback --run --pr <pr-url> --head <sha>   # ROLLBACK: test passed | failed (exit <n>)
+node "$A/atelier.mjs" rollback --run --pr <pr-url> --head <sha> --repo-dir <the PR's checkout at <sha>>   # ROLLBACK: test passed | failed (exit <n>)
 ```
 
 `test failed` → Ready `failed`, reason = the line, `Needs you:` the failing plan; never edit the plan to pass.
+Exit 2 (the checkout is not at `--head` or has uncommitted changes, the plan was edited after publishing, or no test is configured) → Ready `failed`, reason = its stderr; check out the head, or send the plan back through `--publish`, then run Ready again.
 No plan or no test configured is never a Ready hold: the merge gate refuses it and Merge records the `needs-decision` hold ([`merge.md`](./merge.md#decide)).
 
 ## Proof

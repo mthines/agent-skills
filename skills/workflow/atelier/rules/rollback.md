@@ -80,7 +80,7 @@ A changed plan clears `Tested:`; a plan edited by hand after publishing no longe
 ## What the gate does with it
 
 `MERGE_GATE: refuse — a destructive migration needs a tested rollback: <first problem>` (`refused_by: rollback`), on the early gate and the full gate.
-It comes before every other refusal, the risk approval included, so a person is never asked to accept a one-way change that has no undo.
+It comes before the CI, threads, proof, and risk-approval refusals, so a person is never asked to accept a one-way change that has no undo; a malformed contract still refuses first.
 A tested plan never lowers the tier: `door.tier` stays `one-way-irreversible` and `door.merge` stays `human-required`.
 The plan only changes the question: `door.why` and the approval question quote its `lossless`, `window`, and test result, or say there is no rollback ([flag policy](./flag-policy.md#containment-and-approval)).
 
@@ -88,4 +88,5 @@ The plan only changes the question: `door.why` and the approval question quote i
 
 [Deliver](./deliver.md#rollback-plans) and the [revert lane](./revert.md#a-merged-migration) read the merged PR's region.
 Atelier never runs the data plan: it goes under `Needs you:` with its apply command, and a person runs it.
+The apply command for `kind: sql` is `node "$A/atelier.mjs" rollback --extract --pr <merged pr-url> --out <file>`, then the repo's own SQL runner on that file, in the plan's `order`; for `kind: command` it is the plan's `run` string.
 deployment-verify reports the same plan when it ends `ESCALATE: rollback needs a human`.

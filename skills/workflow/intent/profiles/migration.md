@@ -16,12 +16,13 @@ Atelier's merge gate holds a destructive migration until its PR body carries a t
 ## Write the criteria
 
 1. Draft the plan in `.agent/<branch>/rollback.md` before the first source edit: its fields are in atelier's `rules/rollback.md` § The plan.
-2. Name the test command the repo configured (`node <atelier>/scripts/atelier.mjs config --explain` prints `stages.merge.rollback.test`) in both rows, and run it on the draft with `rollback.mjs --run --draft .agent/<branch>/rollback.md --head <sha>`.
+2. Seal `rollback --run` as the command of both rows, never the repo's bare test command: `intent.mjs` runs a sealed command with no `ROLLBACK_PLAN`, and `rollback --run` extracts the draft, sets it, and runs the configured `stages.merge.rollback.test`.
+   Write it with the absolute scripts directory: `node <atelier-scripts>/atelier.mjs rollback --run --draft .agent/<branch>/rollback.md --head "$(git rev-parse HEAD)"`.
 3. Additive-only migrations (`CREATE TABLE`, `ADD COLUMN`, `CREATE INDEX`) need no plan: mark both items `n/a — additive only`.
 
 ```text
 ✗ - AC-4 [data:db/migrations] The rollback is tested — proof: human
-✓ - AC-4 [data:db/migrations/00133_swap_pk.sql]{db/migrations/00133_swap_pk.sql} Applying the published plan after 00133 restores the old primary key and every row (base: no plan exists) — proof: test `scripts/test-rollback.sh`
+✓ - AC-4 [data:db/migrations/00133_swap_pk.sql]{db/migrations/00133_swap_pk.sql} Applying the published plan after 00133 restores the old primary key and every row (base: no plan exists) — proof: test `node /abs/atelier/scripts/atelier.mjs rollback --run --draft .agent/feat/swap-pk/rollback.md --head "$(git rev-parse HEAD)"`
 ✗ Covers migration: rollback=n/a — small change          # a DROP or RENAME is never small
 ✓ Covers migration: rollback=n/a — additive only; reapply=n/a — additive only
 ```
