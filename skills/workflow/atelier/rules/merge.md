@@ -23,7 +23,7 @@ Send a remaining `MERGE_GATE: refuse …` line to `atelier.mjs next --failure-li
 | `refused_by: ci`, CI `pending` | — | [wait for CI](./ready.md#waiting-for-ci), then the gate once more |
 | `refused_by: ci`, flag-off containment unproven | Merge `hold`, reason = the line | `Needs you:` the `atelier/flag-off/<flag>` check, or (outward) an approval of this revision |
 | other `refused_by: ci`, or a CI wait still `pending` | **Ready** `hold` (`not-run`, `pending`, or `red` as a [`ci-red` hold](./ready.md#red-ci-is-a-snapshot)), reason = the line | `--next` runs Ready |
-| `refused_by: rollback`, the line says the body has no `rollback:v1` region, no rollback test is configured, or the plan is invalid or was edited | Merge `hold --kind needs-decision`, reason = the line | the how-to under `Needs you:` |
+| `refused_by: rollback`, the line says the body has no `rollback:v1` region, no rollback test is configured, or the plan is invalid or was edited | Merge `hold --kind needs-decision`, reason = the line | the how-to under `Needs you:`: configure `stages.merge.rollback.test`, or run `rollback.mjs --publish` again; Ready's [rollback test](./ready.md#rollback) holds the same way on its exit 2 |
 | other `refused_by: rollback`: the plan is untested, stale, or for an older plan, or its `Tested:` line ran another command | **Ready** `failed`, reason = the line | Ready's [rollback test](./ready.md#rollback) runs it again |
 | `refused_by: threads` or `proof` | **Ready** `failed`, reason = the line | Ready's `prepare` or [proof](./ready.md#proof) step |
 | `refused_by: state` | Ready `proceed` on the live head (`--ci-file ci.json --threads-file threads.json`) | the gate once more |
