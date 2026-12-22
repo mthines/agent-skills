@@ -85,6 +85,14 @@ try {
 	config("      require_globs: []\n");
 	const untestable = await run(`x${region(plan, null)}`);
 	assert.match(untestable.reason, /no rollback test is configured, so the plan cannot be tested: set stages\.merge\.rollback\.test/);
+	// A well-formed Tested: line never stands in for a configured test, and it must name the configured command.
+	const leftover = await run(`x${region(plan)}`, { ci: green, comments: [], approval: { sha: HEAD, by: "Mads" } });
+	assert.equal(leftover.refused_by, "rollback");
+	assert.match(leftover.reason, /no rollback test is configured, so the plan cannot be tested: set stages\.merge\.rollback\.test/);
+	config("      test: scripts/test-rollback.sh\n");
+	const otherRun = await run(`x${region(plan, { head: HEAD, run: "true" })}`, { ci: green, comments: [], approval: { sha: HEAD, by: "Mads" } });
+	assert.equal(otherRun.refused_by, "rollback");
+	assert.match(otherRun.reason, /the Tested: line ran `true`, not the configured stages\.merge\.rollback\.test `scripts\/test-rollback\.sh`: run rollback\.mjs --run again$/);
 
 	// config --validate accepts the block and rejects an unknown key under it.
 	const validate = () => spawnSync(process.execPath, [join(HERE, "config.mjs"), "--validate", "--repo-dir", dir], { encoding: "utf8" });

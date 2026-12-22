@@ -532,8 +532,14 @@ export async function rollbackCheck({ files, body, head, repoDir, policy }) {
 	const r = inspectRollback(body, { head });
 	const what = risky ? "a destructive migration" : listed ? `${listed} (stages.merge.rollback.require_globs)` : r.present ? "the rollback plan" : null;
 	if (!what) return { what: null, problem: null, how: null, note: null };
-	let problem = r.problem;
-	if (problem && !test && /Tested|tested at/.test(problem)) problem = "no rollback test is configured, so the plan cannot be tested: set stages.merge.rollback.test in .agents/aw/atelier.yml";
+	// A missing region, an invalid plan, or an edited plan comes first; a plan that needs a test then needs the
+	// configured one, so a hand-written or leftover Tested: line never passes on its own.
+	const structural = r.problems.find((p) => !/Tested|tested at/.test(p));
+	let problem = structural ?? r.problem;
+	if (!structural && r.plan.kind !== "none") {
+		if (!test) problem = "no rollback test is configured, so the plan cannot be tested: set stages.merge.rollback.test in .agents/aw/atelier.yml";
+		else if (!problem && r.tested.run !== test) problem = `the Tested: line ran \`${r.tested.run}\`, not the configured stages.merge.rollback.test \`${test}\`: run rollback.mjs --run again`;
+	}
 	const note = r.plan && !r.problems.length ? (r.plan.kind === "none" ? `no rollback (${r.plan.reason})` : `rollback plan: ${r.plan.kind}, ${r.plan.lossless ? "lossless" : `lossy (loses ${r.plan.loses.join(", ")})`}, window ${r.plan.window}${r.tested ? `, tested at ${r.tested.head.slice(0, 7)}` : ""}`) : null;
 	return { what, problem, note, how: "Draft the plan in .agent/<branch>/rollback.md (rules/rollback.md), then: rollback.mjs --publish --pr <url> --draft <file>; commit and push; rollback.mjs --run --pr <url> --head <sha>." };
 }
@@ -1142,6 +1148,8 @@ const NOFLAG_BODY = FLAG_BODY.replace(/"flag": \{[^}]*\}, "cohort": \{[^}]*\}, /
 // A published, tested rollback plan, for the tests that judge a migration's door rather than its plan.
 const PLAN = `\n\n${renderRegion({ kind: "sql", covers: ["db/migrations/*.sql"], order: "data-first", lossless: true, window: "until the first write", sql: "select 1;" }, { tested: { head: "abc1234", run: "scripts/test-rollback.sh" } })}\n`;
 
+const ROLLBACK_TEST_YML = "version: 1\nstages:\n  merge:\n    rollback:\n      test: scripts/test-rollback.sh\n";
+
 async function selfTest() {
 	const { t, done } = makeTester("merge-gate");
 
@@ -1162,6 +1170,8 @@ async function selfTest() {
 	// against a repo with no .agents/aw/ directory at all.
 	mkdirSync(join(empty, ".agents", "aw"), { recursive: true });
 	writeFileSync(join(empty, ".agents", "aw", "environments.yml"), "version: 1\nenvironments:\n  local: { url: http://x }\n");
+	// PLAN's Tested: line ran this repo's configured rollback test; the gate refuses a plan tested with anything else.
+	writeFileSync(join(empty, ".agents", "aw", "atelier.yml"), ROLLBACK_TEST_YML);
 	const run = (files, body) => gate({ files, body, repoDir: empty });
 	let r = await run(["src/components/Header.tsx"], "no contract");
 	t("UI diff without a contract refuses", r.decision === "refuse" && !r.has_flag_contract && r.user_visible);
@@ -1721,6 +1731,8 @@ async function selfTest() {
 	// default for every bare `stats`-only test above; these two cases write the file for real.
 	const migRepo = mkdtempSync(join(tmpdir(), "atelier-gate-mig-"));
 	mkdirSync(join(migRepo, "db", "migrations"), { recursive: true });
+	mkdirSync(join(migRepo, ".agents", "aw"), { recursive: true });
+	writeFileSync(join(migRepo, ".agents", "aw", "atelier.yml"), ROLLBACK_TEST_YML);
 	writeFileSync(join(migRepo, "db", "migrations", "0007_add_nickname.sql"), "ALTER TABLE users ADD COLUMN nickname text;\n");
 	const additiveStats = stats({ "db/migrations/0007_add_nickname.sql": ["ADDED", 1, 0] });
 	r = await gate({ files: ["db/migrations/0007_add_nickname.sql"], body: "no contract", repoDir: migRepo, stats: additiveStats });
