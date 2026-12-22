@@ -533,7 +533,8 @@ export async function rollbackCheck({ files, body, head, repoDir, policy }) {
 	const what = risky ? "a destructive migration" : listed ? `${listed} (stages.merge.rollback.require_globs)` : r.present ? "the rollback plan" : null;
 	if (!what) return { what: null, problem: null, how: null, note: null };
 	// A missing region, an invalid plan, or an edited plan comes first; a plan that needs a test then needs the
-	// configured one, so a hand-written or leftover Tested: line never passes on its own.
+	// configured one, so a Tested: line never passes without a configured test and a matching command. A hand-written
+	// line naming the configured command, the head, and the plan hash still passes: it is forgeable like any PR-body record (references/design.md).
 	const structural = r.problems.find((p) => !/Tested|tested at/.test(p));
 	let problem = structural ?? r.problem;
 	if (!structural && r.plan.kind !== "none") {
