@@ -15,6 +15,7 @@
 //        ROLLBACK: test passed | failed (exit <n>)                 runs stages.merge.rollback.test with ROLLBACK_PLAN,
 //                                                                  ROLLBACK_PR, ROLLBACK_HEAD set; a pass on a PR or body
 //                                                                  writes `Tested: <head> plan:<hash12> — run: <cmd> exit 0`
+//                                                                  refused (exit 2) when a git repo-dir is not at --head
 // The draft is `.agent/<branch>/rollback.md`: the plan as JSON, bare or in one ```json fence.
 // Exit 2 on a usage or IO error. Stdlib only.
 
@@ -241,6 +242,9 @@ async function main() {
 	}
 	if (a.run) {
 		if (typeof a.head !== "string" || !/^[0-9a-f]{7,40}$/i.test(a.head)) throw new Error("pass --head <sha>");
+		// The test runs on repoDir's tree, so Tested: may only name the commit that tree is at; a non-git directory is not checked.
+		const at = spawnSync("git", ["rev-parse", "HEAD"], { cwd: repoDir, encoding: "utf8" });
+		if (at.status === 0 && !sameSha(at.stdout.trim(), a.head.toLowerCase())) throw new Error(`${repoDir} is at ${at.stdout.trim()}, not --head ${a.head}: check out --head before running the test`);
 		const plan = draftRun ? readDraft(readFileSync(draft, "utf8")) : parseRegion(body).plan;
 		const problems = planProblems(plan);
 		if (problems.length) throw new Error(`no usable plan: ${problems[0]}`);

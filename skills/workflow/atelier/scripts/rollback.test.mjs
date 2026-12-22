@@ -114,6 +114,30 @@ try {
 	assert.equal(cli("--publish", "--body-file", fresh, "--draft", draft).status, 0);
 	assert.equal(tail(cli("--check", "--body-file", fresh, "--head", HEAD)), "ROLLBACK: ok — none");
 
+	// In a git checkout, --run tests only the commit the tree is at, for a body and a draft alike.
+	const repo = join(dir, "checkout");
+	mkdirSync(join(repo, ".agents", "aw"), { recursive: true });
+	writeFileSync(join(repo, ".agents", "aw", "atelier.yml"), "version: 1\nstages:\n  merge:\n    rollback:\n      test: node -e \"0\"\n");
+	const git = (...args) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd: repo, encoding: "utf8" }).stdout.trim();
+	git("init", "-q");
+	git("add", ".");
+	git("commit", "-qm", "init");
+	const at = git("rev-parse", "HEAD");
+	const inRepo = (...args) => spawnSync(process.execPath, [join(HERE, "atelier.mjs"), "rollback", ...args, "--repo-dir", repo], { cwd: repo, encoding: "utf8", env: { ...process.env, ATELIER_TELEMETRY: "off" } });
+	const repoBody = join(dir, "repo.md");
+	writeFileSync(repoBody, "x\n");
+	writeDraft(plan);
+	cli("--publish", "--body-file", repoBody, "--draft", draft);
+	for (const source of [["--body-file", repoBody], ["--draft", draft]]) {
+		r = inRepo("--run", ...source, "--head", OTHER);
+		assert.equal(r.status, 2, source[0]);
+		assert.ok(r.stderr.includes(at) && r.stderr.includes(OTHER), r.stderr);
+	}
+	assert.ok(!readFileSync(repoBody, "utf8").includes("Tested:"));
+	r = inRepo("--run", "--body-file", repoBody, "--head", at.slice(0, 7));
+	assert.equal(r.status, 0, r.stderr);
+	assert.ok(readFileSync(repoBody, "utf8").includes(`Tested: ${at.slice(0, 7)} plan:`));
+
 	// Extract writes what the test would read; a run with no configured test is a usage error.
 	const out = join(dir, "plan.sql");
 	assert.equal(cli("--extract", "--body-file", body, "--out", out).status, 0);
