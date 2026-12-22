@@ -73,6 +73,11 @@ stages:
       classes: [bugfix, copy, style, a11y, refactor, internal, already-flagged]
       # require_flag: always   # every user-visible change needs a flag, even a two-way one
 
+    # A destructive or unreadable migration needs a rollback plan in the PR body, tested by this command.
+    rollback:
+      test: scripts/test-rollback.sh   # runs with ROLLBACK_PLAN, ROLLBACK_PR, ROLLBACK_HEAD; exit 0 means the plan restores the old state
+      require_globs: []                # more paths that need a plan, for example ["db/backfills/**"]
+
   build:
     amend: two-way             # off | two-way | flag-contained: how risky a sealed test row Build may correct itself, logged on the PR
 

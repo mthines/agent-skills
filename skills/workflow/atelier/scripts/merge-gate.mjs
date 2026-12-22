@@ -39,10 +39,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { atelierConfig, deploymentVerificationEnabled, flagsEnabled, legacyMergeValue } from "./config.mjs";
+import { atelierConfig, deploymentVerificationEnabled, flagsEnabled, legacyMergeValue, rollbackPolicy } from "./config.mjs";
 import { globToRegExp, isMain, makeTester, parseArgs, skillDir } from "./lib.mjs";
 import { proofCheck, renderedChange, verifierFor } from "./prove.mjs";
 import { repoHasCi, repoMatchesPr } from "./preflight.mjs";
+import { inspect as inspectRollback, renderRegion } from "./rollback.mjs";
 import { markGate } from "./telemetry.mjs";
 
 export const CONTRACT_DOC = "skills/testing/deployment-verify/rules/contract.md";
@@ -519,6 +520,31 @@ export function classifyMigration(content) {
 	return "unknown";
 }
 
+// Does this diff need a tested rollback plan, and does the PR body have one (rules/rollback.md)? A destructive or
+// unreadable migration needs one, as does any path in stages.merge.rollback.require_globs; a plan the author published
+// anyway is judged the same way. Never changes the door tier: a tested plan only changes what the approval is asked about.
+// { what, problem, how, note }: `what` is null when no plan is needed or present; `problem` is the first reason it fails.
+export async function rollbackCheck({ files, body, head, repoDir, policy }) {
+	const any = (p, globs) => globs.map(globToRegExp).some((re) => re.test(p));
+	const { test, requireGlobs } = await rollbackPolicy(repoDir);
+	const risky = files.find((p) => any(p, policy.migrationGlobs) && classifyMigration(readMigrationContent(repoDir, p)) !== "additive");
+	const listed = files.find((p) => requireGlobs.length && any(p, requireGlobs));
+	const r = inspectRollback(body, { head });
+	const what = risky ? "a destructive migration" : listed ? `${listed} (stages.merge.rollback.require_globs)` : r.present ? "the rollback plan" : null;
+	if (!what) return { what: null, problem: null, how: null, note: null };
+	// A missing region, an invalid plan, or an edited plan comes first; a plan that needs a test then needs the
+	// configured one, so a Tested: line never passes without a configured test and a matching command. A hand-written
+	// line naming the configured command, the head, and the plan hash still passes: it is forgeable like any PR-body record (references/design.md).
+	const structural = r.problems.find((p) => !/Tested|tested at/.test(p));
+	let problem = structural ?? r.problem;
+	if (!structural && r.plan.kind !== "none") {
+		if (!test) problem = "no rollback test is configured, so the plan cannot be tested: set stages.merge.rollback.test in .agents/aw/atelier.yml";
+		else if (!problem && r.tested.run !== test) problem = `the Tested: line ran \`${r.tested.run}\`, not the configured stages.merge.rollback.test \`${test}\`: run rollback.mjs --run again`;
+	}
+	const note = r.plan && !r.problems.length ? (r.plan.kind === "none" ? `no rollback (${r.plan.reason})` : `rollback plan: ${r.plan.kind}, ${r.plan.lossless ? "lossless" : `lossy (loses ${r.plan.loses.join(", ")})`}, window ${r.plan.window}${r.tested ? `, tested at ${r.tested.head.slice(0, 7)}` : ""}`) : null;
+	return { what, problem, note, how: "Draft the plan in .agent/<branch>/rollback.md (rules/rollback.md), then: rollback.mjs --publish --pr <url> --draft <file>; commit and push; rollback.mjs --run --pr <url> --head <sha>." };
+}
+
 // The hard triggers: why this diff needs a flag (or a human's --human-verified) whatever the author says. [] = none hit.
 // `null` = unknown (no stats, a file missing from them, or a file with no change type): the caller fails closed.
 // Unlike the old UI-only reading, these run on every diff, UI or not: a migration or an always-flag path is a
@@ -978,6 +1004,7 @@ export async function gate({ files, body, surfaceJson, surfaceFile, repoDir = pr
 	const oneWayMarker = parseOneWay(body);
 	const triggers = flagTriggers({ files, matched: ui.matched, stats, policy, oneWayMarker, repoDir, hasFlag: contract.has });
 	const noFlag = parseNoFlag(body);
+	const rollback = await rollbackCheck({ files, body, head, repoDir, policy });
 	// Only ever at the full gate, where a head to judge freshness against exists; the early gate (right after
 	// Build) runs before anyone could have verified anything by hand. Read for a non-UI diff too, now that a
 	// one-way-door trigger on one can also be cleared by a human's recorded approval.
@@ -1009,8 +1036,8 @@ export async function gate({ files, body, surfaceJson, surfaceFile, repoDir = pr
 		: needsContainment && !containmentProven ? "containment-required" : d.decision === "pass" ? "autonomous" : "blocked";
 	const canStep = flags && deploymentVerification && tier === "one-way-flag-contained" && hosted && !contract.warning && (contract.reversibility ?? "flag") === "flag";
 	const activation = canStep ? "automatic" : flags && (tier === "one-way-outward" || contract.has) ? "human" : "on-deploy";
-	const door = { tier, merge, activation, why: d.reason };
-	if (merge === "human-required" && d.approvalRequired) d.how = "After preparation, ask the user to accept the named risk for this PR and head, then record their explicit reply with state --approve-risk --pr <url> --head <sha> --by <person> --source <message-reference> --note <acceptance>. A collaborator's atelier:verified-and-approved review remains supported." + (flags && tier === "one-way-outward" ? " Alternatively, supply a flag contract and prove the external effect is disabled at merge." : "");
+	const door = { tier, merge, activation, why: rollback.note ? `${d.reason}; ${rollback.note}` : d.reason };
+	if (merge === "human-required" && d.approvalRequired) d.how = (rollback.note ? `Name the plan in the question: ${rollback.note}. ` : "") + "After preparation, ask the user to accept the named risk for this PR and head, then record their explicit reply with state --approve-risk --pr <url> --head <sha> --by <person> --source <message-reference> --note <acceptance>. A collaborator's atelier:verified-and-approved review remains supported." + (flags && tier === "one-way-outward" ? " Alternatively, supply a flag contract and prove the external effect is disabled at merge." : "");
 	// Approval belongs after preparation. Defer only the human requirement, never a
 	// malformed contract or an opted-in deployment contract that approval cannot waive.
 	const pendingApproval = merge === "human-required" && d.decision === "refuse" && d.approvalRequired
@@ -1021,6 +1048,9 @@ export async function gate({ files, body, surfaceJson, surfaceFile, repoDir = pr
 		refusedBy = null;
 	}
 
+	// The plan comes before every later refusal, risk approval included: nobody is asked to accept a one-way change that has no undo.
+	// A refusal that only asks for the risk approval (a hosted repo, where it is not deferred) yields to the plan too.
+	if (rollback.problem && (d.decision === "pass" || d.approvalRequired)) [d, refusedBy] = [{ decision: "refuse", reason: `${rollback.what} needs a tested rollback: ${rollback.problem}`, how: rollback.how, doorTier: tier }, "rollback"];
 	// noCiRepoKnown: repoDir is the PR's repo (the CLI checks origin under --pr). Unknown → no-CI never passes.
 	const noCi = !!ci && noCiRepoKnown && isNoCiEvidence(ci) && !repoHasCi(repoDir);
 	const ciRefusal = d.decision === "pass" && ci ? decideCi(ci, { noCi }) : null;
@@ -1117,6 +1147,11 @@ const GREEN_ROLLUP = JSON.parse(readFileSync(new URL("./fixtures/green-rollup.js
 const FLAG_BODY = readFileSync(new URL("./fixtures/flag-body.md", import.meta.url), "utf8");
 const NOFLAG_BODY = FLAG_BODY.replace(/"flag": \{[^}]*\}, "cohort": \{[^}]*\}, /, "");
 
+// A published, tested rollback plan, for the tests that judge a migration's door rather than its plan.
+const PLAN = `\n\n${renderRegion({ kind: "sql", covers: ["db/migrations/*.sql"], order: "data-first", lossless: true, window: "until the first write", sql: "select 1;" }, { tested: { head: "abc1234", run: "scripts/test-rollback.sh" } })}\n`;
+
+const ROLLBACK_TEST_YML = "version: 1\nstages:\n  merge:\n    rollback:\n      test: scripts/test-rollback.sh\n";
+
 async function selfTest() {
 	const { t, done } = makeTester("merge-gate");
 
@@ -1137,6 +1172,8 @@ async function selfTest() {
 	// against a repo with no .agents/aw/ directory at all.
 	mkdirSync(join(empty, ".agents", "aw"), { recursive: true });
 	writeFileSync(join(empty, ".agents", "aw", "environments.yml"), "version: 1\nenvironments:\n  local: { url: http://x }\n");
+	// PLAN's Tested: line ran this repo's configured rollback test; the gate refuses a plan tested with anything else.
+	writeFileSync(join(empty, ".agents", "aw", "atelier.yml"), ROLLBACK_TEST_YML);
 	const run = (files, body) => gate({ files, body, repoDir: empty });
 	let r = await run(["src/components/Header.tsx"], "no contract");
 	t("UI diff without a contract refuses", r.decision === "refuse" && !r.has_flag_contract && r.user_visible);
@@ -1657,7 +1694,7 @@ async function selfTest() {
 	t("the early gate never reads the human-verified signal: nobody could have verified a report that does not exist yet", r.human_verified === null, JSON.stringify(r));
 	r = await gate({ files: ["notes/guide.txt"], body: "x", repoDir: empty, ci: hvCi("cafe123"), comments: [hvStateOf("cafe123", "Mads")] });
 	t("a non-UI diff with no one-way-door trigger never looks at the human-verified signal — nothing there needs bypassing", r.human_verified === null && !r.user_visible, JSON.stringify(r));
-	r = await gate({ files: ["db/migrations/0005_add_orders.sql"], body: hvProof("no contract"), repoDir: empty, stats: stats({ "db/migrations/0005_add_orders.sql": ["ADDED", 40, 0] }), ci: hvCi(hvHead), approval: { sha: hvHead, by: "Mads" }, comments: [] });
+	r = await gate({ files: ["db/migrations/0005_add_orders.sql"], body: hvProof("no contract") + PLAN, repoDir: empty, stats: stats({ "db/migrations/0005_add_orders.sql": ["ADDED", 40, 0] }), ci: hvCi(hvHead), approval: { sha: hvHead, by: "Mads" }, comments: [] });
 	t("human-verified also clears a one-way-door trigger on a non-UI diff (a migration), naming it as not-user-visible", r.decision === "pass" && !r.user_visible && /not user-visible, human-verified by Mads/.test(r.reason) && r.human_verified?.valid === true, JSON.stringify(r));
 	rmSync(hvRepo, { recursive: true, force: true });
 
@@ -1676,7 +1713,7 @@ async function selfTest() {
 		r = await gate({ files: [HDR], body: mark(`${cls}: a real reason for ${cls}`), repoDir: empty, stats: small });
 		t(`regression: the ${cls} two-way-door example still passes by default`, r.decision === "pass" && r.no_flag_class === cls, JSON.stringify(r));
 	}
-	r = await gate({ files: ["db/migrations/0007_drop_legacy_column.sql"], body: "no contract", repoDir: empty, stats: migrationStats });
+	r = await gate({ files: ["db/migrations/0007_drop_legacy_column.sql"], body: "no contract" + PLAN, repoDir: empty, stats: migrationStats });
 	t("a migration file is a one-way-door signal even though it is not a UI diff at all", r.decision === "refuse" && !r.user_visible && /one-way door/.test(r.reason) && /is a migration.*treated as irreversible/.test(r.reason), JSON.stringify(r));
 	// Path-only signals (always_flag, one-way-door globs) need no stats at all, so an unknown size must
 	// never make them disappear: the offline CLI (`--files` with no `--files-json`) runs with no stats, the
@@ -1696,6 +1733,8 @@ async function selfTest() {
 	// default for every bare `stats`-only test above; these two cases write the file for real.
 	const migRepo = mkdtempSync(join(tmpdir(), "atelier-gate-mig-"));
 	mkdirSync(join(migRepo, "db", "migrations"), { recursive: true });
+	mkdirSync(join(migRepo, ".agents", "aw"), { recursive: true });
+	writeFileSync(join(migRepo, ".agents", "aw", "atelier.yml"), ROLLBACK_TEST_YML);
 	writeFileSync(join(migRepo, "db", "migrations", "0007_add_nickname.sql"), "ALTER TABLE users ADD COLUMN nickname text;\n");
 	const additiveStats = stats({ "db/migrations/0007_add_nickname.sql": ["ADDED", 1, 0] });
 	r = await gate({ files: ["db/migrations/0007_add_nickname.sql"], body: "no contract", repoDir: migRepo, stats: additiveStats });
@@ -1704,7 +1743,7 @@ async function selfTest() {
 	t("…and a flag-contained migration passes behind a flag contract alone, even though it never touches a UI file", r.decision === "pass" && r.flag === "newHeader" && !r.user_visible && r.door?.tier === "one-way-flag-contained", JSON.stringify(r));
 	writeFileSync(join(migRepo, "db", "migrations", "0008_drop_legacy.sql"), "ALTER TABLE users DROP COLUMN legacy_flag;\n");
 	const destructiveStats = stats({ "db/migrations/0008_drop_legacy.sql": ["ADDED", 1, 0] });
-	r = await gate({ files: ["db/migrations/0008_drop_legacy.sql"], body: FLAG_BODY, repoDir: migRepo, stats: destructiveStats });
+	r = await gate({ files: ["db/migrations/0008_drop_legacy.sql"], body: FLAG_BODY + PLAN, repoDir: migRepo, stats: destructiveStats });
 	t("…but a destructive migration (DROP COLUMN) is irreversible even with the file right there to read — a flag alone still cannot pass it, it needs a human's word", r.decision === "refuse" && r.door?.tier === "one-way-irreversible" && /atelier:verified-and-approved/.test(r.how), JSON.stringify(r));
 	r = await gate({ files: ["db/migrations/0007_drop_legacy_column.sql"], body: FLAG_BODY, repoDir: empty, stats: migrationStats });
 	t("a migration whose content cannot be read (no checkout, or the path given offline) still refuses behind a flag alone — unreadable is never assumed safe", r.decision === "refuse" && r.door?.tier === "one-way-irreversible", JSON.stringify(r));
@@ -1789,7 +1828,7 @@ async function selfTest() {
 	t("an auth/billing code path behind a declared flag is flag-contained, not irreversible", r.decision === "pass" && r.flag === "newHeader" && r.door?.tier === "one-way-flag-contained" && /behind a declared flag — flag-contained/.test(r.flag_triggers?.[0]), JSON.stringify(r));
 	r = await gate({ files: ["src/permissions/grantAdmin.ts"], body: "no contract", repoDir: empty, stats: stats({ "src/permissions/grantAdmin.ts": ["MODIFIED", 10, 2] }) });
 	t("…but the same code path with no declared flag stays irreversible — the glob match never relaxes on its own", r.decision === "refuse" && r.door?.tier === "one-way-irreversible" && /irreversible with no declared flag/.test(r.reason), r.reason);
-	r = await gate({ files: ["src/permissions/grants.sql"], body: FLAG_BODY, repoDir: empty, stats: stats({ "src/permissions/grants.sql": ["MODIFIED", 10, 2] }) });
+	r = await gate({ files: ["src/permissions/grants.sql"], body: FLAG_BODY + PLAN, repoDir: empty, stats: stats({ "src/permissions/grants.sql": ["MODIFIED", 10, 2] }) });
 	t("…and a migration/data file under the same auth/billing path stays irreversible even behind a declared flag — a flag cannot contain data that takes effect on deploy", r.decision === "refuse" && r.door?.tier === "one-way-irreversible" && /billing\/auth data, config, or a migration file/.test(r.reason), JSON.stringify(r));
 	r = await gate({ files: ["src/entitlements/roles.yml"], body: FLAG_BODY, repoDir: empty, stats: stats({ "src/entitlements/roles.yml": ["MODIFIED", 10, 2] }) });
 	t("…a non-migration data/config extension under an auth/billing path is the same: role/entitlement data stays irreversible behind a flag too", r.decision === "refuse" && r.door?.tier === "one-way-irreversible" && /billing\/auth data, config, or a migration file/.test(r.reason), JSON.stringify(r));
@@ -1836,7 +1875,7 @@ async function selfTest() {
 	t("door regression A: an ordinary hosted non-UI pass with zero triggers is tier n/a, never one-way — a before/after contract here answers \"does Deliver have something to watch\", not a reversibility question", r.decision === "pass" && !r.user_visible && Array.isArray(r.flag_triggers) && r.flag_triggers.length === 0 && r.door?.tier === "n/a", JSON.stringify(r));
 	rmSync(hostedNoTrigger, { recursive: true, force: true });
 	const uiPlusMigrationStats = stats({ [HDR]: ["MODIFIED", 3, 2], "db/migrations/0007_drop_legacy_column.sql": ["ADDED", 12, 0] });
-	r = await gate({ files: [HDR, "db/migrations/0007_drop_legacy_column.sql"], body: hvProof(mark("internal: unrelated no-flag class, ignored since the migration trigger wins")), repoDir: empty, stats: uiPlusMigrationStats, ci: hvCi(hvHead), approval: { sha: hvHead, by: "Mads" }, comments: [] });
+	r = await gate({ files: [HDR, "db/migrations/0007_drop_legacy_column.sql"], body: hvProof(mark("internal: unrelated no-flag class, ignored since the migration trigger wins")) + PLAN, repoDir: empty, stats: uiPlusMigrationStats, ci: hvCi(hvHead), approval: { sha: hvHead, by: "Mads" }, comments: [] });
 	t("door regression B: a migration alongside a UI change (a real one-way trigger, content unreadable so irreversible), cleared by human-verified, with an unrelated no-flag marker also present, is tier irreversible, not two-way — the marker never gets to claim the door", r.decision === "pass" && r.flag_triggers?.length === 1 && r.door?.tier === "one-way-irreversible", JSON.stringify(r));
 	r = await gate({ files: [HDR], body: "no contract", repoDir: empty, stats: bigStats });
 	t("an unmarked reversible change still needs a rollout decision", r.decision === "refuse" && /atelier:no-flag/.test(r.how) && r.door?.tier === "two-way", JSON.stringify(r));

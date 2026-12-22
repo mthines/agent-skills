@@ -13,7 +13,7 @@
 //        NEEDS_YOU: <decide|approve|fix-env|review> — <line>               exit 3; not a loop, nothing counted
 //        HOLD: <waiting kind> — <line>                                      exit 3; a wait, never a loop
 //   node atelier.mjs loops [--repo-dir <path>]                             the loop table
-//   node atelier.mjs <state|gate|prove|config|init|flow|handback|baseline|forecast> …       runs that script with the rest, same output and exit
+//   node atelier.mjs <state|gate|prove|config|init|flow|handback|baseline|forecast|rollback> …       runs that script with the rest, same output and exit
 //   node atelier.mjs help                                                 one COMMAND: line per command
 //   node atelier.mjs --self-test
 //
@@ -41,6 +41,7 @@ export const COMMANDS = {
 	flow: ["flow.mjs", "renders the config with each stage's stops as one HTML page"],
 	handback: ["handback.mjs", "a builder's hand-back: --write, --check"],
 	baseline: ["baseline.mjs", "the base branch's failing tests: --record --base <ref>, --compare --base <ref> (--output-file <f> | --run)"],
+	rollback: ["rollback.mjs", "a change's rollback plan in the PR body: --check, --publish --draft <f>, --run --head <sha>, --extract --out <f>"],
 	forecast: ["forecast.mjs", "will Merge need a person: --pr <url> | --files <a,b>"],
 };
 
@@ -60,7 +61,7 @@ export const EDGE_OF = [
 	[/^review: Stop reason: (?:cap-reached|no-progress)\b/, "ready.review"],
 	[/^MERGE_GATE: refuse — CI:? red\b/, "ready.ci-red"],
 	[/^MERGE_GATE: refuse — no proof the criteria hold: AC-\d+ needs a person's word\b/, null],
-	[/^MERGE_GATE: refuse — (?:review threads |no proof the criteria hold: |default-off containment for )/, "merge.gate"],
+	[/^MERGE_GATE: refuse — (?:review threads |no proof the criteria hold: |default-off containment for |.+ needs a tested rollback: (?:the plan has no Tested: line|the Tested: line is for an older plan|the plan was tested at |the Tested: line ran ))/, "merge.gate"],
 ];
 export const edgeOf = (line) => EDGE_OF.find(([re]) => re.test(String(line ?? "").trim()))?.[1] ?? null;
 
@@ -139,6 +140,8 @@ function selfTest() {
 	t("a stop carries done, do, and then lines", capped.line.split("\n").length === 4 && /done: build proceed · ready failed/.test(capped.line) && /then: \/atelier https:\/\/github\.com\/o\/r\/pull\/7 --retry/.test(capped.line), capped.line);
 	t("the merge gate's red CI is the ready.ci-red edge, never merge.gate", decideLoop(base, { line: "MERGE_GATE: refuse — CI red at abc1234: l1 failed", head: "abc1234", table }).edge === "ready.ci-red");
 	t("✗ max 0 never loops", !decideLoop(base, { line: "MERGE_GATE: refuse — review threads open: 1", table: loopTable({ loops: { "merge.gate": { max: 0 } } }) }).go);
+	t("a stale rollback test loops to Ready as merge.gate", edgeOf("MERGE_GATE: refuse — a destructive migration needs a tested rollback: the plan was tested at b1b2c3d but the head is a1b2c3d: run rollback.mjs --run again") === "merge.gate");
+	t("✗ a missing rollback plan is no loop edge: it stops for a decision", edgeOf("MERGE_GATE: refuse — a destructive migration needs a tested rollback: the PR body has no rollback:v1 region") === null);
 	const back = decideLoop(base, { line: "PROOF: fail — AC-2 failed", head: "abc1234", table });
 	t("a loop back to build names the re-proof step", back.stage === "build" && /intent\.mjs --affected --since abc1234/.test(back.line), back.line);
 	const human = decideLoop(base, { line: "PROOF: human — AC-3", table });

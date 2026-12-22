@@ -211,6 +211,22 @@ node "$A/atelier.mjs" baseline --compare --base origin/<base> --output-file <the
 ✓ 24 fail → BASELINE: pre-existing — 24 failing, all also failing on 1a2b3c4 → cite it; nothing to fix here
 ```
 
+## Rollback
+
+Run only when the PR body has a `rollback:v1` region ([`rollback.md`](./rollback.md#how-it-is-tested)).
+`prepare` and the review fixes move the head, so run the test again on the head Ready ends on, after `prepare` and before the proof check:
+
+```bash
+node "$A/atelier.mjs" rollback --run --pr <pr-url> --head <sha> --repo-dir <the PR's checkout at <sha>>   # ROLLBACK: test passed | failed (exit <n>)
+```
+
+`test failed` → Ready `failed`, reason = the line, `Needs you:` the failing plan; never edit the plan to pass.
+Exit 2 because the checkout is not at `--head` or has uncommitted changes → Ready `failed`, reason = its stderr; check out the head, then run Ready again.
+Exit 2 because no test is configured, the plan was edited after publishing, the plan is invalid (`no usable plan: …`), or the test was killed by a signal → Ready `hold --kind needs-decision`, reason = its stderr.
+`Needs you:` configure `stages.merge.rollback.test`, fix the plan and run `rollback.mjs --publish` again, or re-run the test.
+Any other exit 2, such as a failed `gh pr view` or a failed `gh pr edit` that writes `Tested:` after a pass → Ready `failed`, reason = its stderr.
+The merge gate refuses the missing test, the edited plan, and the invalid plan, and Merge records the same `needs-decision` hold ([`merge.md`](./merge.md#decide)).
+
 ## Proof
 
 Run the configured verifier as [`verification.md`](./verification.md#who-verifies) says: skip when proof is not required, else check, run once, check again, and decide by the `PROOF:` line ([Decide](#decide)).
