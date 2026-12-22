@@ -47,6 +47,9 @@ Signals only raise the tier; the strictest one wins.
 - **Destructive** (`DROP`, `TRUNCATE`, `DELETE FROM`, `RENAME`, `SET NOT NULL`, `UPDATE … SET`): irreversible.
 - **Unknown** (unreadable, removed, or unrecognized content): irreversible, never guessed safe.
 - A `.sql`, `.yml`, `.json`, or other non-code file under an auth/billing path is irreversible even behind a flag.
+- A destructive or unknown migration also needs a tested rollback plan in the PR body ([`rollback.md`](./rollback.md)).
+  The plan never lowers the tier: a migration applies on merge, so there is no off state to wait in, and the test runs on fixture data.
+  It changes the approval question, which quotes the plan's `lossless`, `window`, and test result, or says there is no rollback.
 
 ### Removed route
 

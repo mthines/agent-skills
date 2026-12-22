@@ -91,6 +91,7 @@ node "$A/atelier.mjs" state --checkpoint --pr <pr-url> --step <companions|sentin
    Exit 1 → route by `refused_by`:
    - `contract`: hand the builder the `MERGE_GATE:` and how-to lines; it drafts the contract or marker from measured facts.
    - `proof`: hand the builder the first problem in `proof`; it fixes the build until `intent.mjs --run` passes, and runs aw-verify with `--no-fix` only for a criterion that needs a running app.
+   - `rollback`: hand the builder the `MERGE_GATE:` line; it publishes and tests the plan ([`rollback.md`](./rollback.md)) and pushes.
    Rerun `--early` on the new head into `gate.json`; a pass continues; a refusal in a category already repaired once → Build `failed` (proof) or `refuse` (contract), with `--gate-file gate.json`.
 
    Once the early gate passes, forecast the merge: `node "$A/atelier.mjs" forecast --pr <pr-url>` and keep its `FORECAST:` line.

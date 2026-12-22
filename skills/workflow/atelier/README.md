@@ -116,6 +116,9 @@ See every state in the [comment gallery](./scripts/fixtures/comments/README.md).
   A reversible change with limited rollout risk (a bugfix, copy, style, a11y, refactor, or internal change) may skip the flag with a `<!-- atelier:no-flag — <class>: <why> -->` marker; the gate counts the triggers itself.
   A repo sets its own limits and paths under `stages.merge.flag_policy` in `.agents/aw/atelier.yml` ([`rules/flag-policy.md`](./rules/flag-policy.md)).
   When a person explicitly records that they tested the change themselves (`state.mjs --human-verified`), the flag is not required either, whatever the trigger: it is never inferred from an approval, a quiet thread, or silence, and it goes stale the moment a later push touches a UI file.
+- **A destructive migration needs a tested rollback plan.**
+  The plan lives in a `rollback:v1` region of the PR body, never in the repo; the gate refuses a `DROP`, `RENAME`, `SET NOT NULL`, `UPDATE … SET`, or unreadable migration until the repo's `stages.merge.rollback.test` passed it at the head, and asks for it before the risk approval.
+  A tested plan never lowers the tier, and Atelier never runs the plan after the merge: Deliver hands it to a person ([`rules/rollback.md`](./rules/rollback.md)).
 - **Deployment-health verification is opt-in.**
   Set `stages.deliver.verify: true` in `.agents/aw/atelier.yml` to require a contract or explicit opt-out for hosted changes and run the controller after the pipeline is green.
   The default is `false`, including repos that already have `release.yml`; the report says deployed health was not checked.

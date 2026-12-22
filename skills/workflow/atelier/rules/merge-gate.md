@@ -26,6 +26,7 @@ The JSON's `refused_by` names the half that refused; act on it from [`stages.md`
 | --- | --- |
 | `contract` | the [contract half](#contract-half) says so |
 | `ci` | `ci-ran.mjs` is not `CI: green`; `no checks reported` passes only in a repo with no workflow on pull_request, push, or merge_group (JSON `ci.no_ci: true`); `pending` → [wait for CI](./ready.md#waiting-for-ci), then gate once more; the repo's [scoped checks](./ready.md#scoped-checks) apply through the same script |
+| `rollback` | a destructive or unreadable migration (or a `require_globs` path) has no valid, tested rollback plan at the head: [`rollback.md`](./rollback.md); it refuses before every other half, risk approval included |
 | `threads` | any unresolved review thread at the head, outdated or not |
 | `proof` | see [Proof](#proof) |
 | `state` | the PR's atelier comment has no live Ready `proceed` on the judged head, or only a `--backfill` entry |

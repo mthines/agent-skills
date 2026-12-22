@@ -31,7 +31,8 @@ It reads state each time, so a re-run repeats nothing done and keeps no checkpoi
    Write one line in the PR description naming the tier, quoting the gate JSON's `door` reason once step 4 has run.
 4. **Contract.** `node "$A/atelier.mjs" gate --pr <pr-url> --contract-only`.
    Exit 0 → continue.
-   Exit 1 → hand the builder the `MERGE_GATE:` and how-to lines once, as [Build step 4](./build.md#checklist) does, then run the gate again; a second exit 1 → Build `refuse`, reason = the `MERGE_GATE:` line.
+   `refused_by: rollback` (an existing PR with a destructive migration and no tested plan) → Build `hold`, reason `intake: rollback plan missing`, `Needs you: draft the rollback plan and publish it (rules/rollback.md), then re-run /atelier <pr-url>`; never write the plan for the author.
+   Exit 1 otherwise → hand the builder the `MERGE_GATE:` and how-to lines once, as [Build step 4](./build.md#checklist) does, then run the gate again; a second exit 1 → Build `refuse`, reason = the `MERGE_GATE:` line.
    Exit 2 → Build `failed`, reason = its stderr.
 5. **Forecast.** `node "$A/atelier.mjs" forecast --pr <pr-url>`; append its `FORECAST:` line to the Build `skipped` reason as [Build step 4](./build.md#checklist) does. It never holds Intake.
 

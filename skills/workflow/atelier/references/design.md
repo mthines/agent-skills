@@ -9,6 +9,7 @@ tags: [atelier, design, rationale]
 
 - [Sequence, never re-implement](#sequence-never-re-implement)
 - [The merge gate](#the-merge-gate)
+- [Rollback plans](#rollback-plans)
 - [Ready on real CI](#ready-on-real-ci)
 - [Review before undraft](#review-before-undraft)
 - [Approval is the repo's choice](#approval-is-the-repos-choice)
@@ -81,6 +82,35 @@ A contract is the author's, so the cheapest place to fix a missing one is while 
 The early gate also asks for the verify report, because a report that was never written is otherwise found only at Ready, after the CI wait and `prepare`, and a run can spend hours reaching that refusal.
 It asks for the report's shape, not `--proven`: the verdict belongs to the head Ready ends on, and `prepare` may still push to it.
 The fix is one `aw-verify` run rather than a second `aw` round, since `aw-verify` is the only writer of the report.
+
+## Rollback plans
+
+A destructive migration applies when the merge deploys, so a plain revert cannot undo it: `git revert` deletes the file and leaves the changed schema, and `prove --revert` still reports an exact revert.
+The gate therefore asks for an undo before it asks anyone to accept the risk, and the undo has to be tested, because an untried rollback is the one most likely to fail during an incident.
+The first case was a primary key swap (lorekit #792, migration 00133), where the plan ended up in `supabase/rollbacks/`, the PR description, and the docs, because Atelier had no record for it.
+
+The plan lives in a `rollback:v1` region of the PR body.
+It is needed only when something goes wrong, so it stays out of the git tree; the PR body is the one place already reachable from the merge commit that reviewers read with the diff.
+The existing records each fit something else.
+The sticky state comment holds what Atelier itself decided, `state.mjs` is its only writer, and a reader treats it as data anyone can edit, so a builder's authored plan does not belong in it.
+The sealed `intent:v1` region holds the requirement, a criterion from the `migration` profile that Build cannot drop; the plan itself changes during review, and a reseal for each edit would need a person each time.
+`release.yml` `rollback:` says how to undo a deploy for the whole repo, and `deployment-verify` owns its schema.
+The verify report holds verdicts, and the test result is a row and a `Tested:` line, not a verdict.
+The deployment contract is the precedent for the shape: a fenced JSON block between markers, written before the merge, copied into the revert PR, and read by marker after it.
+
+`Plan:` and `Tested:` are written only by `rollback.mjs`, as `Sealed:` and `Bound:` are by `intent.mjs`.
+`Plan:` is the hash of the plan, so a hand edit after publishing is visible; `Tested:` names the head and the plan hash it ran against, so a push or a changed plan makes the test stale.
+Like the intent report, this is tamper-evident, not authenticated: anyone who can edit the PR body can forge both lines.
+
+The test command belongs to the repo (`stages.merge.rollback.test`), because only the repo knows how to start its database; Atelier hands it the plan as a file and reads the exit code, as `prove --run` does for the `command:` verifier.
+Atelier never applies the plan after the merge.
+A rollback writes to a production database, which Deliver treats as never automatic, so the plan goes under `Needs you:` with the apply command; `apply: forward-migration` lets the plan enter git as a new migration on the revert branch, where it passes the same gates as any one-way PR.
+
+A tested rollback does not lower the Door tier.
+A flag-contained migration is safe because nothing reads it until the flag flips; a rolled-back migration is safe only after someone notices, and the pipeline has already applied it.
+The test runs on fixture data, so it cannot show that rows written between the merge and the rollback survive.
+Signals only raise a tier, and the gate never guesses a change safe.
+What the plan changes is the approval: the question quotes whether the rollback is lossless, how long it stays valid, and what the test showed, or says there is none.
 
 ## Ready on real CI
 

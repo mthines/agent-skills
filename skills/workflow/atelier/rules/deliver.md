@@ -67,6 +67,12 @@ Its `Improve:` line goes under `Degraded:` when it starts so, under `Needs you:`
 Run `node "$A/atelier.mjs" config --run --at deliver.after-pipeline --pr <pr-url> --merge-sha <squash sha>` after `PIPELINE: green`, and `--at deliver.after-verify` after Verify `PASS` or skipped.
 Act on each `CHECKS:` line per [repo-checks.md](./repo-checks.md#what-the-result-does).
 
+## Rollback plans
+
+When the merged PR's body has a `rollback:v1` region ([`rollback.md`](./rollback.md)), any `failed` or `hold` from the pipeline or the deploy verify adds its plan to `Needs you:`: the plan, its `Tested:` line, `order`, and the apply command.
+The [revert lane](./revert.md#a-merged-migration) says what a code revert leaves behind.
+Atelier never runs the data plan.
+
 ## Reporting
 
 1. Record: `node "$A/atelier.mjs" state --record --stage deliver --decision <proceed|hold|failed|skipped> --head <merge sha> --reason "<r>"`, then `--upsert`; it is display-only.

@@ -163,6 +163,12 @@ export async function flagsEnabled(repoDir) {
 	return (await loadConfig(repoDir)).config.stages.merge.flags !== false;
 }
 
+// The rollback plan policy (stages.merge.rollback): the test command and extra paths that need a plan.
+export async function rollbackPolicy(repoDir) {
+	const r = (await loadConfig(repoDir)).config.stages.merge.rollback ?? {};
+	return { test: typeof r.test === "string" && r.test.trim() ? r.test.trim() : null, requireGlobs: Array.isArray(r.require_globs) ? r.require_globs : [] };
+}
+
 // The repo's scoped CI checks (stages.ready.ci.scoped_checks) compiled for prepare's ci-ran.mjs: [{ name: RegExp,
 // paths: RegExp[], why, type: "status" | "check_run" }]. [] without an atelier.yml or a rule. Throws on an unreadable file or an invalid regex.
 export async function scopedCiChecks(repoDir) {

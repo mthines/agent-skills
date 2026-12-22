@@ -43,7 +43,7 @@ The four edges and their targets are fixed; a repo sets only `max` per edge in `
 | `PROOF: fail — …` (`prove.mjs --check`) | `verify.fail` | build | 1 |
 | `CI: red — …` or `MERGE_GATE: refuse — CI red at …` | `ready.ci-red` | ready | 3 |
 | `review: Stop reason: cap-reached` or `no-progress` | `ready.review` | ready | 2 |
-| `MERGE_GATE: refuse — ` on review threads, missing proof, or unproven containment | `merge.gate` | ready | 1 |
+| `MERGE_GATE: refuse — ` on review threads, missing proof, unproven containment, or a stale rollback test | `merge.gate` | ready | 1 |
 
 ```yaml
 loops:

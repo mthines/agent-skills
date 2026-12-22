@@ -211,6 +211,18 @@ node "$A/atelier.mjs" baseline --compare --base origin/<base> --output-file <the
 ✓ 24 fail → BASELINE: pre-existing — 24 failing, all also failing on 1a2b3c4 → cite it; nothing to fix here
 ```
 
+## Rollback
+
+Run only when the PR body has a `rollback:v1` region, or the gate's last run named a missing or stale plan test ([`rollback.md`](./rollback.md#how-it-is-tested)).
+`prepare` and the review fixes move the head, so run the test again on the head Ready ends on, after `prepare` and before the proof check:
+
+```bash
+node "$A/atelier.mjs" rollback --run --pr <pr-url> --head <sha>   # ROLLBACK: test passed | failed (exit <n>)
+```
+
+`test failed` → Ready `failed`, reason = the line, `Needs you:` the failing plan; never edit the plan to pass.
+No test configured or no plan → record Ready `hold` with the gate's `MERGE_GATE:` line from the next gate run.
+
 ## Proof
 
 Run the configured verifier as [`verification.md`](./verification.md#who-verifies) says: skip when proof is not required, else check, run once, check again, and decide by the `PROOF:` line ([Decide](#decide)).

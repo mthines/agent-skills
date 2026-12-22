@@ -33,6 +33,7 @@ Read a file only when its row applies; never preload them.
 | Ready | [`rules/ready.md`](./rules/ready.md); proof: [`rules/verification.md`](./rules/verification.md) |
 | Merge | [`rules/merge.md`](./rules/merge.md), [`rules/merge-gate.md`](./rules/merge-gate.md), [`rules/flag-policy.md`](./rules/flag-policy.md) |
 | Deliver | [`rules/deliver.md`](./rules/deliver.md); a red pipeline: [`rules/revert.md`](./rules/revert.md) |
+| A destructive migration, or a gate line `needs a tested rollback` | [`rules/rollback.md`](./rules/rollback.md) |
 | After Deliver, or a request for the promotion step alone | [`rules/promote.md`](./rules/promote.md) |
 | A gate failed | [`rules/loops.md`](./rules/loops.md) |
 | Recording a decision or resuming | [`rules/state.md`](./rules/state.md); on GitHub notifications reconcile [wakes](./rules/state.md#reconcile-a-wake) before running a stage |

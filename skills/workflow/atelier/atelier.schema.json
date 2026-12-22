@@ -340,6 +340,31 @@
             },
             "flag_policy": {
               "$ref": "#/$defs/flagPolicy"
+            },
+            "rollback": {
+              "description": "The rollback plan a destructive migration needs before it merges (rules/rollback.md). The plan lives in the PR body's rollback:v1 region; this block says which other paths need one and how a plan is tested.",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "require_globs": {
+                  "description": "Paths that need a tested rollback plan besides every destructive or unreadable migration (those already do). Repo-relative globs, like flag_policy's.",
+                  "type": "array",
+                  "items": {
+                    "description": "One repo-relative glob.",
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "default": []
+                },
+                "test": {
+                  "description": "The command that proves a plan restores the previous state. rollback.mjs --run runs it from the repo root with ROLLBACK_PLAN (the plan's SQL or command as a file), ROLLBACK_PR, and ROLLBACK_HEAD set; exit 0 is a pass. Missing: a required plan cannot be tested, so the gate refuses.",
+                  "type": "string",
+                  "minLength": 1,
+                  "examples": [
+                    "scripts/test-rollback.sh"
+                  ]
+                }
+              }
             }
           }
         },

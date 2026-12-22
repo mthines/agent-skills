@@ -330,7 +330,7 @@ export function record(state, { stage, decision, head, reason = "", pr = null, c
 			if (earlyGate.decision !== "refuse") throw Object.assign(new Error("The early gate passed. Continue the Build checklist."), { frictionCode: "gate_passed" });
 			if (decision === "failed" && earlyGate.refused_by === "proof" && Array.isArray(earlyGate.proof) && typeof earlyGate.proof[0] === "string" && earlyGate.proof[0].trim()) {
 				reason = `proof: ${earlyGate.proof[0]}`;
-			} else if (decision === "refuse" && earlyGate.refused_by === "contract" && earlyGate.reason) {
+			} else if (decision === "refuse" && ["contract", "rollback"].includes(earlyGate.refused_by) && earlyGate.reason) {
 				reason = `MERGE_GATE: refuse — ${earlyGate.reason}`;
 			} else throw Object.assign(new Error("Follow the current early gate's refused_by result: repair proof or contract through AW before recording a repeated refusal."), { frictionCode: "wrong_category" });
 		}

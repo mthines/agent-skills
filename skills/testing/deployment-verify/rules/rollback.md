@@ -22,6 +22,12 @@ Take the first row that applies:
 
 A flag rollback is the only one that leaves the deploy in place, so it is always first.
 
+Whichever row ran, when the merged PR's body has a `rollback:v1` region (atelier's `rules/rollback.md`):
+
+- Never run its plan: it writes to a production database.
+- Put the plan, its `Tested:` line, `order`, and apply command in the `ESCALATE` report and the notification.
+- A platform rollback or a revert PR undoes code, never a migration the deploy already applied: say so, and follow the plan's `order` (`data-first` or `code-first`) when you name the steps.
+
 ```text
 ✗ Wrong — error spike at 10 % → open a revert PR, wait for CI and a deploy (tens of minutes)
 ✓ Right — error spike at 10 % → set the flag to 0 (seconds plus propagation), then report

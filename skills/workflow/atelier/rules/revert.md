@@ -82,6 +82,22 @@ Under `revert-first`, a row that does not revert runs the fix lane while a fix r
 ✓ fix PR red again, ROLLBACK: auto → revert/<n> branch → revert PR → Ready → Merge → green → Deliver: reverted <url>
 ```
 
+## A merged migration
+
+A `git revert` of a merged migration removes the file and leaves the applied change in the database, and `prove --revert` compares diffs, so it still prints `AC-1 pass`.
+When the merged PR's body has a `rollback:v1` region ([`rollback.md`](./rollback.md)), read it with `node "$A/atelier.mjs" rollback --check --pr <merged pr-url>`, then:
+
+1. Run the revert lane for the code as above, under `ROLLBACK:`.
+2. Put the plan, its `Tested:` line, `order`, `window`, and the apply command under `Needs you:`; Atelier never runs the data plan, whatever `ROLLBACK:` says, because it writes to a production database.
+   `order: data-first` names the plan before the revert PR; `code-first` names it after.
+3. With `apply: forward-migration`, also write the plan as a new migration on the revert branch, so the plan enters git only when it is used and passes the same gates as any one-way PR.
+4. Say that the revert PR does not undo the migration: the revert criterion's `pass` covers the code only.
+
+```text
+✗ revert PR merged, prove --revert passes → Deliver: reverted (the column is still dropped)
+✓ revert PR merged → Needs you: apply the rollback:v1 plan (tested at <sha>, lossless, window …) with <command>
+```
+
 ## Never automatic
 
 Put each as an exact command under `Needs you:`: creating, moving, or deleting a tag or release; a force push or a push to the default branch; re-running a release job that publishes; editing a secret, branch rule, or workflow permission.
