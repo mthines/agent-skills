@@ -73,7 +73,8 @@ A changed plan clears `Tested:`; a plan edited by hand after publishing no longe
    ```
 
 3. A push moves the head, so `Tested:` goes stale: Ready runs the second command again after `prepare` pushes ([`ready.md`](./ready.md#rollback)).
-4. No test configured: the gate refuses naming `stages.merge.rollback.test`, recorded as a `needs-decision` hold. A manual check never replaces the test, and no flag waives it: the repo configures the command, or the plan says `kind: none` with its reason.
+4. No test configured: the gate refuses naming `stages.merge.rollback.test`, and Merge records a `needs-decision` hold, as it does for no plan, an invalid plan, or an edited one; an untested or stale plan sends Ready back to run the test ([`merge.md`](./merge.md#decide)).
+   A manual check never replaces the test, and no flag waives it: the repo configures the command, or the plan says `kind: none` with its reason.
    Say what data the test used (a seed fixture is not production); a green test is not proof against production volume.
 
 ## What the gate does with it

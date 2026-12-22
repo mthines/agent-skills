@@ -213,7 +213,7 @@ node "$A/atelier.mjs" baseline --compare --base origin/<base> --output-file <the
 
 ## Rollback
 
-Run only when the PR body has a `rollback:v1` region, or the gate's last run named a missing or stale plan test ([`rollback.md`](./rollback.md#how-it-is-tested)).
+Run only when the PR body has a `rollback:v1` region ([`rollback.md`](./rollback.md#how-it-is-tested)).
 `prepare` and the review fixes move the head, so run the test again on the head Ready ends on, after `prepare` and before the proof check:
 
 ```bash
@@ -221,7 +221,7 @@ node "$A/atelier.mjs" rollback --run --pr <pr-url> --head <sha>   # ROLLBACK: te
 ```
 
 `test failed` → Ready `failed`, reason = the line, `Needs you:` the failing plan; never edit the plan to pass.
-No test configured or no plan → record Ready `hold` with the gate's `MERGE_GATE:` line from the next gate run.
+No plan or no test configured is never a Ready hold: the merge gate refuses it and Merge records the `needs-decision` hold ([`merge.md`](./merge.md#decide)).
 
 ## Proof
 
