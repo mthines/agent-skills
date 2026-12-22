@@ -35,6 +35,9 @@ const ORDERS = ["data-first", "code-first"];
 const APPLIES = ["manual", "forward-migration"];
 const TESTED = /^Tested:\s+([0-9a-f]{7,40})\s+plan:([0-9a-f]{12})\s+—\s+run:\s+(.+?)\s+exit 0\s*$/;
 const sameSha = (a, b) => !!a && !!b && (a.startsWith(b) || b.startsWith(a));
+const EDITED = "the plan was edited after it was published: run rollback.mjs --publish again";
+const NO_REGION = "the PR body has no rollback:v1 region";
+const NOTHING_TO_EXTRACT = "a kind none plan has nothing to extract";
 
 // Sorted-key JSON, so the same plan always hashes the same however its keys were ordered.
 function canonical(v) {
@@ -118,11 +121,11 @@ export function parseRegion(body) {
 // What the gate asks of a body at `head`: the first problem, or null. A `kind: none` plan needs no test.
 export function inspect(body, { head = null } = {}) {
 	const r = parseRegion(body);
-	if (!r.present) return { ...r, hash: null, problem: "the PR body has no rollback:v1 region", problems: ["the PR body has no rollback:v1 region"] };
+	if (!r.present) return { ...r, hash: null, problem: NO_REGION, problems: [NO_REGION] };
 	const hash = r.plan ? planHash(r.plan) : null;
 	const problems = [...r.problems];
 	if (!problems.length) {
-		if (r.planLine !== hash) problems.push("the plan was edited after it was published: run rollback.mjs --publish again");
+		if (r.planLine !== hash) problems.push(EDITED);
 		else if (r.plan.kind !== "none") {
 			if (!r.tested) problems.push("the plan has no Tested: line: run rollback.mjs --run on the current head");
 			else if (r.tested.plan !== hash.slice(0, 12)) problems.push("the Tested: line is for an older plan: run rollback.mjs --run again");
@@ -182,7 +185,7 @@ export function readDraft(text) {
 
 // Writes the plan where the test command reads it and returns the path; the caller removes the directory.
 export function extractPlan(plan, dir) {
-	if (plan.kind === "none") throw new Error("a kind none plan has nothing to extract");
+	if (plan.kind === "none") throw new Error(NOTHING_TO_EXTRACT);
 	const path = join(dir, plan.kind === "sql" ? "plan.sql" : "plan.sh");
 	writeFileSync(path, `${plan.kind === "sql" ? plan.sql : plan.run}\n`, "utf8");
 	return path;
@@ -235,7 +238,7 @@ async function main() {
 		if (typeof a.out !== "string") throw new Error("pass --out <path>");
 		const r = parseRegion(body);
 		if (!r.plan || r.problems.length) throw new Error(`no usable plan: ${r.problems[0] ?? "the body has no rollback:v1 region"}`);
-		if (r.plan.kind === "none") throw new Error("a kind none plan has nothing to extract");
+		if (r.plan.kind === "none") throw new Error(NOTHING_TO_EXTRACT);
 		writeFileSync(a.out, `${r.plan.kind === "sql" ? r.plan.sql : r.plan.run}\n`, "utf8");
 		console.log(`EXTRACTED: ${a.out}`);
 		return 0;
@@ -250,7 +253,7 @@ async function main() {
 		const problems = planProblems(plan);
 		if (problems.length) throw new Error(`no usable plan: ${problems[0]}`);
 		// A pass rewrites Plan:, so testing a hand-edited plan would publish the edit without --publish.
-		if (region && region.planLine !== planHash(plan)) throw new Error("the plan was edited after it was published: run rollback.mjs --publish again");
+		if (region && region.planLine !== planHash(plan)) throw new Error(EDITED);
 		if (plan.kind === "none") {
 			console.log("ROLLBACK: nothing to run — kind none needs no test");
 			return 0;
