@@ -94,6 +94,20 @@ try {
 	assert.equal(otherRun.refused_by, "rollback");
 	assert.match(otherRun.reason, /the Tested: line ran `true`, not the configured stages\.merge\.rollback\.test `scripts\/test-rollback\.sh`: run rollback\.mjs --run again$/);
 
+	// On a hosted repo with deploy verification the risk-approval refusal is not deferred, and the plan still comes first.
+	const hostedDir = join(dir, "hosted");
+	mkdirSync(join(hostedDir, ".agents", "aw"), { recursive: true });
+	mkdirSync(join(hostedDir, "db", "migrations"), { recursive: true });
+	writeFileSync(join(hostedDir, DROP), "ALTER TABLE t DROP COLUMN legacy_id;\n");
+	writeFileSync(join(hostedDir, ".agents", "aw", "release.yml"), "environments:\n  production:\n    url: https://example.test\n    deploy:\n      detect: { attribute: service.version, equals: merge_sha }\nflags:\n  providers: []\n");
+	writeFileSync(join(hostedDir, ".agents", "aw", "atelier.yml"), "version: 1\nstages:\n  deliver:\n    verify: true\n  merge:\n    rollback:\n      test: scripts/test-rollback.sh\n");
+	for (const extra of [{ early: true }, { ci: green, comments: [] }]) {
+		const hosted = await gate({ files: [DROP], body: "Drop the column.", repoDir: hostedDir, head: HEAD, ...extra });
+		assert.equal(hosted.hosted, true);
+		assert.equal(hosted.refused_by, "rollback", reasonOf(hosted));
+		assert.match(hosted.reason, /^a destructive migration needs a tested rollback: the PR body has no rollback:v1 region$/);
+	}
+
 	// config --validate accepts the block and rejects an unknown key under it.
 	const validate = () => spawnSync(process.execPath, [join(HERE, "config.mjs"), "--validate", "--repo-dir", dir], { encoding: "utf8" });
 	config("      test: scripts/test-rollback.sh\n      require_globs: [\"db/backfills/**\"]\n");

@@ -1048,7 +1048,8 @@ export async function gate({ files, body, surfaceJson, surfaceFile, repoDir = pr
 	}
 
 	// The plan comes before every later refusal, risk approval included: nobody is asked to accept a one-way change that has no undo.
-	if (rollback.problem && d.decision === "pass") [d, refusedBy] = [{ decision: "refuse", reason: `${rollback.what} needs a tested rollback: ${rollback.problem}`, how: rollback.how, doorTier: tier }, "rollback"];
+	// A refusal that only asks for the risk approval (a hosted repo, where it is not deferred) yields to the plan too.
+	if (rollback.problem && (d.decision === "pass" || d.approvalRequired)) [d, refusedBy] = [{ decision: "refuse", reason: `${rollback.what} needs a tested rollback: ${rollback.problem}`, how: rollback.how, doorTier: tier }, "rollback"];
 	// noCiRepoKnown: repoDir is the PR's repo (the CLI checks origin under --pr). Unknown → no-CI never passes.
 	const noCi = !!ci && noCiRepoKnown && isNoCiEvidence(ci) && !repoHasCi(repoDir);
 	const ciRefusal = d.decision === "pass" && ci ? decideCi(ci, { noCi }) : null;
