@@ -10,6 +10,7 @@
 // Clones into <clone-dir> when it does not exist, fetches each head as pr-<n> and its base as base-<n>, and never checks one out.
 // Prints `stack: #<child> contains #<parent>` and `conflict: #<a> x #<b> — <files>`, then `OVERLAP: <s> stacked, <c> conflicting`.
 // A PR that targets another PR's branch may get no `stack:` line; its baseRefName already names the parent.
+// A parent commit whose subject was reworded after the child branched is not recognised as shared.
 // Exit: 0 when the comparison ran, 2 on an error.
 
 import { execFileSync, spawnSync } from "node:child_process";
@@ -20,15 +21,15 @@ import { join } from "node:path";
 // Compares every pair of the pr-<n> branches in <dir>; returns the report's lines, the summary last.
 function compare(dir, prs) {
 	const git = (...args) => spawnSync("git", ["-C", dir, ...args], { encoding: "utf8" });
-	// The patches a PR adds to its base. A rebase changes a commit's id but not its patch; merges and empty commits have none.
-	const patches = (n) => {
-		const log = spawnSync("git", ["-C", dir, "log", "-p", "--no-merges", `base-${n}..pr-${n}`], { maxBuffer: Infinity });
-		const ids = spawnSync("git", ["-C", dir, "patch-id", "--stable"], { input: log.stdout, encoding: "utf8", maxBuffer: Infinity });
-		for (const run of [log, ids]) if (run.status !== 0) throw new Error(`patches of #${n}: ${run.error?.message ?? run.stderr}`);
-		return new Set(ids.stdout.split("\n").filter(Boolean).map((line) => line.split(" ")[0]));
+	// The commits a PR adds to its base, by author email, author date, and subject: a rebase or an amend changes a
+	// commit's id but keeps these three.
+	const commits = (n) => {
+		const log = git("log", "--no-merges", "--format=%ae %at %s", `base-${n}..pr-${n}`);
+		if (log.status !== 0) throw new Error(`commits of #${n}: ${log.error?.message ?? log.stderr}`);
+		return new Set(log.stdout.split("\n").filter(Boolean));
 	};
-	const own = new Map(prs.map((n) => [n, patches(n)]));
-	// The parent is the PR that adds only the shared patches. When it moved after the child branched, no PR does, and the
+	const own = new Map(prs.map((n) => [n, commits(n)]));
+	// The parent is the PR that adds only the shared commits. When it moved after the child branched, no PR does, and the
 	// lowest number that has them all is the parent. Two children of one parent are not a stack on each other.
 	const stackOf = (a, b) => {
 		const shared = [...own.get(a)].filter((id) => own.get(b).has(id));
@@ -65,7 +66,8 @@ function selfTest() {
 			git("checkout", "-q", "-B", branch, from);
 			writeFileSync(join(dir, file), text);
 			git("add", file);
-			git("commit", "-q", "-m", branch);
+			// The text keeps subjects distinct: two commits made in the same second would otherwise count as one.
+			git("commit", "-q", "-m", `${branch}: ${text.trim()}`);
 		};
 		git("init", "-q");
 		writeFileSync(join(dir, "a.txt"), "base\n");
@@ -90,16 +92,18 @@ function selfTest() {
 		commit("pr-10", "base", "i.txt", "ten\n");
 		commit("pr-11", "pr-10", "j.txt", "stacked on 10\n");
 		git("merge", "-q", "--no-edit", "newer");
-		commit("pr-10", "newer", "i.txt", "ten\n");
-		// #12 and #13 each add one empty commit, which has no patch to share.
-		for (const n of [12, 13]) {
-			git("checkout", "-q", "-B", `pr-${n}`, "base");
-			git("commit", "-q", "--allow-empty", "-m", `empty ${n}`);
-		}
+		git("rebase", "-q", "newer", "pr-10");
+		// #12 is amended with another file after #13 branched from it.
+		commit("pr-12", "base", "k.txt", "twelve\n");
+		commit("pr-13", "pr-12", "l.txt", "stacked on 12\n");
+		git("checkout", "-q", "pr-12");
+		writeFileSync(join(dir, "m.txt"), "added by the amend\n");
+		git("add", "m.txt");
+		git("commit", "-q", "--amend", "--no-edit");
 		for (let n = 1; n <= 13; n++) git("branch", `base-${n}`, n === 8 || n === 9 ? "release" : n === 10 || n === 11 ? "newer" : "base");
 		// The child is listed before its parent, so the direction comes from the commits, not the order.
-		const got = compare(dir, ["2", "1", "3", "4", "6", "5", "7", "8", "9", "11", "10", "12", "13"]).join("\n");
-		const want = ["stack: #2 contains #1", "stack: #6 contains #5", "stack: #7 contains #5", "stack: #11 contains #10", "conflict: #2 x #3 — a.txt", "conflict: #1 x #3 — a.txt", "OVERLAP: 4 stacked, 2 conflicting"].join("\n");
+		const got = compare(dir, ["2", "1", "3", "4", "6", "5", "7", "8", "9", "11", "10", "13", "12"]).join("\n");
+		const want = ["stack: #2 contains #1", "stack: #6 contains #5", "stack: #7 contains #5", "stack: #11 contains #10", "stack: #13 contains #12", "conflict: #2 x #3 — a.txt", "conflict: #1 x #3 — a.txt", "OVERLAP: 5 stacked, 2 conflicting"].join("\n");
 		if (got !== want) throw new Error(`want:\n${want}\ngot:\n${got}`);
 		console.log("overlap self-test: ok");
 	} finally {
