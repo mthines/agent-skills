@@ -4,7 +4,7 @@
 // Live, it prints the exact `CALL mcp__lorekit__<tool> <json>` to make. File arm (EVAL_LOREKIT_STUB=<memories.jsonl>):
 // it reads that file and appends writes and archives to ops.jsonl beside it. AW_MEMORY=off disables both.
 //
-//   search  --prefix reviewer|aw-verify|ci[,…] [--paths a,b] [--terms x,y] [--result <live.json>[,<live2.json>]] [--out <file>]
+//   search  --prefix reviewer|aw-verify|ci[,…] [--paths a,b | --context <prepare-review context.json>] [--terms x,y] [--result <live.json>[,<live2.json>]] [--out <file>]
 //   write   --prefix <p> (--sig <a:b> | --fp <fingerprint>) [--path <file>] --lesson <text> --trigger <t>
 //           [--pr <n>] [--direction suppress|amplify] [--prior <search out>] [--cited k,k] [--applied]
 //   archive --key <key>
@@ -33,6 +33,13 @@ const parseValue = (v) => { if (v && typeof v === "object") return v; try { retu
 export function scopeFromRemote(cwd) {
   const m = /github\.com[:/]([^/]+)\/(.+?)(?:\.git)?$/.exec(git(["remote", "get-url", "origin"], cwd));
   return m ? `repo::${m[1]}/${m[2]}` : null;
+}
+
+/** The paths and scope of a prepare-review.mjs context: a cross-repo review runs outside the reviewed checkout, so the cwd's remote is the wrong repo. The PR URL carries GitHub's own casing; `target.repo` keeps the caller's. */
+function fromContext(file) {
+  const { target, scopePaths } = JSON.parse(readFileSync(file, "utf8"));
+  const repo = /github\.com\/([^/]+\/[^/]+)\/pull\//.exec(target.url)?.[1] ?? target.repo;
+  return { scope: `repo::${repo}`, paths: scopePaths };
 }
 
 /** Normalise a key: trim, a file path folds to its directory glob, `dir/*` widens to `dir/**`, a rule-id code is upper-cased. A `ci::` key may end in `@<dir>/**`, the package the fix was in. */
@@ -205,12 +212,13 @@ export function arm(env, cwd) {
 export function run(argv, { env = process.env, cwd = process.cwd(), out = (s) => console.log(s) } = {}) {
   const [cmd, ...rest] = argv, o = opts(rest), a = arm(env, cwd);
   const root = git(["rev-parse", "--show-toplevel"], cwd) || cwd;
-  const scope = o.scope ?? scopeFromRemote(cwd);
+  const context = typeof o.context === "string" ? fromContext(o.context) : null;
+  const scope = o.scope ?? context?.scope ?? scopeFromRemote(cwd);
   const call = (tool, args) => out(`CALL mcp__lorekit__${tool} ${JSON.stringify(args)}`);
   const ops = (rec) => appendFileSync(join(dirname(a.file), "ops.jsonl"), `${JSON.stringify(rec)}\n`);
   if (cmd === "search") {
     const prefixes = list(o.prefix || "reviewer").filter((p) => PREFIXES.includes(p));
-    const paths = list(o.paths), terms = [...list(o.terms), ...(prefixes.includes("ci") && !o.terms ? ciJobIds(root) : [])];
+    const paths = context?.paths ?? list(o.paths), terms = [...list(o.terms), ...(prefixes.includes("ci") && !o.terms ? ciJobIds(root) : [])];
     const files = a.arm === "on" ? list(o.result) : [];
     if (a.arm === "off" || (a.arm === "on" && !files.length && !scope)) { out(`LESSONS: arm=off loaded=0${a.reason ? ` (${a.reason})` : scope ? "" : " (no repo:: scope)"}`); return 0; }
     if (a.arm === "on" && !files.length) {
@@ -362,6 +370,11 @@ function selfTest() {
       lines[0].startsWith("CALL mcp__lorekit__memory_search ") && small.paths.join() === "packages/billing/src/a.ts,packages/billing/src/b.ts" && small.q === undefined && small.limit === 5
       && small.tags.join() === "loop::lessons,lessons::reviewer" && big.paths.length === 600 && big.paths.every((p) => /^pkg\/d\d+$/.test(p))
       && lines.length === 3 && callOf(lines[0]).paths.join() === "lib/a.ts" && callOf(lines[1]).q === "docs-lint" && callOf(lines[1]).paths === undefined);
+    writeFileSync(join(dir, "context.json"), JSON.stringify({ target: { repo: "Acme/Shop", url: "https://github.com/acme/shop/pull/7" }, scopePaths: ["lib/a.ts", "lib/b.ts"] }));
+    lines.length = 0;
+    run(["search", "--prefix", "reviewer", "--context", join(dir, "context.json")], live);
+    t("a review context supplies the changed paths and the reviewed repo's scope, outside that repo's checkout",
+      lines[0].startsWith("CALL mcp__lorekit__memory_search ") && callOf(lines[0]).paths.join() === "lib/a.ts,lib/b.ts" && callOf(lines[0]).scopes.join() === "repo::acme/shop");
     const served = [rec("reviewer::correctness:error-path@zzz/**", { seen_count: 1 }), rec("reviewer::correctness:error-path@aaa/**", { seen_count: 9 })];
     writeFileSync(join(dir, "res.json"), JSON.stringify({ entries: served, hasMore: false, nextCursor: null }));
     lines.length = 0;
