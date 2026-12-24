@@ -21,9 +21,8 @@ function compare(dir, prs) {
 	const git = (...args) => spawnSync("git", ["-C", dir, ...args], { encoding: "utf8" });
 	const isAncestor = (a, b) => git("merge-base", "--is-ancestor", a, b).status === 0;
 	const contains = (child, parent) => isAncestor(`pr-${parent}`, `pr-${child}`);
-	// The parent got new commits after the child branched, so the child holds only its older ones. The commits
-	// no longer show which came first, so the lowest number is the parent. Two children of one parent also share
-	// its commits; they are not a stack on each other.
+	// A parent that moved after the child branched is only partly in it, and the commits no longer show which came
+	// first, so the lowest number is the parent. Two children of one parent are not a stack on each other.
 	const sharesCommits = (a, b) => {
 		const [parent, child] = [a, b].sort((x, y) => x - y);
 		const shared = git("merge-base", "--all", `pr-${a}`, `pr-${b}`).stdout.split("\n").filter(Boolean).find((c) => !isAncestor(c, `base-${parent}`));
