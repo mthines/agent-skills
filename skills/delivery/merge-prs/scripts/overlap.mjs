@@ -7,7 +7,7 @@
 //   node overlap.mjs <owner/repo> <clone-dir> <n> <n> ...
 //   node overlap.mjs --self-test
 //
-// Clones into <clone-dir> when it does not exist, fetches each head as refs/heads/pr-<n>, and never checks one out.
+// Clones into <clone-dir> when it does not exist, fetches each head as pr-<n> and its base as base-<n>, and never checks one out.
 // Prints `stack: #<child> contains #<parent>` and `conflict: #<a> x #<b> — <files>`, then `OVERLAP: <s> stacked, <c> conflicting`.
 // Exit: 0 when the comparison ran, 2 on an error.
 
@@ -19,12 +19,24 @@ import { join } from "node:path";
 // Compares every pair of the pr-<n> branches in <dir>; returns the report's lines, the summary last.
 function compare(dir, prs) {
 	const git = (...args) => spawnSync("git", ["-C", dir, ...args], { encoding: "utf8" });
-	const contains = (child, parent) => git("merge-base", "--is-ancestor", `pr-${parent}`, `pr-${child}`).status === 0;
+	const isAncestor = (a, b) => git("merge-base", "--is-ancestor", a, b).status === 0;
+	const contains = (child, parent) => isAncestor(`pr-${parent}`, `pr-${child}`);
+	// The parent got new commits after the child branched, so the child holds only its older ones. The commits
+	// no longer show which came first, so the lowest number is the parent. Two children of one parent also share
+	// its commits; they are not a stack on each other.
+	const sharesCommits = (a, b) => {
+		const [parent, child] = [a, b].sort((x, y) => x - y);
+		const shared = git("merge-base", "--all", `pr-${a}`, `pr-${b}`).stdout.split("\n").filter(Boolean).find((c) => !isAncestor(c, `base-${parent}`));
+		if (!shared) return null;
+		const holders = prs.filter((n) => isAncestor(shared, `pr-${n}`)).sort((x, y) => x - y);
+		const owner = holders.find((n) => isAncestor(`pr-${n}`, shared)) ?? holders[0];
+		return owner === parent ? [child, parent] : null;
+	};
 	const stacks = [];
 	const conflicts = [];
 	for (const [i, a] of prs.entries()) {
 		for (const b of prs.slice(i + 1)) {
-			const pair = contains(b, a) ? [b, a] : contains(a, b) ? [a, b] : null;
+			const pair = contains(b, a) ? [b, a] : contains(a, b) ? [a, b] : sharesCommits(a, b);
 			if (pair) {
 				stacks.push(`stack: #${pair[0]} contains #${pair[1]}`);
 				continue;
@@ -59,9 +71,19 @@ function selfTest() {
 		commit("pr-2", "pr-1", "b.txt", "stacked on 1\n");
 		commit("pr-3", "base", "a.txt", "three\n");
 		commit("pr-4", "base", "c.txt", "independent\n");
+		// #5 gets a commit after #6 and #7 branched from it.
+		commit("pr-5", "base", "d.txt", "five\n");
+		commit("pr-6", "pr-5", "e.txt", "stacked on 5\n");
+		commit("pr-7", "pr-5", "f.txt", "also stacked on 5\n");
+		commit("pr-5", "pr-5", "d.txt", "five, fixed\n");
+		// #8 and #9 share only commits of their own base, a release branch.
+		commit("release", "base", "r.txt", "release\n");
+		commit("pr-8", "release", "g.txt", "eight\n");
+		commit("pr-9", "release", "h.txt", "nine\n");
+		for (let n = 1; n <= 9; n++) git("branch", `base-${n}`, n < 8 ? "base" : "release");
 		// The child is listed before its parent, so the direction comes from the commits, not the order.
-		const got = compare(dir, ["2", "1", "3", "4"]).join("\n");
-		const want = ["stack: #2 contains #1", "conflict: #2 x #3 — a.txt", "conflict: #1 x #3 — a.txt", "OVERLAP: 1 stacked, 2 conflicting"].join("\n");
+		const got = compare(dir, ["2", "1", "3", "4", "6", "5", "7", "8", "9"]).join("\n");
+		const want = ["stack: #2 contains #1", "stack: #6 contains #5", "stack: #7 contains #5", "conflict: #2 x #3 — a.txt", "conflict: #1 x #3 — a.txt", "OVERLAP: 3 stacked, 2 conflicting"].join("\n");
 		if (got !== want) throw new Error(`want:\n${want}\ngot:\n${got}`);
 		console.log("overlap self-test: ok");
 	} finally {
@@ -78,7 +100,9 @@ function main(argv) {
 	}
 	const quiet = { stdio: ["ignore", "ignore", "inherit"] };
 	if (!existsSync(dir)) execFileSync("gh", ["repo", "clone", repo, dir, "--", "--quiet"], quiet);
-	execFileSync("git", ["-C", dir, "fetch", "--quiet", "origin", ...prs.map((n) => `+pull/${n}/head:refs/heads/pr-${n}`)], quiet);
+	const base = (n) => execFileSync("gh", ["pr", "view", n, "-R", repo, "--json", "baseRefName", "--jq", ".baseRefName"], { encoding: "utf8" }).trim();
+	const refs = prs.flatMap((n) => [`+pull/${n}/head:refs/heads/pr-${n}`, `+refs/heads/${base(n)}:refs/heads/base-${n}`]);
+	execFileSync("git", ["-C", dir, "fetch", "--quiet", "origin", ...refs], quiet);
 	console.log(compare(dir, prs).join("\n"));
 }
 
