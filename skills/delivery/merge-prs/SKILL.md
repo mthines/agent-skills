@@ -62,7 +62,7 @@ gh api graphql -F n=<n> -f o=<owner> -f r=<name> -f query='query($o:String!,$r:S
 
 **CI and threads.** Run `prepare`'s `ci-ran.mjs` and `threads.mjs` with `--pr <url>` (`${CLAUDE_SKILL_DIR}/../prepare/scripts/`); they exit 1 for any state but green or clear.
 On `CI: red`, read why with `gh pr checks <n> -R <repo> --json name,bucket,description`.
-A deploy that a fork is not authorized to run is not a failure of the PR; when nothing else failed and a project check passed, CI is green.
+A deploy that a fork is not authorized to run is not a failure of the PR; judge the other checks without it: any still pending is CI still running, and CI is green when none is pending or failed and a project check passed.
 Judge a thread by its text, not its login, because `pr-reviewer` posts as the maintainer: `suggestion`, `nitpick`, and `(non-blocking)` threads never hold a PR.
 
 ```text
