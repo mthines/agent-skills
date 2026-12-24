@@ -106,6 +106,7 @@ It never flips a flag or deploys: after the merge it tells you how to roll the c
 | [`/create-pr`](./skills/delivery/create-pr/SKILL.md) | Writes the PR: what, why, and the proof with media, and keeps it tidy across later pushes. |
 | [`/ci-auto-fix`](./skills/delivery/ci-auto-fix/SKILL.md) | Diagnoses red CI and fixes it, never by weakening a check. |
 | [`/prepare`](./skills/delivery/prepare/SKILL.md) | Gets a PR green (conflicts, CI, review threads), and with `--merge` squash-merges it. |
+| [`/merge-prs`](./skills/delivery/merge-prs/SKILL.md) | Works through a repository's open PRs: merges the ready ones, requests changes on the rest, and asks you only what you must decide. |
 | [`/resolve-conflicts`](./skills/delivery/resolve-conflicts/SKILL.md) | Resolves merge and rebase conflicts, and asks on the ambiguous ones. |
 | [`/ticket`](./skills/delivery/ticket/SKILL.md) | Ties work to the repo's tracker (Linear, GitHub issues, or none) and moves the ticket as the PR moves. |
 | [`/attach-media`](./skills/delivery/attach-media/SKILL.md) | Uploads screenshots and recordings into a PR so they render inline. |

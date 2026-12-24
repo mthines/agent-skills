@@ -51,6 +51,14 @@ export const SUITES = [
     choices: ["session", "build", "ask", "existing", "command"],
   },
   {
+    name: "merge-prs-route",
+    golden: "golden/merge-prs-route.jsonl",
+    rubric: { file: "skills/delivery/merge-prs/SKILL.md", section: "## Step 2: Route" },
+    instruction: "Choose the route for this open pull request using the ordered table and the rules below; the first matching row wins. wait = leave it alone for now; ask = the maintainer must decide; changes = request changes from the author; merge = squash-merge it.",
+    inputKey: "input", inputLabel: "Pull request state and review result",
+    choices: ["wait", "ask", "changes", "merge"],
+  },
+  {
     name: "review-intent-status",
     golden: "golden/review-intent-status.jsonl",
     rubric: { file: "agents/pr-reviewer/rules/intent-review.md", section: "## Criterion status" },

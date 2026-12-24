@@ -64,6 +64,7 @@ All three stay model-invocable via `Skill()` when `disable-model-invocation: fal
 - `ci-auto-fix` (`/`) — evidence-gated CI diagnosis and fix; never weakens checks
 - `create-pr` (`/`) — narrative PR description; draft PR, one post-draft `review-loop`, CI watch; `--split` reviews locally first
 - `github-actions-author` (`/`) — author / review GHA workflows
+- `merge-prs` (`/`) — clears a repo's open PRs (`/merge-prs owner/repo`): routes each to merge, request changes, wait, or the maintainer's call; reviews with `pr-reviewer`, merges one at a time behind the base branch's CI; `--dry-run`
 - `prepare` (`/`) — gets a PR or its stack green (conflicts → CI → review threads) without new work; `--merge` squash-merges bottom to top behind explicit gates
 - `resolve-conflicts` (`/`) — analyze and resolve merge / rebase conflicts
 - `ticket` (`auto` + `Skill()`) — per-repo tracker (Linear, GitHub issues, none) from `.agents/aw/tracker.yml`; decides link/search/ask/create/skip, delegates creation, and moves tickets with Atelier's stages; `states.merge: none` also suppresses closing PR links
