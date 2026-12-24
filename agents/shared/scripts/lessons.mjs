@@ -35,11 +35,11 @@ export function scopeFromRemote(cwd) {
   return m ? `repo::${m[1]}/${m[2]}` : null;
 }
 
-/** The paths and scope of a prepare-review.mjs context: a cross-repo review runs outside the reviewed checkout, so the cwd's remote is the wrong repo. The PR URL carries GitHub's own casing; `target.repo` keeps the caller's. */
+/** The paths, scope, and checkout of a prepare-review.mjs context: a cross-repo review runs outside the reviewed checkout, so the cwd's remote and ledger are the wrong repo's. The PR URL carries GitHub's own casing; `target.repo` keeps the caller's. */
 function fromContext(file) {
-  const { target, scopePaths } = JSON.parse(readFileSync(file, "utf8"));
+  const { target, scopePaths, workspace } = JSON.parse(readFileSync(file, "utf8"));
   const repo = /github\.com\/([^/]+\/[^/]+)\/pull\//.exec(target.url)?.[1] ?? target.repo;
-  return { scope: `repo::${repo}`, paths: scopePaths };
+  return { scope: `repo::${repo}`, paths: scopePaths, root: workspace?.dir ?? null };
 }
 
 /** Normalise a key: trim, a file path folds to its directory glob, `dir/*` widens to `dir/**`, a rule-id code is upper-cased. A `ci::` key may end in `@<dir>/**`, the package the fix was in. */
@@ -211,14 +211,14 @@ export function arm(env, cwd) {
 
 export function run(argv, { env = process.env, cwd = process.cwd(), out = (s) => console.log(s) } = {}) {
   const [cmd, ...rest] = argv, o = opts(rest), a = arm(env, cwd);
-  const root = git(["rev-parse", "--show-toplevel"], cwd) || cwd;
   const context = typeof o.context === "string" ? fromContext(o.context) : null;
+  const root = context ? context.root : git(["rev-parse", "--show-toplevel"], cwd) || cwd;
   const scope = o.scope ?? context?.scope ?? scopeFromRemote(cwd);
   const call = (tool, args) => out(`CALL mcp__lorekit__${tool} ${JSON.stringify(args)}`);
   const ops = (rec) => appendFileSync(join(dirname(a.file), "ops.jsonl"), `${JSON.stringify(rec)}\n`);
   if (cmd === "search") {
     const prefixes = list(o.prefix || "reviewer").filter((p) => PREFIXES.includes(p));
-    const paths = context?.paths ?? list(o.paths), terms = [...list(o.terms), ...(prefixes.includes("ci") && !o.terms ? ciJobIds(root) : [])];
+    const paths = context?.paths ?? list(o.paths), terms = [...list(o.terms), ...(prefixes.includes("ci") && !o.terms && root ? ciJobIds(root) : [])];
     const files = a.arm === "on" ? list(o.result) : [];
     if (a.arm === "off" || (a.arm === "on" && !files.length && !scope)) { out(`LESSONS: arm=off loaded=0${a.reason ? ` (${a.reason})` : scope ? "" : " (no repo:: scope)"}`); return 0; }
     if (a.arm === "on" && !files.length) {
@@ -234,7 +234,7 @@ export function run(argv, { env = process.env, cwd = process.cwd(), out = (s) =>
       out(`LESSONS: arm=on pending — save each result to a file and rerun this command with --result <file>[,<file>]`);
       return 0;
     }
-    const ledger = existsSync(join(root, LEDGER)) ? readFileSync(join(root, LEDGER), "utf8").split("\n").map((l) => l.trim()).filter(Boolean).map(normKey) : [];
+    const ledger = root && existsSync(join(root, LEDGER)) ? readFileSync(join(root, LEDGER), "utf8").split("\n").map((l) => l.trim()).filter(Boolean).map(normKey) : [];
     const seenKeys = new Set(), fresh = (r) => r && !seenKeys.has(r.key) && seenKeys.add(r.key);
     const records = files.length ? files.flatMap(loadRecords).filter(fresh) : loadRecords(a.file);
     const sel = selectLessons(records, { prefixes, scope: a.arm === "file" ? scope : null, paths, terms, ledger, ranked: files.length > 0 });
@@ -382,6 +382,17 @@ function selfTest() {
     t("AC-2 a live result keeps the server's order and is not glob-filtered; the file arm still filters by glob",
       lines[0].includes("loaded=2") && lines[0].endsWith("ids=reviewer::correctness:error-path@zzz/**|reviewer::correctness:error-path@aaa/**")
       && selectLessons(served, { prefixes: ["reviewer"], paths: ["other/x.ts"] }).loaded === 0);
+    const promote = (d, key) => { mkdirSync(join(d, dirname(LEDGER)), { recursive: true }); writeFileSync(join(d, LEDGER), key); };
+    promote(dir, served[0].key); promote(join(dir, "reviewed"), served[1].key);
+    const idsWith = (workspace) => {
+      writeFileSync(join(dir, "context.json"), JSON.stringify({ target: { url: "https://github.com/acme/shop/pull/7" }, scopePaths: ["lib/a.ts"], workspace }));
+      lines.length = 0;
+      run(["search", "--prefix", "reviewer", "--context", join(dir, "context.json"), "--result", join(dir, "res.json")], live);
+      return lines[0].split(" ids=")[1];
+    };
+    const all = served.map((r) => r.key).join("|");
+    t("a review context reads the reviewed checkout's ledger, never the cwd's; no checkout, or one already removed, means no ledger",
+      idsWith({ dir: join(dir, "reviewed") }) === served[0].key && idsWith({ dir: null }) === all && idsWith({ dir: join(dir, "gone") }) === all);
   } finally { rmSync(dir, { recursive: true, force: true }); }
   console.log(failed ? `\n✗ lessons self-test: ${failed} failed` : "\n✓ lessons self-test: all checks passed");
   process.exit(failed ? 1 : 0);
