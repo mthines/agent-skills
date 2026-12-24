@@ -44,7 +44,7 @@ Read CI and threads only for PRs that pass row 3, and review only those that pas
 
 | # | Signal | Route |
 | --- | --- | --- |
-| 1 | Draft, auto-merge is on, or the last `CHANGES_REQUESTED` review is on the current head | `wait` |
+| 1 | Draft, auto-merge is on, or a reviewer's latest decision is `CHANGES_REQUESTED` on the current head | `wait` |
 | 2 | Another PR says it replaces or continues this one, or the base already has the change | `ask`: propose closing it, naming the replacement and whether that one is ready |
 | 3 | It contains the commits of another open PR, or targets its branch, and row 2 does not retire that PR | `wait` for that PR |
 | 4 | CI did not run, or was cancelled or never got a runner | `ask`: name the run to approve or re-run, and say so when the PR edits a workflow |
@@ -53,7 +53,12 @@ Read CI and threads only for PRs that pass row 3, and review only those that pas
 | 7 | It is the maintainer's call (below) | `ask`: one question, with your recommendation |
 | 8 | None of the above, even when it conflicts with another open PR | `merge` |
 
-Row 1's review commit: `gh api repos/<repo>/pulls/<n>/reviews --jq '[.[] | select(.state=="CHANGES_REQUESTED")] | last | .commit_id'`.
+Row 1's review commits, where a reviewer's later approval replaces their request:
+
+```bash
+gh api graphql -F n=<n> -f o=<owner> -f r=<name> -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){latestOpinionatedReviews(first:100){nodes{state commit{oid}}}}}}' \
+  --jq '.data.repository.pullRequest.latestOpinionatedReviews.nodes[] | select(.state=="CHANGES_REQUESTED") | .commit.oid'
+```
 
 **CI and threads.** Run `prepare`'s `ci-ran.mjs` and `threads.mjs` with `--pr <url>` (`${CLAUDE_SKILL_DIR}/../prepare/scripts/`); they exit 1 for any state but green or clear.
 On `CI: red`, read why with `gh pr checks <n> -R <repo> --json name,bucket,description`.
