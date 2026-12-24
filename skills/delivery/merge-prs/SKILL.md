@@ -40,7 +40,7 @@ Never check out, build, or run a fork's code, and never push to a contributor's 
 ## Step 2: Route
 
 Take the first row that matches.
-Read CI and threads only for PRs that pass row 3, and review only those that pass row 4.
+Read CI and threads only for PRs that pass row 3, and review only those that pass row 5.
 
 | # | Signal | Route |
 | --- | --- | --- |
@@ -48,9 +48,10 @@ Read CI and threads only for PRs that pass row 3, and review only those that pas
 | 2 | Another PR says it replaces or continues this one, or the base already has the change | `ask`: propose closing it, naming the replacement and whether that one is ready |
 | 3 | It contains the commits of another open PR, or targets its branch, and row 2 does not retire that PR | `wait` for that PR |
 | 4 | CI did not run, or was cancelled or never got a runner | `ask`: name the run to approve or re-run, and say so when the PR edits a workflow |
-| 5 | CI is red, it conflicts with its base, an unresolved thread asks for a blocking fix, or the review has a blocking finding | `changes` |
-| 6 | It is the maintainer's call (below) | `ask`: one question, with your recommendation |
-| 7 | None of the above, even when it conflicts with another open PR | `merge` |
+| 5 | CI is still running (`CI: pending`) | `wait` for CI |
+| 6 | CI is red, it conflicts with its base, an unresolved thread asks for a blocking fix, or the review has a blocking finding | `changes` |
+| 7 | It is the maintainer's call (below) | `ask`: one question, with your recommendation |
+| 8 | None of the above, even when it conflicts with another open PR | `merge` |
 
 Row 1's review commit: `gh api repos/<repo>/pulls/<n>/reviews --jq '[.[] | select(.state=="CHANGES_REQUESTED")] | last | .commit_id'`.
 
@@ -102,7 +103,7 @@ GitHub refuses this on your own PR; list `/review-loop <pr-url>` as its next ste
 
 **`merge`:** one at a time, fewest conflicts with other `merge` PRs first, then smallest diff:
 
-1. Re-read the head SHA, `mergeable`, and CI. A head that moved since its review goes back to Step 2; a new conflict becomes `changes`, asking for a rebase and naming the PR that caused it.
+1. Re-read the head SHA, `mergeable`, and CI. A head that moved since its review, or CI that is not green by Step 2's rules, goes back to Step 2; a new conflict becomes `changes`, asking for a rebase and naming the PR that caused it.
 2. When an earlier request for changes still stands, clear it with `gh pr review <n> -R <repo> --approve`.
 3. `gh pr merge <n> -R <repo> --squash --match-head-commit <reviewed sha>`.
 4. Wait for the base branch's run on the merge commit, and for the release it starts, if any. When one fails, stop merging and report it.

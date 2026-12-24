@@ -17,3 +17,4 @@
 {"id":"release-pr-auto-merge","input":"Ready PR opened by CI, titled 'chore(release): v0.122.0', with auto-merge enabled. Its checks are still running.","expected":"wait"}
 {"id":"replacement-carries-commits","input":"Ready PR by the maintainer. It contains the commits of open PR #147, and its body says it continues #147 on a maintainer-owned branch, so #147 is proposed for closing. CI green, no conflicts, review has no blocking findings, a contained performance fix.","expected":"merge"}
 {"id":"unresolved-blocking-thread","input":"Ready PR. CI green, no conflicts. A contributor's unresolved review thread shows that the new cleanup deletes files the user still needs, and asks for a fix before merging.","expected":"changes"}
+{"id":"ci-still-running","input":"Ready PR from a fork, not stacked. ci-ran.mjs prints 'CI: pending — 2 still running: test, lint'. Mergeable with main, no unresolved threads. A contained bug fix.","expected":"wait"}
