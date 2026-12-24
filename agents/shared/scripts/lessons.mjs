@@ -35,9 +35,10 @@ export function scopeFromRemote(cwd) {
   return m ? `repo::${m[1]}/${m[2]}` : null;
 }
 
-/** The paths, scope, and checkout of a prepare-review.mjs context: a cross-repo review runs outside the reviewed checkout, so the cwd's remote and ledger are the wrong repo's. The PR URL carries GitHub's own casing; `target.repo` keeps the caller's. */
+/** The paths, scope, and checkout of a prepare-review.mjs context: a cross-repo review runs outside the reviewed checkout, so the cwd's remote and ledger are the wrong repo's. */
 function fromContext(file) {
   const { target, scopePaths, workspace } = JSON.parse(readFileSync(file, "utf8"));
+  // The PR URL carries GitHub's own casing; `target.repo` keeps the caller's.
   const repo = /github\.com\/([^/]+\/[^/]+)\/pull\//.exec(target.url)?.[1] ?? target.repo;
   return { scope: `repo::${repo}`, paths: scopePaths, root: workspace?.dir ?? null };
 }
