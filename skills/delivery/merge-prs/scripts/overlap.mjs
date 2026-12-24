@@ -9,6 +9,7 @@
 //
 // Clones into <clone-dir> when it does not exist, fetches each head as pr-<n> and its base as base-<n>, and never checks one out.
 // Prints `stack: #<child> contains #<parent>` and `conflict: #<a> x #<b> — <files>`, then `OVERLAP: <s> stacked, <c> conflicting`.
+// A PR that targets another PR's branch may get no `stack:` line; its baseRefName already names the parent.
 // Exit: 0 when the comparison ran, 2 on an error.
 
 import { execFileSync, spawnSync } from "node:child_process";
@@ -19,23 +20,28 @@ import { join } from "node:path";
 // Compares every pair of the pr-<n> branches in <dir>; returns the report's lines, the summary last.
 function compare(dir, prs) {
 	const git = (...args) => spawnSync("git", ["-C", dir, ...args], { encoding: "utf8" });
-	const isAncestor = (a, b) => git("merge-base", "--is-ancestor", a, b).status === 0;
-	const contains = (child, parent) => isAncestor(`pr-${parent}`, `pr-${child}`);
-	// A parent that moved after the child branched is only partly in it, and the commits no longer show which came
-	// first, so the lowest number is the parent. Two children of one parent are not a stack on each other.
-	const sharesCommits = (a, b) => {
-		const [parent, child] = [a, b].sort((x, y) => x - y);
-		const shared = git("merge-base", "--all", `pr-${a}`, `pr-${b}`).stdout.split("\n").filter(Boolean).find((c) => !isAncestor(c, `base-${parent}`));
-		if (!shared) return null;
-		const holders = prs.filter((n) => isAncestor(shared, `pr-${n}`)).sort((x, y) => x - y);
-		const owner = holders.find((n) => isAncestor(`pr-${n}`, shared)) ?? holders[0];
-		return owner === parent ? [child, parent] : null;
+	// The patches a PR adds to its base. A rebase changes a commit's id but not its patch; merges and empty commits have none.
+	const patches = (n) => {
+		const log = spawnSync("git", ["-C", dir, "log", "-p", "--no-merges", `base-${n}..pr-${n}`], { maxBuffer: Infinity });
+		const ids = spawnSync("git", ["-C", dir, "patch-id", "--stable"], { input: log.stdout, encoding: "utf8", maxBuffer: Infinity });
+		for (const run of [log, ids]) if (run.status !== 0) throw new Error(`patches of #${n}: ${run.error?.message ?? run.stderr}`);
+		return new Set(ids.stdout.split("\n").filter(Boolean).map((line) => line.split(" ")[0]));
+	};
+	const own = new Map(prs.map((n) => [n, patches(n)]));
+	// The parent is the PR that adds only the shared patches. When it moved after the child branched, no PR does, and the
+	// lowest number that has them all is the parent. Two children of one parent are not a stack on each other.
+	const stackOf = (a, b) => {
+		const shared = [...own.get(a)].filter((id) => own.get(b).has(id));
+		if (!shared.length) return null;
+		const holders = prs.filter((n) => shared.every((id) => own.get(n).has(id))).sort((x, y) => x - y);
+		const parent = holders.find((n) => own.get(n).size === shared.length) ?? holders[0];
+		return parent === a ? [b, a] : parent === b ? [a, b] : null;
 	};
 	const stacks = [];
 	const conflicts = [];
 	for (const [i, a] of prs.entries()) {
 		for (const b of prs.slice(i + 1)) {
-			const pair = contains(b, a) ? [b, a] : contains(a, b) ? [a, b] : sharesCommits(a, b);
+			const pair = stackOf(a, b);
 			if (pair) {
 				stacks.push(`stack: #${pair[0]} contains #${pair[1]}`);
 				continue;
@@ -79,10 +85,21 @@ function selfTest() {
 		commit("release", "base", "r.txt", "release\n");
 		commit("pr-8", "release", "g.txt", "eight\n");
 		commit("pr-9", "release", "h.txt", "nine\n");
-		for (let n = 1; n <= 9; n++) git("branch", `base-${n}`, n < 8 ? "base" : "release");
+		// #11 branches from #10 and merges the newer base; #10 is then rebased onto that base.
+		commit("newer", "base", "n.txt", "newer\n");
+		commit("pr-10", "base", "i.txt", "ten\n");
+		commit("pr-11", "pr-10", "j.txt", "stacked on 10\n");
+		git("merge", "-q", "--no-edit", "newer");
+		commit("pr-10", "newer", "i.txt", "ten\n");
+		// #12 and #13 each add one empty commit, which has no patch to share.
+		for (const n of [12, 13]) {
+			git("checkout", "-q", "-B", `pr-${n}`, "base");
+			git("commit", "-q", "--allow-empty", "-m", `empty ${n}`);
+		}
+		for (let n = 1; n <= 13; n++) git("branch", `base-${n}`, n === 8 || n === 9 ? "release" : n === 10 || n === 11 ? "newer" : "base");
 		// The child is listed before its parent, so the direction comes from the commits, not the order.
-		const got = compare(dir, ["2", "1", "3", "4", "6", "5", "7", "8", "9"]).join("\n");
-		const want = ["stack: #2 contains #1", "stack: #6 contains #5", "stack: #7 contains #5", "conflict: #2 x #3 — a.txt", "conflict: #1 x #3 — a.txt", "OVERLAP: 3 stacked, 2 conflicting"].join("\n");
+		const got = compare(dir, ["2", "1", "3", "4", "6", "5", "7", "8", "9", "11", "10", "12", "13"]).join("\n");
+		const want = ["stack: #2 contains #1", "stack: #6 contains #5", "stack: #7 contains #5", "stack: #11 contains #10", "conflict: #2 x #3 — a.txt", "conflict: #1 x #3 — a.txt", "OVERLAP: 4 stacked, 2 conflicting"].join("\n");
 		if (got !== want) throw new Error(`want:\n${want}\ngot:\n${got}`);
 		console.log("overlap self-test: ok");
 	} finally {
