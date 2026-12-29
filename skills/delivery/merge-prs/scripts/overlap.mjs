@@ -7,14 +7,15 @@
 //   node overlap.mjs <owner/repo> <clone-dir> <n> <n> ...
 //   node overlap.mjs --self-test
 //
-// Clones into <clone-dir> when it does not exist, fetches each head as pr-<n> and its base as base-<n>, and never checks one out.
+// Clones into <clone-dir> when it is missing or empty, and refuses a folder whose `origin` is another repository.
+// Fetches each head as pr-<n> and its base as base-<n>, and never checks one out.
 // Prints `stack: #<child> contains #<parent>` and `conflict: #<a> x #<b> — <files>`, then `OVERLAP: <s> stacked, <c> conflicting`.
 // A PR that targets another PR's branch may get no `stack:` line; its baseRefName already names the parent.
 // A parent commit whose subject was reworded after the child branched is not recognised as shared.
 // Exit: 0 when the comparison ran, 2 on an error.
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -105,10 +106,39 @@ function selfTest() {
 		const got = compare(dir, ["2", "1", "3", "4", "6", "5", "7", "8", "9", "11", "10", "13", "12"]).join("\n");
 		const want = ["stack: #2 contains #1", "stack: #6 contains #5", "stack: #7 contains #5", "stack: #11 contains #10", "stack: #13 contains #12", "conflict: #2 x #3 — a.txt", "conflict: #1 x #3 — a.txt", "OVERLAP: 5 stacked, 2 conflicting"].join("\n");
 		if (got !== want) throw new Error(`want:\n${want}\ngot:\n${got}`);
-		console.log("overlap self-test: ok");
+		cloneDirTest(dir, git);
+		console.log("overlap self-test: ok (compare, clone-dir)");
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
+}
+
+// Runs the script itself with a stub `gh` that clones from <dir>/hub: PRs #1 and #2 conflict in o/wanted, and do not in o/other.
+function cloneDirTest(dir, git) {
+	const hub = (repo, two) => {
+		git("init", "-q", "--bare", "-b", "main", join(dir, "hub", repo));
+		git("push", "-q", join(dir, "hub", repo), "base:refs/heads/main", "pr-1:refs/pull/1/head", `${two}:refs/pull/2/head`);
+	};
+	hub("o/wanted", "pr-3");
+	hub("o/other", "pr-4");
+	mkdirSync(join(dir, "bin"));
+	writeFileSync(join(dir, "bin", "gh"), `#!/bin/sh\nif [ "$1" = repo ]; then git clone -q "${dir}/hub/$3" "$4"; else echo main; fi\n`, { mode: 0o755 });
+	const run = (repo, cloneDir) => {
+		const r = spawnSync(process.execPath, [process.argv[1], repo, cloneDir, "1", "2"], { encoding: "utf8", env: { ...process.env, PATH: `${join(dir, "bin")}:${process.env.PATH}` } });
+		return `exit ${r.status}: ${(r.stdout + r.stderr).trim()}`;
+	};
+	const expect = (what, got, want) => {
+		if (got !== want) throw new Error(`${what}\nwant:\n${want}\ngot:\n${got}`);
+	};
+	const outer = join(dir, "outer");
+	git("clone", "-q", join(dir, "hub", "o/other"), outer);
+	const inner = join(outer, "scratch");
+	mkdirSync(inner);
+	const compared = "exit 0: conflict: #1 x #2 — a.txt\nOVERLAP: 0 stacked, 1 conflicting";
+	expect("empty folder inside another checkout", run("o/wanted", inner), compared);
+	expect("second run into the same clone, named in another case", run("O/Wanted", inner), compared);
+	expect("checkout of another repo", run("o/wanted", outer), `exit 2: overlap: ${outer} is not a clone of o/wanted (its origin is o/other); pass an empty or missing directory`);
+	expect("branches in the other checkout", spawnSync("git", ["-C", outer, "branch", "--list", "pr-*"], { encoding: "utf8" }).stdout, "");
 }
 
 function main(argv) {
@@ -119,7 +149,17 @@ function main(argv) {
 		throw new Error("usage: overlap.mjs <owner/repo> <clone-dir> <n> <n> ...");
 	}
 	const quiet = { stdio: ["ignore", "ignore", "inherit"] };
-	if (!existsSync(dir)) execFileSync("gh", ["repo", "clone", repo, dir, "--", "--quiet"], quiet);
+	if (!existsSync(dir) || !readdirSync(dir).length) {
+		execFileSync("gh", ["repo", "clone", repo, dir, "--", "--quiet"], quiet);
+	} else {
+		// Inside another checkout, git answers for that repository, and its own PRs would be compared without an error.
+		// Only owner/repo is kept from the URL: it may be HTTPS or SSH, and may hold a token.
+		const url = spawnSync("git", ["-C", dir, "remote", "get-url", "origin"], { encoding: "utf8" }).stdout.trim();
+		const origin = url.replace(/(\.git)?\/*$/, "").split(/[/:]/).slice(-2).join("/");
+		if (origin.toLowerCase() !== repo.toLowerCase()) {
+			throw new Error(`${dir} is not a clone of ${repo} (its origin is ${origin || "not set"}); pass an empty or missing directory`);
+		}
+	}
 	const base = (n) => execFileSync("gh", ["pr", "view", n, "-R", repo, "--json", "baseRefName", "--jq", ".baseRefName"], { encoding: "utf8" }).trim();
 	const refs = prs.flatMap((n) => [`+pull/${n}/head:refs/heads/pr-${n}`, `+refs/heads/${base(n)}:refs/heads/base-${n}`]);
 	execFileSync("git", ["-C", dir, "fetch", "--quiet", "origin", ...refs], quiet);
