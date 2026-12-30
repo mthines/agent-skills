@@ -94,7 +94,7 @@ Door: one-way:outward — changes how every user of the org logs in
 2. Write one row per observable outcome, numbered `AC-1`, `AC-2`, …; at least one row, always.
 3. Give each row a surface `[kind:target]`, and owned-file globs in `{ }` when you know which files implement it.
 4. Give every `test` row its command in backticks: the command is the proof, so a test row without one cannot be sealed.
-   The command must run on any machine: `--seal` and `--amend` refuse a path under a home or temp directory or under `.agent/`, which the report refuses to publish.
+   The command must run on any machine: `--seal` and `--amend` refuse the path of a file under a home directory, a temp directory, or `.agent/`, which the report refuses to publish.
    Call a sibling skill's script through `"$ATELIER_DIR"` or `"$DOCS_DIR"`, which `intent.mjs` sets for every test command it runs.
 
    ```text
@@ -111,6 +111,7 @@ Door: one-way:outward — changes how every user of the org logs in
 ```
 
 Copy a `test` command's invocation (flags, working directory) from the repo's CI workflow or package script, narrowed to the change; before sealing, run it once and read why it fails: an import, package, or flag error means the command is wrong, not that the behaviour is missing.
+A by-hand run gets no `$ATELIER_DIR` or `$DOCS_DIR`, so first export each one the command uses as that installed skill's directory.
 
 ## Build in small loops
 
