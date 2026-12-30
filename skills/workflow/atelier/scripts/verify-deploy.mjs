@@ -98,7 +98,7 @@ export function lastStatus(stdout, number) {
 	return String(stdout || "").split("\n").filter((l) => l.startsWith(`deployment-verify #${number}:`)).at(-1) || null;
 }
 
-const realGh = (args, cwd) => execFileSync("gh", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+const realGh = (args, cwd) => execFileSync("gh", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 });
 const realTick = (args, cwd) => spawnSync(process.execPath, [TICK(), ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
 
 // The merged PR's own door tier, read the same way merge-gate.mjs's live gate already computed it at merge
