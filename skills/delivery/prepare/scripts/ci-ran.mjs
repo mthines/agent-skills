@@ -133,7 +133,8 @@ export function fromResponses(pages) {
 	return { head, nodes };
 }
 
-const ghRun = (args) => execFileSync("gh", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+// The files API carries every patch, so a large PR passes Node's 1 MB default.
+const ghRun = (args) => execFileSync("gh", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 });
 
 // Reads the rollup at the PR's current head through `run` (gh by default; inject a fake for tests).
 export function fetchRollup(pr, { run = ghRun } = {}) {
@@ -263,6 +264,17 @@ async function selfTest() {
 	t("changedPaths: a head that moved reads as unknown", changedPaths("https://github.com/a/b/pull/1", { head: "abc1234def", run: api("fff0000aaa", 1, [f("y.ts")]) }) === null);
 	t("changedPaths: a short list reads as unknown", changedPaths("https://github.com/a/b/pull/1", { head: "abc1234def", run: api("abc1234def", 3, [f("y.ts")]) }) === null);
 	t("changedPaths: a failed call reads as unknown", changedPaths("https://github.com/a/b/pull/1", { head: "abc1234def", run: () => { throw new Error("HTTP 502"); } }) === null);
+	// The default runner, against a fake gh whose files answer is over 1 MB.
+	const bin = mkdtempSync(join(tmpdir(), "ci-ran-gh-"));
+	writeFileSync(join(bin, "gh"), `#!/usr/bin/env node
+const out = process.argv.includes("--paginate") ? [[{ filename: "docs/big.md", patch: "x".repeat(2 * 1024 * 1024) }]] : { sha: "abc1234def", n: 1 };
+process.stdout.write(JSON.stringify(out));
+`, { mode: 0o755 });
+	const path = process.env.PATH;
+	process.env.PATH = `${bin}:${path}`;
+	t("changedPaths: a file list over 1 MB is read, not unknown", JSON.stringify(changedPaths("https://github.com/a/b/pull/1", { head: "abc1234def" })) === '["docs/big.md"]');
+	process.env.PATH = path;
+	rmSync(bin, { recursive: true, force: true });
 	// The scoped tests need atelier (config.mjs compiles the rules); without it beside this file, prepare still stands alone.
 	const lib = await atelierScript("lib.mjs");
 	const config = await atelierScript("config.mjs");

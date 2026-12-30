@@ -1049,7 +1049,7 @@ export function statusLine(s, pr) {
 // ────────────────────────── state stores ──────────────────────────
 
 function gh(args, input) {
-	return execFileSync("gh", args, { encoding: "utf8", input });
+	return execFileSync("gh", args, { encoding: "utf8", input, maxBuffer: 64 * 1024 * 1024 });
 }
 
 function prStore(number) {
