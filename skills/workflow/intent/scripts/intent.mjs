@@ -14,7 +14,7 @@
 import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -43,6 +43,35 @@ export const DEFAULT_SHARED = [
 	".node-version",
 	".tool-versions",
 ];
+
+// A path only this machine can open. The same rule as aw-verify's verify-comment.mjs, which refuses to publish a report
+// that holds one: a command caught here is fixed while it is still cheap, not after it is sealed and proven.
+const B = "(?:^|[\\s(`'\"=\\[])";
+const ROUTE = "(?<!\\b(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\\s+)";
+export const LOCAL_PATH = new RegExp([
+	"file:\\/\\/",
+	`${B}(?:\\.{1,2}\\/)?\\.(?:agent|aw-tester|ui-verify)\\/`,
+	`${B}${ROUTE}\\/(?:Users|home)\\/[^\\s)\`'"]+\\.[A-Za-z0-9]{1,5}(?=$|[\\s)\`'",.:;])`,
+	`${B}${ROUTE}\\/(?:tmp|private\\/(?:tmp|var)|var\\/folders|root)\\/`,
+	`${B}~\\/`,
+	"[A-Z]:\\\\",
+].join("|"), "m");
+const PORTABLE = 'call a repo file, a command on PATH, or a sibling skill through "$ATELIER_DIR" or "$DOCS_DIR"';
+const holdsLocalPath = (command) => !!command && LOCAL_PATH.test(command);
+// The amendments that took a judgement. Replacing a command that could never be published takes none, so it spends no budget.
+const judged = (amended) => amended.filter((m) => !holdsLocalPath(m.was.match(/`([^`]*)`\s*$/)?.[1]));
+
+// The sibling skills a sealed command may call, so it never names where this machine installed them.
+export function skillEnv(env = process.env) {
+	const here = dirname(realpathSync(fileURLToPath(import.meta.url)));
+	const out = {};
+	for (const [key, name, category] of [["ATELIER_DIR", "atelier", "workflow"], ["DOCS_DIR", "docs", "authoring"]]) {
+		const hit = [join(here, "..", "..", "..", category, name), join(here, "..", "..", name), join(homedir(), ".claude", "skills", name), join(homedir(), ".agents", "skills", name)].find((d) => existsSync(join(d, "SKILL.md")));
+		if (!env[key] && hit) out[key] = hit;
+	}
+	return out;
+}
+const shellExec = (cwd) => (command, env) => spawnSync(command, { cwd, shell: true, stdio: "ignore", env: { ...process.env, ...skillEnv(), ...env } }).status;
 
 // Methods a running app decides: the verifier needs a stack, a browser, or telemetry for them.
 export const RUNTIME_METHODS = ["ui", "api", "telemetry", "custom"];
@@ -226,10 +255,11 @@ function seal(body, { reseal = false, root = null } = {}) {
 	const noWitness = root ? witnessProblems(intent.criteria, root) : [];
 	if (noWitness.length) return { problem: noWitness[0] };
 	const old = body.split("\n").map((l) => l.trim().match(SEAL)).find(Boolean)?.[1];
+	let sealedRows = 0;
 	if (old && !reseal) {
 		const n = intent.criteria.length;
-		const intact = Array.from({ length: n }, (_, i) => i + 1).some((k) => sealOf({ done: intent.done, criteria: intent.criteria.slice(0, k) }) === old);
-		if (!intact) return { problem: `sealed criteria changed (Sealed: ${old}); only new rows may be added — a person must review and approve --seal --reseal` };
+		sealedRows = Array.from({ length: n }, (_, i) => i + 1).find((k) => sealOf({ done: intent.done, criteria: intent.criteria.slice(0, k) }) === old) ?? 0;
+		if (!sealedRows) return { problem: `sealed criteria changed (Sealed: ${old}); only new rows may be added — a person must review and approve --seal --reseal` };
 		// A plain --seal must not re-stamp Bound: over an edited Door or a trimmed Amended log: that resets the cap and the door limit.
 		const oldBound = body.split("\n").map((l) => l.trim().match(BOUND)).find(Boolean)?.[1];
 		// A sealed region with no Bound: line is a deleted one or one sealed before Bound: existed; only a person's reseal stamps it.
@@ -239,6 +269,9 @@ function seal(body, { reseal = false, root = null } = {}) {
 	if (!intent.door) return { problem: "missing Door: line (two-way — <why>, or one-way:<tier> — <why>); decide it from the request before sealing" };
 	const bare = intent.criteria.find((c) => c.proof === "test" && !c.command);
 	if (bare) return { problem: `${bare.id}: a test proof needs its command in backticks before sealing` };
+	// Rows sealed earlier are left alone, so an old region can still grow; --amend repairs them.
+	const local = intent.criteria.slice(sealedRows).find((c) => holdsLocalPath(c.command));
+	if (local) return { problem: `${local.id}: its command holds a path from this machine, which the report refuses to publish; ${PORTABLE}` };
 	const hash = sealOf(intent);
 	const lines = body.split("\n").filter((l) => !SEAL.test(l.trim()) && !BOUND.test(l.trim()));
 	const at = lines.findIndex((l) => /^\s*Done when:/i.test(l));
@@ -251,6 +284,8 @@ function seal(body, { reseal = false, root = null } = {}) {
 // the proof method, or the row set, and logs why in the region; --check, the gate, and the reviewer read the log.
 // --max-door is the riskiest door a run may amend behind (atelier's stages.build.amend): two-way by default,
 // flag-contained to include a one-way door a flag contains, off for none. Outward and irreversible doors stay a person's.
+// The exception is a command that holds a path from this machine: it can never be published, what it checks is unchanged,
+// and the old one stays on the PR, so replacing it alone is allowed at any door and spends no amendment (off still refuses).
 export const AMEND_DOORS = { off: [], "two-way": ["two-way"], "flag-contained": ["two-way", "one-way:flag-contained"] };
 function amend(body, { id, command, statement, reason, maxDoor = "two-way" }) {
 	const intent = parseIntent(body);
@@ -258,17 +293,19 @@ function amend(body, { id, command, statement, reason, maxDoor = "two-way" }) {
 	if (intent.sealed === null) return { problem: "not sealed; edit the unsealed row and run --seal instead" };
 	if (intent.bound === null) return { problem: "no Bound: line, so the Door and the Amended log are not tied to the seal; Needs you: decide — a person reseals this region" };
 	if (!AMEND_DOORS[maxDoor]) return { problem: `--max-door ${maxDoor} is not ${Object.keys(AMEND_DOORS).join("|")}` };
-	if (!AMEND_DOORS[maxDoor].includes(intent.door)) return { problem: `Door is ${intent.door}, past what this run may amend (${maxDoor}); stop with Needs you: decide — ${id} is wrong because <reason>` };
 	const c = intent.criteria.find((x) => x.id === id);
+	const repair = holdsLocalPath(c?.command) && (typeof statement !== "string" || statement.trim() === c.statement);
+	if (repair ? maxDoor === "off" : !AMEND_DOORS[maxDoor].includes(intent.door)) return { problem: `Door is ${intent.door}, past what this run may amend (${maxDoor}); stop with Needs you: decide — ${id} is wrong because <reason>` };
 	if (!c) return { problem: `${id} is not in the region` };
 	if (c.proof !== "test") return { problem: `${id} is proof: ${c.proof}; only a test row's command or wording is amended (the proof method never changes)` };
 	if (typeof command !== "string" && typeof statement !== "string") return { problem: "--amend needs --command <new command> and/or --statement <new wording>" };
 	if (typeof reason !== "string" || reason.trim().length < 20) return { problem: "--amend needs --reason <what the build learned, citing the file or output that shows it> (at least 20 characters)" };
-	if (intent.amended.some((a) => a.id === id)) return { problem: `${id} was already amended once; a second change means the criterion is wrong: Needs you: decide — ${id} is wrong because <reason>` };
-	if (intent.amended.length >= MAX_AMENDMENTS) return { problem: `${MAX_AMENDMENTS} amendments already logged this run; more means the criteria are wrong: Needs you: decide — <ids> are wrong because <reason>` };
+	if (!repair && judged(intent.amended).some((a) => a.id === id)) return { problem: `${id} was already amended once; a second change means the criterion is wrong: Needs you: decide — ${id} is wrong because <reason>` };
+	if (!repair && judged(intent.amended).length >= MAX_AMENDMENTS) return { problem: `${MAX_AMENDMENTS} amendments already logged this run; more means the criteria are wrong: Needs you: decide — <ids> are wrong because <reason>` };
 	const next = { ...c, ...(typeof command === "string" ? { command: command.trim() } : {}), ...(typeof statement === "string" ? { statement: statement.trim() } : {}) };
 	if (next.command === c.command && next.statement === c.statement) return { problem: `${id} is unchanged` };
 	if (!next.command || /`/.test(next.command)) return { problem: "the new command must be non-empty and contain no backtick" };
+	if (holdsLocalPath(next.command)) return { problem: `the new command still holds a path from this machine; ${PORTABLE}` };
 	const lines = body.split("\n");
 	const at = lines.findIndex((l) => ROW.test(l.trim()) && l.trim().match(ROW)[1] === id);
 	const was = lines[at].trim().replace(/^- (?:\[[ xX]\] )?AC-\d+\s+/, "");
@@ -603,7 +640,7 @@ export function run(argv, { cwd = process.cwd(), readPr, writePr, exec, profileD
 		// already proves nothing (a test filter that matches no test exits 0). --after-build: the change is already in.
 		const first = !text.split("\n").some((l) => SEAL.test(l.trim()));
 		if (first && !a.reseal && !a["after-build"]) {
-			const ex = exec ?? ((c, env) => spawnSync(c, { cwd, shell: true, stdio: "ignore", env: { ...process.env, ...env } }).status);
+			const ex = exec ?? shellExec(cwd);
 			const vacuous = parseIntent(s.body).criteria.filter((c) => c.command && ex(c.command, { INTENT_AC: c.id }) === 0).map((c) => c.id);
 			if (vacuous.length) return { code: 1, out: `INTENT: invalid — ${vacuous.join(",")} already pass${vacuous.length === 1 ? "es" : ""} before the change, so ${vacuous.length === 1 ? "its command checks" : "their commands check"} nothing (a test filter that matches no test exits 0); make each fail on the unchanged code, or pass --after-build when the change is already in the checkout` };
 		}
@@ -648,7 +685,7 @@ export function run(argv, { cwd = process.cwd(), readPr, writePr, exec, profileD
 			const kept = theirs.amended.every((m, i) => mine.amended[i] && mine.amended[i].id === m.id && mine.amended[i].from === m.from && mine.amended[i].to === m.to);
 			// Known limit: a person's trailing-row removal on the PR looks like rows appended locally; the hashes carry no provenance.
 			const appended = !theirs.problems.length && mine.amended.length === theirs.amended.length && mine.criteria.some((_, i) => i > 0 && sealOf({ done: mine.done, criteria: mine.criteria.slice(0, i) }) === theirs.sealed);
-			if (!(prior?.includes(theirs.sealed) || appended) || mine.door !== theirs.door || !kept || mine.amended.length > MAX_AMENDMENTS) return { code: 1, out: `INTENT: invalid — the PR holds other sealed criteria (${theirs.sealed}); a person decides which stand` };
+			if (!(prior?.includes(theirs.sealed) || appended) || mine.door !== theirs.door || !kept || judged(mine.amended).length > MAX_AMENDMENTS) return { code: 1, out: `INTENT: invalid — the PR holds other sealed criteria (${theirs.sealed}); a person decides which stand` };
 		}
 		const next = upsertRegion(prBody, regionText(local));
 		try {
@@ -672,7 +709,7 @@ export function run(argv, { cwd = process.cwd(), readPr, writePr, exec, profileD
 		if (intent.sealed === null) return { code: 1, out: "INTENT: invalid — not sealed; run --seal before --run" };
 		if (typeof a.head !== "string" || !/^[0-9a-f]{7,40}$/i.test(a.head)) return { code: 2, err: "intent: --run needs --head <sha>" };
 		const only = typeof a.only === "string" ? list(a.only) : null;
-		const set = runTests({ criteria: intent.criteria, head: a.head, only, exec: exec ?? ((c, env) => spawnSync(c, { cwd, shell: true, stdio: "ignore", env: { ...process.env, ...env } }).status) });
+		const set = runTests({ criteria: intent.criteria, head: a.head, only, exec: exec ?? shellExec(cwd) });
 		if (!set.size) return { code: 0, out: "RUN: nothing to run — no test criterion carries a command" };
 		if (a.write) {
 			try {
@@ -1096,6 +1133,61 @@ function selfTest() {
 				ta("--amend with --max-door passes where atelier.yml exists", ["--amend", "AC-1", "--command", "grep -q x b", "--reason", why, "--max-door", "two-way", "--body-file", ap], /^AMENDED: AC-1 /, 0);
 				ta("✗ --publish still refuses a PR holding some other seal", ["--publish", "--pr", pr, "--body-file", ap], /the PR holds other sealed criteria/, 1, onPr(prWithOld.replace(oldSeal, "000000000000")));
 			}
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	}
+
+	// A command that names this machine: refused when sealed or amended in, and replaced without a person when already sealed.
+	{
+		const dir = mkdtempSync(join(tmpdir(), "intent-local-"));
+		try {
+			const file = join(dir, "i.md");
+			const home = "node /home/someone/.cache/skills/drift.mjs";
+			const why = "the report refuses the sealed command, which names a path on this machine";
+			const row = (n, command) => `- AC-${n} [lib:x]{x/**} X${n} works — proof: test \`${command}\``;
+			const region = (rows, head = "Door: two-way — a revert undoes it") => `${OPEN}\nDone when: x.\n${head}\n${rows.join("\n")}\n${CLOSE}\n`;
+			const unsealed = (command) => (writeFileSync(file, region([row(1, command)])), ["--seal", "--body-file", file]);
+			// A region as an older seal wrote it, which --seal can no longer produce.
+			const legacy = (commands, door = "one-way:irreversible — drops a table") => {
+				const rows = commands.map((c, i) => row(i + 1, c));
+				const sealed = sealOf(parseIntent(region(rows, `Door: ${door}`)));
+				const text = region(rows, `Sealed: ${sealed}\nBound: ${boundOf({ sealed, door: door.split(" ")[0], amended: [] })}\nDoor: ${door}`);
+				writeFileSync(file, text);
+				return { text, sealed };
+			};
+			const ta = (n, argv, want, code, opts) => t(n, argv, want, code, { cwd: dir, ...opts });
+			const amend = (id, ...extra) => ["--amend", id, "--command", "grep -q x b", "--reason", why, "--body-file", file, ...extra];
+			const quiet = (argv) => run(argv, { cwd: dir });
+
+			ta("local path: --seal refuses a command under a home directory", unsealed(home), /^INTENT: invalid — AC-1: its command holds a path from this machine/, 1);
+			ta("local path: --seal refuses a draft under .agent/", unsealed("node x.mjs --draft .agent/feat/rollback.md"), /^INTENT: invalid — AC-1: its command holds a path/, 1);
+			ta("local path: a portable command seals", unsealed('node "$DOCS_DIR/scripts/drift.mjs" && test -d "$HOME"'), /^SEALED: /, 0);
+			const { text } = legacy([home]);
+			writeFileSync(file, text.replace(CLOSE, `${row(2, "true")}\n${CLOSE}`));
+			ta("local path: a row sealed earlier still allows a new row", ["--seal", "--body-file", file], /^SEALED: /, 0);
+			writeFileSync(file, text.replace(CLOSE, `${row(2, "cat /tmp/out.txt")}\n${CLOSE}`));
+			ta("an appended row with a machine path is refused", ["--seal", "--body-file", file], /^INTENT: invalid — AC-2: its command holds a path/, 1);
+			legacy(["true"], "two-way — a revert undoes it");
+			ta("local path: --amend refuses a new command that holds one", ["--amend", "AC-1", "--command", home, "--reason", why, "--body-file", file], /the new command still holds a path from this machine/, 1);
+
+			legacy([home, home, home]);
+			ta("repair: a machine path is replaced at an irreversible door", amend("AC-1"), /^AMENDED: AC-1 /, 0);
+			quiet(amend("AC-2"));
+			ta("repair: a third replacement is not capped", amend("AC-3"), /^AMENDED: AC-3 /, 0);
+			legacy([home], "two-way — a revert undoes it");
+			quiet(amend("AC-1"));
+			ta("repair: the repaired row still has its one judged amendment", ["--amend", "AC-1", "--statement", "X1 works for b", "--reason", why, "--body-file", file], /^AMENDED: AC-1 /, 0);
+			legacy([home]);
+			ta("repair: a changed statement is not a repair", amend("AC-1", "--statement", "X1 mostly works"), /Door is one-way:irreversible, past what this run may amend/, 1);
+			ta("repair: --max-door off still refuses", amend("AC-1", "--max-door", "off"), /past what this run may amend \(off\)/, 1);
+			const before = legacy([home]).text;
+			quiet(amend("AC-1"));
+			ta("repair: --publish writes the repaired region over the old seal", ["--publish", "--pr", "https://github.com/a/b/pull/1", "--body-file", file], /^PUBLISHED: 1 criteria/, 0, { readPr: () => before, writePr: () => {} });
+
+			writeFileSync(file, region([row(1, 'test -f "$ATELIER_DIR/scripts/atelier.mjs" && test -f "$DOCS_DIR/scripts/drift.mjs"')]));
+			quiet(["--seal", "--after-build", "--body-file", file]);
+			ta("a test command gets ATELIER_DIR and DOCS_DIR", ["--run", "--head", "a1b2c3d", "--body-file", file], /AC-1 pass/, 0, { exec: undefined });
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}

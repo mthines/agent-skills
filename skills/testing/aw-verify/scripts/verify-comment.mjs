@@ -1905,6 +1905,8 @@ async function selfTestAsync() {
   } finally {
     if (prevCmd === undefined) delete process.env.AW_MEDIA_UPLOAD_COMMAND; else process.env.AW_MEDIA_UPLOAD_COMMAND = prevCmd;
   }
+  const intent = await import(new URL("../../../workflow/intent/scripts/intent.mjs", import.meta.url));
+  t("intent.mjs refuses at seal time exactly the local paths this report refuses", intent.LOCAL_PATH.source === LOCAL_PATH.source && intent.LOCAL_PATH.flags === LOCAL_PATH.flags);
   console.log(`verify-comment self-test (async): ${pass} passed, ${fail} failed`);
   return fail === 0;
 }

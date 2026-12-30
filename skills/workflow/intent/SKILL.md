@@ -48,6 +48,9 @@ When one turns out wrong, [amend it](#amend-a-sealed-test-row) when the fix is s
 
 ## Human-approved reseal
 
+Ask a person only when what must be true has to change, or when [amend](#amend-a-sealed-test-row) refuses the fix.
+A command that holds a path from this machine is never a reason to ask: amend it.
+
 Before editing the local intent file as a proposal, copy the contract being replaced to a file next to it (`cp .agent/branch/intent.md .agent/branch/intent.was.md`; use the PR's region when the PR holds a different sealed set).
 Run one standalone command with literal paths, absolute `--body-file` and `--was` paths, `--behavior`, and `--reason`.
 The person is approving a behavior change, not an edit to a list, so both texts are plain product language: no AC ids, no criterion wording.
@@ -91,6 +94,14 @@ Door: one-way:outward — changes how every user of the org logs in
 2. Write one row per observable outcome, numbered `AC-1`, `AC-2`, …; at least one row, always.
 3. Give each row a surface `[kind:target]`, and owned-file globs in `{ }` when you know which files implement it.
 4. Give every `test` row its command in backticks: the command is the proof, so a test row without one cannot be sealed.
+   The command must run on any machine: `--seal` and `--amend` refuse a path under a home or temp directory or under `.agent/`, which the report refuses to publish.
+   Call a sibling skill's script through `"$ATELIER_DIR"` or `"$DOCS_DIR"`, which `intent.mjs` sets for every test command it runs.
+
+   ```text
+   ✗ - AC-7 [lib:docs] No stale reference — proof: test `node /home/me/.cache/skills/docs/scripts/drift.mjs`
+   ✓ - AC-7 [lib:docs] No stale reference — proof: test `node "$DOCS_DIR/scripts/drift.mjs"`
+   ```
+
 5. State the outcome, never the implementation: a criterion survives a refactor.
 6. Run the five tests in [`rules/criterion-quality.md`](./rules/criterion-quality.md) on every row: observable, on the changed target, fails on base, reachable, and not by construction ([why](./references/criterion-quality.md)).
 
@@ -209,13 +220,21 @@ When a sealed `proof: test` row fails for a reason the code or the output shows,
 2. Run `intent.mjs --amend AC-<n> --command "<new>" [--statement "<new>"] --reason "<what you found, citing the file or output>"`.
 3. Run `--run` again, then `--publish`: the PR keeps the old row under `Amended:`, so the reviewer and the person see what moved.
 
+**A command that holds a path from this machine** can never be published, so replace it yourself: `--amend AC-<n> --command "<portable command>" --reason "<why>"`, with no `--statement` change.
+It works at any Door and on a row or region that used up its amendments, and spends none; only `--max-door off` refuses it.
+
+```text
+✗ Needs you: approve — reseal AC-11, its command points into this machine's cache
+✓ --amend AC-11 --command 'node "$DOCS_DIR/scripts/drift.mjs"' --reason "the report refuses the sealed command's /home path"
+```
+
 The script refuses, and then you stop with `Needs you: decide — AC-<n> is wrong because <reason>`, when:
 
 | Refusal | Why |
 | --- | --- |
 | the region is unsealed | edit the row and `--seal` |
 | the region has no `Bound:` line, or the Door or the `Amended:` log changed after sealing | a person reviews the change and reseals |
-| the Door is past `--max-door` (`outward` and `irreversible` never amend) | a person approves a riskier change |
+| the Door is past `--max-door` (`outward` and `irreversible` amend only a machine path) | a person approves a riskier change |
 | the row is not `proof: test` | the proof method never changes |
 | the row was amended before, or two rows already were | a third change means the criteria are wrong, not the instrument |
 | `--reason` is under 20 characters | the log must name what the build learned |
@@ -227,7 +246,7 @@ Amend only to make the command or wording fit the intended outcome. Never amend 
 ✗ AC-2 expects 403, the code returns 200 → --amend AC-2 --statement "returns 200"      # the outcome changed: Needs you: decide
 ```
 
-**Why:** the agent that writes a criterion and fails it is the worst judge of loosening it, so the rule bounds the change (one row, twice a run, a limited Door) and logs it, instead of trusting the agent's reading of "low risk".
+**Why:** the agent that writes a criterion and fails it is the worst judge of loosening it, so the rule bounds the change (one row, twice a run, a limited Door) and logs it, instead of trusting the agent's reading of "low risk"; a machine path is exempt because a script, not the agent, decides it is broken ([`references/design.md`](./references/design.md#a-person-is-asked-about-outcomes-not-commands)).
 
 ## Decide with the script
 

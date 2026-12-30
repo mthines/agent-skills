@@ -47,3 +47,10 @@ So every case the script cannot reason about — a shared file such as a lockfil
 
 Verdicts live only where the configured verifier writes them (aw-verify's verify report, or `prove.mjs` rows), and the merge gate checks either.
 A second verdict region would be a second gate an agent could satisfy by writing a row, so intent declares what to prove and never records that it was proven.
+
+## A person is asked about outcomes, not commands
+
+A person who approves a reseal can judge a change in what must be true; they cannot judge a file path.
+The report step refuses to publish a command that names the machine it ran on, so such a command is caught where it is written, while the row is free to edit.
+One that is already sealed is replaced without a person: the trigger is mechanical, the statement cannot change with it, and the old command stays under `Amended:` for the reviewer.
+The replacement itself is still the agent's to write, which is the same trust it had when it wrote the first command.

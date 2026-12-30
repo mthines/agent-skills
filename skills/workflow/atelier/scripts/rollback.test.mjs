@@ -155,6 +155,21 @@ try {
 	assert.equal(r.status, 2);
 	assert.match(r.stderr, /uncommitted changes/);
 
+	// With no --pr, --body-file, or --draft, the run reads .agent/<branch>/rollback.md, so a command need not name it.
+	writeFileSync(join(repo, ".agents", "aw", "atelier.yml"), "version: 1\nstages:\n  merge:\n    rollback:\n      test: node -e \"0\"\n");
+	git("commit", "-q", "-a", "-m", "configure the test");
+	const branch = git("rev-parse", "--abbrev-ref", "HEAD");
+	const head = git("rev-parse", "HEAD");
+	r = inRepo("--run", "--head", head);
+	assert.equal(r.status, 2);
+	assert.match(r.stderr, /pass --pr <url> or --body-file/);
+	mkdirSync(join(repo, ".agent", branch), { recursive: true });
+	writeFileSync(join(repo, ".agent", branch, "rollback.md"), `\`\`\`json\n${JSON.stringify(plan)}\n\`\`\`\n`);
+	r = inRepo("--run", "--head", head);
+	assert.equal(r.status, 0, r.stderr);
+	assert.equal(tail(r), "ROLLBACK: test passed");
+	console.log("rollback: --run with no source reads the branch draft");
+
 	// Extract writes what the test would read; a run with no configured test is a usage error.
 	const out = join(dir, "plan.sql");
 	assert.equal(cli("--extract", "--body-file", body, "--out", out).status, 0);
