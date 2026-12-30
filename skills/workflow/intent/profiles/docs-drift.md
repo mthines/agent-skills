@@ -16,7 +16,7 @@ Each item below names what the region must establish; write it as a criterion on
 
 ```text
 ✗ - AC-7 [lib:docs] Docs are up to date — proof: human
-✓ - AC-7 [lib:docs]{CLAUDE.md,docs/**} drift.mjs prints DRIFT: ok after the rename of scripts/build.sh to scripts/bundle.sh (base: CLAUDE.md still names scripts/build.sh) — proof: test `node skills/authoring/docs/scripts/drift.mjs`
+✓ - AC-7 [lib:docs]{CLAUDE.md,docs/**} drift.mjs prints DRIFT: ok after the rename of scripts/build.sh to scripts/bundle.sh (base: CLAUDE.md still names scripts/build.sh) — proof: test `node "$DOCS_DIR/scripts/drift.mjs"`
 ✗ - AC-8 [lib:docs] Adds the lint rule to root CLAUDE.md — proof: human    # applies to packages/web only
 ✓ - AC-8 [lib:docs]{packages/web/CLAUDE.md} The lint rule sits in packages/web/CLAUDE.md, not the root file — proof: human
 ```

@@ -157,7 +157,7 @@ const LOCAL_PATH = new RegExp([
   `${B}${ROUTE}\\/(?:Users|home)\\/[^\\s)\`'"]+\\.[A-Za-z0-9]{1,5}(?=$|[\\s)\`'",.:;])`,
   `${B}${ROUTE}\\/(?:tmp|private\\/(?:tmp|var)|var\\/folders|root)\\/`,
   `${B}~\\/`,
-  "[A-Z]:\\\\",
+  "(?<![A-Za-z0-9_])[A-Z]:\\\\",
 ].join("|"), "m");
 
 // The text of a region outside every <details> block and apart from its headline, the <sub> line and
@@ -1504,7 +1504,8 @@ function selfTest() {
   assert(threw, "an unknown section is refused");
   for (const ok of ["![S-1](https://github.com/user-attachments/assets/abc)", "GET /home/feed 200",
     "PUT /private/settings → 403", "POST /api/views 201 (84 ms)", "/Users/{id}/settings → 200",
-    "GET /home/hero.png → 200", "PUT /home/settings.json → 200", "DELETE /tmp/cache 204"]) {
+    "GET /home/hero.png → 200", "PUT /home/settings.json → 200", "DELETE /tmp/cache 204",
+    "grep -qE \"DRIFT:\\s+ok\" out.txt"]) {
     assert(!localPathLine(ok), `a URL or HTTP route is allowed: ${ok}`);
   }
   // History: a replaced region leaves one line (sha · section · headline), newest first, capped.
@@ -1905,6 +1906,8 @@ async function selfTestAsync() {
   } finally {
     if (prevCmd === undefined) delete process.env.AW_MEDIA_UPLOAD_COMMAND; else process.env.AW_MEDIA_UPLOAD_COMMAND = prevCmd;
   }
+  const intent = await import(new URL("../../../workflow/intent/scripts/intent.mjs", import.meta.url));
+  t("intent.mjs refuses at seal time exactly the local paths this report refuses", intent.LOCAL_PATH.source === LOCAL_PATH.source && intent.LOCAL_PATH.flags === LOCAL_PATH.flags);
   console.log(`verify-comment self-test (async): ${pass} passed, ${fail} failed`);
   return fail === 0;
 }

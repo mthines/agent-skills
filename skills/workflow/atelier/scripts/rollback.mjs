@@ -11,17 +11,17 @@
 //        PUBLISHED: rollback plan (<kind>, plan:<hash12>)          the region is spliced in; `Tested:` is cleared
 //   node rollback.mjs --extract (--pr <url> | --body-file <f>) --out <path>
 //        EXTRACTED: <path>                                         the plan's SQL (kind sql) or command (kind command)
-//   node rollback.mjs --run     (--pr <url> | --body-file <f> | --draft <file>) --head <sha> [--repo-dir <path>]
+//   node rollback.mjs --run     [--pr <url> | --body-file <f> | --draft <file>] --head <sha> [--repo-dir <path>]
 //        ROLLBACK: test passed | failed (exit <n>)                 runs stages.merge.rollback.test with ROLLBACK_PLAN,
 //                                                                  ROLLBACK_PR, ROLLBACK_HEAD set; a pass on a PR or body
 //                                                                  writes `Tested: <head> plan:<hash12> — run: <cmd> exit 0`
 //                                                                  refused (exit 2) when a git repo-dir is not at --head
-// The draft is `.agent/<branch>/rollback.md`: the plan as JSON, bare or in one ```json fence.
+// The draft is `.agent/<branch>/rollback.md`: the plan as JSON, bare or in one ```json fence. --run with no source reads it.
 // Exit 2 on a usage or IO error. Stdlib only.
 
 import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -205,12 +205,19 @@ export async function runTest(plan, { repoDir, pr = "", head }) {
 	}
 }
 
+function branchDraft(repoDir) {
+	const r = spawnSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: repoDir, encoding: "utf8" });
+	const file = r.status === 0 ? join(repoDir, ".agent", r.stdout.trim(), "rollback.md") : null;
+	return file && existsSync(file) ? file : null;
+}
+
 async function main() {
 	const a = parseArgs(process.argv.slice(2));
 	const pr = typeof a.pr === "string" ? a.pr : null;
 	const file = typeof a["body-file"] === "string" ? a["body-file"] : null;
 	const repoDir = typeof a["repo-dir"] === "string" ? a["repo-dir"] : process.cwd();
-	const draft = typeof a.draft === "string" ? a.draft : null;
+	// --run with no source reads the branch's draft, so a sealed command never names a path under .agent/.
+	const draft = typeof a.draft === "string" ? a.draft : a.run && !pr && !file ? branchDraft(repoDir) : null;
 	const draftRun = !!(draft && a.run && !pr && !file);
 	if (!pr && !file && !draftRun) throw new Error("pass --pr <url> or --body-file <pr.md>");
 	const body = draftRun ? "" : file ? readFileSync(file, "utf8") : JSON.parse(execFileSync("gh", ["pr", "view", pr, "--json", "body"], { encoding: "utf8" })).body ?? "";
