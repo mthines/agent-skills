@@ -157,7 +157,7 @@ const LOCAL_PATH = new RegExp([
   `${B}${ROUTE}\\/(?:Users|home)\\/[^\\s)\`'"]+\\.[A-Za-z0-9]{1,5}(?=$|[\\s)\`'",.:;])`,
   `${B}${ROUTE}\\/(?:tmp|private\\/(?:tmp|var)|var\\/folders|root)\\/`,
   `${B}~\\/`,
-  "(?<![A-Za-z])[A-Z]:\\\\",
+  "(?<![A-Za-z0-9_])[A-Z]:\\\\",
 ].join("|"), "m");
 
 // The text of a region outside every <details> block and apart from its headline, the <sub> line and

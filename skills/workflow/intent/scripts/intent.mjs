@@ -54,7 +54,7 @@ export const LOCAL_PATH = new RegExp([
 	`${B}${ROUTE}\\/(?:Users|home)\\/[^\\s)\`'"]+\\.[A-Za-z0-9]{1,5}(?=$|[\\s)\`'",.:;])`,
 	`${B}${ROUTE}\\/(?:tmp|private\\/(?:tmp|var)|var\\/folders|root)\\/`,
 	`${B}~\\/`,
-	"(?<![A-Za-z])[A-Z]:\\\\",
+	"(?<![A-Za-z0-9_])[A-Z]:\\\\",
 ].join("|"), "m");
 const PORTABLE = 'call a repo file, a command on PATH, or a sibling skill through "$ATELIER_DIR" or "$DOCS_DIR"';
 const holdsLocalPath = (command) => !!command && LOCAL_PATH.test(command);
