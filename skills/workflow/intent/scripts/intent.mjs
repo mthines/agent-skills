@@ -54,7 +54,7 @@ export const LOCAL_PATH = new RegExp([
 	`${B}${ROUTE}\\/(?:Users|home)\\/[^\\s)\`'"]+\\.[A-Za-z0-9]{1,5}(?=$|[\\s)\`'",.:;])`,
 	`${B}${ROUTE}\\/(?:tmp|private\\/(?:tmp|var)|var\\/folders|root)\\/`,
 	`${B}~\\/`,
-	"[A-Z]:\\\\",
+	"(?<![A-Za-z])[A-Z]:\\\\",
 ].join("|"), "m");
 const PORTABLE = 'call a repo file, a command on PATH, or a sibling skill through "$ATELIER_DIR" or "$DOCS_DIR"';
 const holdsLocalPath = (command) => !!command && LOCAL_PATH.test(command);
@@ -294,11 +294,15 @@ function amend(body, { id, command, statement, reason, maxDoor = "two-way" }) {
 	if (intent.bound === null) return { problem: "no Bound: line, so the Door and the Amended log are not tied to the seal; Needs you: decide — a person reseals this region" };
 	if (!AMEND_DOORS[maxDoor]) return { problem: `--max-door ${maxDoor} is not ${Object.keys(AMEND_DOORS).join("|")}` };
 	const c = intent.criteria.find((x) => x.id === id);
-	const repair = holdsLocalPath(c?.command) && (typeof statement !== "string" || statement.trim() === c.statement);
+	const local = holdsLocalPath(c?.command);
+	const reworded = typeof statement === "string" && statement.trim() !== c?.statement;
+	const repair = local && !reworded;
 	if (repair ? maxDoor === "off" : !AMEND_DOORS[maxDoor].includes(intent.door)) return { problem: `Door is ${intent.door}, past what this run may amend (${maxDoor}); stop with Needs you: decide — ${id} is wrong because <reason>` };
 	if (!c) return { problem: `${id} is not in the region` };
 	if (c.proof !== "test") return { problem: `${id} is proof: ${c.proof}; only a test row's command or wording is amended (the proof method never changes)` };
 	if (typeof command !== "string" && typeof statement !== "string") return { problem: "--amend needs --command <new command> and/or --statement <new wording>" };
+	// Reworded while its old command names a machine path, the change would log as a repair and escape the limits.
+	if (local && reworded) return { problem: `${id} holds a path from this machine: replace its command alone first, then reword it as a second amendment` };
 	if (typeof reason !== "string" || reason.trim().length < 20) return { problem: "--amend needs --reason <what the build learned, citing the file or output that shows it> (at least 20 characters)" };
 	if (!repair && judged(intent.amended).some((a) => a.id === id)) return { problem: `${id} was already amended once; a second change means the criterion is wrong: Needs you: decide — ${id} is wrong because <reason>` };
 	if (!repair && judged(intent.amended).length >= MAX_AMENDMENTS) return { problem: `${MAX_AMENDMENTS} amendments already logged this run; more means the criteria are wrong: Needs you: decide — <ids> are wrong because <reason>` };
@@ -1169,6 +1173,9 @@ function selfTest() {
 			writeFileSync(file, text.replace(CLOSE, `${row(2, "cat /tmp/out.txt")}\n${CLOSE}`));
 			ta("an appended row with a machine path is refused", ["--seal", "--body-file", file], /^INTENT: invalid — AC-2: its command holds a path/, 1);
 			legacy(["true"], "two-way — a revert undoes it");
+			ta("a regex escape after a capital letter is not a Windows path", unsealed('grep -qE "DRIFT:\\s+ok" out.txt'), /^SEALED: /, 0);
+			ta("a Windows path is still refused", unsealed("node C:\\Users\\me\\x.js"), /its command holds a path/, 1);
+			legacy(["true"], "two-way — a revert undoes it");
 			ta("local path: --amend refuses a new command that holds one", ["--amend", "AC-1", "--command", home, "--reason", why, "--body-file", file], /the new command still holds a path from this machine/, 1);
 
 			legacy([home, home, home]);
@@ -1180,6 +1187,9 @@ function selfTest() {
 			ta("repair: the repaired row still has its one judged amendment", ["--amend", "AC-1", "--statement", "X1 works for b", "--reason", why, "--body-file", file], /^AMENDED: AC-1 /, 0);
 			legacy([home]);
 			ta("repair: a changed statement is not a repair", amend("AC-1", "--statement", "X1 mostly works"), /Door is one-way:irreversible, past what this run may amend/, 1);
+			legacy([home], "two-way — a revert undoes it");
+			ta("✗ a machine-path row is not reworded while its command is replaced, which would escape the limits", amend("AC-1", "--statement", "X1 mostly works"), /replace its command alone first/, 1);
+			legacy([home]);
 			ta("repair: --max-door off still refuses", amend("AC-1", "--max-door", "off"), /past what this run may amend \(off\)/, 1);
 			const before = legacy([home]).text;
 			quiet(amend("AC-1"));

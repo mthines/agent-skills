@@ -52,12 +52,12 @@ const commandOf = (verifier) => (String(verifier ?? "").startsWith("command:") ?
 // configured command proves the rest. Any non-zero exit of a criterion's own command is a fail: it is a test.
 export async function runProof({ body, head, verifier, only = null, repoDir = process.cwd(), exec = null }) {
 	const cmd = commandOf(verifier);
-	const { parseIntent } = await intentLib();
+	const { parseIntent, skillEnv } = await intentLib();
 	const intent = parseIntent(body);
 	if (intent.problems.length) throw new Error(`the intent region is invalid: ${intent.problems[0]}`);
 	if (only) for (const id of only) if (!intent.criteria.some((c) => c.id === id)) throw new Error(`--only names ${id}, which is not in the intent region`);
 	if (verifier === "aw-verify" && !intent.criteria.some((c) => c.command)) throw new Error("verify: no criterion carries its own command, and aw-verify writes its own report; run /aw-verify, then prove.mjs --check");
-	const run = exec ?? ((c, env) => spawnSync(c, { cwd: repoDir, shell: true, encoding: "utf8", env: { ...process.env, ...env } }).status);
+	const run = exec ?? ((c, env) => spawnSync(c, { cwd: repoDir, shell: true, encoding: "utf8", env: { ...process.env, ...skillEnv(), ...env } }).status);
 	const set = new Map();
 	for (const c of intent.criteria) {
 		if (only && !only.includes(c.id)) continue;
@@ -316,6 +316,8 @@ function selfTest() {
 		t("a row's own command runs under aw-verify", calls[0] === "grep -q x README.md" && /AC-1 pass @abc1234 — run: grep -q x README\.md exit 0/.test(ownRan.body), ownRan.body);
 		t("a row's own command wins over the configured one", (await runProof({ body: own, head: h, verifier: "command:make ac", exec: (c) => (calls.push(c), 0) })).body.includes("run: grep -q x README.md exit 0"));
 		t("✗ a row's own command exiting 2 is a fail, not a verifier error", /AC-1 fail @abc1234 — run: grep -q x README\.md exit 1/.test((await runProof({ body: own, head: h, verifier: "aw-verify", exec: () => 2 })).body));
+		const skills = own.replace("grep -q x README.md", 'test -f "$DOCS_DIR/scripts/drift.mjs" && test -f "$ATELIER_DIR/scripts/atelier.mjs"');
+		t("a sealed command finds its sibling skills here as under intent.mjs --run", /AC-1 pass/.test((await runProof({ body: skills, head: h, verifier: "aw-verify" })).body));
 		t("an all-command region needs no aw-verify report", !(await needsRuntime(own)) && (await proofCheck({ body: ownRan.body, head: h, verifier: "aw-verify", repoDir: null })).length === 0);
 		t("✗ under aw-verify a command row with no run is incomplete", (await judge({ body: own, head: h, verifier: "aw-verify", changedSince: () => [] })).incomplete.length === 1);
 		t("✗ a row naming a weaker command than the sealed one is not proof", (await judge({ body: ownRan.body.replace("run: grep -q x README.md exit 0", "run: true exit 0"), head: h, verifier: "aw-verify", changedSince: () => [] })).incomplete.length === 1);
