@@ -37,7 +37,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { atelierConfig, deploymentVerificationEnabled, flagsEnabled, legacyMergeValue, rollbackPolicy } from "./config.mjs";
 import { globToRegExp, isMain, makeTester, parseArgs, skillDir } from "./lib.mjs";
@@ -1118,7 +1118,7 @@ export function mergeApproval(reviews, head) {
 }
 
 async function fromGh(pr, { contractOnly, early = false, repoDir = process.cwd() }) {
-	const gh = (args) => execFileSync("gh", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+	const gh = (args) => execFileSync("gh", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 });
 	const view = JSON.parse(gh(["pr", "view", String(pr), "--json", "body,comments,files,changedFiles,headRefOid"]));
 	const entries = await changedFiles(view, pr, gh);
 	const files = entries.map((f) => f.path);
@@ -1899,6 +1899,20 @@ async function selfTest() {
 		const body = "<!-- intent:v1 -->\nDone when: x.\n- AC-1 [human:design]{a/**} Copy approved — proof: human\n<!-- /intent -->\n<!-- intent-report:v1 -->\n- AC-1 pass @abc1234 — evidence: agent says ok — files: none\n<!-- /intent-report -->\n";
 		const p = await proofCheck({ body, head: "abc1234", ui: true, verifier: "aw-verify" });
 		t("✗ a hand-written intent-report region is not proof: the verify report is still required", p.length > 0, JSON.stringify(p));
+	}
+	// GitHub's files answer carries every patch, so a PR over 100 files can pass Node's 1 MB default.
+	{
+		const bin = mkdtempSync(join(tmpdir(), "atelier-gate-gh-"));
+		writeFileSync(join(bin, "gh"), `#!/usr/bin/env node
+const call = process.argv.slice(2).join(" ");
+const out = call.startsWith("pr view") ? { body: "", comments: [], files: [], changedFiles: 1, headRefOid: "abc" }
+	: call.includes("/files?") ? [[{ filename: "docs/big.md", status: "modified", additions: 1, deletions: 0, patch: "x".repeat(2 * 1024 * 1024) }]]
+	: [{ data: { repository: { pullRequest: { headRefOid: "abc", latestOpinionatedReviews: { nodes: [] } } } } }];
+process.stdout.write(JSON.stringify(out));
+`, { mode: 0o755 });
+		const cli = spawnSync(process.execPath, [fileURLToPath(import.meta.url), "--pr", "https://github.com/o/r/pull/1", "--contract-only", "--repo-dir", bin], { encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ATELIER_TELEMETRY: "off" } });
+		t("a PR whose file list is over 1 MB is judged, not a gate error", cli.status !== 2 && /^MERGE_GATE: /m.test(cli.stdout), cli.stderr);
+		rmSync(bin, { recursive: true, force: true });
 	}
 	for (const d of [noProv, withProv, hostedDir]) rmSync(d, { recursive: true, force: true });
 	rmSync(empty, { recursive: true, force: true });
