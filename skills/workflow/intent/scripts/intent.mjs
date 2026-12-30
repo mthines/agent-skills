@@ -59,7 +59,8 @@ export const LOCAL_PATH = new RegExp([
 const PORTABLE = 'call a repo file, a command on PATH, or a sibling skill through "$ATELIER_DIR" or "$DOCS_DIR"';
 const holdsLocalPath = (command) => !!command && LOCAL_PATH.test(command);
 // The amendments that took a judgement. Replacing a command that could never be published takes none, so it spends no budget.
-const judged = (amended) => amended.filter((m) => !holdsLocalPath(m.was.match(/`([^`]*)`\s*$/)?.[1]));
+// Read from the marker Bound: hashes, never from `was:`, which it does not.
+const judged = (amended) => amended.filter((m) => !m.repair);
 
 // The sibling skills a sealed command may call, so it never names where this machine installed them.
 export function skillEnv(env = process.env) {
@@ -81,8 +82,9 @@ const CRITERION_LIKE = /^(?:[*+]|\d+[.)])?\s*(?:\[[ xX]\]\s*)?AC-\d+\b/;
 const SEAL = /^Sealed:\s*(\S*)$/i;
 // Ties what the seal leaves out (the Door tier and the Amended log) to the seal, so editing the Door or deleting a log line fails --check.
 const BOUND = /^Bound:\s*(\S*)$/i;
-// Build's own logged correction of a sealed test row: `Amended: AC-6 <old seal>→<new seal> — <reason> | was: <old row>`.
-const AMENDED = /^Amended:\s+(AC-\d+)\s+([0-9a-f]{12})→([0-9a-f]{12})\s+—\s+(.+?)\s+\|\s+was:\s+(.+)$/;
+// Build's own logged correction of a sealed test row: `Amended: AC-6 <old seal>→<new seal> — <reason> | was: <old row>`,
+// with ` (repair)` after the new seal when only a machine-path command was replaced.
+const AMENDED = /^Amended:\s+(AC-\d+)\s+([0-9a-f]{12})→([0-9a-f]{12})(\s+\(repair\))?\s+—\s+(.+?)\s+\|\s+was:\s+(.+)$/;
 const AMENDED_LINE = /^\s*Amended:/i;
 // One amendment per row and two per region: a third means the criteria were wrong, not the instrument.
 export const MAX_AMENDMENTS = 2;
@@ -110,7 +112,7 @@ export function sealOf({ done, criteria }) {
 }
 
 export function boundOf({ sealed, door, amended }) {
-	return createHash("sha256").update([sealed, door ?? "", ...amended.map((m) => `${m.id} ${m.from}→${m.to}`)].join("\n")).digest("hex").slice(0, 12);
+	return createHash("sha256").update([sealed, door ?? "", ...amended.map((m) => `${m.id} ${m.from}→${m.to}${m.repair ? " repair" : ""}`)].join("\n")).digest("hex").slice(0, 12);
 }
 
 // `states=AC-3; motion=n/a — no animation` → { states: "AC-3", motion: "n/a — no animation" }.
@@ -147,7 +149,7 @@ export function parseIntent(body) {
 	for (const line of r.lines) {
 		if (/^Amended:/i.test(line)) {
 			const am = line.match(AMENDED);
-			if (am) amended.push({ id: am[1], from: am[2], to: am[3], reason: am[4], was: am[5] });
+			if (am) amended.push({ id: am[1], from: am[2], to: am[3], repair: !!am[4], reason: am[5], was: am[6] });
 			else problems.push(`unparsable Amended: line: ${line.slice(0, 80)}`);
 			continue;
 		}
@@ -321,10 +323,10 @@ function amend(body, { id, command, statement, reason, maxDoor = "two-way" }) {
 	if (re.problems.length) return { problem: re.problems[0] };
 	const hash = sealOf(re);
 	// The log keeps chronological order: earlier lines stay, the new one goes last, so --publish can unwind it newest first.
-	const log = [...rebuilt.split("\n").filter((l) => AMENDED_LINE.test(l)), `Amended: ${id} ${intent.sealed}→${hash} — ${reason.trim().replace(/\s+/g, " ")} | was: ${was}`];
+	const log = [...rebuilt.split("\n").filter((l) => AMENDED_LINE.test(l)), `Amended: ${id} ${intent.sealed}→${hash}${repair ? " (repair)" : ""} — ${reason.trim().replace(/\s+/g, " ")} | was: ${was}`];
 	const out = rebuilt.split("\n").filter((l) => !AMENDED_LINE.test(l));
 	const done = out.findIndex((l) => /^\s*Done when:/i.test(l));
-	const bound = boundOf({ sealed: hash, door: intent.door, amended: [...intent.amended, { id, from: intent.sealed, to: hash }] });
+	const bound = boundOf({ sealed: hash, door: intent.door, amended: [...intent.amended, { id, from: intent.sealed, to: hash, repair }] });
 	out.splice(done + 1, 0, `Sealed: ${hash}`, `Bound: ${bound}`, ...log);
 	return { hash, body: out.join("\n"), from: intent.sealed };
 }
@@ -686,7 +688,7 @@ export function run(argv, { cwd = process.cwd(), readPr, writePr, exec, profileD
 		// allows). The Door must be unchanged, and the PR's own log must still lead this one.
 		if (theirs.sealed && theirs.sealed !== mine.sealed) {
 			const prior = priorSeals(mine);
-			const kept = theirs.amended.every((m, i) => mine.amended[i] && mine.amended[i].id === m.id && mine.amended[i].from === m.from && mine.amended[i].to === m.to);
+			const kept = theirs.amended.every((m, i) => mine.amended[i] && mine.amended[i].id === m.id && mine.amended[i].from === m.from && mine.amended[i].to === m.to && mine.amended[i].repair === m.repair);
 			// Known limit: a person's trailing-row removal on the PR looks like rows appended locally; the hashes carry no provenance.
 			const appended = !theirs.problems.length && mine.amended.length === theirs.amended.length && mine.criteria.some((_, i) => i > 0 && sealOf({ done: mine.done, criteria: mine.criteria.slice(0, i) }) === theirs.sealed);
 			if (!(prior?.includes(theirs.sealed) || appended) || mine.door !== theirs.door || !kept || judged(mine.amended).length > MAX_AMENDMENTS) return { code: 1, out: `INTENT: invalid — the PR holds other sealed criteria (${theirs.sealed}); a person decides which stand` };
@@ -1083,6 +1085,9 @@ function selfTest() {
 				ta("✗ the same row cannot be amended twice", ["--amend", "AC-1", "--command", "true", "--reason", why, "--body-file", ap], /AC-1 was already amended once/, 1);
 				ta("a second row can be amended", ["--amend", "AC-2", "--statement", "Y works for b", "--reason", why, "--body-file", ap], /^AMENDED: AC-2 /, 0);
 				ta("✗ a third amendment in one run is refused", ["--amend", "AC-3", "--command", "grep -q z b", "--reason", why, "--body-file", ap], /^INTENT: invalid — 2 amendments already logged/, 1);
+				// `was:` is not hashed, so the budget must not depend on it.
+				writeFileSync(ap, readFileSync(ap, "utf8").replace(/(\| was: .*proof: test )`[^`]*`/gm, "$1`cat /tmp/x`"));
+				ta("✗ rewriting the was: commands does not refund the amendment budget", ["--amend", "AC-3", "--command", "grep -q z b", "--reason", why, "--body-file", ap], /^INTENT: invalid — 2 amendments already logged/, 1);
 				fresh();
 				ta("✗ a reason without evidence is refused", ["--amend", "AC-1", "--command", "grep -q x b", "--reason", "too loose", "--body-file", ap], /needs --reason/, 1);
 				ta("✗ a ui row is not amended (the proof method never changes)", ["--amend", "AC-4", "--statement", "W shows now", "--reason", why, "--body-file", ap], /only a test row's command or wording is amended/, 1);
@@ -1191,6 +1196,10 @@ function selfTest() {
 			ta("✗ a machine-path row is not reworded while its command is replaced, which would escape the limits", amend("AC-1", "--statement", "X1 mostly works"), /replace its command alone first/, 1);
 			legacy([home]);
 			ta("repair: --max-door off still refuses", amend("AC-1", "--max-door", "off"), /past what this run may amend \(off\)/, 1);
+			legacy([home]);
+			quiet(amend("AC-1"));
+			writeFileSync(file, readFileSync(file, "utf8").replace(" (repair)", ""));
+			ta("✗ dropping the (repair) marker from a log line fails --check", ["--check", "--body-file", file], /the Door or the Amended log changed after sealing/, 1);
 			const before = legacy([home]).text;
 			quiet(amend("AC-1"));
 			ta("repair: --publish writes the repaired region over the old seal", ["--publish", "--pr", "https://github.com/a/b/pull/1", "--body-file", file], /^PUBLISHED: 1 criteria/, 0, { readPr: () => before, writePr: () => {} });

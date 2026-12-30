@@ -222,6 +222,7 @@ When a sealed `proof: test` row fails for a reason the code or the output shows,
 
 **A command that holds a path from this machine** can never be published, so replace it yourself: `--amend AC-<n> --command "<portable command>" --reason "<why>"`, with no `--statement` change.
 It works at any Door and on a row or region that used up its amendments, and spends none; only `--max-door off` refuses it.
+Its `Amended:` line carries `(repair)` after the new seal, which is what keeps it out of the amendment count.
 
 ```text
 ✗ Needs you: approve — reseal AC-11, its command points into this machine's cache
